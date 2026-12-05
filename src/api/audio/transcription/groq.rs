@@ -39,11 +39,8 @@ pub(super) fn upload_audio_to_whisper(
     record_usage_simple(response.headers(), model);
     if !response.status().is_success() {
         let status = response.status().as_u16();
-        if matches!(status, 401 | 403) {
-            return Err(anyhow::anyhow!("INVALID_API_KEY:groq"));
-        }
         let body = response.into_body().read_to_string().unwrap_or_default();
-        return Err(anyhow::anyhow!("Groq transcription HTTP {status}: {body}"));
+        return Err(crate::api::groq::http_error(status, &body));
     }
 
     let json: serde_json::Value = response

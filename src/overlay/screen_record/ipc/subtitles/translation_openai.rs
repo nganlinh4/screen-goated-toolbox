@@ -44,7 +44,7 @@ pub(super) fn post_openai_compat_chat(
 /// Post a Groq chat payload through the one Groq retry contract the host
 /// uses: a provider-declared output allowance is adopted once, one short
 /// rate-limit delay is waited out in place, and failures use the shared
-/// Groq error mapping (a rejected key becomes `INVALID_API_KEY:groq`).
+/// Groq error mapping (only a key Groq rejects becomes `INVALID_API_KEY:groq`).
 pub(super) fn post_groq_chat(
     endpoint: &str,
     api_key: &str,
