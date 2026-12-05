@@ -7,8 +7,8 @@ Setup (one-time):
   1. Play Console -> Setup -> API access -> create a service account
      (links to Google Cloud), download its JSON key.
   2. In API access, grant that service account release permission for this app.
-  3. Keep the JSON key OUTSIDE the repo; point PLAY_SERVICE_ACCOUNT_JSON at it
-     (or pass --credentials).
+  3. Keep the JSON key outside the repo and set PLAY_SERVICE_ACCOUNT_JSON in
+     the ignored root .env. The process environment and --credentials override it.
 
 Install deps:
   pip install google-api-python-client google-auth
@@ -27,11 +27,24 @@ Examples:
 
 import argparse
 import os
+from pathlib import Path
 import sys
 
+if __package__:
+    from .catalog_model_discovery import read_dotenv
+else:
+    from catalog_model_discovery import read_dotenv
+
+ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_NAME = "dev.screengoated.toolbox.mobile"
 SCOPES = ["https://www.googleapis.com/auth/androidpublisher"]
 PLAY_NOTE_LIMIT = 500  # Google Play caps release notes at 500 chars per language.
+
+
+def configured_play_credentials() -> Path | None:
+    name = "PLAY_SERVICE_ACCOUNT_JSON"
+    path = os.environ.get(name) or read_dotenv(ROOT / ".env").get(name)
+    return Path(path).expanduser() if path else None
 
 
 def main() -> int:
@@ -52,12 +65,16 @@ def main() -> int:
                              "(default: en-US). Repeat once per --notes-file.")
     parser.add_argument("--fraction", type=float, default=1.0,
                         help="Rollout fraction 0<f<=1 (1.0 = full, default).")
-    parser.add_argument("--credentials",
-                        default=os.environ.get("PLAY_SERVICE_ACCOUNT_JSON"),
-                        help="Service-account JSON path (or set PLAY_SERVICE_ACCOUNT_JSON).")
+    parser.add_argument("--credentials", type=Path,
+                        help="Override PLAY_SERVICE_ACCOUNT_JSON from the environment or root .env.")
     args = parser.parse_args()
 
-    if not args.credentials or not os.path.exists(args.credentials):
+    try:
+        credentials = args.credentials.expanduser() if args.credentials is not None else configured_play_credentials()
+        credentials_ready = credentials is not None and credentials.is_file()
+    except (OSError, RuntimeError, ValueError):
+        return _fail("Cannot read the Play credential configuration.")
+    if not credentials_ready:
         return _fail("Service-account JSON not found. Set PLAY_SERVICE_ACCOUNT_JSON or pass --credentials.")
     if not args.version_code and not (args.aab and os.path.exists(args.aab)):
         return _fail("Provide --aab <path> or --version-code <int>.")
@@ -71,7 +88,7 @@ def main() -> int:
     except ImportError:
         return _fail("Missing deps. Run: pip install google-api-python-client google-auth")
 
-    creds = service_account.Credentials.from_service_account_file(args.credentials, scopes=SCOPES)
+    creds = service_account.Credentials.from_service_account_file(credentials, scopes=SCOPES)
     service = build("androidpublisher", "v3", credentials=creds, cache_discovery=False)
     edits = service.edits()
 

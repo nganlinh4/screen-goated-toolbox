@@ -1,6 +1,21 @@
 # Release Checklist
 
-Windows ships through GitHub Releases. Android Play flavor ships through Google Play. Keep machine secrets and private endpoints in gitignored `docs/RELEASING.local.md`.
+Windows ships through GitHub Releases. Android Play flavor ships through Google Play. Keep machine-specific credential locations and setup in gitignored `docs/RELEASING.local.md`.
+
+Run the credential preflight before starting the index or builds:
+
+```powershell
+py -3 scripts/release_preflight.py
+```
+
+The preflight reports statuses for the Android keystore and signing settings,
+the external Play service-account JSON, the Gemini key pool, and GitHub access.
+It checks the GitHub Actions signing secret by name when the account can list
+secrets and reports `unverified` when the listing is unavailable. The preflight
+and Play publisher read the Play credential path from `PLAY_SERVICE_ACCOUNT_JSON`
+in the process environment or the ignored root `.env`. The preflight checks
+local credential setup without contacting Play or Gemini. The Android release
+build verifies the signing credentials against the keystore.
 
 ## 1. Establish scope
 
@@ -623,7 +638,6 @@ Upload the AAB in Play Console, or use the repository helper:
 
 ```powershell
 python -m pip install google-api-python-client google-auth
-$env:PLAY_SERVICE_ACCOUNT_JSON = '<path to the Play service-account JSON>'
 python scripts/play_publish.py `
   --aab "target/release/ScreenGoatedToolbox_v<VERSION>.aab" `
   --track production `
