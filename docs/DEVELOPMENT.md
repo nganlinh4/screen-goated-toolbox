@@ -472,9 +472,13 @@ packaged frontend.
 
 ### Desktop input regression
 
-Compositor recovery waits for the owning browser job to empty before reusing its
-profile. A supervisor scheduling pause grants a fresh heartbeat observation
-window; it does not itself prove a renderer hang. Intentional console shutdown
+Compositor renderers share one supervisor (`src/overlay/renderer_supervisor.rs`).
+Recovery never waits for a replaced renderer: the old browser job exits in the
+background while the successor launches into another of three profile slots,
+and a slot is reused only after its job has emptied. A starting renderer is
+judged only by its startup heartbeat budget; role health checks begin once it
+reports ready. A supervisor scheduling pause grants a fresh heartbeat
+observation window; it does not itself prove a renderer hang. Intentional console shutdown
 does not restart compositors or report their expected disconnects as failures.
 
 On an unlocked Windows desktop, exercise real result/status controllers against
