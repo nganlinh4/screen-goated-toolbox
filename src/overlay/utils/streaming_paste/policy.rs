@@ -83,8 +83,12 @@ impl Policy {
     }
 }
 
+/// Composed (NFC) output keeps one visible letter per character, so a
+/// keyboard revision's Backspace count matches what editors delete; decomposed
+/// Vietnamese tone marks would otherwise leave stray accents behind.
 pub(super) fn sanitize(text: &str) -> String {
-    text.chars()
+    use unicode_normalization::UnicodeNormalization;
+    text.nfc()
         .map(|c| {
             if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') {
                 ' '
@@ -98,6 +102,14 @@ pub(super) fn sanitize(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decomposed_vietnamese_is_composed_so_each_letter_is_one_backspace() {
+        let decomposed = "Vie\u{0302}\u{0323}t";
+        assert_eq!(decomposed.chars().count(), 6);
+        assert_eq!(sanitize(decomposed), "Vi\u{1EC7}t");
+        assert_eq!(sanitize(decomposed).chars().count(), 4);
+    }
 
     #[test]
     fn shared_provisional_paste_contract() {

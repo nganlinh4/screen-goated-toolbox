@@ -10,9 +10,20 @@ use windows::core::{PCWSTR, w};
 
 static ACCEPTANCE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[path = "editor_replay_tests.rs"]
+mod replay;
+
 #[test]
-#[ignore = "types stabilized transcripts only into a disposable owned native editor"]
-fn owned_edit_stabilized_delivery_and_conclude() {
+fn terminal_screen_buffers_take_keystrokes_not_range_edits() {
+    assert!(is_terminal_buffer("TermControl"));
+    assert!(is_terminal_buffer("ConsoleWindowClass"));
+    assert!(!is_terminal_buffer("Edit"));
+    assert!(!is_terminal_buffer("OmniboxViewViews"));
+}
+
+#[test]
+#[ignore = "types provider documents only into a disposable owned native editor"]
+fn owned_edit_document_revisions_and_conclude() {
     use super::super::super::StreamingAutoPaste;
     use std::sync::{Arc, atomic::AtomicBool};
     let _exclusive = ACCEPTANCE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -20,25 +31,23 @@ fn owned_edit_stabilized_delivery_and_conclude() {
     window.prepare("prefix ", 7);
     let paste = StreamingAutoPaste::new(true, Arc::new(AtomicBool::new(false)));
     let mut text = crate::api::gemini_transcribe::TranscriptState::default();
-    let old = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu";
-    text.replace_interim(old);
-    paste.interim(text.interim());
-    window.wait_text(&format!("prefix {}", text.display()));
-    let delta = text.commit_final(&format!("{} nu", old.replace("alpha", "ALPHA")));
-    paste.final_text(&delta);
-    window.wait_text(&format!("prefix {}", text.display()));
-    text.replace_interim("theta iota kappa lambda mu nu fresh words");
-    paste.interim(&text.display()[text.committed().len()..]);
-    window.wait_text(&format!("prefix {} fresh words", text.committed()));
-    text.replace_interim("theta iota kappa lambda mu nu fresh words still arriving");
-    paste.interim(&text.display()[text.committed().len()..]);
-    window.wait_text(&format!("prefix {}", text.display()));
-    let delta = text.finish_pending();
-    paste.final_text(&delta);
+    let mut frame = |interim: Option<&str>, final_text: Option<&str>| {
+        text.apply_update(interim, final_text);
+        paste.interim(&text.session_text());
+        window.wait_text(&format!("prefix {}", text.display()));
+    };
+    frame(Some("I think we should go to the park this"), None);
+    frame(None, Some("I think we should go to the park this weekend."));
+    frame(Some("Change Park to"), None);
+    // A voice edit rewrites earlier text inside the same document.
+    frame(
+        None,
+        Some("I think we should go to the beach this weekend."),
+    );
+    frame(Some("And bring some"), None);
+    paste.final_text(&text.finish_pending());
     paste.finish();
-    window.wait_text(&format!("prefix {}", text.committed()));
-    assert!(text.committed().starts_with("alpha beta"));
-    assert!(text.committed().ends_with("fresh words still arriving"));
+    window.wait_text("prefix I think we should go to the beach this weekend. And bring some");
 }
 
 #[test]
@@ -255,13 +264,14 @@ fn owned_edit_caret_relative_ranges_and_capture_guards() {
     assert!(ranges::suffix(&caret, "repeat").is_err());
     assert_eq!(window.read(), format!("{prefix} suffix"));
     window.act(Action::Select(0, 6));
-    assert!(
-        Editor::capture(window.hwnd)
-            .err()
-            .unwrap()
-            .is::<UnsafeCapture>()
-    );
-    assert!(super::super::Target::capture(window.hwnd).is_err());
+    // A user selection cannot be revised in place, but the editor is still the
+    // right target: keyboard delivery takes over instead of refusing.
+    let selected = Editor::capture(window.hwnd).err().unwrap();
+    assert!(!selected.is::<UnsafeCapture>(), "{selected:#}");
+    match super::super::Target::capture(window.hwnd) {
+        Ok(target) => assert_eq!(target.backend(), "unverified_keyboard"),
+        Err(error) => panic!("selected editor was refused: {error:#}"),
+    }
     assert_eq!(window.read(), format!("{prefix} suffix"));
     drop(editor);
     unsafe {
@@ -286,6 +296,11 @@ struct OwnedWindow {
 
 impl OwnedWindow {
     fn new() -> Self {
+        Self::with_editor("EDIT")
+    }
+
+    /// `editor` is a window class that behaves like EDIT.
+    fn with_editor(editor: &'static str) -> Self {
         let (ready, receive) = mpsc::channel();
         let (actions, requests) = mpsc::channel::<(Action, Sender<()>)>();
         let thread = std::thread::spawn(move || unsafe {
@@ -304,9 +319,10 @@ impl OwnedWindow {
                 None,
             )
             .unwrap();
+            let class: Vec<u16> = editor.encode_utf16().chain(Some(0)).collect();
             let edit = CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
-                w!("EDIT"),
+                PCWSTR(class.as_ptr()),
                 w!(""),
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
                 12,

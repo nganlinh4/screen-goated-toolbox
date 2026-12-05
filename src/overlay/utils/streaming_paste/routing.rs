@@ -38,33 +38,79 @@ impl Routing {
     }
 }
 
+/// Largest changed span aligned word by word; beyond it only the unchanged
+/// prefix and suffix anchor the boundary.
+const MAX_ALIGNMENT_CELLS: usize = 1_000_000;
+
+/// Maps a destination boundary in `old` to the same place in revised `new`
+/// text. The boundary follows the last word before it that survives the
+/// revision, so rewording earlier speech while the tail keeps growing never
+/// replays text the previous destination already holds. Only words revised
+/// right at the boundary are written again, to the new destination.
 fn mapped_cut(old: &str, new: &str, cut: usize) -> usize {
     if cut == 0 {
         return 0;
     }
-    let left: Vec<_> = old.split_word_bounds().collect();
-    let right: Vec<_> = new.split_word_bounds().collect();
-    let equal = left.iter().zip(&right).take_while(|(a, b)| a == b).count();
-    let prefix: usize = left[..equal].iter().map(|s| s.len()).sum();
-    if cut <= prefix {
-        return cut;
-    }
-    let suffix: usize = left[equal..]
+    let left: Vec<_> = old.split_word_bound_indices().collect();
+    let right: Vec<_> = new.split_word_bound_indices().collect();
+    let end = |(offset, token): (usize, &str)| offset + token.len();
+    let pairs = aligned_words(&left, &right);
+    // Whitespace matches anywhere, so only a surviving word or symbol anchors
+    // the boundary; the whitespace it carries along is already delivered too.
+    let Some(mut anchor) = pairs
         .iter()
-        .rev()
-        .zip(right[equal..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .map(|(a, _)| a.len())
-        .sum();
-    let old_end = old.len() - suffix;
-    let new_end = new.len() - suffix;
-    if cut >= old_end && old_end < old.len() {
-        new_end + (cut - old_end)
-    } else {
-        // A correction crossing the destination boundary belongs to the new
-        // destination. Never discard new speech or rewrite the abandoned editor.
-        prefix
+        .rposition(|&(l, _)| end(left[l]) <= cut && !left[l].1.chars().all(char::is_whitespace))
+    else {
+        return 0;
+    };
+    while let Some(&(l, r)) = pairs.get(anchor + 1)
+        && (l, r) == (pairs[anchor].0 + 1, pairs[anchor].1 + 1)
+        && end(left[l]) <= cut
+        && left[l].1.chars().all(char::is_whitespace)
+    {
+        anchor += 1;
     }
+    end(right[pairs[anchor].1])
+}
+
+/// Matched `(left, right)` word indices in order: the shared prefix and
+/// suffix plus a longest common subsequence of the changed middle.
+fn aligned_words(left: &[(usize, &str)], right: &[(usize, &str)]) -> Vec<(usize, usize)> {
+    let same = |l: usize, r: usize| left[l].1 == right[r].1;
+    let prefix = (0..left.len().min(right.len()))
+        .take_while(|&i| same(i, i))
+        .count();
+    let suffix = (0..left.len().min(right.len()) - prefix)
+        .take_while(|&i| same(left.len() - 1 - i, right.len() - 1 - i))
+        .count();
+    let (n, m) = (left.len() - prefix - suffix, right.len() - prefix - suffix);
+    let mut pairs: Vec<_> = (0..prefix).map(|i| (i, i)).collect();
+    if n * m <= MAX_ALIGNMENT_CELLS {
+        // lcs[i][j]: common subsequence length of the middles from i and j on.
+        let mut lcs = vec![0u32; (n + 1) * (m + 1)];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                lcs[i * (m + 1) + j] = if same(prefix + i, prefix + j) {
+                    lcs[(i + 1) * (m + 1) + j + 1] + 1
+                } else {
+                    lcs[(i + 1) * (m + 1) + j].max(lcs[i * (m + 1) + j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < n && j < m {
+            if same(prefix + i, prefix + j) {
+                pairs.push((prefix + i, prefix + j));
+                (i, j) = (i + 1, j + 1);
+            } else if lcs[(i + 1) * (m + 1) + j] >= lcs[i * (m + 1) + j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+    }
+    pairs.extend((0..suffix).map(|k| (prefix + n + k, prefix + m + k)));
+    pairs
 }
 
 #[cfg(test)]
@@ -105,6 +151,26 @@ mod tests {
                 route.accept(&event, cut, true);
             }
         }
+    }
+
+    #[test]
+    fn earlier_revision_while_tail_grows_does_not_replay_delivered_words() {
+        let mut route = Routing::default();
+        route.accept(&Event::Interim("so i think we should go".into()), 0, true);
+        route.detach();
+        let next = Event::Interim("So I think we should go to the park".into());
+        assert_eq!(
+            route.project(&next).0,
+            Event::Interim(" to the park".into())
+        );
+    }
+
+    #[test]
+    fn unrelated_rewrite_starts_over_and_huge_spans_stay_bounded() {
+        assert_eq!(mapped_cut("alpha beta", "gamma delta", 10), 0);
+        let old = "word ".repeat(2_000);
+        let new = format!("Start {}", "term ".repeat(2_000));
+        assert_eq!(mapped_cut(&old, &new, old.len()), 0);
     }
 
     #[test]

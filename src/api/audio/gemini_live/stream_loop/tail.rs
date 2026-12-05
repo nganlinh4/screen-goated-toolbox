@@ -46,46 +46,33 @@ pub(in super::super) fn wait_for_final_transcriptions(context: FinalTranscriptio
         }
         match session.poll() {
             Ok(LivePoll::Frame(frame)) => {
-                if uses_interim_transcripts
-                    && frame.input_transcript.is_none()
-                    && let Some(interim) = frame.interim_input_transcript
-                    && !interim.is_empty()
-                {
-                    transcribe_text.replace_interim(&interim);
-                    if !abort_signal.load(Ordering::Relaxed) {
-                        auto_paste.interim(
-                            &transcribe_text.display()[transcribe_text.committed().len()..],
+                if uses_interim_transcripts {
+                    if transcribe_text.apply_update(
+                        frame.interim_input_transcript.as_deref(),
+                        frame.input_transcript.as_deref(),
+                    ) {
+                        super::publish_transcript(transcribe_text, accumulated_text, auto_paste);
+                        if let Some(h) = streaming_hwnd {
+                            update_window_text(h, &transcribe_text.display());
+                        }
+                        conclude_end = extend_tail_deadline(
+                            conclude_end,
+                            clock.now(),
+                            extension,
+                            max_stop_time,
                         );
                     }
-                    if let Some(h) = streaming_hwnd {
-                        update_window_text(h, &transcribe_text.display());
-                    }
-                    conclude_end =
-                        extend_tail_deadline(conclude_end, clock.now(), extension, max_stop_time);
-                }
-                if let Some(t) = frame.input_transcript
+                } else if let Some(t) = frame.input_transcript
                     && !t.is_empty()
                 {
-                    let delta = if uses_interim_transcripts {
-                        transcribe_text
-                            .apply_update(None, Some(&t))
-                            .unwrap_or_default()
-                    } else {
-                        t.clone()
-                    };
                     if let Ok(mut txt) = accumulated_text.lock() {
-                        if uses_interim_transcripts {
-                            txt.clear();
-                            txt.push_str(transcribe_text.committed());
-                        } else {
-                            txt.push_str(&t);
-                        }
+                        txt.push_str(&t);
                         if let Some(h) = streaming_hwnd {
                             update_window_text(h, &txt);
                         }
                     }
                     if !abort_signal.load(Ordering::Relaxed) {
-                        auto_paste.final_text(&delta);
+                        auto_paste.final_text(&t);
                     }
                     conclude_end =
                         extend_tail_deadline(conclude_end, clock.now(), extension, max_stop_time);

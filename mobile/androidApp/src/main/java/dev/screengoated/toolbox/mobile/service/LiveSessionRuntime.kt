@@ -278,6 +278,8 @@ class LiveSessionRuntime(
                     onRms = { rms -> overlayController.updateVolume(rms) },
                 ),
                 onAudioGap = { toastBus.show(context.uiLocalized().getString(R.string.live_audio_gap)) },
+                // A reconnected provider starts an empty SMART document.
+                onProviderSession = { if (usesInterimTranscripts) delivery.startProviderSession() },
                 onTranscript = { transcript, isFinal ->
                     repository.markListening()
                     if (usesInterimTranscripts) {

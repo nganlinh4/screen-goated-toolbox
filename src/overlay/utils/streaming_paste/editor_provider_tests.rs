@@ -74,17 +74,17 @@ fn owned_edit_provider_acceptance_types_before_first_final() -> anyhow::Result<(
                         );
                     }
                 }
-                let delta = transcript.apply_update(
+                if transcript.apply_update(
                     frame.interim_input_transcript.as_deref(),
                     frame.input_transcript.as_deref(),
-                );
-                if let Some(delta) = delta {
-                    first_final.get_or_insert(started.elapsed());
-                    final_count += 1;
-                    writer.final_text(&delta);
-                } else if frame.interim_input_transcript.is_some() {
-                    interim_count += 1;
-                    writer.interim(&transcript.display()[transcript.committed().len()..]);
+                ) {
+                    if frame.input_transcript.is_some() {
+                        first_final.get_or_insert(started.elapsed());
+                        final_count += 1;
+                    } else {
+                        interim_count += 1;
+                    }
+                    writer.interim(&transcript.session_text());
                 }
             }
             LivePoll::ServerError(error) => anyhow::bail!("provider rejected acceptance: {error}"),
@@ -96,10 +96,11 @@ fn owned_edit_provider_acceptance_types_before_first_final() -> anyhow::Result<(
         }
     }
     session.close()?;
+    writer.final_text(&transcript.finish_pending());
     writer.finish();
     let expected = format!(
         "prefix {}suffix",
-        crate::overlay::utils::streaming_paste::policy::sanitize(transcript.committed())
+        crate::overlay::utils::streaming_paste::policy::sanitize(&transcript.committed())
     );
     window.wait_text(&expected);
     anyhow::ensure!(interim_count > 0 && final_count > 0);

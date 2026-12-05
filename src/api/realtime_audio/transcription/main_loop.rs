@@ -31,16 +31,17 @@ struct DedicatedTranscriptState {
 }
 
 impl DedicatedTranscriptState {
-    fn replace_interim(&mut self, text: &str) {
-        self.delivery.replace_interim(text);
-    }
-
-    fn commit_final(&mut self, text: &str) {
-        self.delivery.commit_final(text);
+    fn apply(&mut self, text: &str, is_final: bool) {
+        let (interim, final_text) = if is_final {
+            (None, Some(text))
+        } else {
+            (Some(text), None)
+        };
+        self.delivery.apply_update(interim, final_text);
     }
 
     fn apply_to(&self, state: &mut crate::api::realtime_audio::state::RealtimeState) {
-        state.set_transcript_segments(self.delivery.committed(), self.delivery.interim());
+        state.set_transcript_segments(&self.delivery.committed(), self.delivery.interim());
     }
 }
 
@@ -150,6 +151,8 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                 gap_notified: &mut gap_notified,
             })?;
             if connected {
+                // The new provider session starts an empty document.
+                dedicated_transcript.delivery.start_provider_session();
                 connection_started = Instant::now();
                 dedicated_vad.reset_connection();
                 recovery.reset();
@@ -384,11 +387,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                         || {
                             let has_display_text = if let Ok(mut s) = state.lock() {
                                 if uses_interim_transcripts {
-                                    if is_final {
-                                        dedicated_transcript.commit_final(&transcript);
-                                    } else {
-                                        dedicated_transcript.replace_interim(&transcript);
-                                    }
+                                    dedicated_transcript.apply(&transcript, is_final);
                                     dedicated_transcript.apply_to(&mut s);
                                 } else {
                                     s.append_transcript(&transcript);

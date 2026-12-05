@@ -31,6 +31,13 @@
       {"kind":"interim","text":"some old words new tail","tail":" new tail"},
       {"kind":"final","text":"Some old words new tail","tail":" new tail"}
     ]},
+    {"name":"earlier_revision_while_tail_grows_does_not_replay", "events":[
+      {"kind":"interim","text":"so i think we should go","tail":"so i think we should go"},
+      {"kind":"switch"},
+      {"kind":"interim","text":"So I think we should go to the","tail":" to the"},
+      {"kind":"interim","text":"So, I think we should go to the park","tail":" to the park"},
+      {"kind":"final","text":"So, I think we should go to the park.","tail":" to the park."}
+    ]},
     {"name":"unicode_and_partial_words", "events":[
       {"kind":"interim","text":"café 🦀 hel","tail":"café 🦀 hel"},
       {"kind":"switch"},

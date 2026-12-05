@@ -309,8 +309,8 @@ internal suspend fun AudioApiClient.openGeminiLiveInputSession(
                 }
                 if (dedicatedTranscribe) {
                     synchronized(delivery) {
-                        val delta = delivery.finishPending()
-                        if (delta.isNotEmpty()) onChunk(delta)
+                        val settled = delivery.finishPending()
+                        if (settled.isNotEmpty()) onChunk(settled)
                         finalTranscript.clear()
                         finalTranscript.append(delivery.committed)
                     }
@@ -428,18 +428,19 @@ internal fun handleGeminiLiveMessage(
                 if (delivery.finished) return
                 val final = frame.inputTranscript
                 val interim = frame.interimInputTranscript
+                // SMART finals replace the whole session document; destinations
+                // revise the session text as one draft until the stop commits it.
                 if (final != null) {
-                    val delta = delivery.update(final, true).orEmpty()
+                    delivery.update(final, true)
                     transcript.clear()
                     transcript.append(delivery.committed)
                     finalTranscript.clear()
                     finalTranscript.append(delivery.committed)
-                    onChunk(delta)
+                    onInterim(delivery.sessionText())
                     events.remove(GeminiLiveInputEvent.FinalTranscript)
                     events.offer(GeminiLiveInputEvent.FinalTranscript)
-                } else if (interim != null) {
-                    delivery.update(interim, false)
-                    onInterim(delivery.provisional())
+                } else if (interim != null && delivery.update(interim, false)) {
+                    onInterim(delivery.sessionText())
                 }
             }
             return

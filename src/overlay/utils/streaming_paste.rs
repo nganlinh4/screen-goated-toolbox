@@ -9,6 +9,8 @@ mod policy;
 #[cfg(test)]
 mod policy_tests;
 mod routing;
+mod target;
+mod user_input;
 
 use std::collections::VecDeque;
 use std::sync::{
@@ -21,8 +23,8 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use capture::{report_failure, report_unavailable};
-use editor::{AppendTarget, BestEffortTarget, Editor};
 use policy::{Event, Policy};
+use target::Target;
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(0);
 static SESSION_GATE: LazyLock<admission::Gate> = LazyLock::new(admission::Gate::default);
 static INPUT_LEASE: Mutex<()> = Mutex::new(());
@@ -238,62 +240,6 @@ impl Drop for Completion {
     }
 }
 
-enum Target {
-    Replace(Editor),
-    Append(AppendTarget),
-    BestEffort(BestEffortTarget),
-}
-impl Target {
-    fn backend(&self) -> &'static str {
-        match self {
-            Self::Replace(_) => "verified_range",
-            Self::Append(_) => "verified_append",
-            Self::BestEffort(_) => "unverified_keyboard",
-        }
-    }
-    #[cfg(test)]
-    fn capture(foreground: HWND) -> anyhow::Result<Self> {
-        Self::capture_guarded(foreground, &|| true)
-    }
-    fn capture_guarded(foreground: HWND, allowed: &dyn Fn() -> bool) -> anyhow::Result<Self> {
-        anyhow::ensure!(allowed(), editor::UnsafeCapture);
-        Editor::capture_guarded(foreground, allowed)
-            .map(Self::Replace)
-            .or_else(|error| {
-                if !capture::may_fallback(&error, allowed()) {
-                    return Err(error);
-                }
-                crate::log_info!(
-                    "[AutoPaste] fallback=keyboard_revisions_best_effort detail={error:#}"
-                );
-                BestEffortTarget::capture(foreground).map(Self::BestEffort)
-            })
-            .or_else(|error| {
-                if !capture::may_fallback(&error, allowed()) {
-                    return Err(error);
-                }
-                AppendTarget::capture(foreground).map(Self::Append)
-            })
-    }
-    fn check(&self) -> anyhow::Result<()> {
-        match self {
-            Self::Replace(e) => e.check(),
-            Self::Append(e) => e.check(),
-            Self::BestEffort(e) => e.check(),
-        }
-    }
-    fn replace(&mut self, old: &str, new: &str, allowed: &dyn Fn() -> bool) -> anyhow::Result<()> {
-        match self {
-            Self::Replace(e) => e.replace(old, new, allowed),
-            Self::Append(e) => {
-                anyhow::ensure!(old.is_empty());
-                e.append(new, allowed)
-            }
-            Self::BestEffort(e) => e.replace(old, new, allowed),
-        }
-    }
-}
-
 fn run_worker(
     shared: &Shared,
     generation: u64,
@@ -320,8 +266,8 @@ fn run_worker(
             || capture::may_capture(shared, &abort, Some(capture_deadline), Some(foreground));
         match Target::capture_guarded(foreground.hwnd(), &allowed) {
             Ok(target) => target,
-            Err(_) => {
-                crate::log_info!("[AutoPaste] suspended reason=no_safe_target");
+            Err(error) => {
+                crate::log_info!("[AutoPaste] suspended reason=no_safe_target detail={error:#}");
                 report_failure(shared);
                 return;
             }
@@ -337,7 +283,7 @@ fn run_worker(
         report_failure(shared);
         return;
     }
-    let mut policy = Policy::new(matches!(target, Target::Replace(_) | Target::BestEffort(_)));
+    let mut policy = Policy::new(target.replaceable());
     {
         let mut state = shared.state.lock().unwrap();
         if state.overflow || state.expired {
@@ -352,7 +298,7 @@ fn run_worker(
     crate::log_info!(
         "[AutoPaste] session={generation} ready backend={} replaceable={}",
         target.backend(),
-        matches!(target, Target::Replace(_) | Target::BestEffort(_))
+        target.replaceable()
     );
     let mut last_interim = Instant::now() - Duration::from_secs(1);
     let mut handoff = false;
@@ -426,8 +372,7 @@ fn run_worker(
                         continue;
                     }
                     target = next;
-                    policy =
-                        Policy::new(matches!(target, Target::Replace(_) | Target::BestEffort(_)));
+                    policy = Policy::new(target.replaceable());
                     handoff = false;
                     crate::log_info!(
                         "[AutoPaste] session={generation} handoff=resumed backend={}",
@@ -470,6 +415,14 @@ fn run_worker(
             permits(&state, &event, abort.load(Ordering::SeqCst))
         };
         dispatched += 1;
+        if target.take_user_touch() {
+            // Keep everything typed so far; revise only text typed after it.
+            routing.detach();
+            policy = Policy::new(true);
+            crate::log_info!(
+                "[AutoPaste] session={generation} dispatch={dispatched} user_input=detected revisions_restart_at_caret=true"
+            );
+        }
         let (routed_event, cut) = routing.project(&event);
         if cut != 0 {
             crate::log_paste_trace!(
@@ -499,6 +452,15 @@ fn run_worker(
         if let Some(replacement) = replacement
             && let Err(error) = target.replace(&replacement.old, &replacement.new, &allowed)
         {
+            if !allowed() && !capture::mutation_is_uncertain(&error, false) {
+                // Withdrawn before any edit (stop began draining); the
+                // destination is intact and its final is still coming.
+                crate::log_paste_trace!(
+                    "[AutoPaste] session={generation} dispatch={dispatched} withdrawn kind={}",
+                    event.kind()
+                );
+                continue;
+            }
             policy.suspend();
             handoff = true;
             settled_target = (0, Instant::now());
@@ -524,11 +486,7 @@ fn run_worker(
             continue;
         }
         policy.accept(&routed_event);
-        routing.accept(
-            &event,
-            cut,
-            matches!(target, Target::Replace(_) | Target::BestEffort(_)),
-        );
+        routing.accept(&event, cut, target.replaceable());
         crate::log_paste_trace!(
             "[AutoPaste] session={generation} dispatch={dispatched} accepted backend={}",
             target.backend()

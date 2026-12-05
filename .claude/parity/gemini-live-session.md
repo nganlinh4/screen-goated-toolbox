@@ -37,7 +37,7 @@
   frame callback to finish and delivers its queued transcript and resumption
   observations before reconnecting; callbacks admitted after retirement are
   rejected. Capture ending during setup or retry delay stops further retries.
-- Dedicated live transcription uses `SMART` in every preset and Live Translate setup, including reconnects. Interim hypotheses remain revisable; this mode does not imply committed-prefix stability. Batch transcription is a separate contract.
+- Dedicated live transcription uses `SMART` in every preset and Live Translate setup, including reconnects. Each final is the full provider-session document (not a segment); interims preview only the current phrase. Neither implies committed-prefix stability. Batch transcription is a separate contract.
 - Local transcription speech boundaries use the shared noise-relative activity contract in `parity-fixtures/preset-system/microphone-activity.json`; PCM amplitude is unchanged.
 
 - Windows and Android implement the shared fixture as a pure, clock-injected reducer. JSON decoding, sockets, sleeping, audio playback, and feature transcript state stay outside it.

@@ -1,0 +1,150 @@
+{
+ "source": "gemini-3.5-transcribe-live inputAudioTranscription mode SMART, frames captured 2026-12-05",
+ "semantics": {
+  "final": "complete replacement document for the provider session so far",
+  "interim": "current phrase only",
+  "newProviderSession": "empty document; earlier text becomes immutable"
+ },
+ "cases": [
+  {
+   "name": "each_final_replaces_the_session_document",
+   "events": [
+    {
+     "interim": "I want to write a short note to my",
+     "session": "I want to write a short note to my",
+     "display": "I want to write a short note to my"
+    },
+    {
+     "final": "I want to write a short note to my team about the launch.",
+     "session": "I want to write a short note to my team about the launch.",
+     "display": "I want to write a short note to my team about the launch."
+    },
+    {
+     "interim": "The release is ready and the",
+     "session": "I want to write a short note to my team about the launch. The release is ready and the",
+     "display": "I want to write a short note to my team about the launch. The release is ready and the"
+    },
+    {
+     "final": "I want to write a short note to my team about the launch. The release is ready and the tests are passing.",
+     "session": "I want to write a short note to my team about the launch. The release is ready and the tests are passing.",
+     "display": "I want to write a short note to my team about the launch. The release is ready and the tests are passing."
+    }
+   ]
+  },
+  {
+   "name": "spoken_self_correction_is_applied_by_the_provider",
+   "events": [
+    {
+     "interim": "Let us meet on Tuesday. No, wait, on Wednesday at 3:00 in the afternoon.",
+     "session": "Let us meet on Tuesday. No, wait, on Wednesday at 3:00 in the afternoon.",
+     "display": "Let us meet on Tuesday. No, wait, on Wednesday at 3:00 in the afternoon."
+    },
+    {
+     "final": "Let us meet on Wednesday at 3 in the afternoon.",
+     "session": "Let us meet on Wednesday at 3 in the afternoon.",
+     "display": "Let us meet on Wednesday at 3 in the afternoon."
+    },
+    {
+     "interim": "Bring me on the slides. I mean the report.",
+     "session": "Let us meet on Wednesday at 3 in the afternoon. Bring me on the slides. I mean the report.",
+     "display": "Let us meet on Wednesday at 3 in the afternoon. Bring me on the slides. I mean the report."
+    },
+    {
+     "final": "Let us meet on Wednesday at 3 in the afternoon. Bring the report.",
+     "session": "Let us meet on Wednesday at 3 in the afternoon. Bring the report.",
+     "display": "Let us meet on Wednesday at 3 in the afternoon. Bring the report."
+    }
+   ]
+  },
+  {
+   "name": "voice_edit_rewrites_earlier_text",
+   "events": [
+    {
+     "final": "I think we should go to the park this weekend.",
+     "session": "I think we should go to the park this weekend.",
+     "display": "I think we should go to the park this weekend."
+    },
+    {
+     "interim": "Change Park to",
+     "session": "I think we should go to the park this weekend. Change Park to",
+     "display": "I think we should go to the park this weekend. Change Park to"
+    },
+    {
+     "final": "I think we should go to the beach this weekend.",
+     "session": "I think we should go to the beach this weekend.",
+     "display": "I think we should go to the beach this weekend."
+    },
+    {
+     "final": "I think we should go to the beach this weekend. And bring some snacks.",
+     "session": "I think we should go to the beach this weekend. And bring some snacks.",
+     "display": "I think we should go to the beach this weekend. And bring some snacks."
+    }
+   ]
+  },
+  {
+   "name": "a_new_provider_session_keeps_earlier_text_and_starts_empty",
+   "events": [
+    {
+     "final": "I want to write a short note to my team about the launch.",
+     "session": "I want to write a short note to my team about the launch.",
+     "display": "I want to write a short note to my team about the launch."
+    },
+    {
+     "interim": "The release",
+     "session": "I want to write a short note to my team about the launch. The release",
+     "display": "I want to write a short note to my team about the launch. The release"
+    },
+    {
+     "restart": true,
+     "session": "I want to write a short note to my team about the launch. The release",
+     "display": "I want to write a short note to my team about the launch. The release"
+    },
+    {
+     "final": "Please review the changes before Friday.",
+     "session": "Please review the changes before Friday.",
+     "display": "I want to write a short note to my team about the launch. The release Please review the changes before Friday."
+    }
+   ]
+  },
+  {
+   "name": "a_resumed_document_is_not_repeated",
+   "events": [
+    {
+     "final": "I want to write a short note to my team about the launch.",
+     "session": "I want to write a short note to my team about the launch.",
+     "display": "I want to write a short note to my team about the launch."
+    },
+    {
+     "restart": true,
+     "session": "I want to write a short note to my team about the launch.",
+     "display": "I want to write a short note to my team about the launch."
+    },
+    {
+     "final": "I want to write a short note to my team about the launch. The release is ready and the tests are passing.",
+     "session": "The release is ready and the tests are passing.",
+     "display": "I want to write a short note to my team about the launch. The release is ready and the tests are passing."
+    }
+   ]
+  },
+  {
+   "name": "stop_delivers_the_unfinished_phrase",
+   "events": [
+    {
+     "final": "I want to write a short note to my team about the launch.",
+     "session": "I want to write a short note to my team about the launch.",
+     "display": "I want to write a short note to my team about the launch."
+    },
+    {
+     "interim": "The release is",
+     "session": "I want to write a short note to my team about the launch. The release is",
+     "display": "I want to write a short note to my team about the launch. The release is"
+    },
+    {
+     "stop": true,
+     "session": "I want to write a short note to my team about the launch. The release is",
+     "display": "I want to write a short note to my team about the launch. The release is"
+    }
+   ]
+  }
+ ]
+}

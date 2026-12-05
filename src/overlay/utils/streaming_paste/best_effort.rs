@@ -1,4 +1,5 @@
 //! Best-effort keyboard revisions when accessibility cannot describe an editor.
+use super::super::user_input::UserInputWatch;
 use super::input::{send_edit, validate_input};
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Foundation::HWND;
@@ -11,6 +12,7 @@ pub(crate) struct BestEffortTarget {
     focus: HWND,
     thread: u32,
     process: u32,
+    user_input: UserInputWatch,
 }
 
 impl BestEffortTarget {
@@ -25,9 +27,14 @@ impl BestEffortTarget {
             focus: focused_window(thread)?,
             thread,
             process,
+            user_input: UserInputWatch::start(),
         };
         target.check()?;
         Ok(target)
+    }
+
+    pub(crate) fn take_user_touch(&mut self) -> bool {
+        self.user_input.take_touch()
     }
 
     pub(crate) fn check(&self) -> Result<()> {
@@ -76,7 +83,10 @@ impl BestEffortTarget {
             suffix.chars().count()
         );
         self.check().context(super::BeforeMutation)?;
-        ensure!(allowed(), "input session is no longer current");
+        if !allowed() {
+            return Err(anyhow::anyhow!("input session is no longer current")
+                .context(super::BeforeMutation));
+        }
         // No retries: accepted input events do not prove application delivery.
         send_edit(suffix, false, backspaces)?;
         self.check()

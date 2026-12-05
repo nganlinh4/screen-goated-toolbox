@@ -232,11 +232,11 @@ pub(crate) fn record_and_stream_gemini_live(
     if !abort_signal.load(Ordering::SeqCst)
         && crate::api::gemini_transcribe::is_live_transcribe(&gemini_live_model)
     {
-        let delta = transcribe_text.finish_pending();
-        if !delta.is_empty() {
-            auto_paste.final_text(&delta);
+        let settled = transcribe_text.finish_pending();
+        if !settled.is_empty() {
+            auto_paste.final_text(&settled);
         }
-        *accumulated_text.lock().unwrap() = transcribe_text.committed().to_owned();
+        *accumulated_text.lock().unwrap() = transcribe_text.committed();
     }
     let _ = session.close();
     auto_paste.finish();

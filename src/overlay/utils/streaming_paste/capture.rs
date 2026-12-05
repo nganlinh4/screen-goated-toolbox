@@ -128,9 +128,11 @@ mod tests {
 
     #[test]
     fn changed_focus_is_not_eligible_for_keyboard_fallback() {
-        let error = super::super::editor::require_ownership(false).unwrap_err();
+        let error = super::super::editor::require_ownership(false, "text is selected").unwrap_err();
         assert!(error.is::<super::super::editor::UnsafeCapture>());
         assert!(!may_fallback(&error, true));
+        assert!(format!("{error:#}").starts_with("text is selected: "));
+        assert!(super::super::editor::require_ownership(true, "unused").is_ok());
     }
 
     #[test]

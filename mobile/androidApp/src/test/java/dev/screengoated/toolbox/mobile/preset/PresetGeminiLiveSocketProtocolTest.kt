@@ -145,31 +145,29 @@ class PresetGeminiLiveSocketProtocolTest {
     }
 
     @Test
-    fun `dedicated final segments may repeat without being mistaken for cumulative text`() {
+    fun `a repeated SMART document final is never typed twice`() {
         val delivery = dev.screengoated.toolbox.mobile.shared.live.TranscriptionDelivery()
         val transcript = StringBuilder()
         val finalTranscript = StringBuilder()
-        val chunks = mutableListOf<String>()
+        val drafts = mutableListOf<String>()
         repeat(2) {
             handleGeminiLiveMessage(
-                """{"serverContent":{"inputTranscription":{"text":"hello"}}}""",
+                """{"serverContent":{"inputTranscription":{"text":"I love this technology."}}}""",
                 CompletableDeferred(), LinkedBlockingDeque(), transcript, finalTranscript,
-                dedicatedTranscribe = true, delivery = delivery, onChunk = chunks::add,
+                dedicatedTranscribe = true, delivery = delivery, onInterim = drafts::add, onChunk = {},
             )
         }
-        assertEquals("hello hello", finalTranscript.toString())
-        assertEquals(listOf("hello", " hello"), chunks)
+        assertEquals("I love this technology.", finalTranscript.toString())
+        assertEquals(listOf("I love this technology.", "I love this technology."), drafts)
     }
 
     @Test
-    fun `streaming typing consumes shared authoritative segment events only`() {
+    fun `streaming typing revises one session draft and stop commits it`() {
         val delivery = dev.screengoated.toolbox.mobile.shared.live.TranscriptionDelivery()
         val fixturePath = "parity-fixtures/preset-system/streaming-typing.json"
         val fixture = json.parseToJsonElement(File(repoRoot(), fixturePath).readText()).jsonObject
-        val transcript = StringBuilder()
-        val finalTranscript = StringBuilder()
         val chunks = mutableListOf<String>()
-        var display = ""
+        var draft = ""
         for (entry in fixture.getValue("events").jsonArray) {
             val event = entry.jsonObject
             val content = org.json.JSONObject()
@@ -179,20 +177,18 @@ class PresetGeminiLiveSocketProtocolTest {
             event["final"]?.jsonPrimitive?.content?.let {
                 content.put("inputTranscription", org.json.JSONObject().put("text", it))
             }
-            val countBefore = chunks.size
             handleGeminiLiveMessage(
                 org.json.JSONObject().put("serverContent", content).toString(),
-                CompletableDeferred(), LinkedBlockingDeque(), transcript, finalTranscript,
+                CompletableDeferred(), LinkedBlockingDeque(), StringBuilder(), StringBuilder(),
                 dedicatedTranscribe = true,
                 delivery = delivery,
-                onInterim = { display = finalTranscript.toString() + it },
-                onChunk = { chunks.add(it); display = finalTranscript.toString() },
+                onInterim = { draft = it },
+                onChunk = { chunks.add(it) },
             )
-            assertEquals(event.getValue("typedDelta").jsonPrimitive.content, chunks.drop(countBefore).joinToString(""))
-            assertEquals(event.getValue("display").jsonPrimitive.content, display)
+            assertEquals(event.getValue("draft").jsonPrimitive.content, draft)
         }
-        assertEquals(fixture.getValue("finalHistory").jsonPrimitive.content, chunks.joinToString(""))
-        assertEquals(chunks.joinToString(""), finalTranscript.toString())
+        assertTrue("finals are drafts until stop", chunks.isEmpty())
+        assertEquals(fixture.getValue("stopCommits").jsonPrimitive.content, delivery.finishPending())
     }
 
     @Test

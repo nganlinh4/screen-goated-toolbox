@@ -115,7 +115,16 @@ where
                 abort_signal,
                 clock,
             }) {
-                ReconnectOutcome::Reconnected => connection_started = clock.now(),
+                ReconnectOutcome::Reconnected => {
+                    connection_started = clock.now();
+                    if uses_interim_transcripts {
+                        // The new provider session starts an empty document.
+                        let settled = transcribe_text.start_provider_session();
+                        if !settled.is_empty() && !abort_signal.load(Ordering::SeqCst) {
+                            auto_paste.final_text(&settled);
+                        }
+                    }
+                }
                 ReconnectOutcome::Cancelled => return None,
                 ReconnectOutcome::Failed(error) => return Some(error),
             }
@@ -263,36 +272,19 @@ where
                         frame.go_away.is_some(),
                     );
                     if uses_interim_transcripts {
-                        let has_update = frame.interim_input_transcript.is_some()
-                            || frame.input_transcript.is_some();
-                        let delta = transcribe_text.apply_update(
+                        if let Some(document) = &frame.input_transcript {
+                            crate::log_info!(
+                                "[GeminiLiveStream] document_final chars={} recording_active=true",
+                                document.chars().count()
+                            );
+                        }
+                        if transcribe_text.apply_update(
                             frame.interim_input_transcript.as_deref(),
                             frame.input_transcript.as_deref(),
-                        );
-                        if has_update {
+                        ) {
                             consecutive_empty_reads = 0;
+                            publish_transcript(transcribe_text, accumulated_text, auto_paste);
                             update_stream_text(&transcribe_text.display());
-                        }
-                        if delta.is_none()
-                            && frame.interim_input_transcript.is_some()
-                            && !abort_signal.load(Ordering::Relaxed)
-                        {
-                            auto_paste.interim(
-                                &transcribe_text.display()[transcribe_text.committed().len()..],
-                            );
-                        }
-                        if let Some(delta) = delta {
-                            if let Ok(mut txt) = accumulated_text.lock() {
-                                txt.clear();
-                                txt.push_str(transcribe_text.committed());
-                            }
-                            crate::log_info!(
-                                "[GeminiLiveStream] authoritative_final chars={} recording_active=true",
-                                delta.chars().count()
-                            );
-                            if !abort_signal.load(Ordering::Relaxed) {
-                                auto_paste.final_text(&delta);
-                            }
                         }
                     } else if let Some(t) = frame.input_transcript
                         && !t.is_empty()
@@ -357,6 +349,19 @@ where
         clock.sleep(Duration::from_millis(10));
     }
     None
+}
+
+/// Destinations receive the provider session's whole revisable text; history
+/// keeps everything finalized so far.
+pub(super) fn publish_transcript(
+    transcript: &crate::api::gemini_transcribe::TranscriptState,
+    accumulated_text: &Arc<Mutex<String>>,
+    auto_paste: &crate::overlay::utils::StreamingAutoPaste,
+) {
+    if let Ok(mut text) = accumulated_text.lock() {
+        *text = transcript.committed();
+    }
+    auto_paste.interim(&transcript.session_text());
 }
 
 fn observe_sent_audio(recovery: &mut TranscriptionRecovery, samples: &[i16]) {

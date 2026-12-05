@@ -54,9 +54,29 @@ struct Target {
     _apartment: PhantomData<Rc<()>>,
 }
 
-pub(super) fn require_ownership(valid: bool) -> Result<()> {
-    ensure!(valid, UnsafeCapture);
-    Ok(())
+/// Refuse an unsafe target, naming the check that failed so the log explains
+/// the refusal; the error stays an [`UnsafeCapture`] for fallback policy.
+/// Reject an editor whose text state cannot be verified for in-place
+/// revision. The focused control is still the right target, so this is not an
+/// [`UnsafeCapture`]: keyboard delivery takes over instead of refusing.
+fn require_text_state(valid: bool, reason: &'static str) -> Result<()> {
+    if valid {
+        return Ok(());
+    }
+    anyhow::bail!(reason)
+}
+
+/// A console exposes its whole redrawn screen, not the line being edited, so
+/// the shell or TUI (such as Claude Code) only takes keystrokes.
+fn is_terminal_buffer(class: &str) -> bool {
+    matches!(class, "TermControl" | "ConsoleWindowClass")
+}
+
+pub(super) fn require_ownership(valid: bool, reason: &'static str) -> Result<()> {
+    if valid {
+        return Ok(());
+    }
+    Err(anyhow::Error::new(UnsafeCapture).context(reason))
 }
 
 impl Target {
@@ -64,7 +84,10 @@ impl Target {
         #[cfg(test)]
         require_test_target(expected)?;
         unsafe {
-            require_ownership(!expected.is_invalid() && GetForegroundWindow() == expected)?;
+            require_ownership(
+                !expected.is_invalid() && GetForegroundWindow() == expected,
+                "target window is not in the foreground",
+            )?;
             let automation: IUIAutomation2 =
                 CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
             automation.SetAutoSetFocus(false)?;
@@ -85,10 +108,10 @@ impl Target {
                 };
                 ancestor = parent;
             }
-            require_ownership(belongs)?;
+            require_ownership(belongs, "focused control is outside the target window")?;
             let mut process = 0;
             let thread = GetWindowThreadProcessId(expected, Some(&mut process));
-            require_ownership(thread != 0 && process != 0)?;
+            require_ownership(thread != 0 && process != 0, "target window has no owner")?;
             let target = Self {
                 automation,
                 element,
@@ -98,34 +121,58 @@ impl Target {
                 _apartment: PhantomData,
             };
             target.check()?;
+            let class = target.element.CurrentClassName()?.to_string();
             crate::log_info!(
                 "[AutoPasteTarget] pid={} thread={} control_type={} framework={:?} class={:?}",
                 process,
                 thread,
                 target.element.CurrentControlType()?.0,
                 target.element.CurrentFrameworkId()?,
-                target.element.CurrentClassName()?
+                class
             );
+            require_text_state(
+                !is_terminal_buffer(&class),
+                "terminal screen buffer is not an input field",
+            )?;
             Ok(target)
         }
     }
 
     fn check(&self) -> Result<()> {
         unsafe {
-            require_ownership(GetForegroundWindow() == self.foreground)?;
+            require_ownership(
+                GetForegroundWindow() == self.foreground,
+                "target window left the foreground",
+            )?;
             let mut process = 0;
             let thread = GetWindowThreadProcessId(self.foreground, Some(&mut process));
-            require_ownership(process == self.process && thread == self.thread)?;
-            require_ownership(self.element.CurrentIsEnabled()?.as_bool())?;
-            require_ownership(!self.element.CurrentIsPassword()?.as_bool())?;
-            require_ownership(self.element.CurrentHasKeyboardFocus()?.as_bool())?;
+            require_ownership(
+                process == self.process && thread == self.thread,
+                "target window changed owner",
+            )?;
+            require_ownership(
+                self.element.CurrentIsEnabled()?.as_bool(),
+                "focused control is disabled",
+            )?;
+            require_ownership(
+                !self.element.CurrentIsPassword()?.as_bool(),
+                "focused control is a password field",
+            )?;
+            require_ownership(
+                self.element.CurrentHasKeyboardFocus()?.as_bool(),
+                "focused control lost keyboard focus",
+            )?;
             let focused = self.automation.GetFocusedElement()?;
             require_ownership(
                 self.automation
                     .CompareElements(&focused, &self.element)?
                     .as_bool(),
+                "keyboard focus moved to another control",
             )?;
-            require_ownership(GetForegroundWindow() == self.foreground)?;
+            require_ownership(
+                GetForegroundWindow() == self.foreground,
+                "target window left the foreground",
+            )?;
             Ok(())
         }
     }
@@ -155,9 +202,7 @@ impl Editor {
                 .context("focused control has no verifiable text ranges")?;
             ensure_editable(&target.element, &text)?;
             let (before, selected, after, _) = snapshot(&text)?;
-            if !selected.is_empty() {
-                return Err(UnsafeCapture.into());
-            }
+            require_text_state(selected.is_empty(), "text is selected")?;
             let editor = Self {
                 target,
                 text,
@@ -250,7 +295,11 @@ impl Editor {
             "provider returned an ambiguous replacement range"
         );
         self.check().context(BeforeMutation)?;
-        ensure!(allowed(), "input session ended before selection");
+        if !allowed() {
+            return Err(
+                anyhow::anyhow!("input session ended before selection").context(BeforeMutation)
+            );
+        }
         unsafe {
             range.Select()?;
         }
@@ -481,7 +530,7 @@ fn snapshot(
 ) -> Result<(String, String, String, IUIAutomationTextRange)> {
     unsafe {
         let selections = text.GetSelection()?;
-        ensure!(selections.Length()? == 1, UnsafeCapture);
+        require_text_state(selections.Length()? == 1, "control has multiple selections")?;
         let selection = selections.GetElement(0)?;
         let document = text.DocumentRange()?;
         let whole = range_text(&document).context("document snapshot")?;
@@ -500,16 +549,19 @@ fn snapshot(
         let before = range_text(&before).context("prefix snapshot")?;
         let selected = range_text(&selection).context("selection snapshot")?;
         let after = range_text(&after).context("suffix snapshot")?;
-        ensure!(format!("{before}{selected}{after}") == whole, UnsafeCapture);
+        require_text_state(
+            format!("{before}{selected}{after}") == whole,
+            "text ranges do not add up to the document",
+        )?;
         if selected.is_empty() {
-            ensure!(
+            require_text_state(
                 selection.CompareEndpoints(
                     TextPatternRangeEndpoint_Start,
                     &selection,
-                    TextPatternRangeEndpoint_End
+                    TextPatternRangeEndpoint_End,
                 )? == 0,
-                UnsafeCapture
-            );
+                "empty selection is not a caret",
+            )?;
         }
         Ok((before, selected, after, selection))
     }

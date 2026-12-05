@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn dedicated_transcript_replaces_interim_and_commits_authoritative_text() {
+fn dedicated_transcript_replaces_interim_and_takes_each_final_as_the_document() {
     let mut transcript = DedicatedTranscriptState::default();
     let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -14,9 +14,9 @@ fn dedicated_transcript_replaces_interim_and_commits_authoritative_text() {
         )
         .unwrap();
         if let Some(final_text) = frame.input_transcript {
-            transcript.commit_final(&final_text);
+            transcript.apply(&final_text, true);
         } else if let Some(interim) = frame.interim_input_transcript {
-            transcript.replace_interim(&interim);
+            transcript.apply(&interim, false);
         }
     }
     assert_eq!(
@@ -24,7 +24,8 @@ fn dedicated_transcript_replaces_interim_and_commits_authoritative_text() {
         fixture["expectedCommitted"]
     );
     assert_eq!(transcript.delivery.interim(), fixture["expectedInterim"]);
-    transcript.commit_final("Bring the agenda.");
+    // SMART finals carry the whole document so far, never a segment delta.
+    transcript.apply("Meet Wednesday at 2:00 PM. Bring the agenda.", true);
     assert_eq!(
         transcript.delivery.committed(),
         "Meet Wednesday at 2:00 PM. Bring the agenda."

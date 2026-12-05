@@ -54,6 +54,7 @@ class GeminiLiveSocketClient(
         audioChunks: Flow<ShortArray>,
         onTranscript: (String, Boolean) -> Unit,
         onAudioGap: () -> Unit = {},
+        onProviderSession: () -> Unit = {},
     ) {
         val isLiveTranscribe = isLiveTranscribeModel(model)
         val audioBuffer = PendingLiveAudio()
@@ -94,7 +95,7 @@ class GeminiLiveSocketClient(
                 onResumption = { resumption.handle = it },
                 onProgress = { recovery.reset() },
                 reconnect = { tryReconnect(apiKey, model, resumption, entries) { collectJob.isCompleted } },
-            )
+            )?.also { onProviderSession() }
         }
 
         try {
