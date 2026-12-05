@@ -76,8 +76,10 @@ pub fn create_realtime_webview(
 
     REALTIME_WEB_CONTEXT.with(|slot| {
         if slot.borrow().is_none() {
-            *slot.borrow_mut() = Some(crate::overlay::webview_runtime::create_context(
-                crate::overlay::webview_runtime::Profile::RealtimeCompositor,
+            let profile = crate::overlay::webview_runtime::Profile::RealtimeCompositor;
+            *slot.borrow_mut() = Some(crate::overlay::webview_runtime::create_context_at(
+                profile,
+                crate::overlay::webview_runtime::renderer_data_dir(profile.directory()),
             ));
         }
     });

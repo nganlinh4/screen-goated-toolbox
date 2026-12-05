@@ -1,229 +1,134 @@
 use super::CHILD_FLAG;
-use super::protocol::{ChildEvent, HostCommand, RendererFailureKind};
+use super::protocol::{ChildEvent, HostCommand};
 pub(super) use crate::overlay::compositor_policy::now_ms;
-use crate::overlay::compositor_policy::{
-    browser_arguments_with_software_fallback, gpu_failure_state, has_software_rendering_argument,
-    restart_delay_ms,
-};
-use crate::process_job::{HelperCommand, Input, LaunchSlot, Output, OwnedProcess};
-use std::io::{BufRead, BufReader, BufWriter, Write};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex, Once};
-use std::time::{Duration, Instant};
-use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+use crate::overlay::compositor_policy::{BROWSER_ARGUMENTS_ENV, has_software_rendering_argument};
+pub(super) use crate::overlay::renderer_supervisor::ProcessState;
+use crate::overlay::renderer_supervisor::{RendererRole, RendererSupervisor};
+use crate::process_job::Output;
+use std::io::{BufRead, BufReader};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
-const HEARTBEAT_TIMEOUT_MS: u64 = 5_000;
-const STARTUP_TIMEOUT_MS: u64 = 15_000;
-const STABLE_GENERATION_MS: u64 = 30_000;
+struct ResultRenderer;
 
-struct RendererProcess {
-    child: OwnedProcess,
-    stdin: BufWriter<Input>,
-    generation: u64,
-}
+static SUPERVISOR: RendererSupervisor<ResultRenderer> = RendererSupervisor::new();
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum ProcessState {
-    Running,
-    Spawned,
-    Unavailable,
-}
+impl RendererRole for ResultRenderer {
+    type Command = HostCommand;
+    const NAME: &'static str = "result-compositor";
+    const LOG_PREFIX: &'static str = "[ResultCompositor]";
+    const CHILD_FLAG: &'static str = CHILD_FLAG;
+    const TERMINATION_CODE: u32 = 0x5354_4702;
+    const INITIALLY_DESIRED: bool = true;
 
-static LAUNCH: LaunchSlot = LaunchSlot::new();
-static PROCESS: LazyLock<Mutex<Option<RendererProcess>>> = LazyLock::new(|| Mutex::new(None));
-static DESIRED: AtomicBool = AtomicBool::new(true);
-static STARTING: AtomicBool = AtomicBool::new(false);
-static TRANSITIONING: AtomicBool = AtomicBool::new(false);
-static GENERATION: AtomicU64 = AtomicU64::new(0);
-static LIVE_GENERATION: AtomicU64 = AtomicU64::new(0);
+    fn shutdown_command() -> HostCommand {
+        HostCommand::Shutdown
+    }
 
-pub(super) fn capture_host() -> Option<windows::Win32::Foundation::HWND> {
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
-    use windows::core::{PCWSTR, w};
-    let process = PROCESS.lock().unwrap();
-    let renderer = process.as_ref()?;
-    unsafe {
-        let hwnd = FindWindowW(w!("SGTResultSceneCompositor"), PCWSTR::null()).ok()?;
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        (pid == renderer.child.id()).then_some(hwnd)
+    fn request_restart() {
+        super::delivery::request_restart();
+    }
+
+    fn read_events(stdout: Output, generation: u64) {
+        read_events(stdout, generation);
+    }
+
+    fn initial_commands() -> Vec<HostCommand> {
+        vec![
+            HostCommand::Snapshot {
+                cards: super::parent::scene_snapshot(),
+            },
+            super::localization::current_command(),
+            HostCommand::Theme {
+                theme: super::parent::current_theme(),
+            },
+            super::processing::snapshot(),
+            super::capture_exclusion::snapshot(),
+        ]
+    }
+
+    fn on_generation_lost() {
+        super::parent::DRAGGING.store(false, Ordering::SeqCst);
+        super::reconciliation::reset();
+    }
+
+    fn on_ready(now_ms: u64) {
+        super::reconciliation::renderer_ready(now_ms);
+    }
+
+    fn ready_health(now_ms: u64) -> Option<&'static str> {
+        (!super::reconciliation::check_convergence(now_ms))
+            .then_some("reconciliation convergence timed out")
     }
 }
-static LIVE_PID: AtomicU32 = AtomicU32::new(0);
-static READY_GENERATION: AtomicU64 = AtomicU64::new(0);
-static LAST_HEARTBEAT_MS: AtomicU64 = AtomicU64::new(0);
-static READY_SINCE_MS: AtomicU64 = AtomicU64::new(0);
-static RESTART_FAILURES: AtomicU32 = AtomicU32::new(0);
-static RESTART_NOT_BEFORE_MS: AtomicU64 = AtomicU64::new(0);
-static GPU_FAILURES: AtomicU32 = AtomicU32::new(0);
-static LAST_GPU_FAILURE_MS: AtomicU64 = AtomicU64::new(0);
-static SOFTWARE_RENDERING_REQUIRED: AtomicBool = AtomicBool::new(false);
-static WATCHDOG: Once = Once::new();
+
+/// The live renderer's top-level window. During a replacement the exiting
+/// renderer's window can share the class, so the match is by process.
+pub(super) fn capture_host() -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
+    use windows::core::{PCWSTR, w};
+    let pid = SUPERVISOR.process_id()?;
+    let mut previous = None;
+    unsafe {
+        while let Ok(hwnd) = FindWindowExW(
+            None,
+            previous,
+            w!("SGTResultSceneCompositor"),
+            PCWSTR::null(),
+        ) {
+            let mut owner = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut owner));
+            if owner == pid {
+                return Some(hwnd);
+            }
+            previous = Some(hwnd);
+        }
+    }
+    None
+}
 
 pub(crate) fn wait_until_ready(timeout: Duration) -> bool {
     super::delivery::warmup();
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        let live = LIVE_GENERATION.load(Ordering::SeqCst);
-        if live != 0 && READY_GENERATION.load(Ordering::SeqCst) == live {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    false
+    SUPERVISOR.wait_until_ready(timeout)
 }
 
 pub(crate) fn restart_and_wait(timeout: Duration) -> bool {
-    recreate_and_wait(timeout, false)
+    SUPERVISOR.replace_and_wait(timeout, super::delivery::request_restart)
 }
 
 pub(crate) fn recover_after_failure_and_wait(timeout: Duration) -> bool {
-    recreate_and_wait(timeout, true)
+    SUPERVISOR.replace_and_wait(timeout, || {
+        fail_live_renderer("forced recovery verification", true);
+    })
 }
 
-fn recreate_and_wait(timeout: Duration, force_failure: bool) -> bool {
-    let previous_generation = GENERATION.load(Ordering::SeqCst);
-    if force_failure {
-        fail_live_renderer("forced recovery verification", true);
-    } else {
-        super::delivery::request_restart();
-    }
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        let live = LIVE_GENERATION.load(Ordering::SeqCst);
-        if live > previous_generation && READY_GENERATION.load(Ordering::SeqCst) == live {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    false
+pub(super) fn start_watchdog() {
+    SUPERVISOR.start_watchdog();
 }
 
 pub(super) fn ensure_process() -> ProcessState {
-    if !DESIRED.load(Ordering::SeqCst) || crate::initialization::console_exit_started() {
-        return ProcessState::Unavailable;
-    }
-    if LIVE_GENERATION.load(Ordering::SeqCst) != 0 && PROCESS.lock().unwrap().is_some() {
-        return ProcessState::Running;
-    }
-    if PROCESS.lock().unwrap().is_some() {
-        super::delivery::request_restart();
-        return ProcessState::Unavailable;
-    }
-    if now_ms() < RESTART_NOT_BEFORE_MS.load(Ordering::SeqCst)
-        || STARTING.swap(true, Ordering::SeqCst)
-    {
-        return ProcessState::Unavailable;
-    }
-    let spawned = match spawn_process() {
-        Ok(()) => ProcessState::Spawned,
-        Err(error) => {
-            schedule_restart_backoff();
-            crate::log_info!("[ResultCompositor] failed to start renderer: {error:#}");
-            ProcessState::Unavailable
-        }
-    };
-    STARTING.store(false, Ordering::SeqCst);
-    spawned
+    SUPERVISOR.ensure_process()
 }
 
-fn spawn_process() -> anyhow::Result<()> {
-    let inherited_browser_arguments = std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
-    let fallback_required = SOFTWARE_RENDERING_REQUIRED.load(Ordering::SeqCst);
-    let software_rendering = fallback_required
-        || inherited_browser_arguments
-            .as_deref()
-            .is_some_and(has_software_rendering_argument);
-    let permit = LAUNCH.acquire()?;
-    let mut command = HelperCommand::new(std::env::current_exe()?);
-    crate::paths::configure_isolated_child_environment(&mut command)?;
-    command.arg(CHILD_FLAG).pipe_stdin();
-    if fallback_required {
-        command.env(
-            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-            browser_arguments_with_software_fallback(inherited_browser_arguments),
-        );
-    }
-    let mut child = crate::overlay::compositor_process::spawn_renderer(&mut command, permit)?;
-    let (stdin, stdout, stderr) = initialize_child(&mut child)?;
-    child.resume()?;
-    let mut stdin = BufWriter::new(stdin);
-    write_to(
-        &mut stdin,
-        &HostCommand::Snapshot {
-            cards: super::parent::scene_snapshot(),
-        },
-    )?;
-    write_to(&mut stdin, &super::localization::current_command())?;
-    write_to(
-        &mut stdin,
-        &HostCommand::Theme {
-            theme: super::parent::current_theme(),
-        },
-    )?;
-    write_to(&mut stdin, &super::processing::snapshot())?;
-    write_to(&mut stdin, &super::capture_exclusion::snapshot())?;
-
-    let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
-    let pid = child.id();
-    if let Err(error) =
-        crate::overlay::compositor_process::observe_exit(&child, "result-compositor", generation)
-    {
-        crate::crash_report::record_event(&format!(
-            "[RendererExit] observer unavailable role=result-compositor generation={generation} pid={pid}: {error:#}"
-        ));
-    }
-    LIVE_GENERATION.store(generation, Ordering::SeqCst);
-    LIVE_PID.store(pid, Ordering::SeqCst);
-    READY_GENERATION.store(0, Ordering::SeqCst);
-    READY_SINCE_MS.store(0, Ordering::SeqCst);
-    LAST_HEARTBEAT_MS.store(now_ms(), Ordering::SeqCst);
-    *PROCESS.lock().unwrap() = Some(RendererProcess {
-        child,
-        stdin,
-        generation,
-    });
-    std::thread::spawn(move || read_events(stdout, generation));
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if DESIRED.load(Ordering::SeqCst) && !crate::initialization::console_exit_started() {
-                crate::log_info!("[ResultCompositor] child generation={generation}: {line}");
-            }
-        }
-    });
-    crate::log_info!(
-        "[ResultCompositor] renderer spawned generation={generation} pid={pid} software_rendering={software_rendering}"
-    );
-    Ok(())
-}
-
-fn initialize_child(child: &mut OwnedProcess) -> anyhow::Result<(Input, Output, Output)> {
-    let stdin = child
-        .take_stdin()
-        .ok_or_else(|| anyhow::anyhow!("result renderer stdin was not created"))?;
-    let stdout = child
-        .take_stdout()
-        .ok_or_else(|| anyhow::anyhow!("result renderer stdout was not created"))?;
-    let stderr = child
-        .take_stderr()
-        .ok_or_else(|| anyhow::anyhow!("result renderer stderr was not created"))?;
-    Ok((stdin, stdout, stderr))
+pub(super) fn restart_now() -> ProcessState {
+    SUPERVISOR.restart_now()
 }
 
 pub(super) fn write_command(command: &HostCommand) -> anyhow::Result<()> {
-    let mut process = PROCESS.lock().unwrap();
-    let renderer = process
-        .as_mut()
-        .ok_or_else(|| anyhow::anyhow!("result compositor is unavailable"))?;
-    write_to(&mut renderer.stdin, command)
+    SUPERVISOR.write_command(command)
 }
 
-fn write_to(writer: &mut impl Write, command: &HostCommand) -> anyhow::Result<()> {
-    serde_json::to_writer(&mut *writer, command)?;
-    writer.write_all(b"\n")?;
-    writer.flush()?;
-    Ok(())
+pub(super) fn fail_live_renderer(reason: &str, terminate: bool) {
+    SUPERVISOR.fail_live_renderer(reason, terminate);
+}
+
+pub(super) fn shutdown_for_exit() {
+    SUPERVISOR.shutdown_for_exit();
+}
+
+pub(super) fn software_rendering_requested() -> bool {
+    std::env::var_os(BROWSER_ARGUMENTS_ENV)
+        .is_some_and(|arguments| has_software_rendering_argument(&arguments))
 }
 
 fn read_events(stdout: Output, generation: u64) {
@@ -238,239 +143,21 @@ fn read_events(stdout: Output, generation: u64) {
                 continue;
             }
         };
-        if LIVE_GENERATION.load(Ordering::SeqCst) != generation {
+        if !SUPERVISOR.is_current_generation(generation) {
             return;
         }
         match event {
-            ChildEvent::Ready => renderer_ready(generation),
-            ChildEvent::Heartbeat => renderer_heartbeat(),
+            ChildEvent::Ready => SUPERVISOR.renderer_ready(generation),
+            ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(),
             ChildEvent::ResyncRequested => {
                 crate::log_info!(
                     "[ResultCompositor] renderer requested snapshot generation={generation}"
                 );
                 super::delivery::queue_snapshot();
             }
-            ChildEvent::RendererFailure { kind } => handle_renderer_failure(generation, kind),
+            ChildEvent::RendererFailure { kind } => SUPERVISOR.renderer_failure(generation, kind),
             other => super::parent::handle_child_event(other, generation),
         }
     }
-    fail_generation(generation, "renderer disconnected", false);
+    SUPERVISOR.fail_generation(generation, "renderer disconnected", false);
 }
-
-fn renderer_ready(generation: u64) {
-    let ready_at = now_ms();
-    LAST_HEARTBEAT_MS.store(ready_at, Ordering::SeqCst);
-    READY_SINCE_MS.store(ready_at, Ordering::SeqCst);
-    READY_GENERATION.store(generation, Ordering::SeqCst);
-    crate::log_info!("[ResultCompositor] renderer ready generation={generation}");
-}
-
-fn renderer_heartbeat() {
-    let heartbeat_at = now_ms();
-    LAST_HEARTBEAT_MS.store(heartbeat_at, Ordering::SeqCst);
-    if heartbeat_at.saturating_sub(READY_SINCE_MS.load(Ordering::SeqCst)) >= STABLE_GENERATION_MS {
-        RESTART_FAILURES.store(0, Ordering::SeqCst);
-        RESTART_NOT_BEFORE_MS.store(0, Ordering::SeqCst);
-        if heartbeat_at.saturating_sub(LAST_GPU_FAILURE_MS.load(Ordering::SeqCst))
-            >= STABLE_GENERATION_MS
-        {
-            GPU_FAILURES.store(0, Ordering::SeqCst);
-        }
-    }
-}
-
-fn handle_renderer_failure(generation: u64, kind: RendererFailureKind) {
-    match kind {
-        RendererFailureKind::GpuProcessExited => {
-            let now = now_ms();
-            let previous_at = LAST_GPU_FAILURE_MS.swap(now, Ordering::SeqCst);
-            let previous_count = GPU_FAILURES.load(Ordering::SeqCst);
-            let (count, fallback) = gpu_failure_state(previous_at, previous_count, now);
-            GPU_FAILURES.store(count, Ordering::SeqCst);
-            crate::log_info!(
-                "[ResultCompositor] GPU process failure generation={generation} count={count}"
-            );
-            if fallback {
-                if !SOFTWARE_RENDERING_REQUIRED.swap(true, Ordering::SeqCst) {
-                    crate::log_info!(
-                        "[ResultCompositor] enabling isolated software rendering fallback"
-                    );
-                }
-                fail_generation(generation, "repeated GPU process failures", true);
-            }
-        }
-        RendererFailureKind::BrowserProcessExited
-        | RendererFailureKind::RenderProcessExited
-        | RendererFailureKind::RenderProcessUnresponsive
-        | RendererFailureKind::FrameRenderProcessExited => {
-            fail_generation(generation, kind.as_str(), true);
-        }
-    }
-}
-
-pub(super) fn start_watchdog() {
-    WATCHDOG.call_once(|| {
-        std::thread::spawn(|| {
-            let mut previous_tick = now_ms();
-            loop {
-                std::thread::sleep(Duration::from_secs(1));
-                let now = now_ms();
-                let paused = crate::overlay::compositor_process::watchdog_observation_stale(
-                    previous_tick,
-                    now,
-                    HEARTBEAT_TIMEOUT_MS,
-                );
-                previous_tick = now;
-                if paused {
-                    LAST_HEARTBEAT_MS.store(now, Ordering::SeqCst);
-                    continue;
-                }
-                let live = LIVE_GENERATION.load(Ordering::SeqCst);
-                if crate::overlay::compositor_process::watchdog_should_restart(
-                    DESIRED.load(Ordering::SeqCst),
-                    TRANSITIONING.load(Ordering::SeqCst),
-                    live,
-                ) {
-                    super::delivery::request_restart();
-                    continue;
-                }
-                if live == 0 {
-                    continue;
-                }
-                let timeout = if READY_GENERATION.load(Ordering::SeqCst) == live {
-                    HEARTBEAT_TIMEOUT_MS
-                } else {
-                    STARTUP_TIMEOUT_MS
-                };
-                if heartbeat_is_stale(now_ms(), LAST_HEARTBEAT_MS.load(Ordering::SeqCst), timeout) {
-                    fail_generation(live, "heartbeat timed out", true);
-                } else if !super::reconciliation::check_convergence(now_ms()) {
-                    fail_generation(live, "reconciliation convergence timed out", true);
-                }
-            }
-        });
-    });
-}
-
-pub(super) fn fail_live_renderer(reason: &str, terminate: bool) {
-    let generation = LIVE_GENERATION.load(Ordering::SeqCst);
-    if generation != 0 {
-        fail_generation(generation, reason, terminate);
-    } else {
-        super::delivery::request_restart();
-    }
-}
-
-fn fail_generation(generation: u64, reason: &str, terminate: bool) {
-    if crate::initialization::console_exit_started() {
-        return;
-    }
-    if LIVE_GENERATION.load(Ordering::SeqCst) != generation {
-        return;
-    }
-    if terminate {
-        crate::crash_report::record_event(&format!(
-            "[RendererTermination] role=result-compositor generation={generation} pid={} reason={reason}",
-            LIVE_PID.load(Ordering::SeqCst)
-        ));
-        terminate_generation(generation);
-    }
-    if LIVE_GENERATION
-        .compare_exchange(generation, 0, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return;
-    }
-    LIVE_PID.store(0, Ordering::SeqCst);
-    READY_GENERATION.store(0, Ordering::SeqCst);
-    READY_SINCE_MS.store(0, Ordering::SeqCst);
-    super::parent::DRAGGING.store(false, Ordering::SeqCst);
-    super::reconciliation::reset();
-    schedule_restart_backoff();
-    crate::log_info!("[ResultCompositor] renderer failed generation={generation} reason={reason}");
-    super::delivery::request_restart();
-}
-
-fn terminate_generation(generation: u64) {
-    let pid = LIVE_PID.load(Ordering::SeqCst);
-    if pid == 0 || LIVE_GENERATION.load(Ordering::SeqCst) != generation {
-        return;
-    }
-    unsafe {
-        let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
-            return;
-        };
-        if LIVE_GENERATION.load(Ordering::SeqCst) == generation
-            && LIVE_PID.load(Ordering::SeqCst) == pid
-        {
-            let _ = TerminateProcess(handle, 0x5354_4702);
-        }
-        let _ = CloseHandle(handle);
-    }
-}
-
-fn schedule_restart_backoff() {
-    let failure = RESTART_FAILURES.fetch_add(1, Ordering::SeqCst) + 1;
-    RESTART_NOT_BEFORE_MS.fetch_max(
-        now_ms().saturating_add(restart_delay_ms(failure)),
-        Ordering::SeqCst,
-    );
-}
-
-pub(super) fn restart_now() -> ProcessState {
-    if STARTING.swap(true, Ordering::SeqCst) {
-        return ProcessState::Unavailable;
-    }
-    TRANSITIONING.store(true, Ordering::SeqCst);
-    let mut old = PROCESS.lock().unwrap().take();
-    if let Some(renderer) = old.as_mut() {
-        LIVE_GENERATION
-            .compare_exchange(renderer.generation, 0, Ordering::SeqCst, Ordering::SeqCst)
-            .ok();
-        LIVE_PID.store(0, Ordering::SeqCst);
-        READY_GENERATION.store(0, Ordering::SeqCst);
-        READY_SINCE_MS.store(0, Ordering::SeqCst);
-        super::parent::DRAGGING.store(false, Ordering::SeqCst);
-        super::reconciliation::reset();
-        let _ = write_to(&mut renderer.stdin, &HostCommand::Shutdown);
-        if let Err(error) =
-            crate::overlay::compositor_process::retire_renderer_tree(&mut renderer.child)
-        {
-            crate::log_info!("[Compositor] restart deferred until browser job exits: {error:#}");
-            *PROCESS.lock().unwrap() = old;
-            STARTING.store(false, Ordering::SeqCst);
-            TRANSITIONING.store(false, Ordering::SeqCst);
-            return ProcessState::Unavailable;
-        }
-    }
-    drop(old);
-    STARTING.store(false, Ordering::SeqCst);
-    let state = ensure_process();
-    TRANSITIONING.store(false, Ordering::SeqCst);
-    state
-}
-
-pub(super) fn shutdown_for_exit() {
-    DESIRED.store(false, Ordering::SeqCst);
-    TRANSITIONING.store(true, Ordering::SeqCst);
-    let mut renderer = PROCESS.lock().unwrap().take();
-    LIVE_GENERATION.store(0, Ordering::SeqCst);
-    LIVE_PID.store(0, Ordering::SeqCst);
-    READY_GENERATION.store(0, Ordering::SeqCst);
-    if let Some(renderer) = renderer.as_mut() {
-        let _ = write_to(&mut renderer.stdin, &HostCommand::Shutdown);
-        crate::overlay::compositor_process::wait_for_exit_or_kill(&mut renderer.child);
-    }
-}
-
-pub(super) fn software_rendering_requested() -> bool {
-    std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
-        .is_some_and(|arguments| has_software_rendering_argument(&arguments))
-}
-
-fn heartbeat_is_stale(now: u64, last: u64, timeout: u64) -> bool {
-    now.saturating_sub(last) > timeout
-}
-
-#[cfg(test)]
-mod tests;

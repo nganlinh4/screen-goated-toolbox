@@ -151,7 +151,7 @@ pub(super) fn build_host(
         } else {
             crate::overlay::webview_runtime::Profile::ResultCompositor.directory()
         };
-        let user_data = crate::overlay::webview_runtime::data_dir_named(Some(profile_name));
+        let user_data = crate::overlay::webview_runtime::renderer_data_dir(profile_name);
         let controller_parent = crate::overlay::composition_anchor::create(hwnd, width, height)?;
         let (composition, controller) = create_composition_webview(
             &user_data,

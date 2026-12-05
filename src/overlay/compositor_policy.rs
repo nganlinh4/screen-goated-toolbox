@@ -7,6 +7,22 @@ use std::sync::LazyLock;
 use std::time::Instant;
 
 pub(crate) const SOFTWARE_RENDERING_ARGUMENT: &str = "--disable-gpu";
+pub(crate) const BROWSER_ARGUMENTS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+/// Switches every compositor renderer launches with.
+///
+/// A compositor page stays hidden until it has something to show, and
+/// Chromium treats a hidden page as background work: it lowers the renderer's
+/// process priority and throttles its timers. Under load that stretched a
+/// millisecond bootstrap into tens of seconds, so renderers opt out of
+/// backgrounding. The feature list matches the default every wry-hosted app
+/// WebView runs with; the environment variable replaces that default, so it
+/// is restated here.
+const RENDERER_ARGUMENTS: [&str; 4] = [
+    "--disable-renderer-backgrounding",
+    "--disable-background-timer-throttling",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
+];
 const INITIAL_RESTART_DELAY_MS: u64 = 250;
 const MAX_RESTART_DELAY_MS: u64 = 30_000;
 const GPU_FAILURE_WINDOW_MS: u64 = 60_000;
@@ -45,13 +61,21 @@ pub(crate) fn has_software_rendering_argument(arguments: &OsStr) -> bool {
         .any(|argument| argument == SOFTWARE_RENDERING_ARGUMENT)
 }
 
-/// Inherited WebView2 browser arguments plus the software-rendering switch.
-pub(crate) fn browser_arguments_with_software_fallback(existing: Option<OsString>) -> OsString {
-    let mut arguments = existing.unwrap_or_default();
-    if !has_software_rendering_argument(&arguments) {
-        if !arguments.is_empty() {
-            arguments.push(" ");
-        }
+/// Browser arguments for a compositor renderer: the renderer switches, then
+/// any inherited arguments (so an explicit override still wins), then the
+/// software-rendering switch when the GPU fallback is required.
+pub(crate) fn renderer_browser_arguments(
+    inherited: Option<OsString>,
+    software_rendering: bool,
+) -> OsString {
+    let inherited = inherited.unwrap_or_default();
+    let mut arguments = OsString::from(RENDERER_ARGUMENTS.join(" "));
+    if !inherited.is_empty() {
+        arguments.push(" ");
+        arguments.push(&inherited);
+    }
+    if software_rendering && !has_software_rendering_argument(&arguments) {
+        arguments.push(" ");
         arguments.push(SOFTWARE_RENDERING_ARGUMENT);
     }
     arguments
@@ -79,16 +103,35 @@ mod tests {
     }
 
     #[test]
-    fn software_fallback_is_added_once_and_keeps_existing_arguments() {
-        let arguments = browser_arguments_with_software_fallback(Some("--foo".into()));
-        assert_eq!(arguments, OsString::from("--foo --disable-gpu"));
+    fn renderers_always_opt_out_of_backgrounding() {
+        let arguments = renderer_browser_arguments(None, false)
+            .into_string()
+            .unwrap();
+        for switch in RENDERER_ARGUMENTS {
+            assert!(
+                arguments
+                    .split_whitespace()
+                    .any(|argument| argument == switch)
+            );
+        }
+        assert!(!has_software_rendering_argument(OsStr::new(&arguments)));
+    }
+
+    #[test]
+    fn inherited_arguments_follow_the_defaults_and_fallback_is_added_once() {
+        let arguments = renderer_browser_arguments(Some("--foo".into()), true)
+            .into_string()
+            .unwrap();
+        let foo = arguments.find("--foo").unwrap();
+        assert!(foo > arguments.find("--disable-renderer-backgrounding").unwrap());
+        assert!(arguments.ends_with(" --disable-gpu"));
+        let inherited_fallback = renderer_browser_arguments(Some("--disable-gpu".into()), true);
         assert_eq!(
-            browser_arguments_with_software_fallback(Some(arguments.clone())),
-            arguments
-        );
-        assert_eq!(
-            browser_arguments_with_software_fallback(None),
-            OsString::from(SOFTWARE_RENDERING_ARGUMENT)
+            inherited_fallback
+                .to_string_lossy()
+                .matches(SOFTWARE_RENDERING_ARGUMENT)
+                .count(),
+            1
         );
         assert!(!has_software_rendering_argument(OsStr::new(
             "--disable-gpu-compositing"

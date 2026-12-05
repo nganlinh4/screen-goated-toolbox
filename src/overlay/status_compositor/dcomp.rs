@@ -58,8 +58,8 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
         let root: IDCompositionVisual = device.CreateVisual()?;
         target.SetRoot(&root)?;
 
-        let user_data = crate::overlay::webview_runtime::data_dir(
-            crate::overlay::webview_runtime::Profile::StatusCompositor,
+        let user_data = crate::overlay::webview_runtime::renderer_data_dir(
+            crate::overlay::webview_runtime::Profile::StatusCompositor.directory(),
         );
         let display = super::display_metrics(hwnd);
         let controller_parent =

@@ -46,21 +46,27 @@ pub(crate) fn observe_exit(
     Ok(())
 }
 
-/// Reusing a browser profile requires every process in its owning job to exit,
-/// not just the compositor that launched the browser.
-pub(crate) fn retire_renderer_tree(child: &mut OwnedProcess) -> Result<()> {
-    wait_for_parent_exit(child);
-    child.stop_within(Duration::from_secs(3))
-}
-
-pub(crate) fn watchdog_observation_stale(previous_ms: u64, now_ms: u64, timeout_ms: u64) -> bool {
-    now_ms.saturating_sub(previous_ms) > timeout_ms
+/// Retire a replaced renderer without holding up its successor. The renderer
+/// gets the usual grace period to exit after its shutdown command; dropping
+/// the owner then terminates the job and leaves the rest of the tree to the
+/// process reaper, which also releases the renderer's profile-slot permit.
+pub(crate) fn retire_renderer_in_background(mut child: OwnedProcess) {
+    let spawned = std::thread::Builder::new()
+        .name("sgt-renderer-retire".into())
+        .spawn(move || {
+            wait_for_parent_exit(&mut child);
+            drop(child);
+        });
+    if let Err(error) = spawned {
+        crate::log_info!("[Compositor] background retirement unavailable: {error}");
+    }
 }
 
 /// Wait briefly after a compositor has received its shutdown command, then
-/// retain forceful termination as a bounded failure fallback.
+/// terminate its whole browser tree within a bounded time, for app exit.
 pub(crate) fn wait_for_exit_or_kill(child: &mut OwnedProcess) {
-    let _ = retire_renderer_tree(child);
+    wait_for_parent_exit(child);
+    let _ = child.stop_within(Duration::from_secs(3));
 }
 
 fn wait_for_parent_exit(child: &mut OwnedProcess) {
@@ -71,30 +77,5 @@ fn wait_for_parent_exit(child: &mut OwnedProcess) {
             Ok(None) => std::thread::sleep(EXIT_POLL_INTERVAL),
             Err(_) => return,
         }
-    }
-}
-
-pub(crate) fn watchdog_should_restart(
-    desired: bool,
-    transitioning: bool,
-    live_generation: u64,
-) -> bool {
-    desired && !transitioning && live_generation == 0
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn paused_supervisor_requires_a_new_observation_window() {
-        assert!(!super::watchdog_observation_stale(1000, 2000, 5000));
-        assert!(!super::watchdog_observation_stale(1000, 6000, 5000));
-        assert!(super::watchdog_observation_stale(1000, 6001, 5000));
-    }
-    #[test]
-    fn watchdog_never_restarts_an_intentional_lifecycle_transition() {
-        assert!(!super::watchdog_should_restart(true, true, 0));
-        assert!(!super::watchdog_should_restart(false, false, 0));
-        assert!(!super::watchdog_should_restart(true, false, 7));
-        assert!(super::watchdog_should_restart(true, false, 0));
     }
 }

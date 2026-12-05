@@ -101,6 +101,26 @@ pub(crate) fn data_dir(profile: Profile) -> PathBuf {
     data_dir_named(Some(profile.directory()))
 }
 
+/// Profile directory of a compositor renderer process. Its supervisor assigns
+/// one of a few profile slots per launch, so a replacement renderer never
+/// waits for the previous browser tree to release the same profile.
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) fn renderer_data_dir(base: &str) -> PathBuf {
+    let slot = std::env::var(crate::overlay::renderer_supervisor::PROFILE_SLOT_ENV).ok();
+    data_dir_named(Some(&renderer_profile_name(base, slot.as_deref())))
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+fn renderer_profile_name(base: &str, slot: Option<&str>) -> String {
+    match slot
+        .and_then(|slot| slot.parse::<usize>().ok())
+        .filter(|slot| (1..crate::overlay::renderer_supervisor::PROFILE_SLOTS).contains(slot))
+    {
+        Some(slot) => format!("{base}-{slot}"),
+        None => base.to_string(),
+    }
+}
+
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn creation_profile() -> Profile {
     if creation_debug_browser_args().is_some() {
@@ -195,6 +215,16 @@ mod tests {
         ] {
             assert!(!profile.directory().is_empty());
             assert!(!profile.directory().contains(['/', '\\']));
+        }
+    }
+
+    #[test]
+    fn renderer_profile_slots_are_bounded_and_slot_zero_keeps_the_base_profile() {
+        assert_eq!(renderer_profile_name("result", None), "result");
+        assert_eq!(renderer_profile_name("result", Some("0")), "result");
+        assert_eq!(renderer_profile_name("result", Some("2")), "result-2");
+        for invalid in ["3", "-1", "../x", ""] {
+            assert_eq!(renderer_profile_name("result", Some(invalid)), "result");
         }
     }
 }

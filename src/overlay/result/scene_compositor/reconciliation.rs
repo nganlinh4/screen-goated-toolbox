@@ -47,9 +47,15 @@ impl Reconciliation {
         } else if self.held_since.take().is_some() {
             // Held acknowledgements are released together with this event;
             // batches queued during the hold get a full deadline from here.
-            for (_, queued) in &mut self.pending {
-                *queued = (*queued).max(now);
-            }
+            self.restart_deadlines(now);
+        }
+    }
+
+    /// A renderer applies nothing before it is ready, so batches delivered
+    /// while it started up are only due a full deadline from readiness.
+    fn restart_deadlines(&mut self, now: u64) {
+        for (_, queued) in &mut self.pending {
+            *queued = (*queued).max(now);
         }
     }
 
@@ -89,6 +95,10 @@ pub(super) fn hold_for_topology(active: bool) {
         .lock()
         .unwrap()
         .hold_for_topology(active, super::supervisor::now_ms());
+}
+
+pub(super) fn renderer_ready(now_ms: u64) {
+    TRACKER.lock().unwrap().restart_deadlines(now_ms);
 }
 
 pub(super) fn check_convergence(now_ms: u64) -> bool {
@@ -170,6 +180,15 @@ mod tests {
         state.hold_for_topology(false, 4500);
         assert!(state.converging(6000));
         assert!(!state.converging(6001));
+    }
+
+    #[test]
+    fn batches_delivered_during_startup_are_due_from_readiness() {
+        let mut state = Reconciliation::default();
+        state.queue(0);
+        state.restart_deadlines(40_000);
+        assert!(state.converging(40_000 + CONVERGENCE_TIMEOUT_MS));
+        assert!(!state.converging(40_001 + CONVERGENCE_TIMEOUT_MS));
     }
 
     #[test]

@@ -41,6 +41,7 @@ pub mod process;
 pub mod prompt_dj;
 pub mod recording;
 pub(crate) mod region_handle;
+pub(crate) mod renderer_supervisor;
 pub mod result;
 pub(crate) mod rounded_selection;
 pub mod screen_record;
