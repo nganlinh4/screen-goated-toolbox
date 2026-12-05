@@ -23,6 +23,7 @@ pub fn force_focus_and_paste(
     hwnd_target: HWND,
     diagnostic_id: u64,
     clipboard_sequence: u32,
+    published_text: Option<&str>,
     cancel_token: &crate::overlay::result::ChainCancelToken,
 ) {
     if cancel_token.is_cancelled() {
@@ -42,7 +43,11 @@ pub fn force_focus_and_paste(
                 let foreground_set = SetForegroundWindow(hwnd_target).as_bool();
                 // Important: Bring window to top so it receives input
                 let brought_to_top = BringWindowToTop(hwnd_target).is_ok();
-                let previous_focus = SetFocus(Some(hwnd_target));
+                // SetForegroundWindow restores the window's own focused
+                // child (Scintilla, a terminal pane, a browser field).
+                // Forcing focus onto the frame would take it off that field.
+                let previous_focus =
+                    (!focus_is_within(hwnd_target)).then(|| SetFocus(Some(hwnd_target)));
                 let detached = AttachThreadInput(cur_thread, target_thread, false).as_bool();
                 if paste_diagnostics::enabled() {
                     crate::log_info!(
@@ -121,12 +126,13 @@ pub fn force_focus_and_paste(
         std::thread::sleep(std::time::Duration::from_millis(50));
         paste_diagnostics::focus(diagnostic_id, "before_keys", Some(hwnd_target));
 
-        if !paste_target_is_current(
-            clipboard_sequence,
-            paste_diagnostics::clipboard_sequence(),
-            hwnd_target == GetForegroundWindow(),
-        ) {
-            crate::log_info!("[AutoPasteBatch] id={diagnostic_id} stage=stale_before_keys");
+        let (current_sequence, still_published) =
+            clipboard_still_published(clipboard_sequence, published_text);
+        let target_is_foreground = hwnd_target == GetForegroundWindow();
+        if !paste_target_is_current(clipboard_sequence, still_published, target_is_foreground) {
+            crate::log_info!(
+                "[AutoPasteBatch] id={diagnostic_id} stage=stale_before_keys expected_seq={clipboard_sequence} current_seq={current_sequence} still_published={still_published} target_is_foreground={target_is_foreground}"
+            );
             return;
         }
 
@@ -154,7 +160,7 @@ pub fn force_focus_and_paste(
 
         if !paste_target_is_current(
             clipboard_sequence,
-            paste_diagnostics::clipboard_sequence(),
+            clipboard_still_published(clipboard_sequence, published_text).1,
             hwnd_target == GetForegroundWindow(),
         ) {
             let _ = send_input_event(VK_CONTROL.0, KEYEVENTF_KEYUP);
@@ -182,8 +188,30 @@ pub fn force_focus_and_paste(
     }
 }
 
-fn paste_target_is_current(expected: u32, current: u32, target_is_foreground: bool) -> bool {
-    expected != 0 && current == expected && target_is_foreground
+fn paste_target_is_current(
+    expected: u32,
+    still_published: bool,
+    target_is_foreground: bool,
+) -> bool {
+    expected != 0 && still_published && target_is_foreground
+}
+
+/// A clipboard manager or history service may re-publish the same text,
+/// advancing the sequence; a paste is stale only once the clipboard no
+/// longer holds what this job published.
+fn clipboard_still_published(expected: u32, published_text: Option<&str>) -> (u32, bool) {
+    let current = paste_diagnostics::clipboard_sequence();
+    let still_published = current == expected
+        || published_text
+            .is_some_and(|text| super::clipboard::clipboard_text().as_deref() == Some(text));
+    (current, still_published)
+}
+
+/// Whether keyboard focus (read while attached to the target's input queue)
+/// is already on the target or one of its descendants.
+unsafe fn focus_is_within(target: HWND) -> bool {
+    let focus = unsafe { GetFocus() };
+    !focus.is_invalid() && (focus == target || unsafe { IsChild(target, focus) }.as_bool())
 }
 
 #[cfg(test)]
@@ -192,9 +220,9 @@ mod tests {
 
     #[test]
     fn paste_requires_unchanged_clipboard_and_foreground() {
-        assert!(paste_target_is_current(123, 123, true));
-        assert!(!paste_target_is_current(123, 124, true));
-        assert!(!paste_target_is_current(0, 0, true));
-        assert!(!paste_target_is_current(123, 123, false));
+        assert!(paste_target_is_current(123, true, true));
+        assert!(!paste_target_is_current(123, false, true));
+        assert!(!paste_target_is_current(0, true, true));
+        assert!(!paste_target_is_current(123, true, false));
     }
 }

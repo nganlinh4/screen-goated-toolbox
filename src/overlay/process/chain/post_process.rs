@@ -180,6 +180,7 @@ pub fn handle_auto_copy(
                             target.0,
                             diagnostic_id,
                             sequence,
+                            None,
                             &cancel_token,
                         );
                     }
@@ -210,6 +211,7 @@ pub fn handle_auto_copy(
                             target.0,
                             diagnostic_id,
                             sequence,
+                            Some(&prepared.text),
                             &cancel_token,
                         );
                     } else if crate::overlay::utils::paste_diagnostics::enabled() {

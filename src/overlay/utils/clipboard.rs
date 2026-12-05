@@ -102,7 +102,7 @@ pub fn copy_to_clipboard(text: &str, hwnd: HWND) -> bool {
     copy_text_with_sequence(text, hwnd).is_some()
 }
 
-/// Return the sequence captured while our published content is still locked.
+/// Publish text and return the sequence a later paste must still observe.
 pub(crate) fn copy_text_with_sequence(text: &str, hwnd: HWND) -> Option<u32> {
     publish_text(text, hwnd, Retention::History)
 }
@@ -111,6 +111,16 @@ pub(crate) fn copy_text_with_sequence(text: &str, hwnd: HWND) -> Option<u32> {
 /// cloud clipboard sync.
 pub(crate) fn copy_private_text_with_sequence(text: &str, hwnd: HWND) -> Option<u32> {
     publish_text(text, hwnd, Retention::Private)
+}
+
+/// The sequence that identifies a finished publication. Closing the clipboard
+/// and destroying a temporary owner both advance the sequence, so it is read
+/// only after both; a sequence read while the clipboard is still open never
+/// matches what a later paste observes.
+fn settled_sequence(published: bool, owner: ClipboardOwner) -> Option<u32> {
+    drop(owner);
+    let sequence = unsafe { GetClipboardSequenceNumber() };
+    (published && sequence != 0).then_some(sequence)
 }
 
 fn publish_text(text: &str, hwnd: HWND, retention: Retention) -> Option<u32> {
@@ -126,10 +136,8 @@ fn publish_text(text: &str, hwnd: HWND, retention: Retention) -> Option<u32> {
                 let emptied = EmptyClipboard().is_ok();
                 let text_published = emptied && set_global_clipboard_data(CF_UNICODETEXT, bytes);
                 let retention_marked = text_published && mark_retention(retention);
-                let sequence = GetClipboardSequenceNumber();
                 let closed = CloseClipboard().is_ok();
-                return (text_published && retention_marked && sequence != 0 && closed)
-                    .then_some(sequence);
+                return settled_sequence(text_published && retention_marked && closed, owner);
             }
 
             // If failed and not last attempt, wait before retrying
@@ -164,7 +172,7 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
     unsafe {
         for attempt in 0..5 {
             if OpenClipboard(Some(owner.hwnd)).is_ok() {
-                let result = (|| -> anyhow::Result<u32> {
+                let result = (|| -> anyhow::Result<()> {
                     EmptyClipboard().context("clipboard could not be cleared")?;
                     ensure!(
                         set_global_clipboard_data(8, &bmp[14..]),
@@ -177,12 +185,12 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
                         }
                     }
                     mark_retention(Retention::History);
-                    let sequence = GetClipboardSequenceNumber();
-                    ensure!(sequence != 0, "clipboard sequence unavailable");
-                    Ok(sequence)
+                    Ok(())
                 })();
                 let close_result = CloseClipboard().context("clipboard could not be closed");
-                return result.and_then(|sequence| close_result.map(|()| sequence));
+                result?;
+                close_result?;
+                return settled_sequence(true, owner).context("clipboard sequence unavailable");
             }
             if attempt < 4 {
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -190,6 +198,33 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
         }
     }
     anyhow::bail!("clipboard remained locked")
+}
+
+/// The clipboard's current Unicode text, if it holds any.
+pub(crate) fn clipboard_text() -> Option<String> {
+    unsafe {
+        for _attempt in 0..5 {
+            if OpenClipboard(None).is_ok() {
+                let text = (|| {
+                    let memory = HGLOBAL(GetClipboardData(CF_UNICODETEXT).ok()?.0);
+                    let ptr = GlobalLock(memory).cast::<u16>();
+                    if ptr.is_null() {
+                        return None;
+                    }
+                    let len = GlobalSize(memory) / 2;
+                    let units = std::slice::from_raw_parts(ptr, len);
+                    let end = units.iter().position(|unit| *unit == 0).unwrap_or(len);
+                    let text = String::from_utf16_lossy(&units[..end]);
+                    let _ = GlobalUnlock(memory);
+                    Some(text)
+                })();
+                let _ = CloseClipboard();
+                return text;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
 }
 
 /// Read image bytes from clipboard (returns PNG-encoded bytes)
@@ -279,24 +314,10 @@ mod tests {
         let sequence = copy_text_with_sequence("clipboard publication test", HWND::default())
             .ok_or_else(|| anyhow::anyhow!("text publication failed"))?;
         assert_eq!(unsafe { GetClipboardSequenceNumber() }, sequence);
-        unsafe {
-            OpenClipboard(None)?;
-            let result = (|| -> anyhow::Result<()> {
-                let data = GetClipboardData(CF_UNICODETEXT)?;
-                let memory = HGLOBAL(data.0);
-                let ptr = GlobalLock(memory).cast::<u16>();
-                anyhow::ensure!(!ptr.is_null(), "clipboard text could not be locked");
-                let len = GlobalSize(memory) / 2;
-                let units = std::slice::from_raw_parts(ptr, len);
-                let end = units.iter().position(|unit| *unit == 0).unwrap_or(len);
-                let text = String::from_utf16_lossy(&units[..end]);
-                let _ = GlobalUnlock(memory);
-                assert_eq!(text, "clipboard publication test");
-                Ok(())
-            })();
-            let _ = CloseClipboard();
-            result?;
-        }
+        assert_eq!(
+            clipboard_text().as_deref(),
+            Some("clipboard publication test")
+        );
         Ok(())
     }
 
