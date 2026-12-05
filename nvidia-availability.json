@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-05T01:01:31Z",
+ "generatedAt": "2026-12-05T10:51:07Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -34,8 +34,8 @@
    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
    "control": "effort-none",
    "modality": "vision",
-   "p50_ms": 409,
-   "success_rate": 0.833,
+   "p50_ms": 390,
+   "success_rate": 0.875,
    "runs": 24
   },
   {
