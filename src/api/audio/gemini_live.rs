@@ -20,7 +20,7 @@ use super::utils::{WindowGuard, calculate_result_rects, create_streaming_overlay
 use crate::APP;
 use crate::api::gemini_live::ready_session::{ConnectedLiveSocket, OpenOptions, ReadyLiveSession};
 use crate::config::Preset;
-use crate::model_config::{GEMINI_LIVE_API_MODEL_2_5, get_model_by_id};
+use crate::model_config::get_model_by_id;
 use crate::overlay::result::update_window_text;
 
 fn open_ready_session(
@@ -71,16 +71,26 @@ pub(crate) fn record_and_stream_gemini_live(
             app.config.realtime_custom_vocabulary.clone(),
         )
     };
-    let gemini_live_model = crate::overlay::process::chain::initial_audio_blocks(
+    let audio_model_id = crate::overlay::process::chain::initial_audio_blocks(
         &preset.blocks,
         &preset.block_connections,
         preset.graph_explicit,
     )
     .first()
     .and_then(|index| preset.blocks.get(*index))
-    .and_then(|block| get_model_by_id(&block.model))
-    .map(|config| config.full_name.clone())
-    .unwrap_or_else(|| GEMINI_LIVE_API_MODEL_2_5.to_string());
+    .map(|block| block.model.clone())
+    .unwrap_or_default();
+    // The recording router only streams a resolved Live row; a pinned model
+    // that no longer resolves is reported, never swapped for a default.
+    let Some(gemini_live_model) = get_model_by_id(&audio_model_id).map(|config| config.full_name)
+    else {
+        report_audio_failure(
+            &recording_token,
+            &anyhow::anyhow!("MODEL_UNAVAILABLE:{audio_model_id}"),
+        );
+        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+        return;
+    };
 
     if gemini_api_key.trim().is_empty() {
         report_audio_failure(
