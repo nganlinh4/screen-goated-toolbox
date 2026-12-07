@@ -135,13 +135,13 @@
         function transcriptionModelLabel(modelName) {
             const labels = overlayLocale.transcriptionModelLabels || {};
             if (modelName === 'gemini-live-s2s') {
-                return labels['google-gemini-3-5-live-translate-audio'];
+                return labels[(overlayLocale.liveTranslateModelIds || [])[0]];
             }
             return labels[modelName] || modelName;
         }
 
         function isLiveTranslateModel(modelName) {
-            return modelName === 'google-gemini-3-5-live-translate-audio';
+            return (overlayLocale.liveTranslateModelIds || []).includes(modelName);
         }
 
         function applyS2sMode(enabled, modelName) {

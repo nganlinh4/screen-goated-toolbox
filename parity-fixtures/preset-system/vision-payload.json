@@ -106,7 +106,7 @@
       },
       {
         "provider": "openrouter",
-        "api_model": "inclusionai/ling-3.2-flash:free",
+        "api_model": "particle-ai/particle-1:free",
         "input_order": "text-first",
         "media_resolution": "provider-default",
         "sampling": "provider-default",

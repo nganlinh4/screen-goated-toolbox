@@ -109,11 +109,11 @@ class VisionImageBudgetTest {
     }
 
     @Test
-    fun openRouterLingUsesNestedReasoningAndTextFirstInput() {
+    fun openRouterParticleUsesNestedReasoningAndTextFirstInput() {
         val payload = openAiVisionPayload(
             model = requireNotNull(
                 PresetModelCatalog.getById(
-                    "openrouter-ling-3-2-flash-vision",
+                    "openrouter-particle-1-vision",
                 ),
             ),
             prompt = "Read this image",

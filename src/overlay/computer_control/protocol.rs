@@ -22,8 +22,9 @@ use super::engine;
 // byte budget therefore bounds both arrays without excluding valid wire data.
 const MAX_PROVIDER_ARRAY_ITEMS: usize = MAX_JSON_BYTES / 2;
 
-/// The Live model that backs Computer Control (catalog id `google-gemini-3-1-live-vision`).
-pub const MODEL: &str = crate::model_config::GEMINI_LIVE_API_MODEL_3_1;
+/// The Live endpoint that backs Computer Control, owned by the catalog role
+/// constant `control_live_api_model` and shared with Android Phone Control.
+pub const MODEL: &str = crate::model_config::CONTROL_LIVE_API_MODEL;
 
 /// Use deliberate low thinking for control accuracy while keeping latency bounded.
 /// Thought parts remain private provider progress signals.

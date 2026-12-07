@@ -111,10 +111,10 @@
       "reasoning_effort": "low"
     },
     {
-      "name": "openrouter_ling_disables_reasoning_with_nested_policy",
-      "model_id": "openrouter-ling-3-2-flash-text",
+      "name": "openrouter_particle_disables_reasoning_with_nested_policy",
+      "model_id": "openrouter-particle-1-text",
       "provider": "OPENROUTER",
-      "api_model": "inclusionai/ling-3.2-flash:free",
+      "api_model": "particle-ai/particle-1:free",
       "supports_search": false,
       "reasoning": {
         "effort": "none"

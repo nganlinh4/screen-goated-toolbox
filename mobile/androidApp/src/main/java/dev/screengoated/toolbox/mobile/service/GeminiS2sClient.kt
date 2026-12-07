@@ -153,3 +153,9 @@ internal fun usesManualSpeechBoundaries(model: String): Boolean {
 internal fun isGeminiLiveTranslateApiModel(model: String): Boolean {
     return GeneratedLiveModelCatalog.endpointProfile(model)?.protocol == "live-translate"
 }
+
+/** Realtime selectors that run the Live Translate contract, catalog default first. */
+internal fun liveTranslateModelIds(): List<String> =
+    GeneratedLiveModelCatalog.realtimeS2sModelIds.filter { id ->
+        isGeminiLiveTranslateApiModel(GeneratedLiveModelCatalog.defaultTranscriptionProvider(id).model)
+    }

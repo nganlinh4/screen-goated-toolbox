@@ -306,6 +306,7 @@ private fun overlayLocaleJson(uiLanguage: String): String {
         put("s2sModelIds", org.json.JSONArray(
             dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog.realtimeS2sModelIds.toList(),
         ))
+        put("liveTranslateModelIds", org.json.JSONArray(liveTranslateModelIds()))
         put("llmLabel", overlay.llmLabel)
         put("gtxLabel", overlay.gtxLabel)
         put("transcriptionModelTitle", overlay.transcriptionModelTitle)

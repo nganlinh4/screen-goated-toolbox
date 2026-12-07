@@ -26,7 +26,7 @@ class HelpAssistantClientTest {
     @Test
     fun constantsMatchAndroidHelpIndexContract() {
         assertEquals("google-gemini-3-5-flash-lite-vision", PRIMARY_MODEL)
-        assertEquals("google-gemini-3-5-flash-vision", FALLBACK_MODEL)
+        assertEquals("google-gemini-3-6-flash-vision", FALLBACK_MODEL)
         assertEquals(4096, MAX_OUTPUT_TOKENS)
         val contract = parseDelivery(Files.readAllBytes(deliveryContractPath()))
         assertTrue(contract.asset.contains(contract.sha256.take(16)))

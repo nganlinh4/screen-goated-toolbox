@@ -137,11 +137,8 @@ pub fn run_gemini_live_s2s_batch_with_callbacks(
     }
     let settings = S2sSettings {
         api_key,
-        model: if batch_settings.model.trim().is_empty() {
-            crate::model_config::GEMINI_LIVE_API_MODEL_3_1.to_string()
-        } else {
-            crate::model_config::normalize_tts_gemini_model(&batch_settings.model).to_string()
-        },
+        // Blank and unknown settings fall back to the catalog's TTS default.
+        model: crate::model_config::normalize_tts_gemini_model(&batch_settings.model).to_string(),
         mode: S2sMode::LegacyInterpreter,
         voice: if batch_settings.voice.trim().is_empty() {
             "Aoede".to_string()

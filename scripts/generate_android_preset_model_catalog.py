@@ -318,6 +318,7 @@ def generate_live_kotlin(manifest: dict, output_path: Path) -> None:
         f"    const val TRANSCRIPTION_GEMINI_TRANSCRIBE = {kotlin_string(constants['gemini_transcribe_model_id'])}",
         f"    const val GEMINI_LIVE_API_MODEL_2_5 = {kotlin_string(constants['gemini_live_api_model_2_5'])}",
         f"    const val GEMINI_LIVE_API_MODEL_3_1 = {kotlin_string(constants['gemini_live_api_model_3_1'])}",
+        f"    const val CONTROL_LIVE_API_MODEL = {kotlin_string(constants['control_live_api_model'])}",
         f"    const val GEMINI_LIVE_TRANSLATE_API_MODEL = {kotlin_string(constants['gemini_live_translate_api_model'])}",
         f"    const val GEMINI_TRANSCRIBE_API_MODEL = {kotlin_string(constants['gemini_transcribe_api_model'])}",
         f"    const val GEMINI_TRANSCRIBE_BATCH_API_MODEL = {kotlin_string(constants['gemini_transcribe_batch_api_model'])}",

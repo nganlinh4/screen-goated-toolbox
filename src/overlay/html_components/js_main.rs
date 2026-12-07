@@ -106,7 +106,7 @@ pub fn get(font_size: u32) -> String {
         window.isS2sTranscriptionModel = isS2sTranscriptionModel;
 
         function isLiveTranslateTranscriptionModel(modelName) {{
-            return modelName === 'google-gemini-3-5-live-translate-audio';
+            return window.REALTIME_L10N.liveTranslateModelIds.includes(modelName);
         }}
         window.isLiveTranslateTranscriptionModel = isLiveTranslateTranscriptionModel;
 

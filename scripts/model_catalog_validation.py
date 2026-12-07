@@ -461,7 +461,7 @@ def _validate_endpoints(manifest: dict, models: list[dict]) -> None:
         endpoint for endpoint, metadata in endpoints.items()
         if metadata["lifecycle"] in {"deprecated", "retired"}
     }
-    for key in ("gemini_live_api_model_2_5", "gemini_live_api_model_3_1"):
+    for key in ("gemini_live_api_model_2_5", "gemini_live_api_model_3_1", "control_live_api_model"):
         endpoint = manifest["constants"][key]
         profile = endpoints.get(endpoint)
         if profile is None or profile.get("live_protocol") != "native-audio":

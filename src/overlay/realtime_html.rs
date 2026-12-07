@@ -279,6 +279,7 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
     );
     let l10n_json = serde_json::json!({
         "s2sModelIds": crate::model_config::GENERATED_REALTIME_S2S_MODEL_IDS,
+        "liveTranslateModelIds": crate::model_config::live_translate_model_ids(),
         "sourceLanguageModelIds": crate::model_config::GENERATED_REALTIME_SOURCE_LANGUAGE_MODEL_IDS,
         "translationModel": text.realtime.realtime_tooltip_translation_model,
         "s2sTranslationModel": text.realtime.realtime_tooltip_s2s_translation_model,

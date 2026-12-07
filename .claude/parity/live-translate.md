@@ -55,8 +55,11 @@
   model versions without Preview, Streaming, or language suffixes. The S2S mode
   retains `S2S` immediately after `Gemini`.
   Android may append its existing unavailable status to unsupported entries.
-- Selector order expresses recommendations: Live Translate, Transcribe Live,
-  S2S 3.8, S2S 3.1, Native Audio 2.5, then any on-device choices. Windows ships
+- Selector order expresses recommendations: Live Translate 4, older Live
+  Translate 3.5, Transcribe Live, S2S 3.8, S2S 3.1, Native Audio 2.5, then any
+  on-device choices. Stable `gemini-4-live-translate` became the default on
+  2026-12-08; the 3.5 preview rows stay selectable because saved presets keep
+  row IDs. Windows ships
   no on-device ASR engine (Qwen3-ASR, Parakeet and Zipformer were removed on
   2026-11-12; see `docs/OFFLINE-ENGINES.md`). Consumers preserve catalog order.
 - Catalog `realtime_s2s_model_ids` owns direct speech routing on both platforms
@@ -96,7 +99,7 @@
   - `audio_source=device`
   - `target_language=Vietnamese`
   - `translation_model=text-llm`
-  - `transcription_model=gemini-3.5-translate`
+  - `transcription_model=google-gemini-4-live-translate-audio`
   - `font_size=16`
 - Realtime overlay contract:
   - Windows has one runtime presentation: the WebView2 compositor. The native egui realtime overlay and its Standard/Minimal selector do not exist; egui remains only the launcher preflight surface.
@@ -146,7 +149,8 @@
   - `google-gtx` keeps the unofficial Google Translate endpoint and stays available without a key
   - Windows transcription providers are the catalog's `realtime_transcription_options.windows` list, in catalog order; every entry is a cloud selector
   - Android transcription providers are the catalog's `realtime_transcription_options.android` list. Android ships no on-device ASR engine (Moonshine, Zipformer and Parakeet were removed on 2026-11-12; see `docs/OFFLINE-ENGINES.md`), so any listed selector with an `on_device_engine` stays visible as unavailable
-  - Legacy `gemini-live-s2s` remains a persisted-setting compatibility alias for `gemini-3.5-translate`; it is not a visible picker entry.
+  - Legacy `gemini-live-s2s` remains a persisted-setting compatibility alias for the default Live Translate row; it is not a visible picker entry.
+  - Every row whose endpoint uses the `live-translate` protocol is a Live Translate selector. Both overlays receive that list as `liveTranslateModelIds` (catalog default first) and never compare against a literal row ID; the S2S runtime sends the selected row's own endpoint.
   - Android may mark a selector it cannot run unavailable, but must not hide it, enable it in the picker, or pretend it is active
   - Offline-engine routing, the Gemini-key gate, and the unavailable state come from `realtime_transcription_engines` in `catalog/model_catalog.json` (`on_device_engine`, `platforms`), never from id prefixes; an engine a platform does not implement reports unavailable instead of asking for a key
 - Gemini S2S hides the translation model selector and read-locks TTS on both platforms; the controller/state boundary still rejects translation-model changes while S2S is active.

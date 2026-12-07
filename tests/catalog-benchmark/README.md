@@ -20,9 +20,12 @@ models. Regenerate the two synthetic PNGs with
 `py -3 tests/catalog-benchmark/generate_geometry_fixtures.py` (Pillow required).
 
 Latest applied catalog decisions, candidate ledger and quota gaps:
-[`RESULTS-2026-11-23-PROTOCOL17.md`](RESULTS-2026-11-23-PROTOCOL17.md).
+[`RESULTS-2026-12-07-PROTOCOL17.md`](RESULTS-2026-12-07-PROTOCOL17.md).
+Feature-specific model choices (Live Translate, TTS, control, subtitles, help):
+[`FEATURE-AUDIT-2026-12-08.md`](FEATURE-AUDIT-2026-12-08.md).
 
 Previous protocol-17 decisions:
+[`RESULTS-2026-11-23-PROTOCOL17.md`](RESULTS-2026-11-23-PROTOCOL17.md) and
 [`RESULTS-2026-11-18-PROTOCOL17.md`](RESULTS-2026-11-18-PROTOCOL17.md).
 
 Previous applied catalog decisions:

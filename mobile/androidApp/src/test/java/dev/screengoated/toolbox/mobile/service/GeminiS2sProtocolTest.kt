@@ -130,6 +130,10 @@ class GeminiS2sProtocolTest {
         assertTrue(isGeminiLiveTranslateApiModel(GeneratedLiveModelCatalog.GEMINI_LIVE_TRANSLATE_API_MODEL))
         assertFalse(isGeminiLiveTranslateApiModel(GeneratedLiveModelCatalog.GEMINI_LIVE_API_MODEL_3_1))
         assertFalse(isGeminiLiveTranslateApiModel("future-unknown-model"))
+        assertEquals(
+            listOf("google-gemini-4-live-translate-audio", "google-gemini-3-5-live-translate-audio"),
+            liveTranslateModelIds(),
+        )
         assertTrue(usesManualSpeechBoundaries("future-unknown-model"))
         assertFalse(usesManualSpeechBoundaries(GeneratedLiveModelCatalog.GEMINI_LIVE_TRANSLATE_API_MODEL))
         assertEquals(

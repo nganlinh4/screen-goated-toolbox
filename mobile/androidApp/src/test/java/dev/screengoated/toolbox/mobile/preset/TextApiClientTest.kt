@@ -214,16 +214,16 @@ class TextApiClientTest {
     }
 
     @Test
-    fun openRouterLingUsesNestedReasoningPolicy() {
+    fun openRouterParticleUsesNestedReasoningPolicy() {
         val payload = json.parseToJsonElement(
             client.debugBuildRequestBody(
-                modelId = "openrouter-ling-3-2-flash-text",
+                modelId = "openrouter-particle-1-text",
                 prompt = "Translate.",
                 inputText = "Hello",
             ),
         ).jsonObject
         assertEquals(
-            "inclusionai/ling-3.2-flash:free",
+            "particle-ai/particle-1:free",
             payload.getValue("model").jsonPrimitive.content,
         )
         assertEquals(

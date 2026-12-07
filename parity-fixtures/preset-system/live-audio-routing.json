@@ -3,6 +3,8 @@
   "target_language": "Korean",
   "target_language_code": "ko",
   "cases": [
+    {"model_id":"google-gemini-4-live-translate-audio","gemini_input_stream":false,"translate_to_selected_language":true},
+    {"model_id":"google-gemini-4-live-translate-transcribe-audio","gemini_input_stream":true,"translate_to_selected_language":false},
     {"model_id":"google-gemini-3-5-live-translate-audio","gemini_input_stream":false,"translate_to_selected_language":true},
     {"model_id":"google-gemini-3-5-live-translate-transcribe-audio","gemini_input_stream":true,"translate_to_selected_language":false},
     {"model_id":"google-gemini-3-5-transcribe-live-audio","gemini_input_stream":true,"translate_to_selected_language":false},

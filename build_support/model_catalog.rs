@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-pub(crate) const GENERATOR_SCHEMA: u32 = 10;
+pub(crate) const GENERATOR_SCHEMA: u32 = 12;
 
 #[path = "model_catalog_realtime.rs"]
 mod realtime;
@@ -26,6 +26,7 @@ pub(crate) fn generate(manifest_path: &Path, output_path: &Path, generator_schem
         ("GEMINI_EMBEDDING_API_MODEL", "gemini_embedding_api_model"),
         ("GEMINI_LIVE_API_MODEL_2_5", "gemini_live_api_model_2_5"),
         ("GEMINI_LIVE_API_MODEL_3_1", "gemini_live_api_model_3_1"),
+        ("CONTROL_LIVE_API_MODEL", "control_live_api_model"),
         (
             "GEMINI_LIVE_TRANSLATE_MODEL_ID",
             "gemini_live_translate_model_id",
@@ -55,8 +56,22 @@ pub(crate) fn generate(manifest_path: &Path, output_path: &Path, generator_schem
         String::new(),
     ];
 
+    // Constants only some builds consume. Features use role constants such as
+    // CONTROL_LIVE_API_MODEL; the main app resolves Live Translate endpoints
+    // from the selected row, and only the recorder worker pins the default.
+    let constant_cfgs = [
+        ("GEMINI_LIVE_API_MODEL_3_1", "test"),
+        ("CONTROL_LIVE_API_MODEL", "not(feature = \"recorder-worker\")"),
+        (
+            "GEMINI_LIVE_TRANSLATE_API_MODEL",
+            "any(test, feature = \"recorder-worker\")",
+        ),
+    ];
     for (const_name, manifest_key) in constant_mappings {
         let value = manifest_string(constants, manifest_key);
+        if let Some((_, cfg)) = constant_cfgs.iter().find(|(name, _)| *name == const_name) {
+            lines.push(format!("#[cfg({cfg})]"));
+        }
         lines.push(format!(
             "pub const {const_name}: &str = {};",
             rust_string(value)

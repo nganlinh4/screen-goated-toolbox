@@ -66,11 +66,7 @@ pub(super) fn load_settings() -> Result<S2sSettings> {
     };
     Ok(S2sSettings {
         api_key,
-        model: if mode == S2sMode::LiveTranslate {
-            crate::model_config::GEMINI_LIVE_TRANSLATE_API_MODEL.to_string()
-        } else {
-            crate::model_config::realtime_transcription_api_model(&transcription_model)
-        },
+        model: crate::model_config::realtime_transcription_api_model(&transcription_model),
         mode,
         voice: if voice.is_empty() {
             "Aoede".to_string()

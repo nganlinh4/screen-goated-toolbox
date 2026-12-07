@@ -420,7 +420,11 @@ fn validate_endpoints(manifest: &serde_json::Value, models: &[serde_json::Value]
             .is_some_and(|stage| matches!(stage, "deprecated" | "retired"))
     };
     let constants = object(manifest, "constants");
-    for key in ["gemini_live_api_model_2_5", "gemini_live_api_model_3_1"] {
+    for key in [
+        "gemini_live_api_model_2_5",
+        "gemini_live_api_model_3_1",
+        "control_live_api_model",
+    ] {
         let endpoint = string(constants, key);
         let profile = endpoints
             .get(endpoint)

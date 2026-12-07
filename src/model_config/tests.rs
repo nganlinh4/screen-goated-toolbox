@@ -21,6 +21,14 @@ fn live_translate_labels_match_shared_presentation_contract() {
             .any(|value| value.as_str() == Some(*id));
         assert_eq!(is_gemini_live_s2s_model_id(id), direct, "{id}");
     }
+    let live_translate: Vec<&str> = fixture["liveTranslateModelIds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap())
+        .collect();
+    assert_eq!(live_translate_model_ids(), live_translate);
+    assert_eq!(live_translate[0], GEMINI_LIVE_TRANSLATE_MODEL_ID);
     for (id, endpoint) in fixture["transcriptionApiModels"].as_object().unwrap() {
         assert_eq!(
             realtime_transcription_api_model(id),
@@ -153,21 +161,22 @@ fn benchmark_balanced_text_winner_is_default_and_first_fallback() {
         );
     }
     let chain = default_text_to_text_priority_chain_ids();
-    assert!(chain.ends_with(&[
-        "openrouter-particle-1-text",
-        "openrouter-ling-3-2-flash-text"
-    ]));
+    assert_eq!(chain.last().copied(), Some("openrouter-particle-1-text"));
+    assert_eq!(
+        default_image_to_text_priority_chain_ids().last().copied(),
+        Some("openrouter-particle-1-vision")
+    );
     let gemini_38 =
         catalog_model("google-gemini-3-8-flash-text").expect("Gemini 3.8 text model exists");
     assert!(gemini_38.enabled);
     assert!(gemini_38.typical_latency_ms.is_some());
     assert!(!chain.contains(&gemini_38.id.as_str()));
+    let image_chain = default_image_to_text_priority_chain_ids();
     for (id, chain) in [
         ("openrouter-dots-3-note-text", chain),
-        (
-            "openrouter-dots-3-note-vision",
-            default_image_to_text_priority_chain_ids(),
-        ),
+        ("openrouter-dots-3-note-vision", image_chain),
+        ("openrouter-ling-3-2-flash-text", chain),
+        ("openrouter-ling-3-2-flash-vision", image_chain),
     ] {
         assert!(catalog_model(id).is_none());
         assert!(!chain.contains(&id));
@@ -254,7 +263,7 @@ fn live_translate_routing_uses_logical_row_and_endpoint_profile() {
     assert!(is_gemini_live_translate_model_id(
         GEMINI_LIVE_TRANSLATE_MODEL_ID
     ));
-    let input_only_id = "google-gemini-3-5-live-translate-transcribe-audio";
+    let input_only_id = "google-gemini-4-live-translate-transcribe-audio";
     assert_eq!(
         catalog_model(input_only_id).unwrap().full_name,
         catalog_model(GEMINI_LIVE_TRANSLATE_MODEL_ID)

@@ -400,6 +400,16 @@ pub fn realtime_transcription_model_options() -> &'static [(&'static str, &'stat
     GENERATED_REALTIME_TRANSCRIPTION_OPTIONS
 }
 
+/// Realtime selectors that run the dedicated Live Translate contract.
+#[cfg(not(feature = "recorder-worker"))]
+pub fn live_translate_model_ids() -> Vec<&'static str> {
+    realtime_transcription_model_options()
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| is_gemini_live_translate_model_id(id))
+        .collect()
+}
+
 /// Whether a realtime transcription selector transcribes only an explicitly
 /// chosen source language, so Live Translate must offer that choice.
 #[cfg(not(feature = "recorder-worker"))]

@@ -213,7 +213,7 @@
       "google-gemini-3-1-flash-lite-vision",
       "google-gemini-robotics-er-2-vision",
       "google-gemini-3-8-live-vision",
-      "openrouter-ling-3-2-flash-vision"
+      "openrouter-particle-1-vision"
     ],
     "text_to_text": [
       "groq-qwen-3-8-27b-text",
@@ -225,8 +225,7 @@
       "google-gemma-4-26b-a4b-text",
       "google-gemini-3-1-flash-lite-text",
       "google-gemini-3-8-live-text",
-      "openrouter-particle-1-text",
-      "openrouter-ling-3-2-flash-text"
+      "openrouter-particle-1-text"
     ]
   }
 }
