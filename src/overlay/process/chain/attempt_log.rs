@@ -51,7 +51,8 @@ impl AttemptLog {
     }
 }
 
-/// The cause that tells the user most among several; the latest wins a tie.
+/// The cause that tells the user most among several; on a tie the earliest
+/// attempt, the one closest to the chosen model, wins.
 pub(crate) fn most_actionable<'a>(
     failures: impl DoubleEndedIterator<Item = &'a UserFailure>,
 ) -> Option<&'a UserFailure> {
