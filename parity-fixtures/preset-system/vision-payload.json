@@ -66,16 +66,6 @@
       },
       {
         "provider": "google",
-        "api_model": "gemini-3.5-flash",
-        "input_order": "image-first",
-        "media_resolution": "provider-default",
-        "sampling": "provider-default",
-        "max_output_tokens": null,
-        "structured_output": "strict-json-schema",
-        "restates_output": false
-      },
-      {
-        "provider": "google",
         "api_model": "gemini-3.6-flash",
         "input_order": "image-first",
         "media_resolution": "provider-default",

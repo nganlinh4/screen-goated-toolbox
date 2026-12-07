@@ -31,9 +31,9 @@
       "verified_at": "2026-08-19"
     },
     "gemini-3.5-flash": {
-      "lifecycle": "stable",
-      "replacement": null,
-      "verified_at": "2026-08-19"
+      "lifecycle": "deprecated",
+      "replacement": "gemini-3.6-flash",
+      "verified_at": "2026-12-08"
     },
     "gemini-3.5-flash-lite": {
       "lifecycle": "stable",
@@ -978,7 +978,7 @@
       "provider": "google",
       "full_name": "gemini-3.5-flash",
       "model_type": "Vision",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 1860,
       "performance_source": "benchmark-2026-10-29-protocol16:ocr-small-1024"
     },
@@ -1122,7 +1122,7 @@
       "provider": "google",
       "full_name": "gemini-3.5-flash",
       "model_type": "Text",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 13845,
       "performance_source": "benchmark-2026-11-23-protocol17:text"
     },
@@ -1295,7 +1295,7 @@
       "provider": "google",
       "full_name": "gemini-3.5-flash",
       "model_type": "Audio",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 11000,
       "performance_source": "curated-2026-07-23:audio"
     },

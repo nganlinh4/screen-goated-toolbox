@@ -61,7 +61,10 @@ pub(crate) fn generate(manifest_path: &Path, output_path: &Path, generator_schem
     // from the selected row, and only the recorder worker pins the default.
     let constant_cfgs = [
         ("GEMINI_LIVE_API_MODEL_3_1", "test"),
-        ("CONTROL_LIVE_API_MODEL", "not(feature = \"recorder-worker\")"),
+        (
+            "CONTROL_LIVE_API_MODEL",
+            "not(feature = \"recorder-worker\")",
+        ),
         (
             "GEMINI_LIVE_TRANSLATE_API_MODEL",
             "any(test, feature = \"recorder-worker\")",
