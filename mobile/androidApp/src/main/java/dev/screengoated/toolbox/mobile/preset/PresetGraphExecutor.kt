@@ -166,7 +166,7 @@ internal class PresetGraphExecutor(
             } catch (e: Exception) {
                 sessionOwnership.ensureActive(sessionId)
                 // The shared classifier words the cause; a credential notice also shows over a visible window.
-                val failure = presetUserFailure(e.message ?: e.toString())
+                val failure = presetUserFailure(e)
                 val visibleError = failure.message(uiLanguage(), preset.nameEn)
                 if (!shouldSurfaceOverlay || failure.kind.isCredential) {
                     sessionOwnership.owned(sessionId) { toastBus.show(visibleError) }
@@ -286,6 +286,7 @@ internal class PresetGraphExecutor(
             ?.takeUnless { PresetModelCatalog.isNonLlm(block.model) }
             ?.let { PresetAttemptOrder(it, block.model, block.searchEnabled, currentApiKeys, currentRuntimeSettings) }
         var currentModelId = retryOrder?.initialId() ?: block.model
+        val attempts = PresetAttemptLog(block.model)
         var result: String? = null
 
         while (result == null) {
@@ -309,12 +310,14 @@ internal class PresetGraphExecutor(
                 settings = currentRuntimeSettings,
             ) ?: claimPresetModelAttempt(modelAttempt) }
             if (preflight != null) {
+                val worded = presetAttemptFailure(preflight, descriptor, uiLanguage())
+                attempts.record(currentModelId, worded)
                 if (shouldBlockRetryProvider(preflight)) {
                     blockedProviders += descriptor.provider
                 }
                 failedModelIds += currentModelId
                 val next = retryOrder?.next(currentModelId, failedModelIds, blockedProviders)
-                    ?: throw IllegalStateException(preflight)
+                    ?: throw PresetStepFailure(attempts.reported() ?: worded, IllegalStateException(preflight))
                 currentModelId = next.id
                 if (shouldSurfaceOverlay) {
                     emitRetryingWindowState(
@@ -389,14 +392,18 @@ internal class PresetGraphExecutor(
                 }
                 val message = error.message ?: "Execution failed"
                 sessionOwnership.ownedProbe(sessionId, modelAttempt) { recordPresetModelFailure(modelAttempt, message) }
+                val worded = presetAttemptFailure(message, descriptor, uiLanguage())
+                attempts.record(currentModelId, worded)
                 if (!shouldAdvanceRetryChain(message)) {
-                    throw error
+                    throw PresetStepFailure(worded, error)
                 }
                 if (shouldBlockRetryProvider(message)) {
                     blockedProviders += descriptor.provider
                 }
                 failedModelIds += currentModelId
-                val next = retryOrder?.next(currentModelId, failedModelIds, blockedProviders) ?: throw error
+                // Every model was tried: report the cause that matters most.
+                val next = retryOrder?.next(currentModelId, failedModelIds, blockedProviders)
+                    ?: throw PresetStepFailure(attempts.reported() ?: worded, error)
                 currentModelId = next.id
                 blockBuffer.clear()
                 if (shouldSurfaceOverlay) {

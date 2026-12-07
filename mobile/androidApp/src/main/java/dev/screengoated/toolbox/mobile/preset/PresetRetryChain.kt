@@ -183,7 +183,7 @@ private fun isRetryCandidateCompatible(
         retrySearchCompatible(model, mustSupportSearch)
 }
 
-private fun providerKey(provider: PresetModelProvider): String = when (provider) {
+internal fun providerKey(provider: PresetModelProvider): String = when (provider) {
     PresetModelProvider.GOOGLE -> "google"
     PresetModelProvider.GROQ -> "groq"
     PresetModelProvider.NVIDIA -> "nvidia"

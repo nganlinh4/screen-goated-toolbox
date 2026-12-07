@@ -35,6 +35,8 @@ internal data class UserFailureLocale(
     val otherTitle: String,
     val otherHint: String,
     val unnamedFeature: String,
+    /** Names text-to-speech in a notice for an unclassified cause. */
+    val featureTextToSpeech: String,
     val rateLimitedUntil: Pair<String, String>,
     val pausedUntil: Pair<String, String>,
     val waitMoment: String,
@@ -89,6 +91,7 @@ internal val englishUserFailureLocale = UserFailureLocale(
     otherTitle = "{feature} failed",
     otherHint = "Try again. If it keeps happening, the app log has the details.",
     unnamedFeature = "The request",
+    featureTextToSpeech = "Text-to-speech",
     rateLimitedUntil = "{target} is rate-limited" to "Available again {wait}. Choose another model meanwhile.",
     pausedUntil = "{target} is paused after recent failures" to "Available again {wait}.",
     waitMoment = "in a moment",

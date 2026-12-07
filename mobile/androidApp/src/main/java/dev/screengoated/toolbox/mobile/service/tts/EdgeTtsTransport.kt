@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service.tts
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -16,6 +17,7 @@ internal const val EDGE_SETUP_SECONDS = 10L
 internal const val EDGE_SESSION_SECONDS = 180L
 internal const val EDGE_MAX_AUDIO_BYTES = 16 * 1024 * 1024
 private const val EDGE_MAX_TEXT_CHARS = 64 * 1024
+private const val EDGE_CLOSED_EARLY = "Edge TTS closed before completion."
 
 /** A cancelled DNS call retains its slot until OkHttp reports actual termination. */
 internal class EdgeConnectionLease(private val onRelease: () -> Unit) {
@@ -43,7 +45,8 @@ internal class EdgeConnectionPool(private val limit: Int) {
 
 internal sealed interface EdgeOutcome {
     data class Complete(val mp3: ByteArray) : EdgeOutcome
-    data class Failure(val message: String) : EdgeOutcome
+    /** Edge reports no causes itself, so each outcome names its kind (Windows `EdgeError::kind`). */
+    data class Failure(val message: String, val kind: FailureKind) : EdgeOutcome
     data object Cancelled : EdgeOutcome
 }
 
@@ -61,9 +64,9 @@ internal class EdgeStreamState(private val clock: () -> Long = System::nanoTime)
         if (outcome != null) return
         val elapsed = clock() - started
         if (!opened && elapsed >= TimeUnit.SECONDS.toNanos(EDGE_SETUP_SECONDS)) {
-            outcome = EdgeOutcome.Failure("Edge TTS connection timed out.")
+            outcome = EdgeOutcome.Failure("Edge TTS connection timed out.", FailureKind.TIMEOUT)
         } else if (elapsed >= TimeUnit.SECONDS.toNanos(EDGE_SESSION_SECONDS)) {
-            outcome = EdgeOutcome.Failure("Edge TTS synthesis timed out.")
+            outcome = EdgeOutcome.Failure("Edge TTS synthesis timed out.", FailureKind.TIMEOUT)
         }
     }
 
@@ -77,16 +80,16 @@ internal class EdgeStreamState(private val clock: () -> Long = System::nanoTime)
         checkDeadline()
         if (outcome == null && opened && requestSent) {
             if (payload.size < 2) {
-                outcome = EdgeOutcome.Failure("Edge TTS returned a malformed audio frame.")
+                outcome = EdgeOutcome.Failure("Edge TTS returned a malformed audio frame.", FailureKind.BAD_RESPONSE)
             } else {
                 val headerLength = ((payload[0].toInt() and 0xff) shl 8) or (payload[1].toInt() and 0xff)
                 val start = 2 + headerLength
                 if (start > payload.size) {
-                    outcome = EdgeOutcome.Failure("Edge TTS returned a malformed audio frame.")
+                    outcome = EdgeOutcome.Failure("Edge TTS returned a malformed audio frame.", FailureKind.BAD_RESPONSE)
                 } else if (payload.substring(2, start).utf8().lineSequence().any { it.trimEnd('\r') == "Path:audio" }) {
                     val size = payload.size - start
                     if (size > EDGE_MAX_AUDIO_BYTES - bytes.size()) {
-                        outcome = EdgeOutcome.Failure("Edge TTS audio exceeds the size limit.")
+                        outcome = EdgeOutcome.Failure("Edge TTS audio exceeds the size limit.", FailureKind.BAD_RESPONSE)
                     } else if (size > 0) {
                         bytes.write(payload.substring(start).toByteArray())
                     }
@@ -100,14 +103,14 @@ internal class EdgeStreamState(private val clock: () -> Long = System::nanoTime)
         checkDeadline()
         if (outcome == null && opened && requestSent) {
             if (text.length > EDGE_MAX_TEXT_CHARS) {
-                outcome = EdgeOutcome.Failure("Edge TTS response exceeds the size limit.")
+                outcome = EdgeOutcome.Failure("Edge TTS response exceeds the size limit.", FailureKind.BAD_RESPONSE)
             } else {
                 val separator = text.indexOf("\r\n\r\n")
                 val header = if (separator >= 0) text.substring(0, separator) else null
                 if (header == null) {
-                    outcome = EdgeOutcome.Failure("Edge TTS returned a malformed response.")
+                    outcome = EdgeOutcome.Failure("Edge TTS returned a malformed response.", FailureKind.BAD_RESPONSE)
                 } else if (header.lineSequence().any { it.trimEnd('\r') == "Path:turn.end" }) {
-                    outcome = if (bytes.size() == 0) EdgeOutcome.Failure("Edge TTS returned no audio.")
+                    outcome = if (bytes.size() == 0) EdgeOutcome.Failure("Edge TTS returned no audio.", FailureKind.BAD_RESPONSE)
                     else EdgeOutcome.Complete(bytes.toByteArray())
                 }
             }
@@ -115,9 +118,9 @@ internal class EdgeStreamState(private val clock: () -> Long = System::nanoTime)
         wake.offer(Unit)
     }
 
-    fun fail(message: String): Unit = synchronized(lock) {
+    fun fail(message: String, kind: FailureKind): Unit = synchronized(lock) {
         checkDeadline()
-        if (outcome == null) outcome = EdgeOutcome.Failure(message)
+        if (outcome == null) outcome = EdgeOutcome.Failure(message, kind)
         wake.offer(Unit)
     }
 
@@ -173,13 +176,14 @@ internal class EdgeSocketSession(
                 override fun onOpen(webSocket: WebSocket, response: Response) = state.opened()
                 override fun onMessage(webSocket: WebSocket, text: String) = state.text(text)
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) = state.binary(bytes)
-                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = state.fail("Edge TTS closed before completion.")
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) =
+                    state.fail(EDGE_CLOSED_EARLY, FailureKind.PROVIDER_OUTAGE)
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    state.fail("Edge TTS closed before completion.")
+                    state.fail(EDGE_CLOSED_EARLY, FailureKind.PROVIDER_OUTAGE)
                     lease.release()
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    state.fail("Edge TTS connection failed.")
+                    state.fail("Edge TTS connection failed.", FailureKind.OFFLINE)
                     lease.release()
                 }
             })

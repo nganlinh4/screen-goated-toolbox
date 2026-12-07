@@ -3,6 +3,7 @@ package dev.screengoated.toolbox.mobile.service.tts
 import android.os.SystemClock
 import android.util.Log
 import dev.screengoated.toolbox.mobile.model.MobileTtsSpeedPreset
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveConnectedSession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReadySession
@@ -31,8 +32,10 @@ internal sealed interface ProviderAudioEvent {
         val payload: ByteArray,
     ) : ProviderAudioEvent
 
+    /** A failed request; [kind] is the worker's cause when it knows better than [message]. */
     data class Error(
         val message: String,
+        val kind: FailureKind? = null,
     ) : ProviderAudioEvent
 
     data object End : ProviderAudioEvent
@@ -142,11 +145,7 @@ internal class GeminiTtsProvider(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Throwable) {
-            sink.offer(
-                ProviderAudioEvent.Error(
-                    error.message ?: "Gemini TTS transport failed.",
-                ),
-            )
+            sink.offer(providerErrorEvent(error, "Gemini TTS transport failed."))
         }
     }
 

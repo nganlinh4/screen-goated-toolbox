@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
-import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
+import dev.screengoated.toolbox.mobile.ui.i18n.UserFailureLocale
 
 const val TTS_REQUEST_REJECTED = 0L
 const val TTS_REQUEST_CANCELLED = -1L
@@ -78,6 +78,7 @@ class AndroidTtsRuntimeService(
     private val mutableState = MutableStateFlow(TtsRuntimeState())
     private val eventBus = TtsPlaybackEventBus()
     private val lastCapacityToast = AtomicLong(0)
+    private val failureNotices = TtsFailureNotices()
 
     private val audioPlayer = AudioTrackPlayer(context)
     private val languageDetector = DeviceLanguageDetector(context)
@@ -249,6 +250,15 @@ class AndroidTtsRuntimeService(
         toastBus.show(message)
     }
 
+    /** One classified notice per failed request; a cause already on screen is not repeated. */
+    private fun showFailureNotice(event: ProviderAudioEvent.Error, request: TtsRequest) {
+        android.util.Log.w("TTS", "Playback failed: ${event.message}")
+        val failure = ttsUserFailure(event, request.settingsSnapshot.method.androidSupportedMethod())
+        if (!failureNotices.admit(failure, android.os.SystemClock.elapsedRealtime())) return
+        val language = settingsStore.loadUiPreferences().uiLanguage
+        toastBus.show(failure.message(language, UserFailureLocale.forLanguage(language).featureTextToSpeech))
+    }
+
     private fun <T> control(action: () -> T): T = try {
         queueControl.submit(Callable(action)).get()
     } catch (error: ExecutionException) {
@@ -309,14 +319,10 @@ class AndroidTtsRuntimeService(
                     geminiProvider.warmUp(apiKey)
                 }
             }.onFailure { error ->
-                job.audioEvents.offer(
-                    ProviderAudioEvent.Error(
-                        error.message ?: "TTS provider failed.",
-                    ),
-                )
+                job.audioEvents.offer(providerErrorEvent(error, "TTS provider failed."))
             }
         } catch (error: Exception) {
-            job.audioEvents.offer(ProviderAudioEvent.Error(error.message ?: "TTS provider failed."))
+            job.audioEvents.offer(providerErrorEvent(error, "TTS provider failed."))
             if (error is InterruptedException) Thread.currentThread().interrupt()
         }
     }
@@ -373,6 +379,7 @@ class AndroidTtsRuntimeService(
                             PlaybackWriteResult.COMPLETE -> {
                                 if (!firstPlayLogged) {
                                     firstPlayLogged = true
+                                    failureNotices.played()
                                     android.util.Log.d("TTS-Timing", "  FIRST PLAYBACK: ${android.os.SystemClock.elapsedRealtime() - playerStart}ms after player pickup")
                                 }
                             }
@@ -408,7 +415,7 @@ class AndroidTtsRuntimeService(
                     }
 
                     is ProviderAudioEvent.Error -> {
-                        apiKeyErrorToastText(event.message, settingsStore.loadUiPreferences().uiLanguage)?.let(toastBus::show)
+                        showFailureNotice(event, job.request)
                         audioPlayer.stopImmediate()
                         completion = if (firstPlayLogged) TtsCompletionStatus.PARTIAL else TtsCompletionStatus.FAILED
                         done = true

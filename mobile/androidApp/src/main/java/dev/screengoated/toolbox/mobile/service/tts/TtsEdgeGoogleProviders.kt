@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service.tts
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import okhttp3.OkHttpClient
 import okhttp3.Call
 import okhttp3.Callback
@@ -65,7 +66,7 @@ internal class EdgeTtsProvider(
             val session = checkNotNull(ownedSession)
             session.use {
                 when (val opening = session.state.awaitOpen(isStale)) {
-                    is EdgeOutcome.Failure -> { if (!isStale()) sink.offer(ProviderAudioEvent.Error(opening.message)); return }
+                    is EdgeOutcome.Failure -> { if (!isStale()) sink.offer(ProviderAudioEvent.Error(opening.message, opening.kind)); return }
                     is EdgeOutcome.Cancelled -> return
                     else -> Unit
                 }
@@ -92,7 +93,7 @@ internal class EdgeTtsProvider(
 
                 when (val result = session.state.awaitResult(isStale)) {
                     is EdgeOutcome.Complete -> emitDecodedMp3(result.mp3, request, isStale, sink)
-                    is EdgeOutcome.Failure -> if (!isStale()) sink.offer(ProviderAudioEvent.Error(result.message))
+                    is EdgeOutcome.Failure -> if (!isStale()) sink.offer(ProviderAudioEvent.Error(result.message, result.kind))
                     EdgeOutcome.Cancelled -> Unit
                 }
             }
@@ -114,7 +115,7 @@ internal class EdgeTtsProvider(
     ): Boolean {
         val outcome = session.state.currentOutcome()
         if (outcome is EdgeOutcome.Failure) {
-            if (!isStale()) sink.offer(ProviderAudioEvent.Error(outcome.message))
+            if (!isStale()) sink.offer(ProviderAudioEvent.Error(outcome.message, outcome.kind))
             return false
         }
         if (outcome != null) return false
@@ -125,7 +126,9 @@ internal class EdgeTtsProvider(
         if (!admitted || isStale()) return false
         if (sent != true) {
             val failure = session.state.currentOutcome() as? EdgeOutcome.Failure
-            sink.offer(ProviderAudioEvent.Error(failure?.message ?: "Edge TTS payload was rejected."))
+            sink.offer(
+                ProviderAudioEvent.Error(failure?.message ?: "Edge TTS payload was rejected.", failure?.kind ?: FailureKind.OFFLINE),
+            )
             return false
         }
         return true
@@ -145,12 +148,12 @@ internal class EdgeTtsProvider(
         val pcm = try {
             mp3Decoder.decodeToMonoPcm24k(mp3)
         } catch (e: Exception) {
-            if (!isStale()) sink.offer(ProviderAudioEvent.Error("Edge TTS MP3 decode failed: ${e.message}"))
+            if (!isStale()) sink.offer(ProviderAudioEvent.Error("Edge TTS MP3 decode failed: ${e.message}", FailureKind.BAD_RESPONSE))
             return
         }
         if (isStale()) return
         if (pcm.isEmpty()) {
-            sink.offer(ProviderAudioEvent.Error("Edge TTS did not return playable audio."))
+            sink.offer(ProviderAudioEvent.Error("Edge TTS did not return playable audio.", FailureKind.BAD_RESPONSE))
             return
         }
         for (chunk in chunkBytes(pcm, CHUNK_BYTES)) {
@@ -261,15 +264,19 @@ internal class GoogleTranslateTtsProvider(
                 if (!received) call.cancel()
             } ?: return
             if (isStale()) return
-            val pcm = mp3Decoder.decodeToMonoPcm24k(mp3Bytes)
+            // Audio that arrived but can't be played is an unusable answer, not a lost connection.
+            val pcm = runCatching { mp3Decoder.decodeToMonoPcm24k(mp3Bytes) }.getOrNull()
             if (isStale()) return
-            check(pcm.isNotEmpty()) { "Google TTS audio decode failed." }
+            if (pcm == null || pcm.isEmpty()) {
+                sink.offer(ProviderAudioEvent.Error("Google TTS audio decode failed.", FailureKind.BAD_RESPONSE))
+                return
+            }
             chunkBytes(pcm, CHUNK_BYTES).forEach { chunk ->
                 sink.offer(ProviderAudioEvent.PcmData(chunk))
             }
             sink.offer(ProviderAudioEvent.End)
         }.onFailure { error ->
-            if (!isStale()) sink.offer(ProviderAudioEvent.Error(error.message ?: "Google Translate TTS failed."))
+            if (!isStale()) sink.offer(providerErrorEvent(error, "Google Translate TTS failed."))
         }
     }
 

@@ -19,6 +19,15 @@
 - Hiding the translation surface stops speech. Disabling resets queued/spoken offsets.
 - Automatic speed follows unread realtime backlog, not total transcript length.
 - Provider failure ends only that request; later requests must remain usable.
+- A failed request shows one notice worded by the shared failure classifier,
+  attributed to the TTS provider (Gemini, Microsoft Edge, Google Translate),
+  with the worker's own kind where it knows better than the error text (an
+  Edge close before `turn.end` is an outage, undecodable audio a bad response,
+  a connection that fails is offline). A request the user stopped shows
+  nothing. The same kind and provider within 10 s of its last occurrence shows
+  nothing new, and audible playback resets the gate, so a queue failing for
+  one cause shows one notice. Windows: `src/api/tts/player/failure_notice.rs`,
+  `src/api/tts/failure.rs`; Android: `service/tts/TtsFailureNotices.kt`.
 - An interrupt must not make the producer forget committed text that still needs replay.
 - Realtime request registration, playback completion, stop, and offset reset are
   serialized as one producer state transition. Completion cannot race ahead of

@@ -190,6 +190,7 @@
   - `google-gtx -> text-llm`
 - The alternate provider is chosen only for the current request. Success or failure never changes the saved provider or selector; the next request starts with the user's selected provider. Only an explicit user selection changes that preference. Shared cases are in `parity-fixtures/live-translate/translation-request-identity.json`.
 - LLM chain iteration inside `text-llm` is the first-line fallback; the top-level `text-llm <-> google-gtx` toggle is only used when the LLM chain produces no usable result at all.
+- Android: when every translation provider fails one current request (the selected provider, including its whole LLM chain, and the alternate), the overlay toasts the most actionable cause any of them met, worded by the shared failure classifier, once per failure kind per session (`TranslationProvidersFailed`, `OncePerCause`). A failure the alternate recovers stays quiet, and a stale or cancelled request reports nothing. Deviation: Windows `translate_with_provider` returns no cause, so Windows Live Translate still retries silently.
 - Provider IDs are stable, but the backing API model names always resolve through the shared model catalog rather than scattered raw strings.
 - Translation failure must not silently fall back to whole-transcript translation.
 - Translation failure or empty/no-op output must leave `last_processed_len` unchanged so the same source snapshot is retried on the next interval.

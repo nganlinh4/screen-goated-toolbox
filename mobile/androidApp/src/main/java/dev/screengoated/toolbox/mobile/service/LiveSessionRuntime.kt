@@ -18,6 +18,7 @@ import dev.screengoated.toolbox.mobile.shared.live.SessionPhase
 import dev.screengoated.toolbox.mobile.shared.live.SourceMode
 import dev.screengoated.toolbox.mobile.shared.live.TranscriptionMethod
 import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
+import dev.screengoated.toolbox.mobile.shared.failure.OncePerCause
 import dev.screengoated.toolbox.mobile.storage.ProjectionConsentStore
 import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
@@ -310,6 +311,8 @@ class LiveSessionRuntime(
 
 
     internal suspend fun runTranslationLoop() {
+        // A failure that recovers stays quiet; one that defeats every provider is shown once per cause.
+        val failureNotices = OncePerCause()
         while (currentCoroutineContext().isActive) {
             val nowMs = SystemClock.elapsedRealtime()
             if (repository.forceCommitIfDue(nowMs)) {
@@ -417,6 +420,10 @@ class LiveSessionRuntime(
                     "failure provider=$requestedProvider range=${request.sourceStart}-${request.sourceEnd} nextInterval=${translationIntervalMs}ms",
                     error,
                 )
+                if (error is TranslationProvidersFailed && failureNotices.first(error.failure.kind)) {
+                    val language = repository.currentUiPreferences().uiLanguage
+                    toastBus.show(error.failure.message(language, MobileLocaleText.forLanguage(language).shellLiveTitle))
+                }
                 if (repository.state.value.phase != SessionPhase.ERROR) {
                     repository.markListening()
                 }

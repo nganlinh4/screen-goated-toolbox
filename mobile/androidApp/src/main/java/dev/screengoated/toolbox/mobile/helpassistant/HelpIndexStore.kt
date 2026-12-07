@@ -3,6 +3,7 @@ package dev.screengoated.toolbox.mobile.helpassistant
 import android.content.Context
 import dev.screengoated.toolbox.mobile.BuildConfig
 import dev.screengoated.toolbox.mobile.componentupdate.ReleaseAssetUrl
+import dev.screengoated.toolbox.mobile.shared.io.readBounded
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -45,7 +46,7 @@ internal class HelpIndexStore(
         val compressed = httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             response.body.byteStream().use { input ->
-                val bytes = input.readNBytes(delivery.sizeBytes + 1)
+                val bytes = input.readBounded(delivery.sizeBytes + 1)
                 if (bytes.size != delivery.sizeBytes) throw IOException("Invalid response length")
                 bytes
             }

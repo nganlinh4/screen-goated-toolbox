@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.phonecontrol.provider.browser
 
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.CapabilityState
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.PhoneControlArtifactStore
+import dev.screengoated.toolbox.mobile.shared.io.readBounded
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.time.Instant
@@ -147,7 +148,7 @@ internal class PublicWebResearchProvider(
                     ) {
                         return@withContext null
                     }
-                    val bytes = response.body.byteStream().readBounded(maxBytes) ?: return@withContext null
+                    val bytes = response.body.byteStream().readBounded(maxBytes)
                     FetchedResponse(
                         finalUrl = response.request.url,
                         body = bytes.toString(response.body.contentType()?.charset() ?: Charsets.UTF_8),
@@ -452,17 +453,6 @@ private fun supportedContent(response: Response): Boolean {
     val type = response.body.contentType()?.let { "${it.type}/${it.subtype}".lowercase() }
     return type == null || type.startsWith("text/") ||
         type in setOf("application/xhtml+xml", "application/json")
-}
-
-private fun java.io.InputStream.readBounded(maxBytes: Int): ByteArray? {
-    val output = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(16 * 1_024)
-    while (output.size() < maxBytes) {
-        val count = read(buffer, 0, minOf(buffer.size, maxBytes - output.size()))
-        if (count < 0) break
-        output.write(buffer, 0, count)
-    }
-    return output.toByteArray()
 }
 
 private fun safeOutputUrl(url: HttpUrl): Pair<String, Boolean> {

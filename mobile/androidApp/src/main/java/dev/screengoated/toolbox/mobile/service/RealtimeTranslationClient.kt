@@ -15,11 +15,14 @@ import dev.screengoated.toolbox.mobile.preset.PresetModelAttempt
 import dev.screengoated.toolbox.mobile.preset.newPresetCall
 import dev.screengoated.toolbox.mobile.preset.preflightSkipReason
 import dev.screengoated.toolbox.mobile.preset.providerFailureMessage
+import dev.screengoated.toolbox.mobile.preset.providerKey
 import dev.screengoated.toolbox.mobile.preset.recordPresetModelFailure
 import dev.screengoated.toolbox.mobile.preset.recordPresetModelSuccess
 import dev.screengoated.toolbox.mobile.preset.releasePresetModelProbe
 import dev.screengoated.toolbox.mobile.preset.shouldBlockRetryProvider
 import dev.screengoated.toolbox.mobile.preset.streamGeminiLiveText
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
+import dev.screengoated.toolbox.mobile.shared.failure.mostActionable
 import dev.screengoated.toolbox.mobile.shared.live.LiveTranslationModelCatalog
 import dev.screengoated.toolbox.mobile.shared.live.TranslationRequest
 import dev.screengoated.toolbox.mobile.shared.live.TranslationResponse
@@ -149,6 +152,7 @@ class RealtimeTranslationClient(
         isCurrent: () -> Boolean,
     ): TranslationResponse {
         var lastError: Throwable? = null
+        val failures = mutableListOf<UserFailure>()
         val blockedProviders = mutableSetOf<PresetModelProvider>()
         for (modelId in chainModelIds) {
             ensureTranslationRequestCurrent(isCurrent)
@@ -220,6 +224,7 @@ class RealtimeTranslationClient(
                 val message = error.message ?: error.toString()
                 recordPresetModelFailure(modelAttempt, message)
                 if (shouldBlockRetryProvider(message)) blockedProviders += descriptor.provider
+                failures += UserFailure.fromThrowable(error).at(providerKey(descriptor.provider), descriptor.displayName)
                 lastError = error
                 null
             }
@@ -229,7 +234,8 @@ class RealtimeTranslationClient(
             }
             releasePresetModelProbe(modelAttempt)
         }
-        throw lastError ?: IOException("No LLM provider in the priority chain produced a translation.")
+        val chainError = lastError ?: throw IOException("No LLM provider in the priority chain produced a translation.")
+        throw TranslationProvidersFailed(mostActionable(failures) ?: UserFailure.fromThrowable(chainError), chainError)
     }
 
     private suspend fun translateWithGeminiLive(

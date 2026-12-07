@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service.tts
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -53,8 +54,8 @@ class EdgeTtsTransportTest {
                 "turn_end" -> state.text("Path:turn.end\r\n\r\n")
                 "malformed_audio" -> state.binary(byteArrayOf(0, 4, 1, 2).toByteString())
                 "unterminated_turn" -> state.text("Path:turn.end")
-                "close" -> state.fail("closed")
-                "error" -> state.fail("failed")
+                "close" -> state.fail("closed", FailureKind.PROVIDER_OUTAGE)
+                "error" -> state.fail("failed", FailureKind.OFFLINE)
                 "cancel" -> state.cancel()
                 "setup_timeout" -> now = TimeUnit.SECONDS.toNanos(EDGE_SETUP_SECONDS)
                 "session_timeout" -> now = TimeUnit.SECONDS.toNanos(EDGE_SESSION_SECONDS)

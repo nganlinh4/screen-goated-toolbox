@@ -38,6 +38,7 @@ internal val koreanUserFailureLocale = UserFailureLocale(
     otherTitle = "{feature} 실패",
     otherHint = "다시 시도해 주세요. 계속 발생하면 앱 로그에서 자세한 내용을 확인할 수 있습니다.",
     unnamedFeature = "요청",
+    featureTextToSpeech = "음성 읽기(TTS)",
     rateLimitedUntil = "{target}의 요청 한도가 일시적으로 초과되었습니다" to
         "{wait} 다시 사용할 수 있습니다. 그동안 다른 모델을 선택해 주세요.",
     pausedUntil = "최근 오류로 {target}을(를) 잠시 쉬게 했습니다" to "{wait} 다시 사용할 수 있습니다.",
@@ -83,6 +84,7 @@ internal val vietnameseUserFailureLocale = UserFailureLocale(
     otherTitle = "{feature} thất bại",
     otherHint = "Hãy thử lại. Nếu lỗi vẫn lặp lại, nhật ký ứng dụng có chi tiết.",
     unnamedFeature = "Yêu cầu",
+    featureTextToSpeech = "Đọc chữ (TTS)",
     rateLimitedUntil = "{target} đang bị giới hạn yêu cầu" to "Có thể dùng lại {wait}. Trong lúc đó hãy chọn mô hình khác.",
     pausedUntil = "{target} tạm nghỉ sau các lỗi gần đây" to "Có thể dùng lại {wait}.",
     waitMoment = "sau giây lát",

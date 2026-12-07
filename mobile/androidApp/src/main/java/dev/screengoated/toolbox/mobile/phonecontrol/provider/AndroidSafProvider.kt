@@ -7,9 +7,8 @@ import android.provider.OpenableColumns
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import dev.screengoated.toolbox.mobile.shared.io.readBounded
 import java.nio.charset.CodingErrorAction
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 
 internal class AndroidSafProvider(
     private val context: Context,
@@ -181,14 +180,3 @@ private fun decodeUtf8(bytes: ByteArray): String? = runCatching {
         .decode(java.nio.ByteBuffer.wrap(bytes))
         .toString()
 }.getOrNull()
-
-private fun InputStream.readBounded(limit: Int): ByteArray {
-    val output = ByteArrayOutputStream(minOf(limit, 64 * 1024))
-    val buffer = ByteArray(8192)
-    while (output.size() < limit) {
-        val read = read(buffer, 0, minOf(buffer.size, limit - output.size()))
-        if (read < 0) break
-        output.write(buffer, 0, read)
-    }
-    return output.toByteArray()
-}

@@ -271,11 +271,13 @@
   Windows `ProviderError` shape (`<subject> HTTP <code> <STATUS|code>: message`)
   so both classifiers read the same status, and result windows, the session
   error and refine errors are worded by the shared classifier (a credential
-  shows its headline; a benched model says why and until when). Remaining
-  deviation: Android words the last attempt's cause rather than keeping a
-  per-step attempt log, so a step that runs out of models after an
-  unclassified final attempt does not fall back to an earlier, more
-  actionable cause.
+  shows its headline; a benched model says why and until when). Both
+  platforms keep a per-step attempt log (Windows
+  `src/overlay/process/chain/attempt_log.rs`, Android
+  `preset/PresetAttemptLog.kt`): each attempt's cause is attributed to its
+  provider and model, and a step that runs out of models reports the chosen
+  model's own cause, or the most actionable one (`FailureKind.actionability`;
+  the earliest attempt wins a tie) when that cause is unclassified.
 
 - Structured text callers explicitly choose provider-enforced schemas or
   locally validated streaming. The latter is permitted only when the caller
