@@ -74,9 +74,20 @@ impl LiveSetupBuilder {
         self
     }
 
+    /// Replaces the endpoint's ordinary `thinkingLevel` with a feature's
+    /// deliberate one. Endpoints whose catalog profile takes no level (no
+    /// thinking control, or a budget) keep their own policy, because they
+    /// reject a `thinkingLevel` at setup.
     #[cfg(not(feature = "recorder-worker"))]
     pub fn thinking_override(mut self, thinking_config: Value) -> Self {
-        self.generation["thinkingConfig"] = thinking_config;
+        let accepts_level = matches!(
+            crate::model_config::live_endpoint_profile(&self.api_model)
+                .and_then(|profile| profile.thinking),
+            Some(crate::model_config::LiveThinkingConfig::Level(_))
+        );
+        if accepts_level {
+            self.generation["thinkingConfig"] = thinking_config;
+        }
         self
     }
 
@@ -156,6 +167,39 @@ mod tests {
             assert_eq!(generation["maxOutputTokens"], limit);
             assert!(generation["thinkingConfig"].get(thinking_key).is_some());
         }
+    }
+
+    #[test]
+    fn thinking_override_applies_only_where_the_endpoint_takes_a_level() {
+        let low = serde_json::json!({ "thinkingLevel": "LOW", "includeThoughts": true });
+        let level = LiveSetupBuilder::new(GEMINI_LIVE_API_MODEL_3_1)
+            .thinking_override(low.clone())
+            .build();
+        assert_eq!(level["setup"]["generationConfig"]["thinkingConfig"], low);
+
+        let budget = LiveSetupBuilder::new(GEMINI_LIVE_API_MODEL_2_5)
+            .thinking_override(low.clone())
+            .build();
+        assert!(
+            budget["setup"]["generationConfig"]["thinkingConfig"]
+                .get("thinkingBudget")
+                .is_some()
+        );
+
+        let none = LiveSetupBuilder::new(crate::model_config::DEFAULT_GEMINI_LIVE_TTS_MODEL)
+            .thinking_override(low)
+            .build();
+        assert!(
+            crate::model_config::live_endpoint_profile(
+                crate::model_config::DEFAULT_GEMINI_LIVE_TTS_MODEL
+            )
+            .is_some_and(|profile| profile.thinking.is_none())
+        );
+        assert!(
+            none["setup"]["generationConfig"]
+                .get("thinkingConfig")
+                .is_none()
+        );
     }
 
     #[test]

@@ -70,6 +70,27 @@ class GeminiLiveSetupTest {
     }
 
     @Test
+    fun reasoningOverrideIsDroppedForEndpointsWithoutLevelControl() {
+        val override = GeminiLiveReasoningOverride(thinkingLevel = "LOW", includeThoughts = true)
+        val noThinking = buildGeminiLiveSetup(
+            GeminiLiveSetupSpec(
+                apiModel = GeneratedLiveModelCatalog.DEFAULT_TTS_GEMINI_MODEL,
+                reasoningOverride = override,
+            ),
+        ).getValue("setup").jsonObject.getValue("generationConfig").jsonObject
+        assertEquals(null, GeneratedLiveModelCatalog.endpointProfile(GeneratedLiveModelCatalog.DEFAULT_TTS_GEMINI_MODEL)?.thinking)
+        assertEquals(false, noThinking.containsKey("thinkingConfig"))
+
+        val budget = buildGeminiLiveSetup(
+            GeminiLiveSetupSpec(
+                apiModel = GeneratedLiveModelCatalog.GEMINI_LIVE_API_MODEL_2_5,
+                reasoningOverride = override,
+            ),
+        ).getValue("setup").jsonObject.getValue("generationConfig").jsonObject
+        assertEquals(true, budget.getValue("thinkingConfig").jsonObject.containsKey("thinkingBudget"))
+    }
+
+    @Test
     fun deliberateReasoningOverrideReplacesOnlyOrdinaryThinkingPolicy() {
         val setup = buildGeminiLiveSetup(
             GeminiLiveSetupSpec(

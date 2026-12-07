@@ -92,7 +92,9 @@ private fun buildGenerationConfig(spec: GeminiLiveSetupSpec): JsonObject = build
     endpoint?.maxOutputTokens?.let {
         put("maxOutputTokens", it)
     }
-    if (spec.reasoningOverride != null) {
+    // A deliberate level replaces only an ordinary thinkingLevel: endpoints
+    // without level control reject one at setup and keep their own policy.
+    if (spec.reasoningOverride != null && endpoint?.thinking is GeneratedLiveThinkingConfig.Level) {
         put(
             "thinkingConfig",
             buildJsonObject {
