@@ -55,16 +55,10 @@ internal suspend fun okhttp3.OkHttpClient.executePresetOpenAiRequest(
             delay(retryDelayMillis)
             continue
         }
-        if (code == 401 || code == 403) {
+        if (code == 401) {
             throw IOException(invalidApiKeyMessage(providerName))
         }
-        throw IOException(
-            buildString {
-                if (model.provider == PresetModelProvider.GROQ) append(groqRequestLimitPrefix(code, body))
-                append("$providerName request failed with $code: ")
-                append(providerErrorMessage(code, body))
-                if (!retryAfter.isNullOrBlank()) append("; retry-after: ").append(retryAfter)
-            },
-        )
+        val limitPrefix = if (model.provider == PresetModelProvider.GROQ) groqRequestLimitPrefix(code, body) else ""
+        throw IOException(limitPrefix + providerFailureText("$providerName request", code, body, retryAfter))
     }
 }

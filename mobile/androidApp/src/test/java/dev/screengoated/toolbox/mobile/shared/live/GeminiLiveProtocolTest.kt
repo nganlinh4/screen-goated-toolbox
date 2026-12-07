@@ -91,7 +91,7 @@ class GeminiLiveProtocolTest {
 
         assertTrue(setup.setupComplete)
         assertFalse(error.setupComplete)
-        assertEquals("setupComplete failed before session start", error.error)
+        assertEquals("Gemini: setupComplete failed before session start", error.error)
     }
 
     @Test
@@ -195,7 +195,7 @@ class GeminiLiveProtocolTest {
     fun `malformed frames are rejected and string errors are retained`() {
         assertNull(parseGeminiLiveServerFrame("not-json"))
         assertEquals(
-            "socket failed",
+            "Gemini: socket failed",
             parseGeminiLiveServerFrame("""{"error":"socket failed"}""")?.error,
         )
     }
@@ -224,11 +224,11 @@ class GeminiLiveProtocolTest {
         assertEquals(0, blankContent.contentCount)
         assertNull(parseGeminiLiveServerFrame("""{"error":null}""")?.error)
         assertNull(parseGeminiLiveServerFrame("""{"error":"  "}""")?.error)
-        assertEquals("failed", parseGeminiLiveServerFrame("""{"error":"failed"}""")?.error)
+        assertEquals("Gemini: failed", parseGeminiLiveServerFrame("""{"error":"failed"}""")?.error)
     }
 
     @Test
-    fun `server retryability uses structural code and status`() {
+    fun `server retryability follows the shared failure classifier`() {
         val unavailable = requireNotNull(
             parseGeminiLiveServerFrame(
                 """{"error":{"code":503,"status":"UNAVAILABLE","message":"retry"}}""",
@@ -246,8 +246,11 @@ class GeminiLiveProtocolTest {
         )
 
         assertTrue(unavailable.errorRetryable)
-        assertTrue(exhausted.errorRetryable)
+        // A used-up quota needs the user's plan to change; a reconnect repeats it.
+        assertFalse(exhausted.errorRetryable)
+        assertEquals("Gemini RESOURCE_EXHAUSTED: later", exhausted.error)
         assertFalse(invalid.errorRetryable)
+        assertEquals("Gemini HTTP 503 UNAVAILABLE: retry", unavailable.error)
     }
 
     @Test

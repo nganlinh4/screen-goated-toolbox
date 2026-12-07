@@ -2,6 +2,11 @@ package dev.screengoated.toolbox.mobile.service
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveBackoffPolicy
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveHttpFailure
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
@@ -40,6 +45,10 @@ class GeminiLiveSocketClient(
 ) {
     private enum class AudioMode { NORMAL, SILENCE, CATCH_UP }
 
+    /** Why the latest setup attempt failed, so a session that cannot reconnect names its cause. */
+    @Volatile
+    private var lastSetupFailure: Throwable? = null
+
     /**
      * Runs a long-lived Gemini Live session with automatic WebSocket reconnection,
      * matching the Windows audio streaming implementation:
@@ -71,7 +80,7 @@ class GeminiLiveSocketClient(
 
         // Connect initial socket
         var session = connectAndSetup(apiKey, model, vocabulary.entries, null)
-            ?: throw IOException("Gemini Live initial connection failed.")
+            ?: throw IOException("Gemini Live initial connection failed.", lastSetupFailure)
 
         coroutineScope {
         // Collect audio in background, buffer it for the streaming loop
@@ -205,7 +214,7 @@ class GeminiLiveSocketClient(
                             break
                         }
                         is LiveSocketEvent.Error -> {
-                            if (!event.retryable) throw IOException(event.message)
+                            event.throwIfFinal()
                             reportGap()
                             session = reconnectSession(vocabulary.entries)
                                 ?: break@sessionLoop
@@ -218,7 +227,8 @@ class GeminiLiveSocketClient(
                             break
                         }
                         is LiveSocketEvent.Closed -> {
-                            // Server closed — reconnect
+                            // A lost connection or an outage reconnects; a refusal ends the session.
+                            event.throwIfFinal()
                             reportGap()
                             session = reconnectSession(vocabulary.entries)
                                 ?: break@sessionLoop
@@ -273,11 +283,11 @@ class GeminiLiveSocketClient(
 
     internal sealed class LiveSocketEvent {
         data class Transcript(val text: String, val isFinal: Boolean) : LiveSocketEvent()
-        data class Error(val message: String, val retryable: Boolean) : LiveSocketEvent()
+        data class Error(val report: GeminiLiveReport) : LiveSocketEvent()
         data class Resumption(val handle: String) : LiveSocketEvent()
         data object Progress : LiveSocketEvent()
         data object GoAway : LiveSocketEvent()
-        data object Closed : LiveSocketEvent()
+        data class Closed(val cause: Throwable) : LiveSocketEvent()
     }
 
     private suspend fun connectAndSetup(
@@ -313,28 +323,24 @@ class GeminiLiveSocketClient(
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                    inbox.admit { closeLiveSocket(setupReady, events) }
+                    inbox.admit { closeLiveSocket(setupReady, events, GeminiLiveClosed.of(code, reason)) }
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    inbox.admit { closeLiveSocket(setupReady, events) }
+                    inbox.admit { closeLiveSocket(setupReady, events, GeminiLiveClosed.of(code, reason)) }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    inbox.admit {
-                    if (!setupReady.isCompleted) {
-                        val code = response?.code
-                        val fatal = code != null && code in 400..499 && code != 408 && code != 429
-                        setupReady.completeExceptionally(if (fatal) LiveSetupFailure("Live setup rejected", false) else t)
-                    }
-                    events.offer(LiveSocketEvent.Closed)
-                    }
+                    val cause = response?.code?.let { GeminiLiveHttpFailure(it, t) } ?: t
+                    inbox.admit { closeLiveSocket(setupReady, events, cause) }
                 }
             },
         )
 
         return try {
-            if (withTimeoutOrNull(20_000) { awaitLiveSetup(setupReady, captureEnded) } != true) {
+            val ready = withTimeoutOrNull(20_000) { awaitLiveSetup(setupReady, captureEnded) }
+            if (ready != true) {
+                if (ready == null) lastSetupFailure = IOException("Gemini Live setup timed out")
                 inbox.retire()
                 socket.cancel()
                 return null
@@ -347,11 +353,13 @@ class GeminiLiveSocketClient(
         } catch (error: LiveSetupFailure) {
             inbox.retire()
             socket.cancel()
+            lastSetupFailure = error.cause
             if (!error.retryable) throw error
             null
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             inbox.retire()
             socket.cancel()
+            lastSetupFailure = error
             null
         }
     }
@@ -362,11 +370,13 @@ class GeminiLiveSocketClient(
         setupReady: CompletableDeferred<Unit>,
     ) {
         val frame = parseGeminiLiveServerFrame(message) ?: return
-        frame.error?.let { error ->
+        frame.errorReport?.let { report ->
             if (!setupReady.isCompleted) {
-                setupReady.completeExceptionally(LiveSetupFailure(error, frame.errorRetryable))
+                setupReady.completeExceptionally(
+                    LiveSetupFailure(GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report))),
+                )
             }
-            events.offer(LiveSocketEvent.Error(error, frame.errorRetryable))
+            events.offer(LiveSocketEvent.Error(report))
             return
         }
 
@@ -402,6 +412,7 @@ class GeminiLiveSocketClient(
         return reconnectLive(resumption, MAX_RECONNECT_ATTEMPTS, captureEnded,
             connect = { handle -> connectAndSetup(apiKey, model, vocabulary, handle, captureEnded) },
             pause = { attempt -> delayWhileCaptureActive(backoff.delayMs(attempt), captureEnded) },
+            lastFailure = { lastSetupFailure },
         )
     }
 

@@ -10,7 +10,8 @@ import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReadySession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
+import dev.screengoated.toolbox.mobile.shared.live.liveFailureIsTransient
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleEvent
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecyclePhase
@@ -18,11 +19,8 @@ import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionLifecycle
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSocketConnector
 import dev.screengoated.toolbox.mobile.shared.live.OkHttpGeminiLiveSocketConnector
 import dev.screengoated.toolbox.mobile.shared.live.geminiLiveWebSocketRequest
-import dev.screengoated.toolbox.mobile.shared.live.LiveSessionConfig
-import dev.screengoated.toolbox.mobile.shared.live.SourceMode
 import dev.screengoated.toolbox.mobile.shared.live.openGeminiLiveConnectedSession
 import dev.screengoated.toolbox.mobile.storage.ProjectionConsentStore
-import dev.screengoated.toolbox.mobile.shared.live.geminiLiveCloseRetryable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -31,7 +29,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -41,6 +38,7 @@ import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.ArrayDeque
 import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.atomic.AtomicBoolean
 
 class TranslationGummyRuntime(
     context: Context,
@@ -48,13 +46,17 @@ class TranslationGummyRuntime(
     private val repository: TranslationGummyRepository,
     private val httpClient: OkHttpClient,
 ) {
-    private val audioCaptureController = AudioCaptureController(context, projectionConsentStore)
+    private val owner = TranslationGummyOwner()
+    private val microphone = TranslationGummyMicrophone(
+        AudioCaptureController(context, projectionConsentStore),
+        owner,
+        repository,
+    )
     internal val audioPlayer = AudioTrackPlayer(context)
     private val bargeInDetector = TranslationGummyBargeInDetector()
     private var sessionJob: Job? = null
     private val sessionLock = Any()
     private val audioLease = Mutex()
-    private val owner = TranslationGummyOwner()
     private var debugSessionOrdinal: Long = 0L
     internal var lastStuckPlaybackLogAtMs: Long = 0L
     private var speakerTurnActive = false
@@ -157,15 +159,10 @@ class TranslationGummyRuntime(
                     "runLoop failure sessionId=$debugSessionId attempt=$attempt message=${error.message}",
                     error,
                 )
-                val retryable = when (error) {
-                    is GeminiLiveSessionException -> gummyFailureRetryable(error.failure)
-                    is TranslationGummyClosed -> geminiLiveCloseRetryable(error.code)
-                    else -> gummyTransportRetryable(error)
-                }
+                val retryable = liveFailureIsTransient(error)
                 lifecycle.reduce(SystemClock.elapsedRealtime(), GeminiLiveLifecycleEvent.TransportFailure(lifecycle.state.generation, retryable))
                 if (lifecycle.state.phase == GeminiLiveLifecyclePhase.FAILED) {
-                    val detail = ((error as? GeminiLiveSessionException)?.failure as? GeminiLiveSessionFailure.Server)?.message
-                    owner.ifCurrent(ownerId) { repository.fail(detail?.take(1024)?.ifBlank { null } ?: repository.localeText().translationGummyConnectionLost) }
+                    owner.ifCurrent(ownerId) { repository.fail(gummyFailureSentence(error, repository.localeText())) }
                     return
                 }
                 owner.ifCurrent(ownerId) { repository.markConnecting(reconnecting = true) }
@@ -192,75 +189,85 @@ class TranslationGummyRuntime(
             owner.ifCurrent(ownerId) { connector.connect(listener) }
                 ?: throw CancellationException("Translation Gummy session retired")
         }
-        openGeminiLiveConnectedSession(ownedConnector).use { connected ->
-          connected.activate(setupPayload, dispatchSetup = { send -> owner.ifCurrent(ownerId) { send() } ?: false }).use { session ->
-            val generation = lifecycle.state.generation
-            if (!owner.isCurrent(ownerId)) return@withContext
-            lifecycle.reduce(SystemClock.elapsedRealtime(), GeminiLiveLifecycleEvent.SocketOpened(generation))
-            lifecycle.reduce(SystemClock.elapsedRealtime(), GeminiLiveLifecycleEvent.Frame(GeminiLiveLifecycleFrame(generation, setupComplete = true)))
-            owner.ifCurrent(ownerId) { repository.markReady() }
-            Log.d(TAG, "setup complete sessionId=$debugSessionId")
-
-            coroutineScope {
-                if (!owner.isCurrent(ownerId)) return@coroutineScope
-                audioPlayer.beginCommunicationSession()
-                if (!owner.isCurrent(ownerId)) {
-                    audioPlayer.endCommunicationSession()
-                    return@coroutineScope
-                }
-                val outboundAudio = LinkedBlockingDeque<ShortArray>()
-                val captureJob = launch(Dispatchers.IO) {
-                    audioCaptureController.open(
-                        config = LiveSessionConfig(sourceMode = SourceMode.MIC),
-                        onRms = { level -> owner.ifCurrent(ownerId) { repository.updateVisualizerLevel(level) } },
-                        startMicrophone = { start ->
-                            if (!owner.isCurrent(ownerId)) false else {
-                                start()
-                                owner.isCurrent(ownerId)
-                            }
-                        },
-                    ).collect { chunk ->
-                        debugCaptureChunk(debugSessionId, chunk)
-                        owner.ifCurrent(ownerId) { outboundAudio.offer(chunk) }
-                    }
-                }
-
-                try {
-                    while (currentCoroutineContext().isActive) {
-                        if (!owner.isCurrent(ownerId)) return@coroutineScope
-                        refreshSpeakerTurnState(debugSessionId)
-                        flushOutboundAudio(ownerId, debugSessionId, session, outboundAudio)
-                        when (val result = session.receive(50)) {
-                            GeminiLiveReceiveResult.TimedOut -> Unit
-                            is GeminiLiveReceiveResult.Frame -> {
-                                if (!owner.isCurrent(ownerId)) return@coroutineScope
-                                lifecycle.observeGummyFrame(SystemClock.elapsedRealtime(), generation, result.frame)
-                                handleSocketFrame(ownerId, debugSessionId, result.frame)
-                            }
-                            is GeminiLiveReceiveResult.Unparsed -> Unit
-                            is GeminiLiveReceiveResult.Failed -> throw GeminiLiveSessionException(result.failure)
-                            is GeminiLiveReceiveResult.Closed -> {
-                                throw TranslationGummyClosed(result.code)
-                            }
-                        }
-                    }
-                } finally {
-                    captureJob.cancel()
-                    val streamEndSent = owner.ifCurrent(ownerId) { session.trySend(buildTranslationGummyAudioStreamEndPayload()) } ?: false
-                    if (!streamEndSent) {
-                        Log.w(TAG, "audio stream end rejected during cleanup sessionId=$debugSessionId")
-                    }
-                    localBargeInPending = false
-                    resetBargeInCandidateState()
-                    resetLocalInputTurnState()
-                    clearSpeakerTurnState()
-                    owner.ifCurrent(ownerId) { repository.finalizeActiveTranscripts(SystemClock.elapsedRealtime()) }
-                    audioPlayer.stopImmediate()
-                    Log.d(TAG, "audio stream end finalized sessionId=$debugSessionId sent=$streamEndSent")
-                    audioPlayer.endCommunicationSession()
+        coroutineScope {
+            // The microphone opens first, so a missing one never spends a Live
+            // session; its samples are dropped until the session is ready.
+            val outboundAudio = LinkedBlockingDeque<ShortArray>()
+            val admitted = AtomicBoolean(false)
+            val captureJob = launch(Dispatchers.IO) {
+                microphone.capture(ownerId, admitted) { chunk ->
+                    debugCaptureChunk(debugSessionId, chunk)
+                    owner.ifCurrent(ownerId) { outboundAudio.offer(chunk) }
                 }
             }
-          }
+            try {
+                openGeminiLiveConnectedSession(ownedConnector).use { connected ->
+                    connected.activate(
+                        setupPayload,
+                        dispatchSetup = { send -> owner.ifCurrent(ownerId) { send() } ?: false },
+                    ).use { session ->
+                        runReadySession(ownerId, lifecycle, debugSessionId, session, admitted, outboundAudio)
+                    }
+                }
+            } finally {
+                captureJob.cancel()
+            }
+        }
+    }
+
+    private suspend fun runReadySession(
+        ownerId: Long,
+        lifecycle: GeminiLiveSessionLifecycle,
+        debugSessionId: String,
+        session: GeminiLiveReadySession,
+        admitted: AtomicBoolean,
+        outboundAudio: LinkedBlockingDeque<ShortArray>,
+    ) = coroutineScope {
+        val generation = lifecycle.state.generation
+        if (!owner.isCurrent(ownerId)) return@coroutineScope
+        lifecycle.reduce(SystemClock.elapsedRealtime(), GeminiLiveLifecycleEvent.SocketOpened(generation))
+        lifecycle.reduce(SystemClock.elapsedRealtime(), GeminiLiveLifecycleEvent.Frame(GeminiLiveLifecycleFrame(generation, setupComplete = true)))
+        owner.ifCurrent(ownerId) { repository.markReady() }
+        Log.d(TAG, "setup complete sessionId=$debugSessionId")
+
+        if (!owner.isCurrent(ownerId)) return@coroutineScope
+        audioPlayer.beginCommunicationSession()
+        if (!owner.isCurrent(ownerId)) {
+            audioPlayer.endCommunicationSession()
+            return@coroutineScope
+        }
+        admitted.set(true)
+        try {
+            while (currentCoroutineContext().isActive) {
+                if (!owner.isCurrent(ownerId)) return@coroutineScope
+                refreshSpeakerTurnState(debugSessionId)
+                flushOutboundAudio(ownerId, debugSessionId, session, outboundAudio)
+                when (val result = session.receive(50)) {
+                    GeminiLiveReceiveResult.TimedOut -> Unit
+                    is GeminiLiveReceiveResult.Frame -> {
+                        if (!owner.isCurrent(ownerId)) return@coroutineScope
+                        lifecycle.observeGummyFrame(SystemClock.elapsedRealtime(), generation, result.frame)
+                        handleSocketFrame(ownerId, debugSessionId, result.frame)
+                    }
+                    is GeminiLiveReceiveResult.Unparsed -> Unit
+                    is GeminiLiveReceiveResult.Failed -> throw GeminiLiveSessionException(result.failure)
+                    is GeminiLiveReceiveResult.Closed -> throw GeminiLiveClosed.of(result.code, result.reason)
+                }
+            }
+        } finally {
+            admitted.set(false)
+            val streamEndSent = owner.ifCurrent(ownerId) { session.trySend(buildTranslationGummyAudioStreamEndPayload()) } ?: false
+            if (!streamEndSent) {
+                Log.w(TAG, "audio stream end rejected during cleanup sessionId=$debugSessionId")
+            }
+            localBargeInPending = false
+            resetBargeInCandidateState()
+            resetLocalInputTurnState()
+            clearSpeakerTurnState()
+            owner.ifCurrent(ownerId) { repository.finalizeActiveTranscripts(SystemClock.elapsedRealtime()) }
+            audioPlayer.stopImmediate()
+            Log.d(TAG, "audio stream end finalized sessionId=$debugSessionId sent=$streamEndSent")
+            audioPlayer.endCommunicationSession()
         }
     }
 
@@ -563,20 +570,6 @@ class TranslationGummyRuntime(
         micResumeAfterMs = nowMs + resumeDelayMs
     }
 
-    internal fun ageMs(
-        eventAtMs: Long,
-        nowMs: Long = SystemClock.elapsedRealtime(),
-    ): Long {
-        if (eventAtMs <= 0L) {
-            return Long.MAX_VALUE
-        }
-        return (nowMs - eventAtMs).coerceAtLeast(0L)
-    }
-
-    internal fun String.debugSnippet(): String {
-        return trim().replace('\n', ' ').take(DEBUG_TEXT_LIMIT)
-    }
-
     internal companion object {
         internal const val TAG = "SGTTranslationGummy"
         private const val DEFAULT_VOICE_NAME = TtsDefaults.DEFAULT_TTS_GEMINI_VOICE
@@ -584,7 +577,6 @@ class TranslationGummyRuntime(
         private const val INTERRUPT_MIC_COOLDOWN_MS = 250L
         private const val PLAYBACK_DRAIN_IDLE_MS = 200L
         private const val PLAYBACK_STUCK_RECOVERY_MS = 750L
-        private const val DEBUG_TEXT_LIMIT = 160
         // Widened to internal so the cross-platform VAD parity test can assert
         // against the real runtime constants. See .claude/parity/translation-gummy.md
         // and parity-fixtures/translation-gummy/vad-contract.json.

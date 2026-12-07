@@ -161,18 +161,30 @@ internal fun Response.providerFailureMessage(subject: String): String {
     }
     val bytes = buffer.readByteArray()
     val bodyText = bytes.copyOf(minOf(bytes.size, MAXIMUM_ERROR_BODY_BYTES)).toString(Charsets.UTF_8)
-    val detail = try {
-        JSONObject(bodyText).optJSONObject("error")?.optString("message")
-            ?.takeIf(String::isNotBlank)
-            ?: "HTTP $code"
+    return providerFailureText(subject, code, bodyText, header("retry-after"))
+}
+
+/**
+ * A provider's HTTP failure in the Windows `ProviderError` shape
+ * (`<subject> HTTP 429 RESOURCE_EXHAUSTED: message`), so the shared
+ * classifier reads its status and structural code.
+ */
+internal fun providerFailureText(subject: String, code: Int, bodyText: String, retryAfterHeader: String?): String {
+    val error = try {
+        JSONObject(bodyText).optJSONObject("error")
     } catch (_: JSONException) {
-        bodyText.trim().take(MAXIMUM_ERROR_TEXT_CHARS).ifBlank { "HTTP $code" }
+        null
     }
-    val retryAfter = header("retry-after")?.trim()?.take(80)?.takeIf(String::isNotEmpty)
+    val detail = error?.optString("message")?.takeIf(String::isNotBlank)
+        ?: bodyText.trim().take(MAXIMUM_ERROR_TEXT_CHARS).takeIf { error == null && it.isNotEmpty() }
+        ?: "HTTP $code"
+    // Gemini's structural `status`, or an OpenAI-style string `code` (insufficient_quota).
+    val status = error?.optString("status")?.takeIf(String::isNotBlank)
+        ?: (error?.opt("code") as? String)?.takeIf(String::isNotBlank)
+    val retryAfter = retryAfterHeader?.trim()?.take(80)?.takeIf(String::isNotEmpty)
     return buildString {
-        append(subject)
-        append(" failed with ")
-        append(code)
+        append(subject).append(" HTTP ").append(code)
+        if (status != null) append(' ').append(status.take(80))
         append(": ")
         append(detail.take(MAXIMUM_ERROR_TEXT_CHARS))
         if (retryAfter != null) append("; retry-after: ").append(retryAfter)

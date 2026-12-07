@@ -40,7 +40,11 @@ internal sealed interface GeminiLiveSessionFailure {
     data class Server(
         val message: String,
         val retryable: Boolean = false,
-    ) : GeminiLiveSessionFailure
+        /** What Gemini reported, when the failure is a server error frame rather than a local limit. */
+        val report: GeminiLiveReport? = null,
+    ) : GeminiLiveSessionFailure {
+        constructor(report: GeminiLiveReport) : this(report.text, report.isTransient, report)
+    }
 
     data class Transport(
         val cause: Throwable,
@@ -353,8 +357,8 @@ private fun GeminiLiveSessionFailure.describe(): String = when (this) {
     GeminiLiveSessionFailure.ActiveSendRejected -> "Gemini Live payload was rejected."
     is GeminiLiveSessionFailure.Server -> message
     is GeminiLiveSessionFailure.Transport -> cause.message ?: "Gemini Live transport failed."
-    is GeminiLiveSessionFailure.ClosedBeforeReady ->
-        "Gemini Live websocket closed before setup completed (code=${code ?: "unknown"}, reason=${reason.orEmpty()})."
+    is GeminiLiveSessionFailure.ClosedBeforeReady -> GeminiLiveReport.close(code, reason)?.text
+        ?: "Gemini Live websocket closed before setup completed without a close frame."
 }
 
 private fun GeminiLiveSessionFailure.transportCause(): Throwable? =

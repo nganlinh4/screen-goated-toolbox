@@ -42,7 +42,7 @@ internal fun AudioApiClient.transcribeWithGroq(
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
-                if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("groq"))
+                if (code == 401) throw IOException(invalidApiKeyMessage("groq"))
                 throw IOException(response.providerFailureMessage("Groq audio request"))
             }
             val body = response.body.string().orEmpty()

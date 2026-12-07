@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.runtime
 
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
 import dev.screengoated.toolbox.mobile.phonecontrol.GeneratedPhoneControlContract
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog as Log
 import dev.screengoated.toolbox.mobile.phonecontrol.lifecycle.PhoneControlTurnPhase
@@ -91,9 +92,10 @@ internal class PhoneControlRuntimeStatusPublisher(
         phase: PhoneControlRuntimePhase,
         code: PhoneControlRuntimeCode,
         message: String,
+        failure: UserFailure? = null,
     ) {
         updateSnapshot {
-            it.copy(running = running, phase = phase, code = code, message = message)
+            it.copy(running = running, phase = phase, code = code, message = message, failure = failure)
         }
     }
 

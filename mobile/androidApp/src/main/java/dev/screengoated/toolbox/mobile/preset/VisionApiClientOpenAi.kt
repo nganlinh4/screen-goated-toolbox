@@ -121,14 +121,6 @@ internal fun groqVisionRetryDelayMillis(
     }
     ?.times(1_000L)
 
-internal fun providerErrorMessage(code: Int, body: String): String = try {
-    JSONObject(body).optJSONObject("error")?.optString("message")
-        ?.takeIf(String::isNotBlank)
-        ?: "HTTP $code"
-} catch (_: JSONException) {
-    "HTTP $code"
-}
-
 internal fun VisionApiClient.callQrServer(
     imageBytes: ByteArray,
     onChunk: (String) -> Unit,
@@ -150,7 +142,7 @@ internal fun VisionApiClient.callQrServer(
 
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("QR server request failed with ${response.code}")
+            throw IOException("QR server request failed: HTTP ${response.code}")
         }
         val responseBody = response.body.string().orEmpty()
         val data = try {

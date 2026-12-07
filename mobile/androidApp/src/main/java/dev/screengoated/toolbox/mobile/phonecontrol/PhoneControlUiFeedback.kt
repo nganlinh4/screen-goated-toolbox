@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.annotation.StringRes
 import dev.screengoated.toolbox.mobile.R
 import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlRuntimeCode
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
 import dev.screengoated.toolbox.mobile.ui.i18n.uiLocalized
 
 internal fun Context.phoneControlString(
@@ -23,6 +24,13 @@ internal fun Context.showPhoneControlToast(
         localized.getString(resource, *formatArguments)
     }
     Toast.makeText(localized, message, Toast.LENGTH_SHORT).show()
+}
+
+/** A classified failure in the UI language, named after Phone Control when its cause is unclassified. */
+internal fun Context.phoneControlFailureMessage(failure: UserFailure): String {
+    val localized = uiLocalized()
+    val language = localized.resources.configuration.locales[0].language
+    return failure.sentence(language, localized.getString(R.string.phone_control_title))
 }
 
 internal fun Context.phoneControlRuntimeMessage(code: PhoneControlRuntimeCode): String =

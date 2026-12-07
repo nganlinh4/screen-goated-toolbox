@@ -5,7 +5,8 @@ import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.preset.ApiKeys
 import dev.screengoated.toolbox.mobile.preset.GeneratedPresetModelCatalogData
 import dev.screengoated.toolbox.mobile.preset.VisionApiClient
-import dev.screengoated.toolbox.mobile.preset.extractHttpStatusCode
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
 import kotlinx.coroutines.CancellationException
 import org.json.JSONException
 import org.json.JSONArray
@@ -171,24 +172,24 @@ internal class VisualGroundingClient(context: Context) {
 }
 
 internal fun groundingTransportFailure(error: Throwable): GroundingClientResult.Failure {
-    val message = error.message.orEmpty()
-    val status = extractHttpStatusCode(message)
+    // Only a credential failure (401, a key marker) blames the key; a 403 can refuse one model.
+    val kind = UserFailure.fromThrowable(error).kind
     return when {
-        message.contains("INVALID_API_KEY") || message.contains("NO_API_KEY") || status == 401 || status == 403 ->
+        kind.isCredential ->
             GroundingClientResult.Failure(
                 code = "capability_unavailable",
                 message = "Vision grounding rejected the configured Gemini API key.",
                 retryable = false,
                 requiredUserStep = "configure_gemini_api_key",
             )
-        status == 429 -> GroundingClientResult.Failure(
+        kind == FailureKind.RATE_LIMITED || kind == FailureKind.QUOTA_EXHAUSTED -> GroundingClientResult.Failure(
             code = "rate_limited",
             message = "Vision grounding is rate limited by the provider.",
             retryable = true,
         )
         else -> GroundingClientResult.Failure(
             code = "vision_grounding_failed",
-            message = "The vision grounding request failed: ${message.take(MAX_TRANSPORT_DETAIL_CHARS)}",
+            message = "The vision grounding request failed: ${error.message.orEmpty().take(MAX_TRANSPORT_DETAIL_CHARS)}",
             retryable = true,
         )
     }

@@ -44,7 +44,7 @@ internal suspend fun VisionApiClient.streamGeminiVision(
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
-            if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+            if (code == 401) throw IOException(invalidApiKeyMessage("google"))
             throw IOException(response.providerFailureMessage("Gemini vision request"))
         }
 
@@ -83,7 +83,7 @@ private fun VisionApiClient.generateGeminiVisionBlocking(
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
-            if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+            if (code == 401) throw IOException(invalidApiKeyMessage("google"))
             throw IOException(response.providerFailureMessage("Gemini vision request"))
         }
 

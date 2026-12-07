@@ -323,7 +323,7 @@ class GeminiLiveReadySessionTest {
             openGeminiLiveReadySession(connector, SETUP_PAYLOAD)
         }
 
-        assertEquals(GeminiLiveSessionFailure.Server("denied"), error.failure)
+        assertEquals(GeminiLiveSessionFailure.Server(GeminiLiveReport(message = "denied")), error.failure)
         assertEquals(1, connector.socket.closeCount)
         assertEquals(1, connector.socket.cancelCount)
     }
@@ -340,9 +340,10 @@ class GeminiLiveReadySessionTest {
         }
 
         assertEquals(
-            GeminiLiveSessionFailure.Server("retry", retryable = true),
+            GeminiLiveSessionFailure.Server(GeminiLiveReport(503, "UNAVAILABLE", message = "retry")),
             error.failure,
         )
+        assertEquals(true, (error.failure as GeminiLiveSessionFailure.Server).retryable)
     }
 
     @Test

@@ -1,6 +1,10 @@
 package dev.screengoated.toolbox.mobile.service
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleEffect
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
+import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecyclePhase
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveConnectedSession
@@ -141,7 +145,12 @@ class GeminiS2sLiveLifecycleAdapterTest {
         val active = requireNotNull(adapter.ensureReady())
 
         nowMs = 200L
-        adapter.serverError(active.generation, retryable = true)
+        adapter.failed(
+            active.generation,
+            GeminiLiveSessionException(
+                GeminiLiveSessionFailure.Server(GeminiLiveReport(503, "UNAVAILABLE", message = "retry")),
+            ),
+        )
 
         assertEquals(GeminiLiveLifecyclePhase.BACKING_OFF, adapter.state.phase)
         assertEquals(2L, adapter.state.generation)
@@ -150,6 +159,32 @@ class GeminiS2sLiveLifecycleAdapterTest {
             it is GeminiLiveLifecycleEffect.ScheduleReconnect &&
                 it.reason == dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReconnectReason.SERVER_ERROR
         })
+    }
+
+    @Test
+    fun `quota and key refusals end the stream with their real cause`() = runTest {
+        val quota = GeminiLiveSessionException(
+            GeminiLiveSessionFailure.Server(
+                GeminiLiveReport(429, "RESOURCE_EXHAUSTED", message = "Resource has been exhausted (e.g. check quota)."),
+            ),
+        )
+        val key = GeminiLiveClosed.of(1007, "API key not valid. Please pass a valid API key.")
+        val quotaClose = GeminiLiveClosed.of(1011, "You exceeded your current quota, please check your plan and billing details.")
+        for ((error, kind) in listOf(
+            quota to FailureKind.QUOTA_EXHAUSTED,
+            key to FailureKind.INVALID_KEY,
+            quotaClose to FailureKind.QUOTA_EXHAUSTED,
+        )) {
+            val adapter = GeminiS2sLiveLifecycleAdapter(
+                clockMs = { 100L },
+                openConnectedSession = { FakeConnectedSession() },
+                setupPayload = { SETUP_PAYLOAD },
+            )
+            val active = requireNotNull(adapter.ensureReady())
+            adapter.failed(active.generation, error)
+            assertEquals(GeminiLiveLifecyclePhase.FAILED, adapter.state.phase)
+            assertEquals(kind, liveUserFailure(requireNotNull(adapter.terminalCause)).kind)
+        }
     }
 
     @Test

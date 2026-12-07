@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
 import java.io.File
 import java.util.concurrent.LinkedBlockingDeque
@@ -38,10 +39,11 @@ class PresetGeminiLiveSocketProtocolTest {
         handleGeminiLivePresetMessage(setupCase.getValue("payload").toString(), presetReady, presetEvents)
         handleGeminiLivePresetMessage(errorCase.getValue("payload").toString(), presetReady, presetEvents)
         assertTrue(presetReady.isCompleted)
-        assertEquals(
-            errorCase.getValue("expected").jsonObject.getValue("error").jsonPrimitive.content,
-            (presetEvents.removeFirst() as GeminiLivePresetEvent.Error).message,
-        )
+        // The event keeps Gemini's report shape, so the classifier reads it as Windows does.
+        val expectedError = GeminiLiveReport(
+            message = errorCase.getValue("expected").jsonObject.getValue("error").jsonPrimitive.content,
+        ).text
+        assertEquals(expectedError, (presetEvents.removeFirst() as GeminiLivePresetEvent.Error).message)
 
         val inputReady = CompletableDeferred<Unit>()
         val inputEvents = LinkedBlockingDeque<GeminiLiveInputEvent>()
@@ -60,10 +62,7 @@ class PresetGeminiLiveSocketProtocolTest {
             StringBuilder(),
         ) {}
         assertTrue(inputReady.isCompleted)
-        assertEquals(
-            errorCase.getValue("expected").jsonObject.getValue("error").jsonPrimitive.content,
-            (inputEvents.removeFirst() as GeminiLiveInputEvent.Error).message,
-        )
+        assertEquals(expectedError, (inputEvents.removeFirst() as GeminiLiveInputEvent.Error).message)
     }
 
     @Test

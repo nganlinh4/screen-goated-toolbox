@@ -1,5 +1,7 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
+
 private const val RATE_LIMIT_DEFAULT_MILLIS = 5L * 60L * 1_000L
 private const val TIMEOUT_OPEN_MILLIS = 60_000L
 private const val UNAVAILABLE_OPEN_MILLIS = 6L * 60L * 60L * 1_000L
@@ -8,14 +10,14 @@ private const val MINIMUM_REPORTED_MILLIS = 5_000L
 private const val MAXIMUM_REPORTED_MILLIS = 6L * 60L * 60L * 1_000L
 private const val INITIAL_FAILURE_MILLIS = 15_000L
 
-internal enum class PresetCircuitKind(val reason: String, val durationMillis: Long) {
-    RATE_LIMIT("MODEL_RATE_LIMIT_COOLDOWN", RATE_LIMIT_DEFAULT_MILLIS),
-    FIRST_TIMEOUT("MODEL_FIRST_TIMEOUT_COOLDOWN", INITIAL_FAILURE_MILLIS),
-    SECOND_TIMEOUT("MODEL_TIMEOUT_COOLDOWN", INITIAL_FAILURE_MILLIS),
-    INVALID_RESPONSE("MODEL_INVALID_RESPONSE_COOLDOWN", INITIAL_FAILURE_MILLIS),
-    TIMEOUT("MODEL_TIMEOUT_COOLDOWN", TIMEOUT_OPEN_MILLIS),
-    UNAVAILABLE("MODEL_UNAVAILABLE_COOLDOWN", UNAVAILABLE_OPEN_MILLIS),
-    BILLING("MODEL_BILLING_COOLDOWN", BILLING_OPEN_MILLIS),
+internal enum class PresetCircuitKind(val reason: String, val durationMillis: Long, val failureKind: FailureKind) {
+    RATE_LIMIT("MODEL_RATE_LIMIT_COOLDOWN", RATE_LIMIT_DEFAULT_MILLIS, FailureKind.RATE_LIMITED),
+    FIRST_TIMEOUT("MODEL_FIRST_TIMEOUT_COOLDOWN", INITIAL_FAILURE_MILLIS, FailureKind.TIMEOUT),
+    SECOND_TIMEOUT("MODEL_TIMEOUT_COOLDOWN", INITIAL_FAILURE_MILLIS, FailureKind.TIMEOUT),
+    INVALID_RESPONSE("MODEL_INVALID_RESPONSE_COOLDOWN", INITIAL_FAILURE_MILLIS, FailureKind.BAD_RESPONSE),
+    TIMEOUT("MODEL_TIMEOUT_COOLDOWN", TIMEOUT_OPEN_MILLIS, FailureKind.TIMEOUT),
+    UNAVAILABLE("MODEL_UNAVAILABLE_COOLDOWN", UNAVAILABLE_OPEN_MILLIS, FailureKind.MODEL_UNAVAILABLE),
+    BILLING("MODEL_BILLING_COOLDOWN", BILLING_OPEN_MILLIS, FailureKind.QUOTA_EXHAUSTED),
 }
 
 private sealed interface PresetCircuitState {
@@ -71,70 +73,43 @@ internal fun claimPresetModelAttempt(attempt: PresetModelAttempt): String? =
 internal fun presetModelCircuitSkipReason(modelId: String): String? =
     presetModelCircuitSkipReasonAt(modelId, monotonicMillis())
 
+/**
+ * Benches a model by what its failure says about the model's health
+ * (Windows `record_model_failure_at`); a failure that says nothing about it
+ * (a blocked prompt, a rejected key) leaves the model eligible, and a probe
+ * that ended that way passed.
+ */
 internal fun recordPresetModelFailureAt(modelId: String, error: String, nowMillis: Long, attempt: PresetModelAttempt? = null) {
-    val rateLimited = isRateLimitError(error)
-    val timedOut = isTimeoutError(error)
-    val unavailable = isUnavailableModelError(error)
-    val billing = isBillingError(error)
-    val invalid = error.startsWith("EMPTY_MODEL_RESPONSE") ||
-        (error.startsWith("PROVIDER_RESPONSE_INVALID:") &&
-        !error.contains("Provider completion token limit reached")) ||
-        extractHttpStatusCode(error)?.let { it in 500..599 } == true
-    val reported = if (rateLimited) reportedCooldownMillis(error) else null
+    val cause = PresetChainFailure.of(error).cooldown()
+    // A provider that says when it reopens is more accurate than any constant.
     fun duration(kind: PresetCircuitKind): Long =
-        if (kind == PresetCircuitKind.RATE_LIMIT) reported ?: kind.durationMillis
+        if (kind == PresetCircuitKind.RATE_LIMIT) reportedCooldownMillis(error) ?: kind.durationMillis
         else kind.durationMillis
-
     synchronized(presetCircuitLock) {
         val current = presetCircuits[modelId]
         if (current is PresetCircuitState.HalfOpen && current.owner !== attempt) return
-        if (!rateLimited && !timedOut && !unavailable && !billing && !invalid) {
-            if (presetCircuits[modelId] is PresetCircuitState.HalfOpen) {
-                presetCircuits.remove(modelId)
-            }
+        if (cause == null) {
+            if (current is PresetCircuitState.HalfOpen) presetCircuits.remove(modelId)
             return
         }
-        var state = presetCircuits[modelId] ?: PresetCircuitState.Monitoring
-        if (state is PresetCircuitState.Open && state.untilMillis <= nowMillis) {
+        var state = current ?: PresetCircuitState.Monitoring
+        if (state is PresetCircuitState.Open) {
+            if (state.untilMillis > nowMillis) return
             state = PresetCircuitState.HalfOpen(state.kind, attempt)
         }
-        val next = when {
-            state is PresetCircuitState.Open && state.untilMillis > nowMillis -> state
-            state is PresetCircuitState.HalfOpen -> {
-                val kind = when {
-                    billing -> PresetCircuitKind.BILLING
-                    rateLimited -> PresetCircuitKind.RATE_LIMIT
-                    timedOut -> when (state.kind) {
-                        PresetCircuitKind.FIRST_TIMEOUT -> PresetCircuitKind.SECOND_TIMEOUT
-                        PresetCircuitKind.SECOND_TIMEOUT, PresetCircuitKind.TIMEOUT -> PresetCircuitKind.TIMEOUT
-                        else -> PresetCircuitKind.FIRST_TIMEOUT
-                    }
-                    unavailable -> PresetCircuitKind.UNAVAILABLE
-                    invalid -> PresetCircuitKind.INVALID_RESPONSE
-                    else -> state.kind
-                }
-                PresetCircuitState.Open(kind, nowMillis + duration(kind))
+        val kind = when (cause) {
+            PresetCooldownCause.TIMEOUT -> when ((state as? PresetCircuitState.HalfOpen)?.kind) {
+                null -> PresetCircuitKind.FIRST_TIMEOUT
+                PresetCircuitKind.FIRST_TIMEOUT -> PresetCircuitKind.SECOND_TIMEOUT
+                PresetCircuitKind.SECOND_TIMEOUT, PresetCircuitKind.TIMEOUT -> PresetCircuitKind.TIMEOUT
+                else -> PresetCircuitKind.FIRST_TIMEOUT
             }
-            billing -> PresetCircuitState.Open(
-                PresetCircuitKind.BILLING,
-                nowMillis + BILLING_OPEN_MILLIS,
-            )
-            rateLimited -> PresetCircuitState.Open(
-                PresetCircuitKind.RATE_LIMIT,
-                nowMillis + duration(PresetCircuitKind.RATE_LIMIT),
-            )
-            unavailable -> PresetCircuitState.Open(
-                PresetCircuitKind.UNAVAILABLE,
-                nowMillis + UNAVAILABLE_OPEN_MILLIS,
-            )
-            timedOut || invalid -> {
-                val kind = if (timedOut) PresetCircuitKind.FIRST_TIMEOUT
-                    else PresetCircuitKind.INVALID_RESPONSE
-                PresetCircuitState.Open(kind, nowMillis + INITIAL_FAILURE_MILLIS)
-            }
-            else -> state
+            PresetCooldownCause.RATE_LIMIT -> PresetCircuitKind.RATE_LIMIT
+            PresetCooldownCause.UNAVAILABLE -> PresetCircuitKind.UNAVAILABLE
+            PresetCooldownCause.BILLING -> PresetCircuitKind.BILLING
+            PresetCooldownCause.INVALID_RESPONSE -> PresetCircuitKind.INVALID_RESPONSE
         }
-        presetCircuits[modelId] = next
+        presetCircuits[modelId] = PresetCircuitState.Open(kind, nowMillis + duration(kind))
     }
 }
 
@@ -205,47 +180,6 @@ internal fun parseDurationSeconds(text: String): Double? {
         matched = true
     }
     return total.takeIf { matched && it > 0.0 }
-}
-
-private fun isRateLimitError(error: String): Boolean {
-    if (error.startsWith("PROVIDER_REQUEST_LIMIT:")) return false
-    val lower = error.lowercase()
-    return "http 429" in lower || "status code 429" in lower || "request failed with 429" in lower ||
-        "rate limit" in lower || "too many requests" in lower || "quota exceeded" in lower
-}
-
-private fun isTimeoutError(error: String): Boolean {
-    val lower = error.lowercase()
-    return "timeout" in lower || "timed out" in lower || "deadline exceeded" in lower
-}
-
-private fun isBillingError(error: String): Boolean {
-    val lower = error.lowercase()
-    return listOf(
-        "payment required",
-        "insufficient credit",
-        "insufficient_quota",
-        "insufficient funds",
-        "out of credits",
-        "credit balance is too low",
-    ).any { it in lower }
-}
-
-private fun isUnavailableModelError(error: String): Boolean {
-    val lower = error.lowercase()
-    val status404 = listOf("http 404", "status code 404", "error 404").any { it in lower }
-    return status404 && ("model" in lower || "deployment" in lower) && listOf(
-        "unavailable",
-        "archived",
-        "not found",
-        "no such model",
-        "does not exist",
-        "doesn't exist",
-        "decommissioned",
-        "deprecated",
-        "has been removed",
-        "was removed",
-    ).any { it in lower }
 }
 
 private fun circuitReason(kind: PresetCircuitKind, modelId: String, remainingMillis: Long): String =

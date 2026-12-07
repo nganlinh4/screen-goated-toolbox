@@ -263,7 +263,19 @@
   benches the model for the billing window. A step that runs out of models
   reports the chosen model's own cause (or, if that is unclassified, the most
   actionable cause any attempt met), and a step without a window gets one
-  badge. Android has not adopted the content-block and per-model 403 rules yet.
+  badge. Android follows the same rules (`preset/PresetChainFailure.kt`, the
+  circuit in `PresetModelCircuit.kt`); both platforms replay
+  `retry_circuit.failure_policy_cases` in `retry-runtime.json`. Only 401 (or
+  the provider's own invalid-key words) is an invalid key on every provider;
+  a 403 is access denied for that model. Android provider errors use the
+  Windows `ProviderError` shape (`<subject> HTTP <code> <STATUS|code>: message`)
+  so both classifiers read the same status, and result windows, the session
+  error and refine errors are worded by the shared classifier (a credential
+  shows its headline; a benched model says why and until when). Remaining
+  deviation: Android words the last attempt's cause rather than keeping a
+  per-step attempt log, so a step that runs out of models after an
+  unclassified final attempt does not fall back to an earlier, more
+  actionable cause.
 
 - Structured text callers explicitly choose provider-enforced schemas or
   locally validated streaming. The latter is permitted only when the caller

@@ -192,11 +192,11 @@ internal class GeminiLiveSessionCore(
 
     fun pollEvent(): GeminiLiveCoreEvent? = synchronized(setupBudgetLock) {
         val queued = events.pollFirst() ?: return@synchronized if (activeBufferOverflow) terminal.get() else null
-            if (queued.payload) {
-                queuedFrames--
-                queuedBytes -= queued.payloadBytes
-            }
-            if (activeBufferOverflow) terminal.get() ?: queued.event else queued.event
+        if (queued.payload) {
+            queuedFrames--
+            queuedBytes -= queued.payloadBytes
+        }
+        if (activeBufferOverflow) terminal.get() ?: queued.event else queued.event
     }
 
     suspend fun awaitEvent(): Boolean {
@@ -266,8 +266,9 @@ internal class GeminiLiveSessionCore(
                 return@synchronized
             }
             val frame = parseFrame(payload)
-            if (frame?.error != null) {
-                if (markTerminated(GeminiLiveCoreEvent.Failed(GeminiLiveSessionFailure.Server(frame.error, frame.errorRetryable)))) {
+            val report = frame?.errorReport
+            if (report != null) {
+                if (markTerminated(GeminiLiveCoreEvent.Failed(GeminiLiveSessionFailure.Server(report)))) {
                     shutdownReason = "Gemini Live server error"
                 }
                 return@synchronized

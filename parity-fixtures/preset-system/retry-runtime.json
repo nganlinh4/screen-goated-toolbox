@@ -66,6 +66,106 @@
         "reason": ""
       }
     ],
+    "failure_policy_cases": [
+      {
+        "error": "Gemini API HTTP 429 RESOURCE_EXHAUSTED: Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. Please retry in 32s",
+        "advances_chain": true,
+        "blocks_provider": false,
+        "cooldown": "rate_limit",
+        "why": "a per-model quota pauses that model only"
+      },
+      {
+        "error": "Gemini API HTTP 429 RESOURCE_EXHAUSTED: Quota exceeded for metric: x, limit: 0, model: gemini-pro",
+        "advances_chain": true,
+        "blocks_provider": false,
+        "cooldown": "billing",
+        "why": "no allowance benches the model for the billing window"
+      },
+      {
+        "error": "OpenRouter API Error HTTP 402: Payment required",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "billing",
+        "why": "an account balance blocks the provider"
+      },
+      {
+        "error": "Groq API HTTP 429 insufficient_quota: You exceeded your current quota",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "billing",
+        "why": "an OpenAI-style account quota blocks the provider"
+      },
+      {
+        "error": "Groq API HTTP 403: Model blocked at the organization level",
+        "advances_chain": true,
+        "blocks_provider": false,
+        "cooldown": "",
+        "why": "a 403 refuses one model, not the key"
+      },
+      {
+        "error": "OpenRouter API Error HTTP 403: Your input was flagged for \"violence\"",
+        "advances_chain": false,
+        "blocks_provider": false,
+        "cooldown": "",
+        "why": "a blocked prompt is not resent and benches nothing"
+      },
+      {
+        "error": "PROVIDER_RESPONSE_INVALID:Provider blocked response: SAFETY",
+        "advances_chain": false,
+        "blocks_provider": false,
+        "cooldown": "",
+        "why": "a blocked prompt is not resent and benches nothing"
+      },
+      {
+        "error": "Groq API HTTP 401: Invalid API Key",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "",
+        "why": "only a rejected key blames the key"
+      },
+      {
+        "error": "NO_API_KEY:groq",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "",
+        "why": "a missing key blocks the provider"
+      },
+      {
+        "error": "Gemini API HTTP 400: User location is not supported for the API use.",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "",
+        "why": "a region refusal blocks the provider"
+      },
+      {
+        "error": "Groq transport error: PROVIDER_TRANSPORT_UNAVAILABLE: timeout: connect",
+        "advances_chain": true,
+        "blocks_provider": true,
+        "cooldown": "timeout",
+        "why": "a connection that never reached the provider"
+      },
+      {
+        "error": "API HTTP 404: Model example is archived and unavailable",
+        "advances_chain": true,
+        "blocks_provider": false,
+        "cooldown": "unavailable",
+        "why": "a retired model is benched"
+      },
+      {
+        "error": "request failed with status code 422",
+        "advances_chain": true,
+        "blocks_provider": false,
+        "cooldown": "",
+        "why": "a rejected request shape may suit another model"
+      },
+      {
+        "error": "Failed to decode input image",
+        "advances_chain": false,
+        "blocks_provider": false,
+        "cooldown": "",
+        "why": "a local failure follows the request to every model"
+      }
+    ],
     "rate_limit_default_seconds": 300,
     "reported_rate_limit_min_seconds": 5,
     "reported_rate_limit_max_seconds": 21600,

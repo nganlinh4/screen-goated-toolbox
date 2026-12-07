@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import dev.screengoated.toolbox.mobile.preset.providerFailureMessage
 import java.io.IOException
 
 class HelpAssistantClient private constructor(
@@ -110,10 +111,10 @@ class HelpAssistantClient private constructor(
 
         httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                if (response.code == 401 || response.code == 403) {
+                if (response.code == 401) {
                     throw IOException(invalidApiKeyMessage("google"))
                 }
-                throw IOException("API request failed: HTTP ${response.code}")
+                throw IOException(response.providerFailureMessage("Gemini help request"))
             }
             val body = response.body.string()
             val json = JSONObject(body)

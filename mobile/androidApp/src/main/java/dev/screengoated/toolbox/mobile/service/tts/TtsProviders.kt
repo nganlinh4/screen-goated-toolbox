@@ -9,6 +9,8 @@ import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReadySession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
+import dev.screengoated.toolbox.mobile.shared.live.isTransient
+import dev.screengoated.toolbox.mobile.shared.live.report
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveWireFormat
 import dev.screengoated.toolbox.mobile.shared.live.buildGeminiLiveSetup
@@ -176,7 +178,7 @@ internal class GeminiTtsProvider(
                 activateWhileCurrent(session, setupPayload, request, isStale)
             } catch (error: GeminiLiveSessionException) {
                 session.close()
-                if (usingWarmSession && warmRetryAvailable && error.failure.isRetryableBeforeContent()) {
+                if (usingWarmSession && warmRetryAvailable && error.failure.isTransient()) {
                     warmRetryAvailable = false
                     usingWarmSession = false
                     logTiming("  Warm socket stale during setup; retrying one fresh connection")
@@ -427,10 +429,6 @@ internal const val GEMINI_TTS_TIMEOUT_MESSAGE = "Gemini TTS generation timed out
 
 private class TtsSetupRetiredException : CancellationException("TTS session retired")
 
-private fun GeminiLiveSessionFailure.isRetryableBeforeContent(): Boolean = when (this) {
-    is GeminiLiveSessionFailure.Server -> retryable
-    else -> true
-}
 
 private fun GeminiLiveSessionFailure.toTtsMessage(): String = when (this) {
     GeminiLiveSessionFailure.OpenTimedOut -> "Gemini TTS websocket failed to open."
@@ -439,7 +437,9 @@ private fun GeminiLiveSessionFailure.toTtsMessage(): String = when (this) {
     GeminiLiveSessionFailure.ActiveSendRejected -> "Gemini TTS text payload was rejected."
     is GeminiLiveSessionFailure.Server -> message
     is GeminiLiveSessionFailure.Transport -> cause.message ?: "Gemini TTS websocket failed."
-    is GeminiLiveSessionFailure.ClosedBeforeReady -> "Gemini TTS websocket closed before setup completed."
+    // Gemini's close reason carries the real cause (quota, rejected key).
+    is GeminiLiveSessionFailure.ClosedBeforeReady ->
+        report?.let { "Gemini TTS setup failed: ${it.text}" } ?: "Gemini TTS websocket closed before setup completed."
 }
 
 internal fun chunkBytes(

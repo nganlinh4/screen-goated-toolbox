@@ -9,7 +9,7 @@ import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.SourceMode
 import dev.screengoated.toolbox.mobile.shared.live.openGeminiLiveConnectedSession
 import kotlinx.coroutines.Dispatchers
@@ -126,7 +126,11 @@ internal suspend fun GeminiS2sClient.runLiveTranslateContinuousSession(
                 bufferedInputCount = pendingAudio.sampleCount.toLong(),
                 userSpeaking = userSpeaking,
             )
-            lifecycleAdapter.ensureReady() ?: return@collect
+            if (lifecycleAdapter.ensureReady() == null) {
+                // A quota, key or model refusal ends the stream with its real cause.
+                lifecycleAdapter.terminalCause?.let { throw it }
+                return@collect
+            }
             while (pendingAudio.sampleCount > 0) {
                 val active = lifecycleAdapter.activeConnection ?: return@collect
                 val frame = pendingAudio.takeFirst() ?: break
@@ -295,26 +299,19 @@ private suspend fun drainLiveTranslateSocket(
             is GeminiLiveReceiveResult.Unparsed -> Unit
             is GeminiLiveReceiveResult.Failed -> {
                 val error = GeminiLiveSessionException(result.failure)
-                val server = result.failure as? GeminiLiveSessionFailure.Server
-                if (server != null) {
-                    lifecycleAdapter.serverError(
-                        generation = connection.generation,
-                        retryable = server.retryable,
-                    )
-                    if (!server.retryable) throw error
-                    return false
-                }
                 Log.w(
                     logTag,
                     "continuous socket failure stream=${connection.generation} error=${error.message}",
                     error,
                 )
-                lifecycleAdapter.transportFailed(connection.generation)
+                lifecycleAdapter.failed(connection.generation, error)
+                lifecycleAdapter.terminalCause?.let { throw it }
                 return false
             }
             is GeminiLiveReceiveResult.Closed -> {
-                Log.i(logTag, "continuous socket closed stream=${connection.generation}")
-                lifecycleAdapter.transportFailed(connection.generation)
+                Log.i(logTag, "continuous socket closed stream=${connection.generation} code=${result.code}")
+                lifecycleAdapter.failed(connection.generation, GeminiLiveClosed.of(result.code, result.reason))
+                lifecycleAdapter.terminalCause?.let { throw it }
                 return false
             }
         }

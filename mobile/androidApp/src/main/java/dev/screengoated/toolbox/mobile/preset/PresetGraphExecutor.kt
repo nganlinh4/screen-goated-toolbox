@@ -7,7 +7,6 @@ import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
-import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
 
 internal class PresetGraphExecutor(
     private val textApiClient: TextApiClient,
@@ -166,10 +165,10 @@ internal class PresetGraphExecutor(
                 throw e // Don't swallow coroutine cancellation
             } catch (e: Exception) {
                 sessionOwnership.ensureActive(sessionId)
-                val rawError = e.message ?: e.toString()
-                val apiKeyNotice = apiKeyErrorToastText(rawError, uiLanguage())
-                val visibleError = apiKeyNotice ?: hiddenBlockErrorText(rawError, uiLanguage())
-                if (!shouldSurfaceOverlay || apiKeyNotice != null) {
+                // The shared classifier words the cause; a credential notice also shows over a visible window.
+                val failure = presetUserFailure(e.message ?: e.toString())
+                val visibleError = failure.message(uiLanguage(), preset.nameEn)
+                if (!shouldSurfaceOverlay || failure.kind.isCredential) {
                     sessionOwnership.owned(sessionId) { toastBus.show(visibleError) }
                 }
                 // Emit per-window error state; other overlays continue unaffected
@@ -182,7 +181,7 @@ internal class PresetGraphExecutor(
                                 id = resultWindowId,
                                 blockIdx = index,
                                 title = preset.nameEn,
-                                markdownText = e.message ?: "Block execution failed",
+                                markdownText = visibleError,
                                 isLoading = false,
                                 loadingStatusText = null,
                                 isStreaming = false,
@@ -576,11 +575,5 @@ internal class PresetGraphExecutor(
         "vi" -> "(Đang thử lại $modelName...)"
         "ko" -> "($modelName 재시도 중...)"
         else -> "(Retrying $modelName...)"
-    }
-
-    private fun hiddenBlockErrorText(raw: String, lang: String): String = when (lang) {
-        "vi" -> "Không thể chạy tác vụ ẩn: $raw"
-        "ko" -> "숨겨진 작업을 실행할 수 없습니다: $raw"
-        else -> "Hidden preset step failed: $raw"
     }
 }

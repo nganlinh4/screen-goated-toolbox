@@ -69,7 +69,7 @@ private suspend fun TextApiClient.streamGeminiStreaming(
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
-            if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+            if (code == 401) throw IOException(invalidApiKeyMessage("google"))
             throw IOException(response.providerFailureMessage("Gemini request"))
         }
 
@@ -120,7 +120,7 @@ private suspend fun TextApiClient.generateGeminiBlocking(
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
-            if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+            if (code == 401) throw IOException(invalidApiKeyMessage("google"))
             throw IOException(response.providerFailureMessage("Gemini request"))
         }
 

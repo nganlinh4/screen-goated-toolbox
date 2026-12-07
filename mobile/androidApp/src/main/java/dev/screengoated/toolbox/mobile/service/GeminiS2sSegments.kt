@@ -5,7 +5,7 @@ import android.util.Log
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
+import dev.screengoated.toolbox.mobile.shared.live.isTransient
 import dev.screengoated.toolbox.mobile.shared.live.openGeminiLiveReadySession
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -370,10 +370,13 @@ private suspend fun GeminiS2sClient.runAttempt(
     }
 }
 
-internal fun terminalSegmentFailure(error: Throwable): Boolean {
-    val failure = (error as? GeminiLiveSessionException)?.failure
-    return failure is GeminiLiveSessionFailure.Server && !failure.retryable
-}
+/**
+ * A segment failure a retry cannot clear (quota, rejected key, unsupported
+ * model, a local receive limit) ends the run with its real cause, as the
+ * Windows S2S failure gate does; a lost connection or an outage retries.
+ */
+internal fun terminalSegmentFailure(error: Throwable): Boolean =
+    (error as? GeminiLiveSessionException)?.failure?.isTransient() == false
 
 internal class HedgeTerminalFailures {
     private var pending: Throwable? = null

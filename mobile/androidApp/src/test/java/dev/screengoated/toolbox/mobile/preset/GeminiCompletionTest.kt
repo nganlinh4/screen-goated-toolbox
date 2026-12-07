@@ -25,7 +25,9 @@ class GeminiCompletionTest {
                 else {
                     val error = requireNotNull(result.exceptionOrNull()).message.orEmpty()
                     assertTrue("${case.getString("name")}: $error", error.contains(case.getString("error")))
-                    assertTrue(shouldAdvanceRetryChain(error))
+                    // Another model may answer, unless the content itself was refused (Windows test).
+                    val blocked = case.get("body").toString().contains("SAFETY")
+                    assertEquals(case.getString("name"), !blocked, shouldAdvanceRetryChain(error))
                 }
             }
         }

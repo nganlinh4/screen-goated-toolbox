@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.shared.live
 
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
 import kotlinx.coroutines.CancellationException
 
 internal data class GeminiLiveLifecycleConnection(
@@ -29,6 +30,25 @@ internal class GeminiLiveLifecycleAdapter(
 
     val activeConnection: GeminiLiveLifecycleConnection?
         get() = connection
+
+    /**
+     * The latest failure the adapter observed, so a feature whose session
+     * ends (`ReportFailure`) reports its real cause instead of a lifecycle
+     * reason, as the Windows adapter returns its `last_cause`.
+     */
+    var lastCause: Throwable? = null
+        private set
+
+    val lastFailure: UserFailure?
+        get() = lastCause?.let(::liveUserFailure)
+
+    private var reportedFailure: String? = null
+
+    /** The session ended for good: its real cause, or the lifecycle reason when none was observed. */
+    val terminalCause: Throwable?
+        get() = reportedFailure?.let { reason ->
+            lastCause ?: java.io.IOException("Gemini Live session failed: $reason")
+        }
 
     suspend fun ensureReady(): GeminiLiveLifecycleConnection? {
         val event = if (state.phase == GeminiLiveLifecyclePhase.IDLE) {
@@ -76,6 +96,28 @@ internal class GeminiLiveLifecycleAdapter(
         ),
     )
 
+    /**
+     * A failure of the current generation, classified by the shared Live
+     * rule: a server error frame stays a server error, anything else is a
+     * transport failure; either reconnects only when a fresh session can help.
+     */
+    suspend fun failed(generation: Long, error: Throwable): List<GeminiLiveLifecycleEffect> {
+        if (generation == state.generation) lastCause = error
+        val server = (error as? GeminiLiveSessionException)?.failure as? GeminiLiveSessionFailure.Server
+        return if (server != null) {
+            serverError(generation, retryable = server.retryable)
+        } else {
+            transportFailed(generation, retryable = liveFailureIsTransient(error))
+        }
+    }
+
+    /** Records what a server error frame reported, so a session it ends names that cause. */
+    fun serverReported(generation: Long, report: GeminiLiveReport) {
+        if (generation == state.generation) {
+            lastCause = GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report))
+        }
+    }
+
     suspend fun serverError(
         generation: Long,
         retryable: Boolean,
@@ -104,8 +146,8 @@ internal class GeminiLiveLifecycleAdapter(
                 is GeminiLiveLifecycleEffect.OpenSocket -> open(effect.generation)
                 is GeminiLiveLifecycleEffect.SendSetup -> activate(effect.generation)
                 is GeminiLiveLifecycleEffect.CloseSocket -> close(effect.generation)
+                is GeminiLiveLifecycleEffect.ReportFailure -> reportedFailure = effect.reason
                 is GeminiLiveLifecycleEffect.ScheduleReconnect,
-                is GeminiLiveLifecycleEffect.ReportFailure,
                 GeminiLiveLifecycleEffect.CancelSession,
                 -> Unit
                 else -> featureEffects += effect
@@ -119,11 +161,8 @@ internal class GeminiLiveLifecycleAdapter(
             openConnectedSession()
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: GeminiLiveSessionException) {
-            handleOpenFailure(generation, error)
-            return
-        } catch (_: Throwable) {
-            transportFailed(generation)
+        } catch (error: Throwable) {
+            failed(generation, error)
             return
         }
         val setupEffects = lifecycle.reduce(
@@ -138,19 +177,6 @@ internal class GeminiLiveLifecycleAdapter(
         applyEffects(setupEffects)
     }
 
-    private suspend fun handleOpenFailure(
-        generation: Long,
-        error: GeminiLiveSessionException,
-    ) {
-        when (val failure = error.failure) {
-            is GeminiLiveSessionFailure.Server ->
-                serverError(generation, retryable = failure.retryable)
-            is GeminiLiveSessionFailure.ClosedBeforeReady ->
-                transportFailed(generation, retryable = geminiLiveCloseRetryable(failure.code))
-            else -> transportFailed(generation)
-        }
-    }
-
     private suspend fun activate(generation: Long) {
         val pending = pendingConnection
         if (pending == null || pending.generation != generation) return
@@ -163,8 +189,8 @@ internal class GeminiLiveLifecycleAdapter(
         } catch (error: GeminiLiveSessionException) {
             handleActivationFailure(generation, error)
             return
-        } catch (_: Throwable) {
-            transportFailed(generation)
+        } catch (error: Throwable) {
+            failed(generation, error)
             return
         }
 
@@ -189,19 +215,16 @@ internal class GeminiLiveLifecycleAdapter(
         generation: Long,
         error: GeminiLiveSessionException,
     ) {
-        when (val failure = error.failure) {
+        when (error.failure) {
             GeminiLiveSessionFailure.SetupTimedOut -> {
+                if (generation == state.generation) lastCause = error
                 val timeoutAt = maxOf(
                     clockMs(),
                     state.setupDeadlineMs ?: clockMs(),
                 )
                 applyEffects(lifecycle.reduce(timeoutAt, GeminiLiveLifecycleEvent.Tick))
             }
-            is GeminiLiveSessionFailure.Server ->
-                serverError(generation, retryable = failure.retryable)
-            is GeminiLiveSessionFailure.ClosedBeforeReady ->
-                transportFailed(generation, retryable = geminiLiveCloseRetryable(failure.code))
-            else -> transportFailed(generation)
+            else -> failed(generation, error)
         }
     }
 
@@ -215,14 +238,4 @@ internal class GeminiLiveLifecycleAdapter(
             connection = null
         }
     }
-}
-
-/**
- * A setup close a reconnect cannot fix: protocol, unsupported or invalid data
- * (Gemini reports a rejected or expired API key as 1007/1008), policy, size and
- * extension failures. Mirrors Windows `fatal_setup_error` for key rejection.
- */
-internal fun geminiLiveCloseRetryable(code: Int?): Boolean = when (code) {
-    1002, 1003, 1007, 1008, 1009, 1010 -> false
-    else -> true
 }

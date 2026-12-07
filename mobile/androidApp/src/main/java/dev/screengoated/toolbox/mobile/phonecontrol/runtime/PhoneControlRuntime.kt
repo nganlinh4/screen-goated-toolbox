@@ -11,6 +11,7 @@ import dev.screengoated.toolbox.mobile.phonecontrol.session.buildPhoneControlSet
 import dev.screengoated.toolbox.mobile.phonecontrol.tools.PhoneControlToolDispatchBoundary
 import dev.screengoated.toolbox.mobile.service.tts.AudioTrackPlayer
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClassifiedError
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleAdapter
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleConnection
@@ -316,22 +317,8 @@ internal class PhoneControlRuntime(
                 }
             } catch (cancelled: CancellationException) {
                 if (!stopRequested.get()) throw cancelled
-            } catch (failure: PhoneControlRuntimeFailure) {
-                Log.e(TAG, "runtime_failed code=${failure.code.name.lowercase()}", failure.cause)
-                statusPublisher.publish(
-                    running = false,
-                    phase = PhoneControlRuntimePhase.ERROR,
-                    code = failure.code,
-                    message = failure.message,
-                )
             } catch (error: Throwable) {
-                Log.e(TAG, "runtime_failed code=transport_failed", error)
-                statusPublisher.publish(
-                    running = false,
-                    phase = PhoneControlRuntimePhase.ERROR,
-                    code = PhoneControlRuntimeCode.RUNTIME_FAILED,
-                    message = error.message ?: "Phone Control stopped after a runtime failure.",
-                )
+                statusPublisher.publishRuntimeFailure(error)
             } finally {
                 withContext(NonCancellable) { lifecycle.cancel() }
                 releaseResources()
@@ -442,7 +429,7 @@ internal class PhoneControlRuntime(
                             "control_count=${queued.count} control_bytes=${queued.utf8Bytes} " +
                             "outbound_tail=${outboundSender.describe()}",
                     )
-                    lifecycle.transportFailed(connection.generation)
+                    lifecycle.failed(connection.generation, GeminiLiveClosed.of(received.code, received.reason))
                 }
                 is GeminiLiveReceiveResult.Failed -> observePhoneControlReceiveFailure(lifecycle, connection, received.failure)
             }
@@ -451,6 +438,7 @@ internal class PhoneControlRuntime(
             throw PhoneControlRuntimeFailure(
                 PhoneControlRuntimeCode.TRANSPORT_FAILED,
                 "Phone Control could not restore the Gemini Live connection.",
+                lifecycle.terminalCause,
             )
         }
     }
@@ -518,8 +506,9 @@ internal class PhoneControlRuntime(
                 goAwayTimeLeftMs = if (frame.goAway) frame.goAwayTimeLeftMs ?: 0L else null,
                 toolCallIds = frame.toolCallIds,
                 toolCancellationIds = frame.toolCancellationIds.orEmpty(),
-                error = frame.error?.let {
-                    GeminiLiveClassifiedError("server", frame.errorRetryable)
+                error = frame.errorReport?.let { report ->
+                    lifecycle.serverReported(connection.generation, report)
+                    GeminiLiveClassifiedError("server", report.isTransient)
                 },
             ),
         )

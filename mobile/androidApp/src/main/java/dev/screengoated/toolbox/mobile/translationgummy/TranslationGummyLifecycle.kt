@@ -3,17 +3,15 @@ package dev.screengoated.toolbox.mobile.translationgummy
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleEvent
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecyclePolicy
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveHttpFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionLifecycle
-import dev.screengoated.toolbox.mobile.shared.live.geminiLiveCloseRetryable
+import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
+import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 import java.io.IOException
-import java.net.ProtocolException
-import javax.net.ssl.SSLHandshakeException
-import javax.net.ssl.SSLPeerUnverifiedException
 
-internal class TranslationGummyClosed(val code: Int?) : IOException("Translation Gummy websocket closed ($code).")
+/** The microphone could not be opened or stopped delivering audio; a reconnect cannot fix it. */
+internal class TranslationGummyMicrophoneUnavailable(cause: Throwable) :
+    IOException("Microphone unavailable: ${cause.message ?: cause::class.simpleName}", cause)
 
 internal fun gummyLifecycle() = GeminiLiveSessionLifecycle(
     GeminiLiveLifecyclePolicy.continuous().copy(
@@ -23,18 +21,9 @@ internal fun gummyLifecycle() = GeminiLiveSessionLifecycle(
     ),
 )
 
-internal fun gummyFailureRetryable(failure: GeminiLiveSessionFailure): Boolean = when (failure) {
-    is GeminiLiveSessionFailure.Server -> failure.retryable
-    is GeminiLiveSessionFailure.ClosedBeforeReady -> geminiLiveCloseRetryable(failure.code)
-    is GeminiLiveSessionFailure.Transport -> gummyTransportRetryable(failure.cause)
-    else -> true
-}
-
-internal fun gummyTransportRetryable(error: Throwable): Boolean = when (error) {
-    is GeminiLiveHttpFailure -> error.status == 408 || error.status == 429 || error.status in 500..599
-    is SSLHandshakeException, is SSLPeerUnverifiedException, is ProtocolException -> false
-    else -> true
-}
+/** The terminal cause worded by the shared failure classifier, naming the feature for unknown causes. */
+internal fun gummyFailureSentence(error: Throwable, locale: MobileLocaleText): String =
+    liveUserFailure(error).sentence(locale.languageCode(), locale.translationGummyTitle)
 
 internal fun GeminiLiveSessionLifecycle.observeGummyFrame(now: Long, generation: Long, frame: GeminiLiveServerFrame) {
     reduce(now, GeminiLiveLifecycleEvent.Frame(GeminiLiveLifecycleFrame(

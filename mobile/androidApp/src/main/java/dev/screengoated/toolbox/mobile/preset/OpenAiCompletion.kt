@@ -26,7 +26,8 @@ private fun checkCompletionFinish(choice: JSONObject): Boolean {
     return when (reason) {
         "stop" -> true
         "length" -> throw IOException("PROVIDER_RESPONSE_INVALID:Provider completion token limit reached")
-        else -> throw IOException("PROVIDER_RESPONSE_INVALID:Provider completion did not succeed: $reason")
+        // Quoted as Windows prints the JSON value, so a "content_filter" stop reads as a content block.
+        else -> throw IOException("PROVIDER_RESPONSE_INVALID:Provider completion did not succeed: ${JSONObject.quote(reason)}")
     }
 }
 

@@ -2,6 +2,10 @@ package dev.screengoated.toolbox.mobile.service
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveBackoffPolicy
 import java.io.File
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveHttpFailure
+import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.CountDownLatch
@@ -73,7 +77,7 @@ class PendingLiveAudioTest {
         val submitted = mutableListOf<String?>()
         val first = reconnectLive(resumption, 3, { false }, connect = { handle ->
             submitted += handle
-            if (handle != null) throw LiveSetupFailure("rejected", false)
+            if (handle != null) throw LiveSetupFailure(GeminiLiveHttpFailure(400, IOException("rejected")))
             "connected"
         }, pause = {})
         assertEquals("connected", first)
@@ -192,7 +196,7 @@ class PendingLiveAudioTest {
             val setup = CompletableDeferred<Unit>()
             val events = LinkedBlockingDeque<GeminiLiveSocketClient.LiveSocketEvent>()
             when (case.jsonPrimitive.content) {
-                "closed" -> closeLiveSocket(setup, events)
+                "closed" -> closeLiveSocket(setup, events, GeminiLiveClosed.of(1011, "Internal error encountered."))
                 "setup-send-rejected" -> sendLiveSetup(setup) { false }
                 else -> error("unknown fixture case")
             }
@@ -204,8 +208,31 @@ class PendingLiveAudioTest {
         assertFalse(accepted.isCompleted)
         accepted.complete(Unit)
         val events = LinkedBlockingDeque<GeminiLiveSocketClient.LiveSocketEvent>()
-        closeLiveSocket(accepted, events)
+        val close = GeminiLiveClosed.of(1000, "")
+        closeLiveSocket(accepted, events, close)
         assertTrue(awaitLiveSetup(accepted) { false })
-        assertEquals(GeminiLiveSocketClient.LiveSocketEvent.Closed, events.poll())
+        assertEquals(GeminiLiveSocketClient.LiveSocketEvent.Closed(close), events.poll())
+    }
+
+    @Test fun refusedSessionsStopButLostConnectionsReconnect() = runBlocking {
+        val quota = GeminiLiveClosed.of(1011, "You exceeded your current quota, please check your plan and billing details.")
+        val setup = CompletableDeferred<Unit>()
+        closeLiveSocket(setup, LinkedBlockingDeque(), quota)
+        val failure = runCatching { awaitLiveSetup(setup) { false } }.exceptionOrNull() as LiveSetupFailure
+        assertFalse(failure.retryable)
+        assertEquals(FailureKind.QUOTA_EXHAUSTED, liveUserFailure(failure).kind)
+
+        val queue = LinkedBlockingDeque<GeminiLiveSocketClient.LiveSocketEvent>()
+        queue.add(GeminiLiveSocketClient.LiveSocketEvent.Closed(GeminiLiveClosed.of(1011, "Internal error encountered.")))
+        assertEquals(Unit, recoverRetiredLiveSession(queue, { _, _ -> }, {}, {}, reconnect = { Unit }))
+        queue.add(GeminiLiveSocketClient.LiveSocketEvent.Closed(quota))
+        val stopped = runCatching { recoverRetiredLiveSession(queue, { _, _ -> }, {}, {}, reconnect = { Unit }) }
+        assertEquals(quota, stopped.exceptionOrNull())
+
+        val lost = IOException("Gemini closed (code 1006): the connection closed without a reason")
+        val exhausted = runCatching {
+            reconnectLive(LiveResumption(), 2, { false }, connect = { null }, pause = {}, lastFailure = { lost })
+        }.exceptionOrNull()
+        assertEquals(lost, exhausted?.cause)
     }
 }

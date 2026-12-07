@@ -45,7 +45,11 @@ class SearchRetryTransportTest {
         executor.executeGraph("test", preset, PresetInput.Image(byteArrayOf(1, 2, 3)))
         assertEquals(0, calls)
         assertTrue(state.value.resultWindows.single().isError)
-        assertTrue(state.value.resultWindows.single().markdownText.contains("SEARCH_UNSUPPORTED:image"))
+        // The window words the cause with the shared classifier, not the internal marker.
+        assertEquals(
+            presetFailureMessage("SEARCH_UNSUPPORTED:image", "en", "Search"),
+            state.value.resultWindows.single().markdownText,
+        )
     }
 
     @Test

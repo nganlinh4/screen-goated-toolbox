@@ -52,8 +52,8 @@ internal data class GeminiLiveSessionResumption(
 internal data class GeminiLiveServerFrame(
     val setupComplete: Boolean = false,
     val serverContentPresent: Boolean = false,
-    val error: String? = null,
-    val errorRetryable: Boolean = false,
+    /** A server error frame, with its structural code and status. */
+    val errorReport: GeminiLiveReport? = null,
     val interimInputTranscript: String? = null,
     val inputTranscript: String? = null,
     val outputTranscript: String? = null,
@@ -74,6 +74,14 @@ internal data class GeminiLiveServerFrame(
 ) {
     val responseComplete: Boolean
         get() = turnComplete || generationComplete
+
+    /** The server error as Windows words its report: "Gemini HTTP 429 RESOURCE_EXHAUSTED: …". */
+    val error: String?
+        get() = errorReport?.text
+
+    /** Whether a fresh session can clear the server error, by the shared failure classifier. */
+    val errorRetryable: Boolean
+        get() = errorReport?.isTransient == true
 
     fun finiteResponseComplete(requireInteractionIdle: Boolean): Boolean =
         if (requireInteractionIdle) interactionStatus == "IDLE" else responseComplete
@@ -183,8 +191,7 @@ internal fun parseGeminiLiveServerFrame(message: String): GeminiLiveServerFrame?
         GeminiLiveServerFrame(
             setupComplete = root.containsKey("setupComplete"),
             serverContentPresent = root.containsKey("serverContent"),
-            error = root["error"].geminiLiveErrorMessage(),
-            errorRetryable = root["error"].geminiLiveErrorRetryable(),
+            errorReport = root["error"].geminiLiveErrorReport(),
             interimInputTranscript = serverContent
                 ?.objectOrNull("interimInputTranscription")
                 ?.stringOrNull("text")
@@ -240,8 +247,8 @@ private fun JsonObject.stringOrNull(key: String): String? =
 private fun JsonObject.booleanOrFalse(key: String): Boolean =
     (get(key) as? JsonPrimitive)?.booleanOrNull == true
 
-private fun JsonElement?.geminiLiveErrorMessage(): String? {
-    return when (this) {
+private fun JsonElement?.geminiLiveErrorReport(): GeminiLiveReport? {
+    val message = when (this) {
         null,
         JsonNull,
         -> null
@@ -250,18 +257,17 @@ private fun JsonElement?.geminiLiveErrorMessage(): String? {
             ?: toString().takeIf(String::isNotBlank)
         is JsonPrimitive -> content.takeIf(String::isNotBlank)
         else -> toString().takeIf(String::isNotBlank)
-    }
-}
-
-private fun JsonElement?.geminiLiveErrorRetryable(): Boolean {
-    val error = this as? JsonObject ?: return false
-    val code = (error["code"] as? JsonPrimitive)
+    } ?: return null
+    val error = this as? JsonObject
+    val code = (error?.get("code") as? JsonPrimitive)
         ?.takeUnless(JsonPrimitive::isString)
         ?.content
-        ?.toLongOrNull()
-    val status = error.stringOrNull("status")
-    return (code != null && code in RETRYABLE_ERROR_CODES) ||
-        (status != null && status in RETRYABLE_ERROR_STATUSES)
+        ?.toIntOrNull()
+    return GeminiLiveReport(
+        httpStatus = code?.takeIf { it in 400..599 },
+        status = error?.stringOrNull("status"),
+        message = message,
+    )
 }
 
 private fun String.looksLikeStrictJsonValue(): Boolean {
@@ -287,16 +293,6 @@ private fun String.isValidBase64(): Boolean {
 private val JSON_NUMBER = Regex("""^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$""")
 
 private val PROTOBUF_DURATION = Regex("""^(\d+)(?:\.(\d{1,9}))?s$""")
-
-private val RETRYABLE_ERROR_CODES = setOf(408L, 429L, 500L, 502L, 503L, 504L)
-
-private val RETRYABLE_ERROR_STATUSES = setOf(
-    "ABORTED",
-    "DEADLINE_EXCEEDED",
-    "INTERNAL",
-    "RESOURCE_EXHAUSTED",
-    "UNAVAILABLE",
-)
 
 private val RECOGNIZED_SERVER_FIELDS = setOf(
     "setupComplete",

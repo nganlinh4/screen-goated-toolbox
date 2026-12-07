@@ -358,7 +358,8 @@ class PresetRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _executionState.update { it.finishSession(sessionId, e.message ?: "Execution failed") }
+                val shown = presetFailureMessage(e.message ?: e.toString(), uiLanguage(), preset.nameEn)
+                _executionState.update { it.finishSession(sessionId, shown) }
             }
         }
     }

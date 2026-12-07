@@ -1,5 +1,7 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
+
 import dev.screengoated.toolbox.mobile.shared.preset.DEFAULT_IMAGE_MODEL_ID
 import dev.screengoated.toolbox.mobile.shared.preset.DEFAULT_TEXT_MODEL_ID
 import dev.screengoated.toolbox.mobile.shared.preset.DefaultPresets
@@ -79,34 +81,128 @@ class PresetRetryChainTest {
     fun advancesRetryChainForRetryableErrorsLikeWindows() {
         assertTrue(shouldAdvanceRetryChain("NO_API_KEY:google"))
         assertTrue(shouldAdvanceRetryChain("INVALID_API_KEY"))
-        assertTrue(shouldAdvanceRetryChain("Gemini request failed with 400"))
+        assertTrue(shouldAdvanceRetryChain("Gemini request HTTP 400 INVALID_ARGUMENT: bad request"))
         assertTrue(shouldAdvanceRetryChain("request failed with status code 404"))
+        assertTrue(shouldAdvanceRetryChain("request failed with status code 422"))
+        assertTrue(shouldAdvanceRetryChain("connection reset by peer"))
         assertTrue(shouldAdvanceRetryChain("unsupported model"))
         assertTrue(shouldAdvanceRetryChain("EMPTY_MODEL_RESPONSE:model/name"))
-        assertTrue(
-            shouldAdvanceRetryChain(
-                "PROVIDER_TRANSPORT_UNAVAILABLE: TLS handshake failed",
-            ),
+        assertTrue(shouldAdvanceRetryChain("PROVIDER_TRANSPORT_UNAVAILABLE: TLS handshake failed"))
+        // Local and unknown failures stay with the request.
+        for (stays in listOf("Cancelled", "Missing image context", "Failed to load image", "request failed with 200")) {
+            assertFalse(stays, shouldAdvanceRetryChain(stays))
+        }
+    }
+
+    @Test
+    fun aBlockedPromptIsNotResentAndDoesNotBenchTheModel() {
+        for (blocked in listOf(
+            "PROVIDER_RESPONSE_INVALID:Provider blocked response: SAFETY",
+            "PROVIDER_RESPONSE_INVALID:Provider completion did not succeed: \"SAFETY\"",
+            "PROVIDER_RESPONSE_INVALID:Provider completion did not succeed: \"content_filter\"",
+            "OpenRouter request HTTP 403: Your input was flagged for \"violence\"",
+        )) {
+            val failure = PresetChainFailure.of(blocked)
+            assertEquals(blocked, FailureKind.CONTENT_BLOCKED, failure.kind)
+            assertFalse(blocked, failure.advancesChain)
+            assertFalse(blocked, failure.blocksProvider)
+            assertNull(blocked, failure.cooldown())
+        }
+    }
+
+    @Test
+    fun anAccountBalanceBlocksTheProviderButAModelQuotaDoesNot() {
+        val balance = PresetChainFailure.of("OpenRouter request HTTP 402: Payment required")
+        assertTrue(balance.advancesChain && balance.blocksProvider)
+        assertEquals(PresetCooldownCause.BILLING, balance.cooldown())
+        val openAi = PresetChainFailure.of("Groq request HTTP 429 insufficient_quota: You exceeded your current quota")
+        assertEquals(FailureKind.QUOTA_EXHAUSTED, openAi.kind)
+        assertTrue(openAi.blocksProvider && !openAi.reopensByItself)
+
+        val perModel = PresetChainFailure.of(
+            "Gemini request HTTP 429 RESOURCE_EXHAUSTED: Quota exceeded for metric: generate_content_free_tier_requests, limit: 15. Please retry in 32s",
         )
-        assertFalse(shouldAdvanceRetryChain("request failed with 200"))
+        assertEquals(FailureKind.QUOTA_EXHAUSTED, perModel.kind)
+        assertTrue(perModel.advancesChain && !perModel.blocksProvider && perModel.reopensByItself)
+        assertEquals(PresetCooldownCause.RATE_LIMIT, perModel.cooldown())
+
+        val noAllowance = PresetChainFailure.of(
+            "Gemini request HTTP 429 RESOURCE_EXHAUSTED: Quota exceeded for metric: x, limit: 0, model: gemini-pro",
+        )
+        assertTrue(!noAllowance.blocksProvider && !noAllowance.reopensByItself)
+        assertEquals(PresetCooldownCause.BILLING, noAllowance.cooldown())
+    }
+
+    @Test
+    fun aModelLevelRefusalLeavesSiblingModelsEligible() {
+        for (forbidden in listOf(
+            "Groq request HTTP 403: Model blocked at the organization level",
+            "OpenRouter request HTTP 403: This model is not available in your plan",
+            "NVIDIA request HTTP 403: Forbidden",
+        )) {
+            val failure = PresetChainFailure.of(forbidden)
+            assertEquals(forbidden, FailureKind.ACCESS_DENIED, failure.kind)
+            assertTrue(forbidden, failure.advancesChain && !failure.blocksProvider)
+        }
+        val region = PresetChainFailure.of("Gemini request HTTP 400: User location is not supported for the API use.")
+        assertTrue(region.advancesChain && region.blocksProvider)
+    }
+
+    @Test
+    fun cooldownsFollowTheFailureKind() {
+        assertEquals(PresetCooldownCause.RATE_LIMIT, PresetChainFailure.of("vision request HTTP 429: quota exceeded").cooldown())
+        assertEquals(PresetCooldownCause.INVALID_RESPONSE, PresetChainFailure.of("vision request HTTP 503").cooldown())
+        assertEquals(
+            PresetCooldownCause.UNAVAILABLE,
+            PresetChainFailure.of("request HTTP 404: Model example is archived and unavailable").cooldown(),
+        )
+        assertNull(PresetChainFailure.of("request HTTP 404: file not found").cooldown())
+        assertEquals(
+            PresetCooldownCause.TIMEOUT,
+            PresetChainFailure.of("PROVIDER_TRANSPORT_UNAVAILABLE: timeout: connect").cooldown(),
+        )
+        assertNull(PresetChainFailure.of("PROVIDER_RESPONSE_INVALID:Provider completion token limit reached").cooldown())
+        assertNull(PresetChainFailure.of("PROVIDER_REQUEST_LIMIT:Groq request HTTP 429: Request too large for model").cooldown())
     }
 
     @Test
     fun blocksProviderForAuthAvailabilityAndPreResponseTransportErrors() {
-        assertTrue(shouldBlockRetryProvider("NO_API_KEY:groq"))
-        assertTrue(shouldBlockRetryProvider("INVALID_API_KEY"))
-        assertTrue(shouldBlockRetryProvider("PROVIDER_DISABLED:google"))
-        assertTrue(shouldBlockRetryProvider("PROVIDER_NOT_READY:gemini-live"))
-        assertTrue(
-            shouldBlockRetryProvider(
-                "PROVIDER_TRANSPORT_UNAVAILABLE: failed to connect to api.example.test",
-            ),
+        for (raw in listOf(
+            "OpenRouter request HTTP 402: Payment required to access this resource.",
+            "credit balance is too low",
+            "NO_API_KEY:groq",
+            "INVALID_API_KEY",
+            "PROVIDER_DISABLED:google",
+            "PROVIDER_TRANSPORT_UNAVAILABLE: failed to connect to api.example.test",
+            "STRUCTURED_OUTPUT_REJECTED:google:HTTP 400 INVALID_ARGUMENT",
+        )) {
+            assertTrue(raw, shouldBlockRetryProvider(raw))
+        }
+        for (raw in listOf(
+            "Error 429: quota exceeded, please retry",
+            // A 403 can refuse one model while its siblings work.
+            "request failed with status code 403",
+            "request failed with status code 404",
+            "timeout waiting for response headers",
+            "timeout reading response body",
+            "whole attempt timeout",
+        )) {
+            assertFalse(raw, shouldBlockRetryProvider(raw))
+        }
+    }
+
+    @Test
+    fun benchedModelsSayWhyAndUntilWhen() {
+        val rate = presetUserFailure("MODEL_RATE_LIMIT_COOLDOWN:groq-x:287s")
+        assertEquals(FailureKind.RATE_LIMITED, rate.kind)
+        assertEquals(287L, rate.retryAfterSeconds)
+        assertEquals(
+            "Llama is rate-limited" to "Available again in about 5 min. Choose another model meanwhile.",
+            rate.at("groq", "Llama").text("en"),
         )
-        assertTrue(shouldBlockRetryProvider("request failed with status code 403"))
-        assertFalse(shouldBlockRetryProvider("request failed with status code 404"))
-        assertFalse(shouldBlockRetryProvider("timeout waiting for response headers"))
-        assertFalse(shouldBlockRetryProvider("timeout reading response body"))
-        assertFalse(shouldBlockRetryProvider("whole attempt timeout"))
+        val billing = presetUserFailure("MODEL_BILLING_COOLDOWN:gemini-x:21600s")
+        assertEquals(FailureKind.QUOTA_EXHAUSTED, billing.kind)
+        assertNull("a used-up quota does not clear by itself", billing.retryAfterSeconds)
     }
 
     @Test

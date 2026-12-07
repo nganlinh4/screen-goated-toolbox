@@ -1,6 +1,9 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
@@ -69,7 +72,7 @@ internal suspend fun AudioApiClient.transcribeWithGemini(
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
-                if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+                if (code == 401) throw IOException(invalidApiKeyMessage("google"))
                 throw IOException(response.providerFailureMessage("Gemini audio request"))
             }
             val body = response.body
@@ -85,7 +88,7 @@ internal suspend fun AudioApiClient.transcribeWithGemini(
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
-                if (code == 401 || code == 403) throw IOException(invalidApiKeyMessage("google"))
+                if (code == 401) throw IOException(invalidApiKeyMessage("google"))
                 throw IOException(response.providerFailureMessage("Gemini audio request"))
             }
             val body = response.body.string().orEmpty()
@@ -238,10 +241,12 @@ internal suspend fun AudioApiClient.openGeminiLiveInputSession(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                failPendingSetup(setupReady, GeminiLiveClosed.of(code, reason))
                 events.offer(GeminiLiveInputEvent.Closed)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                failPendingSetup(setupReady, GeminiLiveClosed.of(code, reason))
                 events.offer(GeminiLiveInputEvent.Closed)
             }
         },
@@ -399,6 +404,11 @@ internal sealed interface GeminiLiveInputEvent {
     data object Closed : GeminiLiveInputEvent
 }
 
+/** A refusal or close before setup completes fails setup at once with Gemini's own cause. */
+private fun failPendingSetup(setupReady: kotlinx.coroutines.CompletableDeferred<Unit>, cause: Throwable) {
+    if (!setupReady.isCompleted) setupReady.completeExceptionally(cause)
+}
+
 internal fun handleGeminiLiveMessage(
     message: String,
     setupReady: kotlinx.coroutines.CompletableDeferred<Unit>,
@@ -417,8 +427,9 @@ internal fun handleGeminiLiveMessage(
             }
         }
 
-        frame.error?.let { error ->
-            events.offer(GeminiLiveInputEvent.Error(error))
+        frame.errorReport?.let { report ->
+            failPendingSetup(setupReady, GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report)))
+            events.offer(GeminiLiveInputEvent.Error(report.text))
             return
         }
 

@@ -147,7 +147,7 @@ class TranslationGummySocketProtocolTest {
 
         assertTrue(parsedSetup.setupComplete)
         assertFalse(parsedError.setupComplete)
-        assertEquals("setupComplete failed before session start", parsedError.error)
+        assertEquals("Gemini: setupComplete failed before session start", parsedError.error)
     }
 
     @Test
@@ -179,13 +179,16 @@ class TranslationGummySocketProtocolTest {
     }
 
     @Test
-    fun `runtime gates capture on readiness and checks every socket send`() {
+    fun `runtime opens the microphone first and admits audio only after setup`() {
         val source = loadRuntimeSource()
-        val readyIndex = source.indexOf("connected.activate(setupPayload")
-        val captureIndex = source.indexOf("audioCaptureController.open(")
+        val captureIndex = source.indexOf("microphone.capture(ownerId, admitted)")
+        val connectIndex = source.indexOf("openGeminiLiveConnectedSession(ownedConnector)")
+        val readyIndex = source.indexOf("repository.markReady()")
+        val admitIndex = source.indexOf("admitted.set(true)")
 
-        assertTrue(readyIndex >= 0)
-        assertTrue(captureIndex > readyIndex)
+        assertTrue(captureIndex >= 0)
+        assertTrue("the microphone opens before a Live session is spent", captureIndex < connectIndex)
+        assertTrue("audio is admitted only once setup completed", admitIndex > readyIndex && readyIndex > connectIndex)
         assertTrue(source.contains("handleSocketFrame(ownerId, debugSessionId, result.frame)"))
         assertTrue(source.contains("if (!sendOwned(ownerId, session, buildTranslationGummyAudioStreamEndPayload()))"))
         assertTrue(source.contains("if (!sendOwned(ownerId, session, buildTranslationGummyAudioPayload(chunk)))"))

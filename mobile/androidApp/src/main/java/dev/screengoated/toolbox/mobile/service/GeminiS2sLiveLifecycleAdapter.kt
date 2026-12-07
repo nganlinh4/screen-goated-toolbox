@@ -49,11 +49,12 @@ internal class GeminiS2sLiveLifecycleAdapter(
     suspend fun transportFailed(generation: Long): List<GeminiLiveLifecycleEffect> =
         delegate.transportFailed(generation)
 
-    suspend fun serverError(
-        generation: Long,
-        retryable: Boolean,
-        kind: String = "server",
-    ): List<GeminiLiveLifecycleEffect> = delegate.serverError(generation, retryable, kind)
+    suspend fun failed(generation: Long, error: Throwable): List<GeminiLiveLifecycleEffect> =
+        delegate.failed(generation, error)
+
+    /** The real cause once the session has ended for good; a reconnect cannot clear it. */
+    val terminalCause: Throwable?
+        get() = delegate.terminalCause
 
     suspend fun tick(): List<GeminiLiveLifecycleEffect> = delegate.tick()
 

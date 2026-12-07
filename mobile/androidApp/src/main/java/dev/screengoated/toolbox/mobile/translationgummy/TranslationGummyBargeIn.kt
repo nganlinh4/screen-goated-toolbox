@@ -247,13 +247,3 @@ private fun ByteArray.decodePcm24kTo16k(): ShortArray {
     }
     return output
 }
-
-private fun ageMs(
-    eventAtMs: Long,
-    nowMs: Long = SystemClock.elapsedRealtime(),
-): Long {
-    if (eventAtMs <= 0L) {
-        return Long.MAX_VALUE
-    }
-    return (nowMs - eventAtMs).coerceAtLeast(0L)
-}

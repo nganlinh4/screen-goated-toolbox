@@ -31,7 +31,8 @@ private class GeminiCompletion {
             null -> false
             "STOP" -> true
             "MAX_TOKENS" -> invalidGemini("Provider completion token limit reached")
-            else -> invalidGemini("Provider completion did not succeed: $reason")
+            // Quoted as Windows prints the JSON value, so a "SAFETY" stop reads as a content block.
+            else -> invalidGemini("Provider completion did not succeed: ${(reason as? String)?.let(JSONObject::quote) ?: reason}")
         }
         val delta = StringBuilder()
         var thought = false

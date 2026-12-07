@@ -46,7 +46,7 @@ internal fun TextApiClient.streamOllama(
 
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("Ollama request failed with ${response.code}")
+            throw IOException("Ollama request failed: HTTP ${response.code}")
         }
 
         val body = response.body
@@ -112,7 +112,7 @@ internal fun TextApiClient.translateGoogleGtx(
 
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("GTX translation failed with ${response.code}")
+            throw IOException("GTX translation failed: HTTP ${response.code}")
         }
         val body = response.body.string().orEmpty()
         val sentences = JSONArray(body).optJSONArray(0)
@@ -158,7 +158,7 @@ private fun TextApiClient.generateOllamaBlocking(
 
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("Ollama request failed with ${response.code}")
+            throw IOException("Ollama request failed: HTTP ${response.code}")
         }
 
         val content = try {

@@ -3,10 +3,14 @@ package dev.screengoated.toolbox.mobile.translationgummy
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleEvent
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleFrame
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecyclePhase
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveHttpFailure
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.capture.startCaptureWithAdmission
-import dev.screengoated.toolbox.mobile.shared.live.geminiLiveCloseRetryable
+import dev.screengoated.toolbox.mobile.shared.live.liveFailureIsTransient
+import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 import java.io.File
 import java.io.IOException
 import java.net.ProtocolException
@@ -43,13 +47,24 @@ class TranslationGummyReconnectContractTest {
                 now = requireNotNull(lifecycle.state.reconnectDeadlineMs)
                 lifecycle.reduce(now, GeminiLiveLifecycleEvent.Tick)
             }
-            val retryable = when (case.getValue("kind").jsonPrimitive.content) {
-                "close" -> geminiLiveCloseRetryable(case.getValue("code").jsonPrimitive.int)
-                "server" -> gummyFailureRetryable(GeminiLiveSessionFailure.Server("failure", case.getValue("retryable").jsonPrimitive.boolean))
-                else -> gummyFailureRetryable(GeminiLiveSessionFailure.Transport(
-                    if (case.getValue("retryable").jsonPrimitive.boolean) IOException("temporary") else ProtocolException("invalid protocol"),
+            val retryableCase = case["retryable"]?.jsonPrimitive?.boolean == true
+            // A server frame says what failed; its status is what makes it retryable, as on Windows.
+            val failure: Throwable = when (case.getValue("kind").jsonPrimitive.content) {
+                "close" -> GeminiLiveClosed.of(case.getValue("code").jsonPrimitive.int, "")
+                "server" -> GeminiLiveSessionException(
+                    GeminiLiveSessionFailure.Server(
+                        if (retryableCase) {
+                            GeminiLiveReport(503, "UNAVAILABLE", message = "The service is currently unavailable.")
+                        } else {
+                            GeminiLiveReport(400, "INVALID_ARGUMENT", message = "Request contains an invalid argument.")
+                        },
+                    ),
+                )
+                else -> GeminiLiveSessionException(GeminiLiveSessionFailure.Transport(
+                    if (retryableCase) IOException("temporary") else GeminiLiveHttpFailure(400, ProtocolException("refused")),
                 ))
             }
+            val retryable = liveFailureIsTransient(failure)
             lifecycle.reduce(now, GeminiLiveLifecycleEvent.TransportFailure(lifecycle.state.generation, retryable))
             val expected = if (case.getValue("action").jsonPrimitive.content == "reconnect") GeminiLiveLifecyclePhase.BACKING_OFF else GeminiLiveLifecyclePhase.FAILED
             assertEquals(case.getValue("name").jsonPrimitive.content, expected, lifecycle.state.phase)
@@ -124,12 +139,25 @@ class TranslationGummyReconnectContractTest {
 
     @Test fun handshakeHttpStatusRetainsRetryClassification() {
         for (status in listOf(408, 429, 500, 503)) {
-            assertEquals(true, gummyTransportRetryable(GeminiLiveHttpFailure(status, ProtocolException())))
+            assertEquals(true, liveFailureIsTransient(GeminiLiveHttpFailure(status, ProtocolException())))
         }
-        for (status in listOf(101, 401, 403)) {
-            assertEquals(false, gummyTransportRetryable(GeminiLiveHttpFailure(status, ProtocolException())))
+        for (status in listOf(101, 400, 401, 403)) {
+            assertEquals(false, liveFailureIsTransient(GeminiLiveHttpFailure(status, ProtocolException())))
         }
-        assertEquals(false, gummyTransportRetryable(ProtocolException("invalid upgrade")))
+    }
+
+    @Test fun quotaKeyAndMicrophoneFailuresEndTheSession() {
+        val quota = GeminiLiveClosed.of(1011, "You exceeded your current quota, please check your plan and billing details.")
+        assertEquals(false, liveFailureIsTransient(quota))
+        assertEquals(false, liveFailureIsTransient(GeminiLiveClosed.of(1007, "API key not valid. Please pass a valid API key.")))
+        assertEquals(false, liveFailureIsTransient(TranslationGummyMicrophoneUnavailable(IllegalStateException("AudioRecord failed"))))
+        assertEquals(true, liveFailureIsTransient(GeminiLiveClosed.of(null, null)))
+        val sentence = gummyFailureSentence(quota, MobileLocaleText.forLanguage("en"))
+        assertEquals(
+            "Gemini quota reached. Your plan's request limit is used up. Wait a minute, or check your plan and billing with Gemini.",
+            sentence,
+        )
+        assertEquals(false, sentence.contains("1011"))
     }
 
     @Test fun stalledClassifierDoesNotPreventCancellation() = runBlocking {

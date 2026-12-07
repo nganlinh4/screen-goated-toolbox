@@ -12,6 +12,19 @@ private const val DEBUG_PLAYBACK_WINDOW_MS = 2_500L
 private const val STUCK_PLAYBACK_LOG_MS = 2_000L
 private const val DEBUG_RMS_THRESHOLD = 0.015f
 private const val TAG = "SGTTranslationGummy"
+private const val DEBUG_TEXT_LIMIT = 160
+
+internal fun ageMs(
+    eventAtMs: Long,
+    nowMs: Long = SystemClock.elapsedRealtime(),
+): Long {
+    if (eventAtMs <= 0L) {
+        return Long.MAX_VALUE
+    }
+    return (nowMs - eventAtMs).coerceAtLeast(0L)
+}
+
+internal fun String.debugSnippet(): String = trim().replace('\n', ' ').take(DEBUG_TEXT_LIMIT)
 
 internal fun TranslationGummyRuntime.debugCaptureChunk(
     debugSessionId: String,

@@ -18,9 +18,9 @@ import dev.screengoated.toolbox.mobile.preset.initialAudioBlocks
 import dev.screengoated.toolbox.mobile.preset.resolvePrompt
 import dev.screengoated.toolbox.mobile.service.SgtAccessibilityService
 import dev.screengoated.toolbox.mobile.shared.live.LiveSessionConfig
+import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
 import dev.screengoated.toolbox.mobile.shared.live.SourceMode
 import dev.screengoated.toolbox.mobile.storage.ProjectionConsentStore
-import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -452,7 +452,8 @@ internal class PresetAudioCaptureSession(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                apiKeyErrorToastText(error.message ?: error.toString(), uiLanguage())?.let(toastBus::show)
+                // A rejected key also arrives as a Live close reason; the finite fallback reports the rest.
+                liveUserFailure(error).takeIf { it.kind.isCredential }?.let { toastBus.show(it.message(uiLanguage())) }
                 if (captureGeneration == sessionGeneration) degradeStreaming(error)
             } finally {
                 if (captureGeneration == sessionGeneration && state == "initializing" && !processingRequested) {

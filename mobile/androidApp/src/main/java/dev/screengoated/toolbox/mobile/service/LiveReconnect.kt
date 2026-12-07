@@ -1,5 +1,8 @@
 package dev.screengoated.toolbox.mobile.service
 
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
+import dev.screengoated.toolbox.mobile.shared.live.liveFailureIsTransient
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingDeque
 import kotlinx.coroutines.CompletableDeferred
@@ -7,18 +10,33 @@ import kotlinx.coroutines.delay
 
 internal class LiveResumption(var handle: String? = null)
 
-internal class LiveSetupFailure(message: String, val retryable: Boolean) : IOException(message)
+/** Gemini refused or dropped a session before setup completed; its cause decides whether to retry. */
+internal class LiveSetupFailure(cause: Throwable) : IOException(cause.message, cause) {
+    val retryable: Boolean = liveFailureIsTransient(cause)
+}
 
 internal fun sendLiveSetup(setup: CompletableDeferred<Unit>, send: () -> Boolean) {
     if (!send()) setup.completeExceptionally(IOException("Live setup write failed"))
 }
 
+/** A close or transport failure: it fails a pending setup, and later ends the active socket. */
 internal fun closeLiveSocket(
     setup: CompletableDeferred<Unit>,
     events: LinkedBlockingDeque<GeminiLiveSocketClient.LiveSocketEvent>,
+    cause: Throwable,
 ) {
-    if (!setup.isCompleted) setup.completeExceptionally(IOException("Live socket closed during setup"))
-    events.offer(GeminiLiveSocketClient.LiveSocketEvent.Closed)
+    if (!setup.isCompleted) setup.completeExceptionally(LiveSetupFailure(cause))
+    events.offer(GeminiLiveSocketClient.LiveSocketEvent.Closed(cause))
+}
+
+/** Throws what ended the socket when a fresh session cannot clear it (quota, key, model). */
+internal fun GeminiLiveSocketClient.LiveSocketEvent.throwIfFinal() {
+    when (this) {
+        is GeminiLiveSocketClient.LiveSocketEvent.Error ->
+            if (!report.isTransient) throw GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report))
+        is GeminiLiveSocketClient.LiveSocketEvent.Closed -> if (!liveFailureIsTransient(cause)) throw cause
+        else -> Unit
+    }
 }
 
 /** Serializes whole callback admission against retirement of one socket generation. */
@@ -64,9 +82,10 @@ internal suspend fun <T> recoverRetiredLiveSession(
             is GeminiLiveSocketClient.LiveSocketEvent.Transcript -> onTranscript(event.text, event.isFinal)
             is GeminiLiveSocketClient.LiveSocketEvent.Resumption -> onResumption(event.handle)
             GeminiLiveSocketClient.LiveSocketEvent.Progress -> onProgress()
-            is GeminiLiveSocketClient.LiveSocketEvent.Error -> if (!event.retryable) throw IOException(event.message)
-            GeminiLiveSocketClient.LiveSocketEvent.GoAway,
-            GeminiLiveSocketClient.LiveSocketEvent.Closed -> Unit
+            is GeminiLiveSocketClient.LiveSocketEvent.Error,
+            is GeminiLiveSocketClient.LiveSocketEvent.Closed,
+            -> event.throwIfFinal()
+            GeminiLiveSocketClient.LiveSocketEvent.GoAway -> Unit
         }
     }
     return reconnect()
@@ -79,6 +98,7 @@ internal suspend fun <T> reconnectLive(
     captureEnded: () -> Boolean,
     connect: suspend (String?) -> T?,
     pause: suspend (Int) -> Unit,
+    lastFailure: () -> Throwable? = { null },
 ): T? {
     repeat(attempts) { attempt ->
         if (captureEnded()) return null
@@ -95,5 +115,5 @@ internal suspend fun <T> reconnectLive(
         if (attempt + 1 < attempts) pause(attempt)
     }
     if (captureEnded()) return null
-    throw IOException("Live transcription could not reconnect")
+    throw IOException("Live transcription could not reconnect", lastFailure())
 }

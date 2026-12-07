@@ -17,7 +17,9 @@ import dev.screengoated.toolbox.mobile.shared.live.LiveTranslateParity
 import dev.screengoated.toolbox.mobile.shared.live.SessionPhase
 import dev.screengoated.toolbox.mobile.shared.live.SourceMode
 import dev.screengoated.toolbox.mobile.shared.live.TranscriptionMethod
+import dev.screengoated.toolbox.mobile.shared.live.liveUserFailure
 import dev.screengoated.toolbox.mobile.storage.ProjectionConsentStore
+import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
 import dev.screengoated.toolbox.mobile.ui.i18n.uiLocalized
 import kotlinx.coroutines.CancellationException
@@ -193,7 +195,7 @@ class LiveSessionRuntime(
             } catch (error: Throwable) {
                 Log.e("LiveSessionRuntime", "Transcription error", error)
                 if (sessionEpoch.isCurrent(expectedEpoch) && sessionJob === sessionOwner) {
-                    repository.fail(error.message ?: "Live transcription stopped unexpectedly.")
+                    repository.fail(liveFailureSentence(error))
                 }
             } finally {
                 translationJob?.cancel()
@@ -202,6 +204,12 @@ class LiveSessionRuntime(
         }
         sessionJob = newSession
         newSession.start()
+    }
+
+    /** The session's terminal cause, worded once by the shared failure classifier. */
+    private fun liveFailureSentence(error: Throwable): String {
+        val language = repository.currentUiPreferences().uiLanguage
+        return liveUserFailure(error).sentence(language, MobileLocaleText.forLanguage(language).shellLiveTitle)
     }
 
     internal suspend fun runGeminiS2sSession(

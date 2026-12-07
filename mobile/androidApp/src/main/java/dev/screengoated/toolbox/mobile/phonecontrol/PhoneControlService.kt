@@ -425,7 +425,8 @@ class PhoneControlService : Service() {
             running = snapshot.running,
             phase = snapshot.phase,
             code = snapshot.code,
-            userMessage = phoneControlRuntimeMessage(snapshot.code),
+            userMessage = snapshot.failure?.let { phoneControlFailureMessage(it) }
+                ?: phoneControlRuntimeMessage(snapshot.code),
             inputCaption = snapshot.inputCaption,
             outputCaption = snapshot.outputCaption,
             listeningLevel = snapshot.listeningLevel,

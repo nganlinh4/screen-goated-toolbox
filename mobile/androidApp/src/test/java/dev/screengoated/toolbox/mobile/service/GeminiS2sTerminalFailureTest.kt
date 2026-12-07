@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service
 
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import java.io.IOException
@@ -16,6 +17,22 @@ class GeminiS2sTerminalFailureTest {
         assertTrue(terminalSegmentFailure(terminal))
         assertFalse(terminalSegmentFailure(transient))
         assertFalse(terminalSegmentFailure(IOException("temporary")))
+    }
+
+    @Test fun quotaAndKeyRefusalsEndTheRunButOutagesRetry() {
+        fun closed(code: Int, reason: String) =
+            GeminiLiveSessionException(GeminiLiveSessionFailure.ClosedBeforeReady(code, reason))
+        assertTrue(terminalSegmentFailure(closed(1011, "You exceeded your current quota, please check your plan and billing details.")))
+        assertTrue(terminalSegmentFailure(closed(1007, "API key not valid. Please pass a valid API key.")))
+        assertTrue(
+            terminalSegmentFailure(
+                GeminiLiveSessionException(
+                    GeminiLiveSessionFailure.Server(GeminiLiveReport(429, "RESOURCE_EXHAUSTED", message = "quota")),
+                ),
+            ),
+        )
+        assertFalse(terminalSegmentFailure(closed(1011, "Internal error encountered.")))
+        assertFalse(terminalSegmentFailure(GeminiLiveSessionException(GeminiLiveSessionFailure.ClosedBeforeReady(null, null))))
     }
 
     @Test fun fatalLoserCannotAbortWinnerButWinningOrUnresolvedFatalIsReported() {

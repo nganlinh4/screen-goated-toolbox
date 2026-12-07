@@ -92,68 +92,11 @@ internal fun preflightSkipReason(
     return null
 }
 
-internal fun shouldAdvanceRetryChain(error: String): Boolean {
-    if (error.startsWith("PROVIDER_RESPONSE_INVALID:")) return true
-    if (
-        error.contains("NO_API_KEY") ||
-        error.contains("INVALID_API_KEY") ||
-        error.contains("PROVIDER_NOT_READY") ||
-        error.contains(PROVIDER_TRANSPORT_UNAVAILABLE)
-    ) {
-        return true
-    }
-    if (isPresetBillingError(error)) return true
-    extractHttpStatusCode(error)?.let { code ->
-        return when (code) {
-            400, 401, 402, 403, 404, 408, 409, 413, 422, 425, 429 -> true
-            in 500..599 -> true
-            else -> false
-        }
-    }
-    val lower = error.lowercase()
-    return lower.contains("empty_model_response") ||
-        lower.contains("rate limit") ||
-        lower.contains("too many requests") ||
-        lower.contains("quota exceeded") ||
-        lower.contains("peer disconnected") ||
-        lower.contains("connection reset") ||
-        lower.contains("connection aborted") ||
-        lower.contains("connection closed") ||
-        lower.contains("broken pipe") ||
-        lower.contains("timed out") ||
-        lower.contains("timeout") ||
-        lower.contains("deadline exceeded") ||
-        lower.contains("not found") ||
-        lower.contains("unsupported") ||
-        lower.contains("not support")
-}
+/** Whether another model can succeed where this one failed (Windows `ChainFailure::advances_chain`). */
+internal fun shouldAdvanceRetryChain(error: String): Boolean = PresetChainFailure.of(error).advancesChain
 
-internal fun shouldBlockRetryProvider(error: String): Boolean {
-    if (
-        error.contains("NO_API_KEY") ||
-        error.contains("INVALID_API_KEY") ||
-        error.contains("PROVIDER_DISABLED") ||
-        error.contains("PROVIDER_NOT_READY") ||
-        error.contains(PROVIDER_TRANSPORT_UNAVAILABLE) ||
-        error.contains("STRUCTURED_OUTPUT_REJECTED")
-    ) {
-        return true
-    }
-    if (isPresetBillingError(error)) return true
-    return extractHttpStatusCode(error) in setOf(401, 403)
-}
-
-private fun isPresetBillingError(error: String): Boolean {
-    val lower = error.lowercase()
-    return listOf(
-        "payment required",
-        "insufficient credit",
-        "insufficient_quota",
-        "insufficient funds",
-        "out of credits",
-        "credit balance is too low",
-    ).any { it in lower }
-}
+/** Whether the provider's other models fail the same way (Windows `ChainFailure::blocks_provider`). */
+internal fun shouldBlockRetryProvider(error: String): Boolean = PresetChainFailure.of(error).blocksProvider
 
 internal fun resolveNextRetryModel(
     currentModelId: String,
@@ -250,9 +193,4 @@ private fun providerKey(provider: PresetModelProvider): String = when (provider)
     PresetModelProvider.OLLAMA -> "ollama"
     PresetModelProvider.QRSERVER -> "qrserver"
     PresetModelProvider.TAALAS -> "taalas"
-}
-
-internal fun extractHttpStatusCode(error: String): Int? {
-    val regex = Regex("""\b(4\d{2}|5\d{2})\b""")
-    return regex.find(error)?.value?.toIntOrNull()
 }

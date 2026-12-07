@@ -24,7 +24,13 @@ class OpenAiCompletionTest {
                 if (case.has("output")) {
                     assertEquals(case.getString("name"), case.getString("output"), result.getOrThrow())
                 } else {
-                    assertTrue(case.getString("name"), shouldAdvanceRetryChain(result.exceptionOrNull()?.message.orEmpty()))
+                    // A content-filter stop is not resent to another model (Windows test).
+                    val blocked = case.get("body").toString().contains("content_filter")
+                    assertEquals(
+                        case.getString("name"),
+                        !blocked,
+                        shouldAdvanceRetryChain(result.exceptionOrNull()?.message.orEmpty()),
+                    )
                     assertTrue(case.getString("name"), result.exceptionOrNull()?.message?.contains(case.getString("error")) == true)
                 }
             }

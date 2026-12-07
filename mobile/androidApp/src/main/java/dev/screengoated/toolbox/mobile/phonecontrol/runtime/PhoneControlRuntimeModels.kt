@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.runtime
 
+import dev.screengoated.toolbox.mobile.shared.failure.UserFailure
 import dev.screengoated.toolbox.mobile.phonecontrol.GeneratedPhoneControlContract
 
 internal enum class PhoneControlRuntimePhase {
@@ -37,6 +38,8 @@ internal data class PhoneControlRuntimeSnapshot(
     val phase: PhoneControlRuntimePhase,
     val code: PhoneControlRuntimeCode,
     val message: String,
+    /** The classified cause of an error, shown instead of the generic status for its code. */
+    val failure: UserFailure? = null,
     val inputCaption: String = "",
     val outputCaption: String = "",
     val listeningLevel: Float = 0f,

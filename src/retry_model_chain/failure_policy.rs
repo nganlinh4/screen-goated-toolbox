@@ -299,4 +299,38 @@ mod tests {
             assert!(of(moves).advances_chain(), "{moves}");
         }
     }
+
+    #[test]
+    fn failure_policy_matches_shared_fixture() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../parity-fixtures/preset-system/retry-runtime.json"
+        ))
+        .unwrap();
+        for case in fixture["retry_circuit"]["failure_policy_cases"]
+            .as_array()
+            .unwrap()
+        {
+            let error = case["error"].as_str().unwrap();
+            let failure = of(error);
+            assert_eq!(
+                failure.advances_chain(),
+                case["advances_chain"].as_bool().unwrap(),
+                "{error}"
+            );
+            assert_eq!(
+                failure.blocks_provider(),
+                case["blocks_provider"].as_bool().unwrap(),
+                "{error}"
+            );
+            let cooldown = match failure.cooldown() {
+                None => "",
+                Some(CooldownCause::RateLimit) => "rate_limit",
+                Some(CooldownCause::Timeout) => "timeout",
+                Some(CooldownCause::Unavailable) => "unavailable",
+                Some(CooldownCause::Billing) => "billing",
+                Some(CooldownCause::InvalidResponse) => "invalid_response",
+            };
+            assert_eq!(cooldown, case["cooldown"].as_str().unwrap(), "{error}");
+        }
+    }
 }

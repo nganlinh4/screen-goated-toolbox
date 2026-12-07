@@ -5,7 +5,10 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.core.graphics.scale
 import dev.screengoated.toolbox.mobile.model.TtsDefaults
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
@@ -28,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.LinkedBlockingDeque
+import java.util.concurrent.atomic.AtomicReference
 
 private const val STILL_FRAME_STREAM_COUNT = 4
 private const val STILL_FRAME_INTERVAL_MS = 500L
@@ -88,6 +92,7 @@ private suspend fun OkHttpClient.streamGeminiLive(
     val requireInteractionIdle = GeneratedLiveModelCatalog.endpointProfile(model.fullName)
         ?.requireInteractionIdle == true
     val setupReady = CompletableDeferred<Unit>()
+    val closeCause = AtomicReference<IOException?>(null)
     val socket = newWebSocket(
         geminiLiveWebSocketRequest(apiKey),
         object : WebSocketListener() {
@@ -110,11 +115,15 @@ private suspend fun OkHttpClient.streamGeminiLive(
                 events.offer(GeminiLivePresetEvent.Error(t.message ?: "Gemini Live websocket failed."))
             }
 
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                events.offer(GeminiLivePresetEvent.Closed)
-            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) = closed(code, reason)
 
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = closed(code, reason)
+
+            /** A close keeps Gemini's reason, which names a quota or a rejected key. */
+            private fun closed(code: Int, reason: String) {
+                val cause = GeminiLiveClosed.of(code, reason)
+                closeCause.compareAndSet(null, cause)
+                if (!setupReady.isCompleted) setupReady.completeExceptionally(cause)
                 events.offer(GeminiLivePresetEvent.Closed)
             }
         },
@@ -163,7 +172,8 @@ private suspend fun OkHttpClient.streamGeminiLive(
                 GeminiLivePresetWaitOutcome.COMPLETE -> break
                 GeminiLivePresetWaitOutcome.FIRST_OUTPUT_TIMEOUT -> throw IOException("Gemini Live websocket timed out before producing output.")
                 GeminiLivePresetWaitOutcome.HARD_TIMEOUT -> throw IOException("Response did not reach interaction idle before deadline.")
-                GeminiLivePresetWaitOutcome.CLOSED -> throw IOException("Gemini Live websocket closed before response completion.")
+                GeminiLivePresetWaitOutcome.CLOSED ->
+                    throw IOException("Gemini Live websocket closed before response completion.", closeCause.get())
                 GeminiLivePresetWaitOutcome.FAILED -> throw IOException("Finite response lifecycle failed.")
             }
         }
@@ -241,9 +251,11 @@ internal fun handleGeminiLivePresetMessage(
     requireInteractionIdle: Boolean = false,
 ) {
     parseGeminiLiveServerFrame(message)?.let { frame ->
-        frame.error?.let { error ->
-            if (!setupReady.isCompleted) setupReady.completeExceptionally(IOException(error))
-            events.offer(GeminiLivePresetEvent.Error(error))
+        frame.errorReport?.let { report ->
+            if (!setupReady.isCompleted) {
+                setupReady.completeExceptionally(GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report)))
+            }
+            events.offer(GeminiLivePresetEvent.Error(report.text))
             return
         }
         if (frame.setupComplete) {

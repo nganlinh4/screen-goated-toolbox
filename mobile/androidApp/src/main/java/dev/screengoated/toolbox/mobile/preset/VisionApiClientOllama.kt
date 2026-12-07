@@ -40,7 +40,7 @@ internal fun VisionApiClient.streamOllamaVision(
 
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("Ollama vision request failed with ${response.code}")
+            throw IOException("Ollama vision request failed: HTTP ${response.code}")
         }
 
         val body = response.body
@@ -87,7 +87,7 @@ private fun VisionApiClient.generateOllamaVisionBlocking(
 ): String {
     httpClient.newCall(request).execute().use { response ->
         if (!response.isSuccessful) {
-            throw IOException("Ollama vision request failed with ${response.code}")
+            throw IOException("Ollama vision request failed: HTTP ${response.code}")
         }
 
         val content = try {

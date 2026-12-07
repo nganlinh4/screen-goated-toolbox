@@ -72,14 +72,9 @@ internal class PhoneControlRuntimeLifecycleEffects(
         )
     }
 
+    /** The transport loop publishes the session's real cause once it stops. */
     private fun terminalFailure(effect: GeminiLiveLifecycleEffect.ReportFailure) {
         Log.e(TAG, "transport_terminal_failure reason=${effect.reason}")
-        statusPublisher.publish(
-            running = false,
-            phase = PhoneControlRuntimePhase.ERROR,
-            code = PhoneControlRuntimeCode.TRANSPORT_FAILED,
-            message = "Phone Control connection failed (${effect.reason}).",
-        )
     }
 
     private companion object {
