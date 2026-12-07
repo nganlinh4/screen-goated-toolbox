@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-07T03:33:34Z",
+ "generatedAt": "2026-12-07T15:33:51Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -18,7 +18,7 @@
    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 252,
+   "p50_ms": 253,
    "success_rate": 0.958,
    "runs": 24
   },
@@ -34,15 +34,7 @@
    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
    "control": "effort-none",
    "modality": "vision",
-   "p50_ms": 361,
-   "success_rate": 1.0,
-   "runs": 24
-  },
-  {
-   "id": "nvidia/nemotron-3-ultra-550b-a55b",
-   "control": "effort-none",
-   "modality": "text",
-   "p50_ms": 716,
+   "p50_ms": 358,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -50,17 +42,9 @@
    "id": "thinkingmachines/inkling-2-small",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 985,
-   "success_rate": 0.9,
-   "runs": 10
-  },
-  {
-   "id": "mistralai/mistral-large-4-1t-a52b",
-   "control": "plain",
-   "modality": "text",
-   "p50_ms": 3039,
-   "success_rate": 0.667,
-   "runs": 24
+   "p50_ms": 1012,
+   "success_rate": 0.909,
+   "runs": 11
   }
  ]
 }
