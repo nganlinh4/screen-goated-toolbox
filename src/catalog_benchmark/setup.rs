@@ -248,7 +248,12 @@ impl CredentialPool {
         self.values.first().map(String::as_str).unwrap_or("")
     }
 
+    /// The next key in rotation, or an empty key when the pool is empty so the
+    /// provider reports missing credentials instead of the runner panicking.
     fn next(&self) -> &str {
+        if self.values.is_empty() {
+            return "";
+        }
         let index = self.next.fetch_add(1, Ordering::Relaxed);
         &self.values[index % self.values.len()]
     }

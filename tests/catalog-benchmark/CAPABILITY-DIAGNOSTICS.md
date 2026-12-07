@@ -4,9 +4,11 @@ These opt-in tests preserve evidence outside catalog history. They do not admit
 models, change routing, execute pointer input, or replace the visible-runtime
 acceptance contract in `docs/COMPUTER_CONTROL_DEVELOPMENT.md`.
 
-Run each test binary from the repository root with a new absolute
-`SGT_RUNTIME_STATE_ROOT`. Credentials use the benchmark's existing provider
-pools. Copy a compiled test executable into the managed development evidence
+Run each test binary from the repository root. Credentials use the benchmark's
+existing provider pools from the environment and `.env`. Setting
+`SGT_RUNTIME_STATE_ROOT` isolates runtime state but limits credentials to that
+root's saved key, so a new root needs a saved Gemini key; the probes stop with
+an explicit error when no Gemini credential loads. Copy a compiled test executable into the managed development evidence
 cache before running it so another build does not attempt to replace a running
 Windows executable.
 

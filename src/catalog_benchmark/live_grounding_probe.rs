@@ -56,6 +56,10 @@ fn native_live_grounding_probe() -> Result<()> {
     let manifest = super::manifest::Manifest::load()?;
     manifest.validate()?;
     let credentials = super::setup::Credentials::load()?;
+    ensure!(
+        credentials.supports("gemini-live"),
+        "no Gemini credential: with SGT_RUNTIME_STATE_ROOT set, only that root's saved key is used"
+    );
     for repeat in 0..plan.repetitions {
         for case in &manifest.coordinate_cases {
             if plan

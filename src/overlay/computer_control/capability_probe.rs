@@ -44,6 +44,10 @@ fn control_provider_capability_probe() -> Result<()> {
         .create_new(true)
         .open(std::env::var("CONTROL_CAPABILITY_OUTPUT")?)?;
     let credentials = crate::catalog_benchmark::setup::Credentials::load()?;
+    ensure!(
+        credentials.supports("gemini-live"),
+        "no Gemini credential: with SGT_RUNTIME_STATE_ROOT set, only that root's saved key is used"
+    );
     let cancelled = AtomicBool::new(false);
     let _engine = super::engine::SessionGuard::start(&cancelled)?;
     let baseline = super::uia_task::build_setup(None, false, false)?;
