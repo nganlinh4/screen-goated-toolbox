@@ -13,7 +13,7 @@ pub(super) enum ProviderFailure {
     /// A transport, HTTP or provider error, recorded so the chain cools the
     /// model down (including a reported Retry-After) instead of re-hitting it.
     Request(String),
-    /// The provider answered, or could not be asked, without a usable patch.
+    /// The provider answered without a usable patch.
     Unusable,
 }
 
@@ -63,23 +63,23 @@ fn http_failure_message(
 }
 
 /// Records one chain attempt so failing models cool down and successes close
-/// their circuit; returns the usable translation, if any.
+/// their circuit; returns the usable translation, or the cause as text.
 pub(super) fn settle_attempt(
     model_id: &str,
     result: ProviderResult,
-) -> Option<ValidatedTranslationResponse> {
+) -> Result<ValidatedTranslationResponse, String> {
     match result {
         Ok(response) => {
             crate::retry_model_chain::record_model_success(model_id);
-            Some(response)
+            Ok(response)
         }
         Err(ProviderFailure::Request(error)) => {
             crate::retry_model_chain::record_model_failure(model_id, &error);
-            None
+            Err(error)
         }
         Err(ProviderFailure::Unusable) => {
             crate::retry_model_chain::release_model_probe(model_id);
-            None
+            Err("PROVIDER_RESPONSE_INVALID:the answer held no usable translation".to_string())
         }
     }
 }
@@ -93,7 +93,7 @@ mod tests {
         let model_id = "realtime-translation-chain-test-429";
         let message = http_failure_message("Groq", 429, Some(30), " rate limited ");
         assert_eq!(message, "Groq HTTP 429; retry-after: 30: rate limited");
-        assert!(settle_attempt(model_id, Err(ProviderFailure::Request(message))).is_none());
+        assert!(settle_attempt(model_id, Err(ProviderFailure::Request(message))).is_err());
         let skip = crate::retry_model_chain::claim_model_attempt(model_id)
             .expect("a 429 must open the model's cooldown");
         assert!(skip.contains(model_id), "{skip}");
@@ -118,14 +118,18 @@ rate limited",
         server.join().unwrap();
         assert_eq!(message, "Groq HTTP 429; retry-after: 30: rate limited");
         let model_id = "realtime-translation-chain-test-real-429";
-        assert!(settle_attempt(model_id, Err(ProviderFailure::Request(message))).is_none());
+        assert!(settle_attempt(model_id, Err(ProviderFailure::Request(message))).is_err());
         assert!(crate::retry_model_chain::claim_model_attempt(model_id).is_some());
     }
 
     #[test]
     fn unusable_answer_only_releases_the_probe() {
         let model_id = "realtime-translation-chain-test-unusable";
-        assert!(settle_attempt(model_id, Err(ProviderFailure::Unusable)).is_none());
+        let cause = settle_attempt(model_id, Err(ProviderFailure::Unusable)).unwrap_err();
+        assert_eq!(
+            crate::user_failure::UserFailure::from_text(&cause).kind,
+            crate::user_failure::FailureKind::BadResponse
+        );
         assert_eq!(
             crate::retry_model_chain::claim_model_attempt(model_id),
             None

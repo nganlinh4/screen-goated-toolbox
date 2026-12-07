@@ -179,3 +179,11 @@ fn a_close_frame_without_a_reason_is_a_lost_connection() {
     assert!(failure.connection_lost);
     assert_eq!(failure.provider.as_deref(), Some("google"));
 }
+
+#[test]
+fn a_session_hears_each_cause_once() {
+    let notices = OncePerCause::default();
+    assert!(notices.first(FailureKind::QuotaExhausted));
+    assert!(!notices.first(FailureKind::QuotaExhausted));
+    assert!(notices.first(FailureKind::MissingKey));
+}

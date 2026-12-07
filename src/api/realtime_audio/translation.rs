@@ -1,7 +1,9 @@
 //! Translation loop for realtime audio
 
+mod fallback;
 mod provider_cooldown;
 mod providers;
+mod unrecovered;
 
 use std::sync::{
     Arc,
@@ -16,6 +18,7 @@ use crate::APP;
 use super::TRANSLATION_INTERVAL_MS;
 use super::state::{SharedRealtimeState, TranslationRequest};
 use super::utils::{notify_translation_changed, refresh_transcription_window};
+use fallback::{FallbackOutcome, FallbackTranslationRequest};
 use provider_cooldown::{ProviderCooldown, alternate_provider};
 pub use providers::translate_with_google_gtx;
 use providers::{TranslationKeys, ValidatedTranslationResponse, translate_with_provider};
@@ -44,6 +47,7 @@ pub fn run_translation_loop(
     let mut interval_ms = TRANSLATION_INTERVAL_MS;
     let mut last_run = Instant::now();
     let mut cooldown = ProviderCooldown::default();
+    let failure_notices = crate::user_failure::OncePerCause::default();
 
     if is_gemini_s2s_selected() {
         crate::log_info!(
@@ -216,8 +220,12 @@ pub fn run_translation_loop(
             }
 
             let current_model = translation_model.as_str();
-            let provider = cooldown.provider_for(current_model, Instant::now());
+            let picked_at = Instant::now();
+            let provider = cooldown.provider_for(current_model, picked_at);
             let provider_is_configured = provider == current_model;
+            // While the configured provider cools down, the failure that put
+            // it there stands for the selected route.
+            let cooling_cause = cooldown.cooling_cause(current_model, picked_at).cloned();
             let translation = translate_with_provider(
                 provider,
                 &keys,
@@ -229,10 +237,11 @@ pub fn run_translation_loop(
             );
 
             if provider_is_configured {
-                if translation.is_some() {
-                    cooldown.record_success(current_model);
-                } else {
-                    cooldown.record_failure(current_model, Instant::now());
+                match &translation {
+                    Ok(_) => cooldown.record_success(current_model),
+                    Err(cause) => {
+                        cooldown.record_failure(current_model, Instant::now(), cause.clone())
+                    }
                 }
             }
 
@@ -244,61 +253,72 @@ pub fn run_translation_loop(
                 break;
             }
 
-            let provider_answered = translation.is_some();
-            let applied = if let Some(result) = translation {
-                apply_translation_update(
-                    &state,
-                    translation_hwnd,
-                    &request,
-                    &result,
-                    session_id,
-                    &stop_signal,
-                    translation_revision,
-                    options_revision,
-                    &crate::overlay::realtime_webview::state::TRANSLATION_OPTIONS_REVISION,
-                )
-            } else {
-                false
+            let fallback = FallbackTranslationRequest {
+                request: &request,
+                target_language: &target_language,
+                current_model,
+                keys: &keys,
+                history_entries: &history_entries,
+                text_chain: &text_chain,
+                config: &config_snapshot,
+                translation_hwnd,
+                state: &state,
+                session_id,
+                stop_signal: &stop_signal,
+                translation_revision,
+                options_revision,
+            };
+            let (cause, applied) = match translation {
+                Ok(result) => (
+                    None,
+                    apply_translation_update(
+                        &state,
+                        translation_hwnd,
+                        &request,
+                        &result,
+                        session_id,
+                        &stop_signal,
+                        translation_revision,
+                        options_revision,
+                        &crate::overlay::realtime_webview::state::TRANSLATION_OPTIONS_REVISION,
+                    ),
+                ),
+                Err(cause) => (Some(cause), false),
             };
 
-            if applied {
-                let latency_ms = started_at.elapsed().as_millis() as u64;
-                interval_ms = compute_adaptive_translation_interval_ms(latency_ms);
+            let outcome = if applied {
+                FallbackOutcome::Applied
             } else if !provider_is_configured {
                 // The configured provider is cooling down and the alternate
                 // already served this tick; an answer it could not apply
                 // belongs to a retired request.
-                if provider_answered {
-                    continue;
+                match cause {
+                    Some(alternate_cause) if fallback.current_alternate().is_some() => {
+                        unrecovered::report(
+                            &failure_notices,
+                            cooling_cause.as_ref(),
+                            Some(&alternate_cause),
+                        );
+                        FallbackOutcome::Failed(None)
+                    }
+                    _ => FallbackOutcome::Retired,
                 }
-                interval_ms = (interval_ms + 250).min(TRANSLATION_INTERVAL_MAX_MS);
             } else {
-                let fallback_applied = handle_fallback_translation(FallbackTranslationRequest {
-                    request: &request,
-                    target_language: &target_language,
-                    current_model,
-                    keys: &keys,
-                    history_entries: &history_entries,
-                    text_chain: &text_chain,
-                    config: &config_snapshot,
-                    translation_hwnd,
-                    state: &state,
-                    session_id,
-                    stop_signal: &stop_signal,
-                    translation_revision,
-                    options_revision,
-                });
-
-                match fallback_applied {
-                    Some(true) => {
-                        let latency_ms = started_at.elapsed().as_millis() as u64;
-                        interval_ms = compute_adaptive_translation_interval_ms(latency_ms);
-                    }
-                    Some(false) => {
-                        interval_ms = (interval_ms + 250).min(TRANSLATION_INTERVAL_MAX_MS);
-                    }
-                    None => continue,
+                let outcome = fallback.run();
+                if let FallbackOutcome::Failed(alternate_cause) = &outcome {
+                    unrecovered::report(&failure_notices, cause.as_ref(), alternate_cause.as_ref());
                 }
+                outcome
+            };
+            match outcome {
+                FallbackOutcome::Applied => {
+                    let latency_ms = started_at.elapsed().as_millis() as u64;
+                    interval_ms = compute_adaptive_translation_interval_ms(latency_ms);
+                }
+                FallbackOutcome::Failed(_) => {
+                    interval_ms = (interval_ms + 250).min(TRANSLATION_INTERVAL_MAX_MS);
+                }
+                FallbackOutcome::Retired => continue,
             }
 
             last_run = Instant::now();
@@ -320,22 +340,6 @@ fn text_translation_allowed(
         && !method_changed
         && !language_changed
         && !reconnect_requested
-}
-
-struct FallbackTranslationRequest<'a> {
-    request: &'a TranslationRequest,
-    target_language: &'a str,
-    current_model: &'a str,
-    keys: &'a TranslationKeys,
-    history_entries: &'a [(String, String)],
-    text_chain: &'a [String],
-    config: &'a crate::config::Config,
-    translation_hwnd: HWND,
-    state: &'a SharedRealtimeState,
-    session_id: u64,
-    stop_signal: &'a AtomicBool,
-    translation_revision: u64,
-    options_revision: u64,
 }
 
 #[expect(
@@ -375,77 +379,6 @@ fn apply_translation_update(
         }
     });
     applied
-}
-
-// None denotes a retired request, which is not a provider failure.
-fn handle_fallback_translation(request: FallbackTranslationRequest<'_>) -> Option<bool> {
-    let FallbackTranslationRequest {
-        request,
-        target_language,
-        current_model,
-        keys,
-        history_entries,
-        text_chain,
-        config,
-        translation_hwnd,
-        state,
-        session_id,
-        stop_signal,
-        translation_revision,
-        options_revision,
-    } = request;
-
-    let current_fallback = || {
-        let mut alt_model = None;
-        crate::overlay::realtime_webview::state::publish_if_current(
-            session_id,
-            stop_signal,
-            || {
-                if !options_are_current(options_revision) {
-                    return;
-                }
-                let app = APP.lock().unwrap();
-                if state.lock().is_ok_and(|s| {
-                    translation_request_is_current(&s, request, translation_revision)
-                }) {
-                    alt_model = fallback_model_if_current(
-                        current_model,
-                        &app.config.realtime_translation_model,
-                    );
-                }
-            },
-        );
-        alt_model
-    };
-    let alt_model = current_fallback()?;
-
-    let translated = translate_with_provider(
-        alt_model,
-        keys,
-        request,
-        target_language,
-        history_entries,
-        text_chain,
-        config,
-    );
-
-    if let Some(result) = translated
-        && apply_translation_update(
-            state,
-            translation_hwnd,
-            request,
-            &result,
-            session_id,
-            stop_signal,
-            translation_revision,
-            options_revision,
-            &crate::overlay::realtime_webview::state::TRANSLATION_OPTIONS_REVISION,
-        )
-    {
-        return Some(true);
-    }
-
-    current_fallback().map(|_| false)
 }
 
 fn options_are_current(expected: u64) -> bool {

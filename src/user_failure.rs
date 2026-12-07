@@ -157,6 +157,21 @@ impl FailureKind {
     }
 }
 
+/// A long-running session (Live Translate, subtitles) repeats the same
+/// failure on every request; the user is told once per cause.
+#[derive(Default)]
+pub(crate) struct OncePerCause(std::sync::Mutex<std::collections::HashSet<FailureKind>>);
+
+impl OncePerCause {
+    /// Whether this is the session's first failure of `kind`.
+    pub(crate) fn first(&self, kind: FailureKind) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(kind)
+    }
+}
+
 /// A headline and its hint as one line: "Title. Hint".
 pub(crate) fn join_sentence(title: &str, hint: &str) -> String {
     if hint.is_empty() {

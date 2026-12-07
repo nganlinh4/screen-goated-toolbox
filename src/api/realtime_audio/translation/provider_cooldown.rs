@@ -9,6 +9,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::user_failure::UserFailure;
+
 const FIRST_COOLDOWN: Duration = Duration::from_secs(5);
 const MAX_COOLDOWN: Duration = Duration::from_secs(60);
 
@@ -17,6 +19,8 @@ pub(super) struct ProviderCooldown {
     model: String,
     consecutive_failures: u32,
     until: Option<Instant>,
+    /// Why the configured provider last failed, while it has not recovered.
+    last_cause: Option<UserFailure>,
 }
 
 impl ProviderCooldown {
@@ -35,13 +39,21 @@ impl ProviderCooldown {
         self.reset(configured);
     }
 
-    /// The configured provider returned no translation.
-    pub(super) fn record_failure(&mut self, configured: &str, now: Instant) {
+    /// The configured provider returned no translation, for `cause`.
+    pub(super) fn record_failure(&mut self, configured: &str, now: Instant, cause: UserFailure) {
         if self.model != configured {
             self.reset(configured);
         }
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
         self.until = Some(now + cooldown_after(self.consecutive_failures));
+        self.last_cause = Some(cause);
+    }
+
+    /// Why the configured provider is being passed over, while it cools down.
+    pub(super) fn cooling_cause(&self, configured: &str, now: Instant) -> Option<&UserFailure> {
+        self.is_cooling(configured, now)
+            .then_some(self.last_cause.as_ref())
+            .flatten()
     }
 
     fn is_cooling(&self, configured: &str, now: Instant) -> bool {
@@ -52,6 +64,7 @@ impl ProviderCooldown {
         configured.clone_into(&mut self.model);
         self.consecutive_failures = 0;
         self.until = None;
+        self.last_cause = None;
     }
 }
 
@@ -81,11 +94,15 @@ mod tests {
     use super::*;
     use crate::model_config::{REALTIME_TRANSLATION_MODEL_GTX, REALTIME_TRANSLATION_MODEL_LLM};
 
+    fn timeout() -> UserFailure {
+        UserFailure::from_text("request timed out")
+    }
+
     #[test]
     fn a_single_failure_keeps_the_configured_provider_first() {
         let now = Instant::now();
         let mut cooldown = ProviderCooldown::default();
-        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, now);
+        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, now, timeout());
         assert_eq!(
             cooldown.provider_for(REALTIME_TRANSLATION_MODEL_LLM, now),
             REALTIME_TRANSLATION_MODEL_LLM
@@ -96,8 +113,8 @@ mod tests {
     fn repeated_failures_route_to_the_alternate_then_retry_after_the_backoff() {
         let start = Instant::now();
         let mut cooldown = ProviderCooldown::default();
-        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start);
-        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start);
+        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start, timeout());
+        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start, timeout());
         assert_eq!(
             cooldown.provider_for(REALTIME_TRANSLATION_MODEL_LLM, start),
             REALTIME_TRANSLATION_MODEL_GTX
@@ -108,7 +125,7 @@ mod tests {
             "the configured provider is retried once the cooldown ends"
         );
 
-        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start);
+        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start, timeout());
         assert_eq!(
             cooldown.provider_for(
                 REALTIME_TRANSLATION_MODEL_LLM,
@@ -130,7 +147,7 @@ mod tests {
         let start = Instant::now();
         let mut cooldown = ProviderCooldown::default();
         for _ in 0..100 {
-            cooldown.record_failure(REALTIME_TRANSLATION_MODEL_GTX, start);
+            cooldown.record_failure(REALTIME_TRANSLATION_MODEL_GTX, start, timeout());
         }
         assert_eq!(
             cooldown.provider_for(REALTIME_TRANSLATION_MODEL_GTX, start + MAX_COOLDOWN),
@@ -144,6 +161,41 @@ mod tests {
             cooldown.provider_for(REALTIME_TRANSLATION_MODEL_LLM, start),
             REALTIME_TRANSLATION_MODEL_LLM,
             "a new user selection is not affected by the old provider's cooldown"
+        );
+    }
+
+    #[test]
+    fn the_cooling_cause_lasts_only_while_the_configured_provider_is_passed_over() {
+        let start = Instant::now();
+        let mut cooldown = ProviderCooldown::default();
+        cooldown.record_failure(REALTIME_TRANSLATION_MODEL_LLM, start, timeout());
+        assert!(
+            cooldown
+                .cooling_cause(REALTIME_TRANSLATION_MODEL_LLM, start)
+                .is_none(),
+            "a first failure is rerouted, not cooled down"
+        );
+        cooldown.record_failure(
+            REALTIME_TRANSLATION_MODEL_LLM,
+            start,
+            UserFailure::from_text("NO_API_KEY:groq"),
+        );
+        assert_eq!(
+            cooldown
+                .cooling_cause(REALTIME_TRANSLATION_MODEL_LLM, start)
+                .map(|cause| cause.kind),
+            Some(crate::user_failure::FailureKind::MissingKey)
+        );
+        assert!(
+            cooldown
+                .cooling_cause(REALTIME_TRANSLATION_MODEL_GTX, start)
+                .is_none()
+        );
+        cooldown.record_success(REALTIME_TRANSLATION_MODEL_LLM);
+        assert!(
+            cooldown
+                .cooling_cause(REALTIME_TRANSLATION_MODEL_LLM, start)
+                .is_none()
         );
     }
 }

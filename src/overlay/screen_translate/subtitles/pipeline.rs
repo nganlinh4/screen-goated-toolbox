@@ -343,7 +343,7 @@ fn publish(
 /// A failed or partial batch is shown once per cause for the session; every
 /// batch is logged.
 fn report_translation(
-    notices: &failure::OncePerCause,
+    notices: &crate::user_failure::OncePerCause,
     result: &anyhow::Result<inference::TranslationOutcome>,
     total: usize,
 ) {

@@ -1,15 +1,15 @@
 use std::collections::HashSet;
-use urlencoding;
 
-use crate::api::client::{
-    UREQ_AGENT, UREQ_RESPONSE_AGENT, record_groq_json_usage, record_usage_simple,
-};
+use crate::api::client::{UREQ_RESPONSE_AGENT, record_groq_json_usage, record_usage_simple};
 use crate::api::realtime_audio::state::TranslationRequest;
 use crate::config::Config;
+use crate::user_failure::UserFailure;
 
 mod failure;
+mod gtx;
 mod patch_response;
 use failure::{ProviderFailure, ProviderResult, checked_response, settle_attempt, unusable};
+pub use gtx::translate_with_google_gtx;
 use patch_response::parse_translation_response;
 
 pub(super) struct TranslationKeys {
@@ -18,11 +18,26 @@ pub(super) struct TranslationKeys {
     pub(super) nvidia: String,
 }
 
+impl TranslationKeys {
+    /// The key a chain backend sends; `None` for providers the chain can't call.
+    fn for_provider(&self, provider: &str) -> Option<&str> {
+        match provider {
+            "google" | "gemini-live" => Some(&self.gemini),
+            "groq" => Some(&self.groq),
+            "nvidia" => Some(&self.nvidia),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct ValidatedTranslationResponse {
     pub(super) finalized_translation: String,
     pub(super) draft_translation: String,
 }
+
+/// A usable translation, or the cause that matters most among the attempts.
+pub(super) type TranslationResult = Result<ValidatedTranslationResponse, UserFailure>;
 
 pub(super) fn translate_with_provider(
     current_model: &str,
@@ -32,9 +47,9 @@ pub(super) fn translate_with_provider(
     history_entries: &[(String, String)],
     text_chain: &[String],
     config: &Config,
-) -> Option<ValidatedTranslationResponse> {
+) -> TranslationResult {
     if current_model == crate::model_config::REALTIME_TRANSLATION_MODEL_GTX {
-        return translate_with_google_gtx_request(request, target_language);
+        return gtx::translate_request(request, target_language);
     }
 
     translate_with_llm_chain(
@@ -54,8 +69,9 @@ fn translate_with_llm_chain(
     history_entries: &[(String, String)],
     text_chain: &[String],
     config: &Config,
-) -> Option<ValidatedTranslationResponse> {
+) -> TranslationResult {
     let blocked_providers = HashSet::new();
+    let mut failures = Vec::new();
     for model_id in text_chain {
         let Some(model) = crate::model_config::get_model_by_id(model_id) else {
             continue;
@@ -63,12 +79,13 @@ fn translate_with_llm_chain(
         if !model.enabled {
             continue;
         }
-        if !matches!(
-            model.provider.as_str(),
-            "google" | "gemini-live" | "groq" | "nvidia"
-        ) {
+        // A model without its key is passed over, never counted as a failure.
+        let Some(api_key) = keys
+            .for_provider(&model.provider)
+            .filter(|key| !key.trim().is_empty())
+        else {
             continue;
-        }
+        };
         if crate::retry_model_chain::preflight_skip_reason(
             &model.id,
             &model.provider,
@@ -103,7 +120,7 @@ fn translate_with_llm_chain(
 
         let result = match model.provider.as_str() {
             "google" => translate_with_google_model(
-                &keys.gemini,
+                api_key,
                 &model.full_name,
                 request,
                 target_language,
@@ -111,7 +128,7 @@ fn translate_with_llm_chain(
                 request_timeout,
             ),
             "gemini-live" => translate_with_gemini_live(
-                &keys.gemini,
+                api_key,
                 &model.full_name,
                 request,
                 target_language,
@@ -119,7 +136,7 @@ fn translate_with_llm_chain(
                 request_timeout,
             ),
             "groq" => translate_with_groq(
-                &keys.groq,
+                api_key,
                 &model.full_name,
                 request,
                 target_language,
@@ -127,7 +144,7 @@ fn translate_with_llm_chain(
                 request_timeout,
             ),
             "nvidia" => translate_with_nvidia(
-                &keys.nvidia,
+                api_key,
                 &model.full_name,
                 request,
                 target_language,
@@ -137,11 +154,25 @@ fn translate_with_llm_chain(
             _ => continue,
         };
 
-        if let Some(response) = settle_attempt(&model.id, result) {
-            return Some(response);
+        match settle_attempt(&model.id, result) {
+            Ok(response) => return Ok(response),
+            Err(cause) => {
+                let label = crate::overlay::process::chain::model_label(
+                    &model.id,
+                    &model.full_name,
+                    config,
+                );
+                failures.push(UserFailure::from_text(&cause).at(&model.provider, Some(&label)));
+            }
         }
     }
-    None
+    Err(
+        crate::overlay::process::chain::most_actionable(failures.iter())
+            .cloned()
+            .unwrap_or_else(|| {
+                UserFailure::from_text("No text model in the priority chain could be tried")
+            }),
+    )
 }
 
 fn translate_with_google_model(
@@ -152,10 +183,6 @@ fn translate_with_google_model(
     history_entries: &[(String, String)],
     request_timeout: Option<crate::api::client::RequestTimeouts>,
 ) -> ProviderResult {
-    if api_key.trim().is_empty() {
-        return Err(ProviderFailure::Unusable);
-    }
-
     let url = format!(
         "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
         model_name
@@ -207,10 +234,6 @@ fn translate_with_gemini_live(
     history_entries: &[(String, String)],
     request_timeout: Option<crate::api::client::RequestTimeouts>,
 ) -> ProviderResult {
-    // Like the other providers, a missing key falls through to the next one.
-    if api_key.trim().is_empty() {
-        return Err(ProviderFailure::Unusable);
-    }
     let prompt = build_structured_prompt(request, target_language, history_entries);
     let text = crate::api::gemini_live::gemini_live_generate(
         crate::api::gemini_live::GeminiLiveGenerateRequest {
@@ -227,7 +250,7 @@ fn translate_with_gemini_live(
         },
         |_| {},
     )
-    .map_err(|error| ProviderFailure::Request(error.to_string()))?;
+    .map_err(|error| ProviderFailure::Request(format!("{error:#}")))?;
     unusable(parse_translation_response(&text, request))
 }
 
@@ -239,10 +262,6 @@ fn translate_with_groq(
     history_entries: &[(String, String)],
     request_timeout: Option<crate::api::client::RequestTimeouts>,
 ) -> ProviderResult {
-    if api_key.trim().is_empty() {
-        return Err(ProviderFailure::Unusable);
-    }
-
     let schema = live_translate_response_format()["json_schema"]["schema"].clone();
     let mut payload = serde_json::json!({
         "model": model_name,
@@ -291,10 +310,6 @@ fn translate_with_nvidia(
     history_entries: &[(String, String)],
     request_timeout: Option<crate::api::client::RequestTimeouts>,
 ) -> ProviderResult {
-    if api_key.trim().is_empty() {
-        return Err(ProviderFailure::Unusable);
-    }
-
     let mut payload = serde_json::json!({
         "model": model_name,
         "messages": build_chat_messages(request, target_language, history_entries),
@@ -315,28 +330,6 @@ fn translate_with_nvidia(
     let root: serde_json::Value = unusable(resp.into_body().read_json().ok())?;
     let content = unusable(chat_message_content(&root))?;
     unusable(parse_translation_response(content, request))
-}
-
-fn translate_with_google_gtx_request(
-    request: &TranslationRequest,
-    target_language: &str,
-) -> Option<ValidatedTranslationResponse> {
-    let finalized_translation = if request.finalized_source.is_empty() {
-        String::new()
-    } else {
-        translate_with_google_gtx(&request.finalized_source, target_language)?
-    };
-
-    let draft_translation = if request.draft_source.is_empty() {
-        String::new()
-    } else {
-        translate_with_google_gtx(&request.draft_source, target_language)?
-    };
-
-    Some(ValidatedTranslationResponse {
-        finalized_translation,
-        draft_translation,
-    })
 }
 
 fn build_chat_messages(
@@ -454,79 +447,26 @@ fn live_translate_response_format() -> serde_json::Value {
     })
 }
 
-/// Unofficial Google Translate (GTX) fallback.
-/// Google's `tl` code for a picker name or a typed code. Names resolve first:
-/// "Lao", "Ewe" and "Twi" are also three-letter shapes, and Google expects
-/// their two-letter codes.
-fn gtx_target_code(target_lang: &str) -> String {
-    let trimmed_target = target_lang.trim();
-    if let Some(code) =
-        crate::config::language_from_name(trimmed_target).and_then(|lang| lang.to_639_1())
-    {
-        return code.to_string();
-    }
-    if (2..=3).contains(&trimmed_target.len())
-        && trimmed_target.chars().all(|ch| ch.is_ascii_alphabetic())
-    {
-        return trimmed_target.to_ascii_lowercase();
-    }
-    "en".to_string()
-}
-
-pub fn translate_with_google_gtx(text: &str, target_lang: &str) -> Option<String> {
-    let target_code = gtx_target_code(target_lang);
-
-    let encoded_text = urlencoding::encode(text);
-    let url = format!(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={}&dt=t&q={}",
-        target_code, encoded_text
-    );
-
-    if let Ok(resp) = UREQ_AGENT
-        .get(&url)
-        .header("User-Agent", "Mozilla/5.0")
-        .call()
-        && let Ok(json) = resp.into_body().read_json::<serde_json::Value>()
-        && let Some(sentences) = json.get(0).and_then(|v| v.as_array())
-    {
-        let mut full_text = String::new();
-        for sentence_node in sentences {
-            if let Some(segment) = sentence_node.get(0).and_then(|s| s.as_str()) {
-                full_text.push_str(segment);
-            }
-        }
-        if !full_text.is_empty() {
-            return Some(full_text);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
-mod gtx_tests {
-    use super::gtx_target_code;
+mod tests {
+    use super::*;
 
     #[test]
-    fn short_language_names_use_their_two_letter_google_code() {
-        for (name, code) in [
-            ("Lao", "lo"),
-            ("Ewe", "ee"),
-            ("Twi", "tw"),
-            ("Korean", "ko"),
-        ] {
-            assert_eq!(gtx_target_code(name), code, "{name}");
-        }
-        assert_eq!(gtx_target_code(" ko "), "ko");
-        assert_eq!(gtx_target_code("Klingonish"), "en");
-    }
-
-    #[test]
-    fn every_picker_name_uses_the_two_letter_code_of_the_listed_language() {
-        for name in crate::config::get_all_languages() {
-            let listed = crate::config::language_from_name(name)
-                .and_then(|language| language.to_639_1())
-                .expect("picker languages have a two-letter code");
-            assert_eq!(gtx_target_code(name), listed, "{name}");
-        }
+    fn models_without_a_key_are_passed_over_not_reported() {
+        let config = Config::default();
+        let keys = TranslationKeys {
+            gemini: String::new(),
+            groq: " ".to_string(),
+            nvidia: String::new(),
+        };
+        let chain = crate::retry_model_chain::RetryChainKind::TextToText.effective_chain(&config);
+        assert!(!chain.is_empty());
+        let mut state = crate::api::realtime_audio::state::RealtimeState::new();
+        state.append_transcript("Source sentence.");
+        let request = state.get_translation_request().unwrap();
+        let failure =
+            translate_with_llm_chain(&keys, &request, "English", &[], &chain, &config).unwrap_err();
+        // Only real attempts count: no key is never the reported cause.
+        assert_eq!(failure.kind, crate::user_failure::FailureKind::Other);
     }
 }

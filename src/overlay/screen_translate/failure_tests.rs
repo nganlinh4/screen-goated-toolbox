@@ -147,11 +147,3 @@ fn partial_results_report_the_count_and_main_cause_without_unit_ids() {
         }
     }
 }
-
-#[test]
-fn a_session_hears_each_cause_once() {
-    let notices = OncePerCause::default();
-    assert!(notices.first(FailureKind::QuotaExhausted));
-    assert!(!notices.first(FailureKind::QuotaExhausted));
-    assert!(notices.first(FailureKind::MissingKey));
-}

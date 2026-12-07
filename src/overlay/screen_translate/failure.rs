@@ -7,9 +7,6 @@
 //!  partial result (n of total + main cause) ───┘
 //! ```
 
-use std::collections::HashSet;
-use std::sync::Mutex;
-
 use crate::gui::locale::LocaleText;
 use crate::overlay::auto_copy_badge::NotificationType;
 use crate::user_failure::{self, FailureKind, UserFailure};
@@ -144,20 +141,6 @@ pub(crate) fn show(notice: &Notice) {
 pub(crate) fn notify(error: &anyhow::Error) {
     crate::log_info!("[Screen Translate] failure: {error:#}");
     show(&notice(error, &user_failure::ui_language()));
-}
-
-/// A long-running session repeats the same failure on every batch; the user
-/// is told once per cause.
-#[derive(Default)]
-pub(crate) struct OncePerCause(Mutex<HashSet<FailureKind>>);
-
-impl OncePerCause {
-    pub(crate) fn first(&self, kind: FailureKind) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(kind)
-    }
 }
 
 #[cfg(test)]

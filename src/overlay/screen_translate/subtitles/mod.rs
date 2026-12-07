@@ -64,7 +64,7 @@ pub(super) struct Session {
     /// Renderer failures repeat per subtitle line; the user is told once.
     renderer_failure_reported: Arc<AtomicBool>,
     /// Translation failures repeat per batch; each cause is told once.
-    translation_notices: super::failure::OncePerCause,
+    translation_notices: crate::user_failure::OncePerCause,
     capture_lifetime: capture_lifetime::CaptureLifetime,
 }
 
