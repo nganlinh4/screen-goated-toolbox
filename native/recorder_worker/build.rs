@@ -34,6 +34,7 @@ fn main() {
     );
     for generator in [
         "model_catalog.rs",
+        "model_catalog_constants.rs",
         "model_catalog_realtime.rs",
         "model_catalog_retry.rs",
     ] {
