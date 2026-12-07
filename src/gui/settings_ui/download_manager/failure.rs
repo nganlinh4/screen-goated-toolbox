@@ -6,6 +6,8 @@
 //!  tool install error ─► Tool ───────► "Failed to install yt-dlp. <cause>"
 //!  yt-dlp exit/output ─► YtDlp ──────► "Download failed. <cause | yt-dlp ERROR line>"
 //! ```
+//!
+//! A failed format scan is worded the same way under its own headline.
 
 use std::fmt;
 
@@ -37,16 +39,32 @@ impl DownloadError {
     /// The status line for a failed download; empty for a cancellation,
     /// which shows nothing.
     pub(super) fn message(&self, lang: &str) -> String {
+        self.worded(
+            LocaleText::get(lang).auxiliary.download.download_failed,
+            lang,
+        )
+    }
+
+    /// The warning tooltip for a failed format scan; empty for a
+    /// cancellation, which shows nothing.
+    pub(super) fn scan_message(&self, lang: &str) -> String {
+        self.worded(
+            LocaleText::get(lang)
+                .auxiliary
+                .download
+                .download_scan_failed,
+            lang,
+        )
+    }
+
+    fn worded(&self, headline: &str, lang: &str) -> String {
         match self {
             Self::Cancelled => String::new(),
             Self::Tool { name, error } => {
                 let (title, hint) = UserFailure::from_error(error).component_text(name, lang);
                 join_sentence(&title, &hint)
             }
-            Self::YtDlp(output) => join_sentence(
-                LocaleText::get(lang).auxiliary.download.download_failed,
-                &ytdlp_cause(output, lang),
-            ),
+            Self::YtDlp(output) => join_sentence(headline, &ytdlp_cause(output, lang)),
         }
     }
 }
@@ -127,5 +145,29 @@ mod tests {
         assert!(!message.contains("digest"), "{message}");
         assert!(!message.contains("ffmpeg-x64"), "{message}");
         assert!(DownloadError::Cancelled.message("en").is_empty());
+    }
+
+    #[test]
+    fn scan_failures_use_the_download_wording_under_their_own_headline() {
+        let private = "ERROR: [youtube] abc: Private video. Sign in if you've been granted access";
+        assert_eq!(
+            DownloadError::YtDlp(private.into()).scan_message("en"),
+            "Couldn't scan formats. [youtube] abc: Private video. Sign in if you've been granted access"
+        );
+        for lang in ["en", "ko", "vi"] {
+            let locale = LocaleText::get(lang);
+            let timeout = DownloadError::YtDlp("Analysis timed out".into()).scan_message(lang);
+            assert_eq!(
+                timeout,
+                join_sentence(
+                    locale.auxiliary.download.download_scan_failed,
+                    locale.failure.timeout.1
+                )
+            );
+            let spawn = "The system cannot find the file specified. (os error 2)";
+            let message = DownloadError::YtDlp(spawn.into()).scan_message(lang);
+            assert!(!message.contains("os error"), "{message}");
+        }
+        assert!(DownloadError::Cancelled.scan_message("en").is_empty());
     }
 }

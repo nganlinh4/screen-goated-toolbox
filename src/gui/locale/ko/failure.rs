@@ -58,6 +58,10 @@ pub(super) fn get() -> FailureLocaleText {
             "{provider}에 연결할 수 없습니다",
             "인터넷 연결을 확인해 주세요.",
         ),
+        connection_lost: (
+            "{provider} 연결이 끊어졌습니다",
+            "연결이 도중에 끊겼습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+        ),
         local_server_offline: (
             "Ollama가 실행 중이 아닙니다",
             "Ollama를 실행하거나 설정에서 주소를 확인해 주세요.",

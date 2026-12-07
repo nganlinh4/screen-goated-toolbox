@@ -14,6 +14,7 @@ pub(super) fn get() -> DownloadLocaleText {
         download_status_starting: "Đang bắt đầu...",
         download_status_finished: "Đã tải xong!",
         download_failed: "Tải xuống thất bại",
+        download_scan_failed: "Không quét được định dạng",
         download_folder_picker_failed: "Không mở được hộp chọn thư mục",
         download_deps_missing: "Công cụ cần thiết (có thể xoá):",
         download_deps_ytdlp: "yt-dlp:",

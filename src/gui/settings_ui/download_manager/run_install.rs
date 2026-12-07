@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use super::DownloadManager;
 use super::run::install_status;
 use super::types::InstallStatus;
-use super::utils::log;
+use super::utils::{localized_tool_name, log};
 use crate::component_registry::capabilities;
 use crate::component_registry::external_tools::{self, ExternalTool, ExternalToolInstallEvent};
 
@@ -105,18 +105,4 @@ fn install_in_background(
             );
         }
     }
-}
-
-fn localized_tool_name(tool: ExternalTool) -> String {
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let text = crate::gui::locale::LocaleText::get(&language);
-    match tool {
-        ExternalTool::YtDlp => text.auxiliary.managed_tools.tool_ytdlp,
-        ExternalTool::Ffmpeg => text.auxiliary.managed_tools.tool_ffmpeg,
-        ExternalTool::Deno => text.auxiliary.managed_tools.tool_deno,
-    }
-    .to_string()
 }

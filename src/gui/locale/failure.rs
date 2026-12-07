@@ -20,6 +20,8 @@ pub struct FailureLocaleText {
     pub input_too_large: (&'static str, &'static str),
     pub content_blocked: (&'static str, &'static str),
     pub offline: (&'static str, &'static str),
+    /// An open connection dropped (reset, aborted, closed without a reason).
+    pub connection_lost: (&'static str, &'static str),
     /// A local model server (Ollama) is not running or not reachable.
     pub local_server_offline: (&'static str, &'static str),
     pub timeout: (&'static str, &'static str),

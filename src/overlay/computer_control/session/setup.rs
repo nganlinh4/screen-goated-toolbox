@@ -135,7 +135,9 @@ mod tests {
         let failure = UserFailure::from_error(&close_error(Some(&frame)));
         assert_eq!(failure.kind, FailureKind::QuotaExhausted);
         assert!(failure.detail.contains("exceeded your current quota"));
-        let silent = close_error(None);
-        assert_eq!(UserFailure::from_error(&silent).kind, FailureKind::Other);
+        // A close without a frame is a lost connection, which a reconnect can clear.
+        let silent = UserFailure::from_error(&close_error(None));
+        assert_eq!(silent.kind, FailureKind::Offline);
+        assert!(silent.connection_lost);
     }
 }

@@ -58,6 +58,10 @@ pub(super) fn get() -> FailureLocaleText {
             "Không kết nối được {provider}",
             "Hãy kiểm tra kết nối internet.",
         ),
+        connection_lost: (
+            "Mất kết nối với {provider}",
+            "Kết nối bị ngắt giữa chừng. Hãy kiểm tra kết nối internet rồi thử lại.",
+        ),
         local_server_offline: (
             "Ollama chưa chạy",
             "Hãy mở Ollama, hoặc kiểm tra địa chỉ của nó trong Cài đặt.",

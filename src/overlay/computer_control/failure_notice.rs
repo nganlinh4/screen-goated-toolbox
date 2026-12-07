@@ -56,12 +56,13 @@ fn display_failure(failure: &UserFailure, feature: &str, title: &str, hint: &str
 }
 
 /// Classify a failed session, show its badge, and remember it for status.
-/// Returns the one-line title for the orb caption.
+/// Returns the one-line title for the orb caption. An unclassified cause is
+/// internal to the session, so the hint says what to do and the log says why.
 pub(super) fn session_failed(error: &anyhow::Error, command_dropped: bool) -> String {
     let failure = UserFailure::from_error(error);
     let text = locale();
     let feature = text.shell.computer_control_title;
-    let (mut title, hint) = failure.text(text.locale_code, Some(feature));
+    let (mut title, hint) = failure.plain_text(text.locale_code, Some(feature));
     if user_failure::typed_cause::<EngineUnavailable>(error).is_some() {
         title = text.computer_control.engine_failed_title.to_string();
     }
@@ -207,6 +208,21 @@ mod tests {
             notice.show(|| shown += 1);
         }
         assert_eq!(shown, 1);
+    }
+
+    #[test]
+    fn unclassified_session_failures_never_quote_the_internal_cause() {
+        clear_last_failure();
+        let error = anyhow::anyhow!("action executor disconnected").context("session ended");
+        let title = session_failed(&error, false);
+        assert_eq!(title, "Computer Control failed");
+        let message = last_failure().unwrap()["message"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!message.contains("executor"), "{message}");
+        assert!(message.ends_with(LocaleText::get("en").failure.other_hint));
+        clear_last_failure();
     }
 
     #[test]

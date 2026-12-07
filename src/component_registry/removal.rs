@@ -9,12 +9,17 @@ use super::catalog::validate_identifier;
 use super::receipt::{ComponentReceipt, RECEIPT_NAME, is_reparse_point};
 
 pub(super) mod attention;
+#[cfg(any(test, not(feature = "recorder-worker")))]
+mod blocked;
 mod guard;
 #[cfg(all(test, not(feature = "recorder-worker")))]
 mod pending_tests;
 mod replay;
 mod transaction;
 use transaction::request_remove_with_policy;
+
+#[cfg(any(test, not(feature = "recorder-worker")))]
+pub(crate) use blocked::RemovalBlocked;
 
 static REMOVAL_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const MAX_EMPTY_DIRECTORY_SCAN: usize = 4_096;
@@ -47,7 +52,7 @@ pub(crate) fn request_remove_and_wait(id: &str) -> Result<RemovalOutcome> {
             return Ok(outcome);
         }
         if Instant::now() >= deadline {
-            bail!("component {id} did not release its active use before removal timed out");
+            return Err(RemovalBlocked::InUse { id: id.to_string() }.into());
         }
         std::thread::sleep(REMOVAL_WAIT_INTERVAL);
     }

@@ -14,6 +14,7 @@ pub(super) fn get() -> DownloadLocaleText {
         download_status_starting: "시작 중...",
         download_status_finished: "다운로드 완료!",
         download_failed: "다운로드 실패",
+        download_scan_failed: "형식을 검색하지 못했습니다",
         download_folder_picker_failed: "폴더 선택 창을 열 수 없습니다",
         download_deps_missing: "필요한 도구 (삭제 가능):",
         download_deps_ytdlp: "yt-dlp:",

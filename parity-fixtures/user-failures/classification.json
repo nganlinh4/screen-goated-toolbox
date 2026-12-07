@@ -51,6 +51,13 @@
     {"name": "component_download_connection_reset", "raw": "download could not resume at byte 4096: io: An existing connection was forcibly closed by the remote host. (os error 10054)", "kind": "offline", "provider": null, "transient": true},
     {"name": "component_download_connect_timeout", "raw": "io: A connection attempt failed because the connected party did not properly respond after a period of time (os error 10060)", "kind": "timeout", "provider": null, "transient": true},
     {"name": "ytdlp_dns_failure", "raw": "ERROR: [generic] Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>", "kind": "offline", "provider": null, "transient": true},
-    {"name": "s2s_batch_segment_quota_close", "raw": "S2S segment 3 failed after 1 attempt(s): Gemini Live peer closed during setup (code 1011: You exceeded your current quota, please check your plan and billing details.)", "kind": "quota_exhausted", "provider": "google", "transient": false}
+    {"name": "s2s_batch_segment_quota_close", "raw": "S2S segment 3 failed after 1 attempt(s): Gemini Live peer closed during setup (code 1011: You exceeded your current quota, please check your plan and billing details.)", "kind": "quota_exhausted", "provider": "google", "transient": false},
+    {"name": "tts_live_read_after_socket_closed", "raw": "Gemini TTS read error: read Gemini Live session: Trying to work with closed connection", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "live_reset_without_closing_handshake", "raw": "read Gemini Live session: WebSocket protocol error: Connection reset without closing handshake", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "live_closed_normally_mid_stream", "raw": "Gemini TTS read error: read Gemini Live session: Connection closed normally", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "tts_live_closed_without_close_frame", "raw": "Gemini TTS connection closed before turn completion (no close details): Gemini Live connection closed without a close frame", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "live_close_frame_without_reason", "raw": "Gemini closed (code 1000): the connection closed without a reason", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "live_stream_connection_reset_io", "raw": "Gemini TTS read error: read Gemini Live session: IO error: An existing connection was forcibly closed by the remote host. (os error 10054)", "kind": "offline", "provider": "google", "transient": true},
+    {"name": "stream_connection_aborted_io", "raw": "IO error: An established connection was aborted by the software in your host machine. (os error 10053)", "kind": "offline", "provider": null, "transient": true}
   ]
 }

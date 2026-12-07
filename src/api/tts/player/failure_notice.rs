@@ -51,6 +51,7 @@ mod tests {
             model: None,
             retry_after: None,
             detail: String::new(),
+            connection_lost: false,
         }
     }
 

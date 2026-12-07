@@ -161,8 +161,62 @@ pub(crate) fn failure_kind(error: &anyhow::Error) -> FailureKind {
     if let Some(report) = typed_cause::<ProviderError>(error) {
         return report.kind();
     }
-    kind_of_text(&format!("{error:#}").to_ascii_lowercase())
+    match kind_of_text(&format!("{error:#}").to_ascii_lowercase()) {
+        FailureKind::Other if error.chain().any(cause_dropped_connection) => FailureKind::Offline,
+        kind => kind,
+    }
 }
+
+/// Whether a cause is an open connection that dropped without the other side
+/// saying why: reset, aborted, or closed without a close frame. Such a loss
+/// is [`FailureKind::Offline`] and passes by itself.
+pub(crate) fn cause_dropped_connection(cause: &(dyn std::error::Error + 'static)) -> bool {
+    use tungstenite::error::ProtocolError;
+    if let Some(socket) = cause.downcast_ref::<tungstenite::Error>() {
+        return match socket {
+            tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => true,
+            tungstenite::Error::Protocol(ProtocolError::ResetWithoutClosingHandshake) => true,
+            tungstenite::Error::Io(io) => {
+                io_dropped_connection(io) || io.kind() == std::io::ErrorKind::BrokenPipe
+            }
+            _ => false,
+        };
+    }
+    cause
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(io_dropped_connection)
+}
+
+fn io_dropped_connection(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+    )
+}
+
+/// [`connection_dropped`] for lowercase text that arrived as a string.
+pub(crate) fn dropped_connection_text(text: &str) -> bool {
+    has(text, DROPPED_CONNECTION)
+}
+
+/// How a dropped connection reads once it is text: tungstenite's and the
+/// OS's own words for a reset, an abort or a socket already closed, the Live
+/// session's own for a close without a frame, and a normal, going-away or
+/// abnormal close code whose reason names no other cause. Refusals (1007,
+/// 1008, ...) are not among them: retrying cannot clear those.
+const DROPPED_CONNECTION: &[&str] = &[
+    "connection reset",
+    "connection aborted",
+    "forcibly closed",
+    "connection closed normally",
+    "trying to work with closed connection",
+    "without a close frame",
+    "(code 1000",
+    "(code 1001",
+    "(code 1006",
+    "os error 10053",
+    "os error 10054",
+];
 
 /// The provider named by lowercase error text, as a catalog key: a key
 /// marker's provider (`no_api_key:groq`) first, then a provider's name or
@@ -426,17 +480,13 @@ pub(crate) fn kind_of_text(text: &str) -> FailureKind {
             "connection failed",
             "actively refused",
             "getaddrinfo failed",
-            "connection reset",
-            "connection aborted",
-            "forcibly closed",
-            "os error 10053",
-            "os error 10054",
             "os error 10061",
             "os error 11001",
             "os error 10051",
             "os error 10065",
         ],
-    ) {
+    ) || dropped_connection_text(text)
+    {
         return FailureKind::Offline;
     }
     if has(

@@ -328,20 +328,7 @@ fn current_locale() -> crate::gui::locale::LocaleText {
 }
 
 fn remove_one(id: &str) -> Result<()> {
-    match super::request_remove_and_wait(id)? {
-        RemovalOutcome::Missing | RemovalOutcome::Removed => Ok(()),
-        RemovalOutcome::Pending => unreachable!("waited removal cannot remain pending"),
-        RemovalOutcome::PreservedModified(paths) => bail!(
-            "{id} contains {} unrecorded or unsafe path(s); they were preserved",
-            paths.len()
-        ),
-        RemovalOutcome::RequiredBy(dependents) => {
-            bail!(
-                "{id} is required by installed components: {}",
-                dependents.join(", ")
-            )
-        }
-    }
+    super::request_remove_and_wait(id)?.into_result(id)
 }
 
 fn delivery(id: &str) -> Result<&'static RecorderDelivery> {

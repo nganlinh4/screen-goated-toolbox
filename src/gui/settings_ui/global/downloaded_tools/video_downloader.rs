@@ -35,7 +35,6 @@ pub(super) fn render_video_downloader_card(
             download_manager,
             text,
             ExternalTool::YtDlp,
-            text.auxiliary.managed_tools.tool_ytdlp,
             text.auxiliary.managed_tools.tool_desc_ytdlp,
         );
         ui.separator();
@@ -44,7 +43,6 @@ pub(super) fn render_video_downloader_card(
             download_manager,
             text,
             ExternalTool::Ffmpeg,
-            text.auxiliary.managed_tools.tool_ffmpeg,
             text.auxiliary.managed_tools.tool_desc_ffmpeg,
         );
         ui.separator();
@@ -53,7 +51,6 @@ pub(super) fn render_video_downloader_card(
             download_manager,
             text,
             ExternalTool::Deno,
-            text.auxiliary.managed_tools.tool_deno,
             text.auxiliary.managed_tools.tool_desc_deno,
         );
     });
@@ -64,9 +61,9 @@ fn render_tool(
     download_manager: &DownloadManager,
     text: &LocaleText,
     tool: ExternalTool,
-    name: &str,
     description: &str,
 ) {
+    let name = tool_name(text, tool);
     let theme = AppTheme::from_ui(ui);
     let status = tool_status(download_manager, tool);
     let state = tool_state(&status, text, tool);
@@ -88,7 +85,7 @@ fn render_tool(
 
     match action {
         Some(RowAction::Install) => start_install(download_manager, tool),
-        Some(RowAction::Remove) => request_removal(download_manager, tool),
+        Some(RowAction::Remove) => request_removal(download_manager, tool, name),
         None => {}
     }
     render_recoveries(ui, download_manager, text, tool, &theme);
@@ -266,13 +263,13 @@ fn start_install(download_manager: &DownloadManager, tool: ExternalTool) {
     }
 }
 
-fn request_removal(download_manager: &DownloadManager, tool: ExternalTool) {
+fn request_removal(download_manager: &DownloadManager, tool: ExternalTool, name: &str) {
     download_manager.cancel_download();
     let status = tool_status_slot(download_manager, tool);
     let logs = download_manager.install_logs.clone();
     start_removal(
         tool_removal_key(tool),
-        tool.id().to_string(),
+        name.to_string(),
         move || {
             run_tool_removal(
                 &status,
@@ -334,18 +331,10 @@ fn remove_external_tool(tool: ExternalTool) -> anyhow::Result<()> {
 
 fn external_tool_removal_outcome(id: &str, outcome: RemovalOutcome) -> anyhow::Result<()> {
     match outcome {
-        RemovalOutcome::Missing | RemovalOutcome::Removed => Ok(()),
-        RemovalOutcome::Pending => anyhow::bail!("{id} removal is pending until active use ends"),
-        RemovalOutcome::RequiredBy(dependents) => anyhow::bail!(
-            "{} is required by installed components: {}",
-            id,
-            dependents.join(", ")
-        ),
-        RemovalOutcome::PreservedModified(paths) => anyhow::bail!(
-            "{} contains {} unrecorded or unsafe path(s); they were preserved",
-            id,
-            paths.len()
-        ),
+        RemovalOutcome::Pending => {
+            Err(crate::component_registry::RemovalBlocked::InUse { id: id.to_string() }.into())
+        }
+        outcome => outcome.into_result(id),
     }
 }
 
@@ -368,7 +357,7 @@ fn start_recovery_cleanup(
         .to_string();
     start_removal(
         recovery_removal_key(tool),
-        tool.id().to_string(),
+        tool_name(text, tool).to_string(),
         move || {
             let outcome = external_tools::clean_recovery(tool, &recovery)?;
             let feedback = if outcome.preserved_paths.is_empty() {
@@ -394,6 +383,15 @@ fn start_recovery_cleanup(
         },
         move || invalidate_recoveries(tool),
     );
+}
+
+fn tool_name(text: &LocaleText, tool: ExternalTool) -> &'static str {
+    let names = &text.auxiliary.managed_tools;
+    match tool {
+        ExternalTool::YtDlp => names.tool_ytdlp,
+        ExternalTool::Ffmpeg => names.tool_ffmpeg,
+        ExternalTool::Deno => names.tool_deno,
+    }
 }
 
 const fn tool_removal_key(tool: ExternalTool) -> &'static str {

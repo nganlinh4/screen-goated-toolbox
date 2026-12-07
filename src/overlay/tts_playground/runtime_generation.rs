@@ -309,9 +309,14 @@ fn allocate_clip_id() -> Option<String> {
     match next_clip_id() {
         Ok(id) => Some(id),
         Err(error) => {
+            // An internal cause: the line says what to do, the log says why.
+            crate::log_info!("[TTS Playground] {error}");
+            let lang = super::current_ui_language();
+            let message = crate::user_failure::UserFailure::from_text(&error)
+                .plain_sentence(&lang, Some(crate::api::tts::failure::feature(&lang)));
             state::with_state(|s| {
                 s.is_generating = false;
-                s.error = Some(error);
+                s.error = Some(message);
                 s.status.clear();
             });
             state::sync_to_webview();

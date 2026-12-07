@@ -55,6 +55,10 @@ pub(super) fn get() -> FailureLocaleText {
             "The provider's safety filter refused this content.",
         ),
         offline: ("Can't reach {provider}", "Check your internet connection."),
+        connection_lost: (
+            "Lost connection to {provider}",
+            "The connection dropped. Check your internet connection and try again.",
+        ),
         local_server_offline: (
             "Ollama isn't running",
             "Start Ollama, or check its address in Settings.",

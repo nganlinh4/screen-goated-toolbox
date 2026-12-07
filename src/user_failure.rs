@@ -24,8 +24,8 @@ use std::fmt;
 use std::time::Duration;
 
 pub(crate) use report::{
-    FailureKind, ProviderError, failure_kind, http_status, kind_of_text, provider_key,
-    provider_of_text, typed_cause,
+    FailureKind, ProviderError, cause_dropped_connection, dropped_connection_text, failure_kind,
+    http_status, kind_of_text, provider_key, provider_of_text, typed_cause,
 };
 
 /// A failure on this computer (device, disk, download) with its cause.
@@ -63,6 +63,9 @@ pub(crate) struct UserFailure {
     pub retry_after: Option<Duration>,
     /// The underlying cause on one line, for logs and the `Other` hint.
     pub detail: String,
+    /// An `Offline` connection that was open and then dropped, rather than
+    /// one that could not be made; worded as a lost connection.
+    pub connection_lost: bool,
 }
 
 /// The longest cause text a badge shows; full chains belong in the log.

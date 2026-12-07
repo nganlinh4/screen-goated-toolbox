@@ -57,16 +57,9 @@ impl DownloadManager {
                 );
                 Ok(())
             }
-            RemovalOutcome::RequiredBy(dependents) => anyhow::bail!(
-                "{} is required by installed components: {}",
-                tool.id(),
-                dependents.join(", ")
-            ),
-            RemovalOutcome::PreservedModified(paths) => anyhow::bail!(
-                "{} contains {} modified or unknown file(s); they were preserved",
-                tool.id(),
-                paths.len()
-            ),
+            blocked @ (RemovalOutcome::RequiredBy(_) | RemovalOutcome::PreservedModified(_)) => {
+                blocked.into_result(tool.id())
+            }
         }
     }
 

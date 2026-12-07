@@ -124,3 +124,58 @@ fn long_causes_are_one_bounded_line() {
     assert!(!line.contains('\n'));
     assert_eq!(line.chars().count(), DETAIL_LIMIT);
 }
+
+#[test]
+fn dropped_connections_are_a_transient_lost_connection_with_their_own_words() {
+    let typed = [
+        anyhow::Error::new(tungstenite::Error::AlreadyClosed),
+        anyhow::Error::new(tungstenite::Error::ConnectionClosed),
+        anyhow::Error::new(tungstenite::Error::Protocol(
+            tungstenite::error::ProtocolError::ResetWithoutClosingHandshake,
+        )),
+        anyhow::Error::new(tungstenite::Error::Io(std::io::Error::from(
+            std::io::ErrorKind::BrokenPipe,
+        ))),
+        anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
+        anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::ConnectionAborted)),
+        crate::api::gemini_live::ready_session::peer_close_error(None),
+    ];
+    for error in typed {
+        let failure = UserFailure::from_error(&error.context("Gemini TTS read error"));
+        assert_eq!(failure.kind, FailureKind::Offline, "{}", failure.detail);
+        assert!(failure.kind.is_transient());
+        assert!(failure.connection_lost, "{}", failure.detail);
+        assert_eq!(
+            failure.text("en", Some("Text-to-speech")),
+            (
+                "Lost connection to Gemini".to_string(),
+                "The connection dropped. Check your internet connection and try again.".to_string()
+            )
+        );
+    }
+    // A broken pipe outside a socket (a child process) is not a connection.
+    let pipe = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+    assert_eq!(UserFailure::from_error(&pipe).kind, FailureKind::Other);
+
+    let unreachable = from_text("io: failed to lookup address information (os error 11001)");
+    assert!(!unreachable.connection_lost);
+    assert_eq!(unreachable.text("en", None).0, "Can't reach API");
+    for lang in ["en", "ko", "vi"] {
+        let lost = from_text("Edge read: Connection reset without closing handshake");
+        let (title, hint) = lost.text(lang, None);
+        assert_ne!(title, unreachable.text(lang, None).0, "{lang}");
+        assert_eq!(lost.local_hint(lang), hint, "{lang}");
+    }
+}
+
+#[test]
+fn a_close_frame_without_a_reason_is_a_lost_connection() {
+    let close = crate::api::gemini_live::ready_session::LiveCloseInfo {
+        code: 1000,
+        reason: String::new(),
+    };
+    let failure = UserFailure::from_error(&anyhow::Error::new(close.report()));
+    assert_eq!(failure.kind, FailureKind::Offline);
+    assert!(failure.connection_lost);
+    assert_eq!(failure.provider.as_deref(), Some("google"));
+}

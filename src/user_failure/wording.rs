@@ -35,6 +35,7 @@ pub(super) fn text(failure: &UserFailure, lang: &str, feature: Option<&str>) -> 
         FailureKind::RegionUnsupported => locale.region_unsupported,
         FailureKind::InputTooLarge => locale.input_too_large,
         FailureKind::ContentBlocked => locale.content_blocked,
+        FailureKind::Offline if failure.connection_lost => locale.connection_lost,
         FailureKind::Offline if local_server => locale.local_server_offline,
         FailureKind::Offline => locale.offline,
         FailureKind::Timeout => locale.timeout,
@@ -93,6 +94,7 @@ pub(super) fn local_cause(failure: &UserFailure, lang: &str) -> Option<String> {
     let locale = LocaleText::get(lang).failure;
     let sentence = |(title, hint): (&str, &str)| format!("{title}. {hint}");
     Some(match failure.kind {
+        FailureKind::Offline if failure.connection_lost => locale.connection_lost.1.to_string(),
         FailureKind::Offline => locale.offline.1.to_string(),
         FailureKind::Timeout => locale.timeout.1.to_string(),
         FailureKind::ProviderOutage => locale.provider_outage.1.to_string(),

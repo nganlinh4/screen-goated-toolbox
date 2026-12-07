@@ -6,11 +6,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 
+use super::ComponentLease;
 use super::receipt::{
     OwnedComponentFile, file_matches, read_verified_file, resolve_owned_path,
     validate_relative_path,
 };
-use super::{ComponentLease, RemovalOutcome};
 
 mod install;
 mod staging;
@@ -196,31 +196,12 @@ pub(crate) fn refresh_after_start_failure() -> bool {
 }
 
 pub(crate) fn remove() -> Result<()> {
-    match super::request_remove_and_wait(COMPONENT_ID)? {
-        RemovalOutcome::Missing | RemovalOutcome::Removed | RemovalOutcome::Pending => Ok(()),
-        RemovalOutcome::RequiredBy(dependents) => {
-            bail!("Creation is required by: {}", dependents.join(", "))
-        }
-        RemovalOutcome::PreservedModified(paths) => bail!(
-            "Creation contains {} unsafe or unrecorded path(s); they were preserved",
-            paths.len()
-        ),
-    }
+    super::request_remove_and_wait(COMPONENT_ID)?.into_result(COMPONENT_ID)
 }
 
 pub(crate) fn remove_legacy_components() -> Result<()> {
     for id in ["creation-3d-web", "creation-3d-runtime"] {
-        match super::request_remove_and_wait(id)? {
-            RemovalOutcome::Missing | RemovalOutcome::Removed | RemovalOutcome::Pending => {}
-            RemovalOutcome::RequiredBy(dependents) => bail!(
-                "Legacy Creation payload is required by: {}",
-                dependents.join(", ")
-            ),
-            RemovalOutcome::PreservedModified(paths) => bail!(
-                "Legacy Creation payload preserved {} unsafe path(s)",
-                paths.len()
-            ),
-        }
+        super::request_remove_and_wait(id)?.into_result(id)?;
     }
     Ok(())
 }

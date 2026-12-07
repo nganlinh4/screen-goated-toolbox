@@ -1,5 +1,7 @@
-//! Bounded, request-owned analysis process.
+//! Bounded, request-owned analysis process. Failures carry yt-dlp's own
+//! output or the local cause as a [`DownloadError`], worded for the user once.
 
+use super::failure::DownloadError;
 use crate::overlay::computer_control::shell_job as contained;
 
 use std::io::Read;
@@ -16,15 +18,17 @@ const TIMEOUT: Duration = Duration::from_secs(90);
 pub(super) fn run(
     command: &mut Command,
     cancel: &AtomicBool,
-) -> Result<(Vec<u8>, Vec<u8>), String> {
+) -> Result<(Vec<u8>, Vec<u8>), DownloadError> {
     if cancel.load(Ordering::SeqCst) {
-        return Err("Cancelled".into());
+        return Err(DownloadError::Cancelled);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = contained::ContainedChild::spawn(command).map_err(|error| error.to_string())?;
+    let mut child = contained::ContainedChild::spawn(command).map_err(local)?;
     let (Some(stdout), Some(stderr)) = (child.take_stdout(), child.take_stderr()) else {
         stop_and_wait(&child);
-        return Err("Analysis output pipes unavailable".into());
+        return Err(DownloadError::YtDlp(
+            "Analysis output pipes unavailable".into(),
+        ));
     };
     let overflow = Arc::new(AtomicBool::new(false));
     let stdout_overflow = overflow.clone();
@@ -35,7 +39,7 @@ pub(super) fn run(
         Ok(reader) => reader,
         Err(error) => {
             stop_and_wait(&child);
-            return Err(error.to_string());
+            return Err(local(error));
         }
     };
     let stderr_overflow = overflow.clone();
@@ -47,13 +51,13 @@ pub(super) fn run(
         Err(error) => {
             stop_and_wait(&child);
             let _ = out.join();
-            return Err(error.to_string());
+            return Err(local(error));
         }
     };
     let resume = if cancel.load(Ordering::SeqCst) {
-        Err("Cancelled".into())
+        Err(DownloadError::Cancelled)
     } else {
-        child.resume().map_err(|error| error.to_string())
+        child.resume().map_err(local)
     };
     let start = Instant::now();
     let mut stopped = resume.err();
@@ -67,35 +71,53 @@ pub(super) fn run(
                 || start.elapsed() >= TIMEOUT)
         {
             stopped = Some(if cancel.load(Ordering::SeqCst) {
-                "Cancelled".to_string()
+                DownloadError::Cancelled
             } else if overflow.load(Ordering::SeqCst) {
-                "Analysis output exceeded its size limit".to_string()
+                DownloadError::YtDlp(OVERFLOW.into())
             } else {
-                "Analysis timed out".to_string()
+                DownloadError::YtDlp("Analysis timed out".into())
             });
             let _ = child.terminate();
         }
         match child.try_wait() {
             Ok(Some(status)) => break Ok(status),
             Ok(None) => thread::sleep(Duration::from_millis(50)),
-            Err(error) => break Err(error.to_string()),
+            Err(error) => break Err(local(error)),
         }
     };
     // A descendant may retain pipe handles even after yt-dlp exits.
     stop_and_wait(&child);
     drop(child);
-    let stdout = out.join().map_err(|_| "Analysis stdout reader failed")??;
-    let stderr = err.join().map_err(|_| "Analysis stderr reader failed")??;
+    let stdout = joined(out, "stdout")?;
+    let stderr = joined(err, "stderr")?;
     if let Some(reason) = stopped {
         return Err(reason);
     }
     if !status?.success() {
-        return Err(super::utils::bounded_tool_error(
+        return Err(DownloadError::YtDlp(super::utils::bounded_tool_error(
             &String::from_utf8_lossy(&stderr),
             "yt-dlp could not analyze this URL",
-        ));
+        )));
     }
     Ok((stdout, stderr))
+}
+
+const OVERFLOW: &str = "Analysis output exceeded its size limit";
+
+/// A local failure to run yt-dlp, kept as text for the log and the classifier.
+fn local(error: impl std::fmt::Display) -> DownloadError {
+    DownloadError::YtDlp(format!("{error:#}"))
+}
+
+fn joined(
+    reader: thread::JoinHandle<Result<Vec<u8>, String>>,
+    stream: &str,
+) -> Result<Vec<u8>, DownloadError> {
+    reader
+        .join()
+        .map_err(|_| format!("Analysis {stream} reader failed"))
+        .and_then(|bytes| bytes)
+        .map_err(DownloadError::YtDlp)
 }
 
 fn stop_and_wait(child: &contained::ContainedChild) {
@@ -117,7 +139,7 @@ fn read_bounded(reader: impl Read, limit: u64, overflow: &AtomicBool) -> Result<
         .map_err(|error| error.to_string())?;
     if bytes.len() as u64 > limit {
         overflow.store(true, Ordering::SeqCst);
-        return Err("Analysis output exceeded its size limit".into());
+        return Err(OVERFLOW.into());
     }
     Ok(bytes)
 }

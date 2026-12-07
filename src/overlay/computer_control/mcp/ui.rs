@@ -91,28 +91,24 @@ fn removing() -> &'static parking_lot::Mutex<HashSet<String>> {
 }
 
 fn notify_removal(name: &str, error: Option<&anyhow::Error>, started: bool) {
+    if let (false, Some(error)) = (started, error) {
+        crate::component_registry::install_notice::notify_removal_failed(name, error);
+        return;
+    }
     let locale = crate::overlay::auto_copy_badge::locale_text();
-    let (template, kind, detail) = if started {
+    let (template, kind) = if started {
         (
             locale.removing_component_fmt,
             crate::overlay::auto_copy_badge::NotificationType::Info,
-            String::new(),
-        )
-    } else if let Some(error) = error {
-        (
-            locale.component_remove_failed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-            format!("{error:#}"),
         )
     } else {
         (
             locale.component_removed_fmt,
             crate::overlay::auto_copy_badge::NotificationType::Success,
-            String::new(),
         )
     };
     let title = crate::overlay::auto_copy_badge::format_locale(template, &[("name", name)]);
-    crate::overlay::auto_copy_badge::show_detailed_notification(&title, &detail, kind);
+    crate::overlay::auto_copy_badge::show_detailed_notification(&title, "", kind);
 }
 
 #[cfg(test)]

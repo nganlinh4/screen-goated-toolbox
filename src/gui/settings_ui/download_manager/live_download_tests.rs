@@ -73,6 +73,7 @@ fn analyze(tools: &Tools, case: &Case) -> serde_json::Value {
     cmd.args(&args);
     let started = Instant::now();
     let result = super::analysis_process::run(&mut cmd, &AtomicBool::new(false))
+        .map_err(|error| error.to_string())
         .and_then(|(out, _)| parse_format_lists(&String::from_utf8_lossy(&out)));
     let secs = started.elapsed().as_secs_f32();
     match result {

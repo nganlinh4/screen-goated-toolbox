@@ -6,7 +6,7 @@ use super::DownloadManager;
 use super::download_args::{DownloadRequest, build_download_args};
 use super::failure::DownloadError;
 use super::types::{CookieBrowser, DownloadState, InstallStatus};
-use super::utils::{fetch_video_formats, log};
+use super::utils::{fetch_video_formats, localized_tool_name, log};
 use super::ytdlp_process::{CompletedDownload, run_ytdlp_download_attempt};
 use crate::component_registry::capabilities;
 use crate::component_registry::external_tools::{
@@ -139,20 +139,6 @@ fn prepare_tool(
     }
 }
 
-fn localized_tool_name(tool: ExternalTool) -> String {
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let text = crate::gui::locale::LocaleText::get(&language);
-    match tool {
-        ExternalTool::YtDlp => text.auxiliary.managed_tools.tool_ytdlp,
-        ExternalTool::Ffmpeg => text.auxiliary.managed_tools.tool_ffmpeg,
-        ExternalTool::Deno => text.auxiliary.managed_tools.tool_deno,
-    }
-    .to_string()
-}
-
 impl DownloadManager {
     pub fn start_analysis(&mut self, repaint: eframe::egui::Context) {
         let idx = self.active_idx();
@@ -186,7 +172,7 @@ impl DownloadManager {
             failure
                 .lock()
                 .unwrap()
-                .finish(generation, Err(error.to_string()));
+                .finish(generation, Err(DownloadError::YtDlp(error.to_string())));
         }
     }
 

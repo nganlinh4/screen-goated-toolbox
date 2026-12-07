@@ -12,6 +12,8 @@ pub struct DownloadLocaleText {
     pub download_status_finished: &'static str,
     /// Headline of a failed download's status line; its cause follows.
     pub download_failed: &'static str,
+    /// Headline of the tooltip when scanning a video's formats failed.
+    pub download_scan_failed: &'static str,
     pub download_folder_picker_failed: &'static str,
     pub download_deps_missing: &'static str,
     pub download_deps_ytdlp: &'static str,

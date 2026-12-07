@@ -7,11 +7,11 @@ use std::sync::atomic::AtomicBool;
 
 use anyhow::{Result, bail};
 
+use super::ComponentLease;
 use super::receipt::{
     ComponentReceipt, OwnedComponentFile, RECEIPT_NAME, file_matches, file_size_matches,
     resolve_owned_path,
 };
-use super::{ComponentLease, RemovalOutcome};
 
 mod install;
 mod update;
@@ -114,16 +114,7 @@ pub(crate) fn installed_size() -> u64 {
 }
 
 pub(crate) fn remove() -> Result<()> {
-    match super::request_remove_and_wait(ID)? {
-        RemovalOutcome::Missing | RemovalOutcome::Removed | RemovalOutcome::Pending => Ok(()),
-        RemovalOutcome::PreservedModified(paths) => bail!(
-            "{ID} contains {} unrecorded or unsafe path(s); they were preserved",
-            paths.len()
-        ),
-        RemovalOutcome::RequiredBy(dependents) => {
-            bail!("{ID} is required by {}", dependents.join(", "))
-        }
-    }
+    super::request_remove_and_wait(ID)?.into_result(ID)
 }
 
 pub(crate) fn download_from_manager(

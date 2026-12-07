@@ -37,6 +37,7 @@ pub fn skip_failure(reason: &str) -> UserFailure {
             model: None,
             retry_after,
             detail: reason.to_string(),
+            connection_lost: false,
         },
         None => UserFailure::from_text(reason),
     }

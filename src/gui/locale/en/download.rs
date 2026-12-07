@@ -14,6 +14,7 @@ pub(super) fn get() -> DownloadLocaleText {
         download_status_starting: "Starting...",
         download_status_finished: "Download Finished!",
         download_failed: "Download failed",
+        download_scan_failed: "Couldn't scan formats",
         download_folder_picker_failed: "Could not open the folder picker",
         download_deps_missing: "Required tools (removable):",
         download_deps_ytdlp: "yt-dlp:",

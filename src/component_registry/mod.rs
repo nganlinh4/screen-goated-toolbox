@@ -63,6 +63,8 @@ pub(crate) use receipt::is_reparse_point;
 pub(crate) use receipt::write_receipt;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use receipt::{ComponentReceipt, OwnedComponentFile};
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) use removal::RemovalBlocked;
 pub(crate) use removal::RemovalOutcome;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use removal::clean_all;

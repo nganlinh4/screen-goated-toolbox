@@ -87,10 +87,16 @@ impl LiveCloseInfo {
     }
 }
 
-/// A peer close, with or without a close frame, as an error that keeps its cause.
+/// A peer close, with or without a close frame, as an error that keeps its
+/// cause. A close without a frame is a dropped connection.
 pub fn peer_close_error(close: Option<&LiveCloseInfo>) -> anyhow::Error {
     close.map_or_else(
-        || anyhow::anyhow!("Gemini Live connection closed without a close frame"),
+        || {
+            anyhow::Error::new(std::io::Error::new(
+                std::io::ErrorKind::ConnectionAborted,
+                "Gemini Live connection closed without a close frame",
+            ))
+        },
         |close| anyhow::Error::new(close.report()),
     )
 }

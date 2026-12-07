@@ -56,7 +56,8 @@ permission logic. Do not silently reroute the model's requested tool.
   retry or a reconnect; anything else ends the session with its own cause.
 - Every session failure reaches the user once: a localized badge through
   `failure_notice` that outlives the orb, a short red orb caption, and the
-  `last_error` field of the external status. Logs keep the full `{:#}` chain;
+  `last_error` field of the external status. The session is released before
+  the caption's hold, so a launch during it starts a new session at once. Logs keep the full `{:#}` chain;
   `Privacy::Safe` telemetry keeps only the `failure_kind` code.
 - Initial setup, its bounded retry, and reconnect request the complete normal
   catalog, including provider search. A setup failure cannot silently select a

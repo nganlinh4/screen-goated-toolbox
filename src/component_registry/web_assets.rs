@@ -13,7 +13,7 @@ use super::receipt::{
     ComponentReceipt, OwnedComponentFile, RECEIPT_NAME, file_matches, file_size_matches,
     is_reparse_point, read_verified_file, resolve_owned_path, validate_relative_path,
 };
-use super::{ComponentLease, RemovalOutcome, persisted_download};
+use super::{ComponentLease, persisted_download};
 
 mod notifications;
 mod staging;
@@ -159,19 +159,7 @@ pub(crate) fn component_dir(component: WebAssetComponent) -> PathBuf {
 }
 
 pub(crate) fn remove(component: WebAssetComponent) -> Result<()> {
-    match super::request_remove_and_wait(component.id())? {
-        RemovalOutcome::Missing | RemovalOutcome::Removed | RemovalOutcome::Pending => Ok(()),
-        RemovalOutcome::PreservedModified(paths) => bail!(
-            "{} contains {} unrecorded or unsafe path(s); they were preserved",
-            component.display_name(),
-            paths.len()
-        ),
-        RemovalOutcome::RequiredBy(dependents) => bail!(
-            "{} is required by installed components: {}",
-            component.display_name(),
-            dependents.join(", ")
-        ),
-    }
+    super::request_remove_and_wait(component.id())?.into_result(component.id())
 }
 
 pub(crate) fn download(

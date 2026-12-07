@@ -67,7 +67,8 @@ pub(super) fn local_failure_line(title: &str, error: &str) -> String {
 
 pub(super) fn next_clip_id() -> Result<String, String> {
     let mut random = [0_u8; 16];
-    getrandom::fill(&mut random).map_err(|_| "Could not create a clip identity.".to_string())?;
+    getrandom::fill(&mut random)
+        .map_err(|error| format!("could not create a clip identity: {error}"))?;
     Ok(format!("clip-{}", u128::from_le_bytes(random)))
 }
 

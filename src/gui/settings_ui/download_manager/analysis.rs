@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use super::failure::DownloadError;
 use super::utils::VideoFormatLists;
 
 const MAX_SCANS: usize = 2;
@@ -13,6 +14,7 @@ pub(super) struct AnalysisState {
     pub last_url: String,
     pub formats: Vec<String>,
     pub subtitles: Vec<String>,
+    /// Why the last scan failed, worded for the warning tooltip.
     pub error: Option<String>,
     cancel: Option<Arc<AtomicBool>>,
 }
@@ -49,7 +51,7 @@ impl AnalysisState {
         self.last_url = url.to_owned();
     }
 
-    pub fn finish(&mut self, generation: u64, result: Result<VideoFormatLists, String>) {
+    pub fn finish(&mut self, generation: u64, result: Result<VideoFormatLists, DownloadError>) {
         if self.generation != generation || !self.analyzing {
             return;
         }
@@ -61,7 +63,11 @@ impl AnalysisState {
                 self.subtitles = subtitles;
                 self.error = None;
             }
-            Err(error) => self.error = Some(error),
+            Err(DownloadError::Cancelled) => {}
+            Err(error) => {
+                crate::log_info!("[VideoDownloader] format_scan_failed error={error}");
+                self.error = Some(error.scan_message(&crate::user_failure::ui_language()));
+            }
         }
     }
 }
@@ -110,11 +116,30 @@ mod tests {
         assert_eq!(state.last_url, "pending");
         let (generation, cancel) = state.begin("active");
         state.stop_for_download("active");
-        state.finish(generation, Err("late failure".into()));
+        state.finish(generation, Err(DownloadError::YtDlp("late failure".into())));
         assert!(cancel.load(Ordering::Acquire));
         assert!(!state.analyzing);
         assert!(state.error.is_none());
         assert_eq!(state.last_url, "active");
+    }
+
+    #[test]
+    fn a_failed_scan_shows_worded_cause_and_a_cancelled_one_shows_nothing() {
+        let mut state = AnalysisState::default();
+        let (generation, _) = state.begin("a");
+        let raw = "Exit Code: 1
+ERROR: [generic] Unable to download webpage:                    <urlopen error [Errno 11001] getaddrinfo failed>";
+        state.finish(generation, Err(DownloadError::YtDlp(raw.into())));
+        let shown = state.error.clone().unwrap();
+        assert!(
+            !shown.contains("Errno") && !shown.contains("ERROR"),
+            "{shown}"
+        );
+
+        let (generation, _) = state.begin("a");
+        state.finish(generation, Err(DownloadError::Cancelled));
+        assert!(state.error.is_none());
+        assert!(!state.analyzing);
     }
 
     #[test]
@@ -131,7 +156,7 @@ mod tests {
         assert!(cancel.load(Ordering::SeqCst));
         let (second, _) = state.begin("a");
         state.finish(first, Ok((vec!["old".into()], vec!["old".into()], vec![])));
-        state.finish(first, Err("old".into()));
+        state.finish(first, Err(DownloadError::YtDlp("old".into())));
         assert!(state.analyzing);
         assert!(state.formats.is_empty());
         state.finish(second, Ok((vec!["new".into()], vec![], vec![])));

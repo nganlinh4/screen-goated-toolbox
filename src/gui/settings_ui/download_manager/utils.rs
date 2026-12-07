@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt as _;
 
+use super::failure::DownloadError;
 use super::types::CookieBrowser;
 use crate::component_registry::capabilities;
 use crate::component_registry::external_tools::{self, ExternalTool};
@@ -34,11 +35,11 @@ fn is_download_progress_line(line: &str) -> bool {
     line.trim_start().starts_with("[download]") && line.contains('%')
 }
 
-pub fn fetch_video_formats(
+pub(super) fn fetch_video_formats(
     url: &str,
     cookie_browser: CookieBrowser,
     cancelled: &AtomicBool,
-) -> Result<VideoFormatLists, String> {
+) -> Result<VideoFormatLists, DownloadError> {
     match fetch_video_formats_once(url, cookie_browser.clone(), cancelled) {
         Ok(formats) => Ok(formats),
         Err(error) if cancelled.load(Ordering::SeqCst) => Err(error),
@@ -56,16 +57,20 @@ fn fetch_video_formats_once(
     url: &str,
     cookie_browser: CookieBrowser,
     cancelled: &AtomicBool,
-) -> Result<VideoFormatLists, String> {
-    let ytdlp = capabilities::resolve_external_tool(ExternalTool::YtDlp, cancelled, |_| {})
-        .map_err(|error| format!("Prepare pinned yt-dlp: {error:#}"))?;
+) -> Result<VideoFormatLists, DownloadError> {
+    let prepare = |tool| {
+        capabilities::resolve_external_tool(tool, cancelled, |_| {}).map_err(|error| {
+            DownloadError::Tool {
+                name: localized_tool_name(tool),
+                error,
+            }
+        })
+    };
+    let ytdlp = prepare(ExternalTool::YtDlp)?;
     let deno = if cookie_browser == CookieBrowser::None {
         capabilities::acquire_external_tool(ExternalTool::Deno).ok()
     } else {
-        Some(
-            capabilities::resolve_external_tool(ExternalTool::Deno, cancelled, |_| {})
-                .map_err(|error| format!("Prepare pinned Deno: {error:#}"))?,
-        )
+        Some(prepare(ExternalTool::Deno)?)
     };
 
     let deno_executable = deno.as_ref().map(|deno| deno.executable());
@@ -76,7 +81,18 @@ fn fetch_video_formats_once(
     cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
     let (output, _) = super::analysis_process::run(&mut cmd, cancelled)?;
-    parse_format_lists(&String::from_utf8_lossy(&output))
+    parse_format_lists(&String::from_utf8_lossy(&output)).map_err(DownloadError::YtDlp)
+}
+
+/// A downloader tool's display name in the UI language.
+pub(super) fn localized_tool_name(tool: ExternalTool) -> String {
+    let text = crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language());
+    match tool {
+        ExternalTool::YtDlp => text.auxiliary.managed_tools.tool_ytdlp,
+        ExternalTool::Ffmpeg => text.auxiliary.managed_tools.tool_ffmpeg,
+        ExternalTool::Deno => text.auxiliary.managed_tools.tool_deno,
+    }
+    .to_string()
 }
 
 /// The `--dump-json` command line behind the Analyze step.

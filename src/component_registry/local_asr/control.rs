@@ -3,9 +3,8 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 
-use super::super::RemovalOutcome;
 use super::validation::validate_delivery_status;
 use super::{ARCHITECTURE, RUNTIME_ID, ensure_runtime, optional_delivery, version_root};
 
@@ -109,20 +108,9 @@ pub(crate) fn start_install() -> bool {
 
 pub(crate) fn remove() -> Result<()> {
     let _owners = crate::overlay::component_removal::stop_audio_owners()?;
-    match super::super::request_remove_and_wait(RUNTIME_ID)? {
-        RemovalOutcome::Missing | RemovalOutcome::Removed | RemovalOutcome::Pending => {
-            clear_notice();
-            Ok(())
-        }
-        RemovalOutcome::RequiredBy(dependents) => bail!(
-            "{RUNTIME_ID} is required by installed components: {}",
-            dependents.join(", ")
-        ),
-        RemovalOutcome::PreservedModified(paths) => bail!(
-            "{RUNTIME_ID} contains {} unrecorded or unsafe path(s); they were preserved",
-            paths.len()
-        ),
-    }
+    super::super::request_remove_and_wait(RUNTIME_ID)?.into_result(RUNTIME_ID)?;
+    clear_notice();
+    Ok(())
 }
 
 fn localized_name() -> String {

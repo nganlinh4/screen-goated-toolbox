@@ -8,6 +8,12 @@ pub struct BadgeLocaleText {
     pub removing_component_fmt: &'static str,
     pub component_removed_fmt: &'static str,
     pub component_remove_failed_fmt: &'static str,
+    /// Removal blocked: `{other}` (installed parts) still need `{name}`.
+    pub component_required_by_fmt: &'static str,
+    /// Removal finished, but files the user changed stay in `{folder}`.
+    pub component_kept_files_fmt: &'static str,
+    /// Removal blocked because `{name}` is still in use.
+    pub component_in_use_fmt: &'static str,
     pub app_restarted_after_recovery: &'static str,
     pub installing_local_ai_runtime: &'static str,
     pub preparing_payload_fmt: &'static str,

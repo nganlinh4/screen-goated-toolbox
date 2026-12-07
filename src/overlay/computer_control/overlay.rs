@@ -19,6 +19,13 @@ static ORB_RESPONDING: AtomicBool = AtomicBool::new(false);
 static SESSION_STOP: std::sync::LazyLock<Mutex<Arc<AtomicBool>>> =
     std::sync::LazyLock::new(|| Mutex::new(Arc::new(AtomicBool::new(false))));
 
+/// How a session ended: a failure keeps its red orb caption up a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SessionEnd {
+    Stopped,
+    Failed,
+}
+
 /// Why a session could not take a launch or a command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionUnavailable {
@@ -142,22 +149,34 @@ pub(crate) fn start_session() -> Result<(), SessionUnavailable> {
     super::orb::show_orb();
     set_orb_state(OrbState::Idle, None);
     std::thread::spawn(move || {
-        super::runtime::run(stop);
-        // Hide before releasing the session, so a session started right after
-        // this one never has its freshly shown orb hidden by this thread.
-        super::orb::hide_orb();
-        CC_ACTIVE.store(false, Ordering::SeqCst);
+        let end = super::runtime::run(Arc::clone(&stop));
+        release_session(&stop, end, super::failure_notice::ORB_FAILURE_HOLD);
     });
     Ok(())
 }
 
+/// Free the session that owns `stop`. A failed session is freed before its
+/// red caption's `hold`, so a launch meanwhile starts a new session at once
+/// instead of being told the old one is stopping. The orb is hidden only
+/// while no newer session owns it; the lock orders this against a start.
+fn release_session(stop: &Arc<AtomicBool>, end: SessionEnd, hold: std::time::Duration) {
+    if end == SessionEnd::Failed {
+        CC_ACTIVE.store(false, Ordering::SeqCst);
+        std::thread::sleep(hold);
+    }
+    let current = session_stop();
+    if Arc::ptr_eq(&current, stop) {
+        super::orb::hide_orb();
+        CC_ACTIVE.store(false, Ordering::SeqCst);
+    }
+}
+
 /// Show why the session ended: the badge (which outlives the orb) and a red
-/// orb caption held briefly before the orb leaves.
+/// orb caption, held by [`release_session`] before the orb leaves.
 pub(super) fn show_session_failure(error: &anyhow::Error, command_dropped: bool) {
     let title = super::failure_notice::session_failed(error, command_dropped);
     set_status("error");
     set_orb_state(OrbState::Error, Some(&title));
-    std::thread::sleep(super::failure_notice::ORB_FAILURE_HOLD);
 }
 
 /// Signal the running session to stop (the runtime thread clears CC_ACTIVE).
@@ -372,6 +391,7 @@ pub(super) fn push_log(line: impl Into<String>) {
 /// idle lifecycle. Exercises the real start/submit paths without a runtime.
 #[cfg(test)]
 pub(super) fn with_stopping_session<T>(body: impl FnOnce() -> T) -> T {
+    let _lifecycle = lifecycle_test_lock();
     let stop = Arc::new(AtomicBool::new(true));
     *session_stop() = stop;
     assert!(
@@ -384,9 +404,53 @@ pub(super) fn with_stopping_session<T>(body: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Serializes tests that drive the process-wide session lifecycle.
+#[cfg(test)]
+fn lifecycle_test_lock() -> MutexGuard<'static, ()> {
+    static LIFECYCLE_TEST: Mutex<()> = Mutex::new(());
+    LIFECYCLE_TEST
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn a_failed_session_frees_itself_before_its_caption_hold_and_keeps_a_newer_orb() {
+        let _lifecycle = lifecycle_test_lock();
+        let failed = Arc::new(AtomicBool::new(true));
+        *session_stop() = Arc::clone(&failed);
+        CC_ACTIVE.store(true, Ordering::SeqCst);
+        let hold = std::time::Duration::from_millis(300);
+        let releaser = {
+            let failed = Arc::clone(&failed);
+            std::thread::spawn(move || release_session(&failed, SessionEnd::Failed, hold))
+        };
+        let deadline = std::time::Instant::now() + hold;
+        while is_active() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "freed only after the hold"
+            );
+            std::thread::yield_now();
+        }
+        // A launch during the caption takes the session instead of "stopping".
+        let newer = Arc::new(AtomicBool::new(false));
+        {
+            let mut current = session_stop();
+            assert!(!CC_ACTIVE.swap(true, Ordering::SeqCst));
+            *current = Arc::clone(&newer);
+        }
+        releaser.join().unwrap();
+        assert!(is_active(), "the old session must not release the new one");
+        assert!(Arc::ptr_eq(&session_stop(), &newer));
+
+        release_session(&newer, SessionEnd::Stopped, hold);
+        assert!(!is_active());
+        *session_stop() = Arc::new(AtomicBool::new(false));
+    }
 
     #[test]
     fn an_active_session_reports_stopping_until_it_has_exited() {

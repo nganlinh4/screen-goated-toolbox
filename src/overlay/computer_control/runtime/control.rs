@@ -162,25 +162,28 @@ pub(crate) fn turn_idle() -> bool {
     TURN_IDLE.load(Ordering::SeqCst)
 }
 
-pub(crate) fn run(stop: Arc<AtomicBool>) {
+pub(crate) fn run(stop: Arc<AtomicBool>) -> overlay::SessionEnd {
     let result = super::run_inner(&stop);
     let command_dropped = clear_startup_text_command();
-    match result {
-        Ok(()) => overlay::set_status("stopped"),
+    let end = match result {
+        Ok(()) => overlay::SessionEnd::Stopped,
         Err(error)
             if super::session::failure_kind(&error)
                 == super::session::SessionFailureKind::Stopped =>
         {
-            overlay::set_status("stopped")
+            overlay::SessionEnd::Stopped
         }
         Err(error) => {
-            // Session cleanup has already set `stop`, so a launch during the
-            // failure caption reports the session as stopping.
             overlay::push_log(format!("[warn] session error: {error:#}"));
             overlay::show_session_failure(&error, command_dropped);
+            overlay::SessionEnd::Failed
         }
+    };
+    if end == overlay::SessionEnd::Stopped {
+        overlay::set_status("stopped");
     }
     overlay::set_listening(false);
+    end
 }
 
 #[cfg(test)]
