@@ -1,7 +1,6 @@
 import type { TranslationEditorCatalog } from "./enEditor";
 
 export const koEditor: TranslationEditorCatalog = {
-  subtitleEditSourceChanged: '편집을 적용하기 전에 자막이 변경되었습니다. 다시 시도하세요.',
   subtitleEditFailed: '자막 편집을 적용할 수 없습니다.',
   // TextPanel
   textOverlay: '텍스트 오버레이',

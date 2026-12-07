@@ -1,5 +1,4 @@
 export const enEditor = {
-  subtitleEditSourceChanged: 'Subtitles changed before this edit was applied. Try again.',
   subtitleEditFailed: 'Could not apply the subtitle edit.',
   // TextPanel
   textOverlay: 'Text Overlay',

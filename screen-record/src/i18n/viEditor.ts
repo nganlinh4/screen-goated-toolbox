@@ -1,7 +1,6 @@
 import type { TranslationEditorCatalog } from "./enEditor";
 
 export const viEditor: TranslationEditorCatalog = {
-  subtitleEditSourceChanged: 'Phụ đề đã thay đổi trước khi áp dụng chỉnh sửa này. Vui lòng thử lại.',
   subtitleEditFailed: 'Không thể áp dụng chỉnh sửa phụ đề.',
   // TextPanel
   textOverlay: 'Lớp Phủ Chữ',

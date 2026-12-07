@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { useRef, useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppHistoryState } from '@/hooks/useAppHistoryState';
 import { useAppOverlaySelection } from '@/hooks/useAppOverlaySelection';
 import { createSubtitleTrackStateFromSegments, getSubtitleTracks, normalizeSubtitleTrackState } from '@/lib/subtitleTracks';
@@ -68,6 +68,7 @@ function useHarness() {
 }
 
 describe('composition subtitle editor ownership', () => {
+  beforeEach(() => vi.mocked(notifyUserError).mockClear());
   it('keeps view identity stable across unrelated React renders and repeated reads', () => {
     const { result, rerender } = renderHook(useHarness);
     const before = result.current.overlay.subtitleEditor.segment;
@@ -122,7 +123,7 @@ describe('composition subtitle editor ownership', () => {
     expect(result.current.segment?.subtitleSegments).toEqual([]);
   });
 
-  it('rejects a stale object after a provider result and rebases a functional edit onto the latest view', () => {
+  it('keeps a stale object edit on top of a provider result instead of dropping it', () => {
     const { result } = renderHook(useHarness);
     const stale = changeText(result.current.overlay.subtitleEditor.segment, 'Stale');
     act(() => result.current.history.setComposition((current) => current && { ...current,
@@ -132,10 +133,41 @@ describe('composition subtitle editor ownership', () => {
       ]) },
     }));
     act(() => result.current.overlay.subtitleEditor.setSegment(stale));
-    expect(result.current.composition?.globalSegment?.subtitleSegments?.[0].text).toBe('Before');
-    expect(notifyUserError).toHaveBeenCalledWith('subtitleEditSourceChanged');
+    expect(result.current.composition?.globalSegment?.subtitleSegments?.map((cue) => cue.text)).toEqual(['Stale', 'Later']);
+    expect(notifyUserError).not.toHaveBeenCalled();
     act(() => result.current.overlay.subtitleEditor.setSegment((previous) => changeText(previous, 'Fresh')));
     expect(result.current.composition?.globalSegment?.subtitleSegments?.map((cue) => cue.text)).toEqual(['Fresh', 'Later']);
+  });
+
+  it('applies every edit of one gesture built from the same rendered view', () => {
+    const { result } = renderHook(useHarness);
+    const rendered = result.current.overlay.subtitleEditor.segment;
+    const moved = rendered && { ...rendered, subtitleTracks: getSubtitleTracks(rendered).map((track) => ({ ...track,
+      segments: track.segments.map((cue) => ({ ...cue, style: { ...cue.style, x: 40 } })),
+    })) };
+    act(() => {
+      result.current.overlay.subtitleEditor.setSegmentSilently(changeText(rendered, 'Typed'));
+      result.current.overlay.subtitleEditor.setSegment(moved);
+    });
+    expect(result.current.composition?.globalSegment?.subtitleSegments?.[0]).toMatchObject({ text: 'Typed',
+      style: expect.objectContaining({ x: 40 }) });
+    expect(notifyUserError).not.toHaveBeenCalled();
+  });
+
+  it('keeps a deletion made while new captions were written', () => {
+    const { result } = renderHook(useHarness);
+    const rendered = result.current.overlay.subtitleEditor.segment!;
+    const deleted = normalizeSubtitleTrackState({ ...rendered, subtitleTracks: getSubtitleTracks(rendered).map((track) => ({
+      ...track, segments: track.segments.filter((cue) => cue.id !== 'shared'),
+    })) });
+    act(() => result.current.history.setComposition((current) => current && { ...current,
+      globalSegment: { ...current.globalSegment!, ...createSubtitleTrackStateFromSegments([
+        ...current.globalSegment!.subtitleSegments!,
+        { ...current.globalSegment!.subtitleSegments![0], id: 'later', startTime: 2.75, endTime: 2.9, text: 'Later' },
+      ]) },
+    }));
+    act(() => result.current.overlay.subtitleEditor.setSegment(deleted));
+    expect(result.current.composition?.globalSegment?.subtitleSegments?.map((cue) => cue.text)).toEqual(['Later']);
   });
 
   it('retires callbacks on clip handoff or project change before evaluating an updater', () => {

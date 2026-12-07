@@ -4,6 +4,7 @@ import { getCompositionClipRenderSegment } from '@/lib/compositionSubtitles';
 import { editCompositionSubtitleView } from '@/lib/compositionSubtitleEditing';
 import { narrationProjectEpoch } from './narrationProjectOwnership';
 import { notifyUserError } from '@/lib/userNotifications';
+import { rebaseSegmentEdit } from '@/lib/segmentEditRebase';
 import { populateEmptyS2sSubtitleTracks, type PopulateS2sSubtitleTracksOptions } from './s2sNarrationSubtitles';
 import { buildSequenceTimeline, mergeCompositionSegmentsToSequence } from '@/lib/sequenceTimeline';
 import { updateCompositionClip } from '@/lib/projectComposition';
@@ -19,6 +20,8 @@ const VIEW_OWNER = Symbol('composition subtitle view owner');
 type EditorView = VideoSegment & { [VIEW_OWNER]?: {
   local: VideoSegment | null; global: VideoSegment | undefined;
   projectId: string | null; clipId: string | null; epoch: number;
+  /** The view an object edit was derived from, so it can be rebased. */
+  view: VideoSegment;
 } };
 
 export interface CompositionSubtitleEditorOptions {
@@ -49,8 +52,6 @@ export function useCompositionSubtitleEditor(options: CompositionSubtitleEditorO
   const projectId = currentProjectIdRef?.current ?? currentProjectDataRef?.current?.id ?? null;
   const epoch = currentProjectIdRef ? narrationProjectEpoch(currentProjectIdRef) : 0;
   const clipId = loadedClipIdRef?.current ?? (composition?.clips.length === 1 ? composition.clips[0].id : null);
-  const renderedSegment = segmentRef.current;
-  const renderedGlobal = (currentProjectDataRef?.current?.composition ?? composition)?.globalSegment;
 
   const read = useCallback(() => {
     if (isProjectTransitionRef?.current
@@ -66,26 +67,30 @@ export function useCompositionSubtitleEditor(options: CompositionSubtitleEditorO
       return { composition: current, local, clipId: owner, view: cached.view };
     }
     const projected = local ? getCompositionClipRenderSegment(current, owner, local) : null;
-    const view: EditorView | null = projected ? { ...projected,
-      [VIEW_OWNER]: { local, global: current?.globalSegment, projectId, clipId: owner, epoch },
-    } : null;
+    let view: EditorView | null = null;
+    if (projected) {
+      const owned: EditorView = { ...projected };
+      owned[VIEW_OWNER] = { local, global: current?.globalSegment, projectId, clipId: owner, epoch, view: owned };
+      view = owned;
+    }
     viewCache.current = { composition: current, local, clipId: owner, projectId, epoch, view };
     return { composition: current, local, clipId: owner, view };
   }, [clipId, composition, currentProjectDataRef, currentProjectIdRef, epoch, isProjectTransitionRef, loadedClipIdRef, projectId, segmentRef]);
+  const renderedView = read()?.view ?? null;
 
   const apply = useCallback((value: SegmentValue, silent: boolean) => {
     const current = read();
     if (!current) return;
-    // Functional edits rebase onto the current view. An object from a retired
-    // render cannot overwrite a newer caption result or local editor revision.
+    // An edit for another project or clip has nothing left to apply to.
     const source = value && typeof value !== 'function' ? (value as EditorView)[VIEW_OWNER] : undefined;
     if (source && (source.projectId !== projectId || source.epoch !== epoch || source.clipId !== current.clipId)) return;
-    if (typeof value !== 'function' && (current.local !== (source?.local ?? renderedSegment)
-      || current.composition?.globalSegment !== (source ? source.global : renderedGlobal))) {
-      notifyUserError('subtitleEditSourceChanged');
-      return;
-    }
-    const editedView = typeof value === 'function' ? value(current.view) : value;
+    // Functional edits run on the current view. An object edit derived from an
+    // older view (a second edit in one gesture, or one made while captions were
+    // being written) keeps its own changes on top of the current view.
+    const base = source?.view ?? renderedView;
+    const editedView = typeof value === 'function' ? value(current.view)
+      : value && base && current.view && base !== current.view ? rebaseSegmentEdit(base, value, current.view)
+        : value;
     if (editedView === current.view) return;
     const edited: EditorView | null = editedView ? { ...editedView } : null;
     if (edited) delete edited[VIEW_OWNER];
@@ -113,7 +118,7 @@ export function useCompositionSubtitleEditor(options: CompositionSubtitleEditorO
       notifyUserError('subtitleEditFailed', error);
     }
   }, [beginBatch, commitBatch, epoch, projectId, rawSetComposition, rawSetCompositionSilently,
-    rawSetSegment, rawSetSegmentSilently, read, renderedGlobal, renderedSegment]);
+    rawSetSegment, rawSetSegmentSilently, read, renderedView]);
   const setSegment = useCallback((value: SegmentValue) => apply(value, false), [apply]);
   const setSegmentSilently = useCallback((value: SegmentValue) => apply(value, true), [apply]);
   const populateS2sSubtitles = useCallback<S2sSubtitleWriter>((source, target, language, update) => {
@@ -143,5 +148,5 @@ export function useCompositionSubtitleEditor(options: CompositionSubtitleEditorO
     return next;
   }, [beginBatch, commitBatch, rawSetComposition, rawSetCompositionSilently, rawSetSegment, rawSetSegmentSilently, read]);
   const viewRef = useMemo(() => ({ get current() { return read()?.view ?? null; } }), [read]);
-  return { segment: read()?.view ?? options.segment ?? null, segmentRef: viewRef, setSegment, setSegmentSilently, populateS2sSubtitles };
+  return { segment: renderedView ?? options.segment ?? null, segmentRef: viewRef, setSegment, setSegmentSilently, populateS2sSubtitles };
 }
