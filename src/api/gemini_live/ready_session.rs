@@ -15,11 +15,13 @@ use serde_json::Value;
 use tungstenite::Message;
 
 use super::server_frame::{LiveServerFrame, parse_server_frame};
+use super::setup_failure::live_report_is_transient;
 #[cfg(not(feature = "recorder-worker"))]
 use super::transport::connect_websocket_cancellable;
 #[cfg(all(test, not(feature = "recorder-worker")))]
 use super::transport::connect_websocket_to;
 use super::transport::{LiveSocket, connect_websocket, is_transient_socket_read_error};
+use crate::user_failure::ProviderError;
 
 /// Timeouts used while promoting a connected transport into a ready session.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,7 +69,35 @@ pub struct LiveCloseInfo {
     pub reason: String,
 }
 
-/// A structurally classified top-level Gemini Live server error.
+impl LiveCloseInfo {
+    /// The close as Gemini reported it; the reason carries the real cause
+    /// (quota, rejected key, unsupported model).
+    pub fn report(&self) -> ProviderError {
+        let message = if self.reason.trim().is_empty() {
+            "the connection closed without a reason".to_string()
+        } else {
+            self.reason.clone()
+        };
+        ProviderError {
+            provider: Some("google"),
+            close_code: Some(self.code),
+            message,
+            ..ProviderError::default()
+        }
+    }
+}
+
+/// A peer close, with or without a close frame, as an error that keeps its cause.
+pub fn peer_close_error(close: Option<&LiveCloseInfo>) -> anyhow::Error {
+    close.map_or_else(
+        || anyhow::anyhow!("Gemini Live connection closed without a close frame"),
+        |close| anyhow::Error::new(close.report()),
+    )
+}
+
+/// A Gemini Live server error received during setup, with whether a fresh
+/// session can clear it. Attached as context to the [`ProviderError`] it came
+/// from.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveServerError {
     pub message: String,
@@ -114,8 +144,9 @@ pub enum LivePoll {
     },
     /// The peer sent a WebSocket close frame (or closed without one).
     PeerClosed(Option<LiveCloseInfo>),
-    /// The server sent a top-level Gemini Live error payload.
-    ServerError(LiveServerError),
+    /// The server sent a top-level Gemini Live error payload; decide whether
+    /// to reconnect with [`live_report_is_transient`].
+    ServerError(ProviderError),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -227,8 +258,7 @@ impl ConnectedLiveSocket {
                     classify_setup_message(&text, LiveWireFormat::Binary)
                 }
                 Ok(Message::Close(frame)) => {
-                    let detail = close_detail(frame.as_ref());
-                    anyhow::bail!("Gemini Live peer closed during setup{detail}")
+                    return Err(peer_close_error(frame.as_ref().map(close_info).as_ref()));
                 }
                 Ok(_) => continue,
                 Err(error) if is_transient_socket_read_error(&error) => {
@@ -246,8 +276,12 @@ impl ConnectedLiveSocket {
                     pending_polls.extend(poll);
                     break;
                 }
-                SetupSignal::ServerError(error) => {
-                    return Err(LiveSetupServerError { server: error }.into());
+                SetupSignal::ServerError(report) => {
+                    let server = LiveServerError {
+                        message: report.message.clone(),
+                        retryable: live_report_is_transient(&report),
+                    };
+                    return Err(anyhow::Error::new(report).context(LiveSetupServerError { server }));
                 }
             }
         }
@@ -358,7 +392,7 @@ impl ReadyLiveSession {
 enum SetupSignal {
     Pending(Option<LivePoll>),
     Complete(Option<LivePoll>),
-    ServerError(LiveServerError),
+    ServerError(ProviderError),
 }
 
 fn classify_setup_message(message: &str, wire_format: LiveWireFormat) -> SetupSignal {
@@ -368,11 +402,8 @@ fn classify_setup_message(message: &str, wire_format: LiveWireFormat) -> SetupSi
             wire_format,
         }));
     };
-    if let Some(error) = frame.error {
-        return SetupSignal::ServerError(LiveServerError {
-            message: error,
-            retryable: frame.error_retryable,
-        });
+    if let Some(report) = frame.server_error() {
+        return SetupSignal::ServerError(report);
     }
     let setup_complete = frame.setup_complete;
     let post_setup_poll = (!setup_complete || frame.has_post_setup_observation())
@@ -390,11 +421,8 @@ fn classify_active_message(message: &str, wire_format: LiveWireFormat) -> LivePo
             wire_format,
         };
     };
-    if let Some(error) = frame.error.clone() {
-        return LivePoll::ServerError(LiveServerError {
-            message: error,
-            retryable: frame.error_retryable,
-        });
+    if let Some(report) = frame.server_error() {
+        return LivePoll::ServerError(report);
     }
     LivePoll::Frame(Box::new(frame))
 }
@@ -412,17 +440,6 @@ fn close_info(frame: &tungstenite::protocol::CloseFrame) -> LiveCloseInfo {
     }
 }
 
-fn close_detail(frame: Option<&tungstenite::protocol::CloseFrame>) -> String {
-    frame.map_or_else(String::new, |frame| {
-        let info = close_info(frame);
-        if info.reason.is_empty() {
-            format!(" (code {})", info.code)
-        } else {
-            format!(" (code {}: {})", info.code, info.reason)
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,13 +450,11 @@ mod tests {
             r#"{"setupComplete":{},"error":{"message":"rejected"}}"#,
             LiveWireFormat::Text,
         );
-        assert_eq!(
-            signal,
-            SetupSignal::ServerError(LiveServerError {
-                message: "rejected".to_string(),
-                retryable: false,
-            })
-        );
+        let SetupSignal::ServerError(report) = signal else {
+            panic!("expected a setup server error, got {signal:?}");
+        };
+        assert_eq!(report.message, "rejected");
+        assert!(!live_report_is_transient(&report));
     }
 
     #[test]
@@ -472,27 +487,70 @@ mod tests {
             r#"{"serverContent":{"turnComplete":true},"error":{"message":"failed"}}"#,
             LiveWireFormat::Text,
         );
+        let LivePoll::ServerError(report) = poll else {
+            panic!("expected a server error, got {poll:?}");
+        };
+        assert_eq!(report.message, "failed");
+        assert!(!live_report_is_transient(&report));
+    }
+
+    #[test]
+    fn active_server_errors_keep_their_status_and_quota_is_final() {
+        let report = |frame: &str| match classify_active_message(frame, LiveWireFormat::Text) {
+            LivePoll::ServerError(report) => report,
+            other => panic!("expected a server error, got {other:?}"),
+        };
+        let unavailable =
+            report(r#"{"error":{"code":503,"status":"UNAVAILABLE","message":"retry"}}"#);
+        assert_eq!(unavailable.status.as_deref(), Some("UNAVAILABLE"));
+        assert!(live_report_is_transient(&unavailable));
+        let quota = report(
+            r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota."}}"#,
+        );
+        assert!(!live_report_is_transient(&quota));
+    }
+
+    #[test]
+    fn setup_server_error_keeps_the_report_and_the_setup_marker() {
+        let report = ProviderError {
+            provider: Some("google"),
+            http_status: Some(429),
+            status: Some("RESOURCE_EXHAUSTED".into()),
+            message: "quota".into(),
+            ..ProviderError::default()
+        };
+        let server = LiveServerError {
+            message: report.message.clone(),
+            retryable: live_report_is_transient(&report),
+        };
+        let error = anyhow::Error::new(report.clone()).context(LiveSetupServerError { server });
+        assert!(
+            !error
+                .downcast_ref::<LiveSetupServerError>()
+                .unwrap()
+                .server
+                .retryable
+        );
         assert_eq!(
-            poll,
-            LivePoll::ServerError(LiveServerError {
-                message: "failed".to_string(),
-                retryable: false,
-            })
+            crate::user_failure::typed_cause::<ProviderError>(&error),
+            Some(&report)
         );
     }
 
     #[test]
-    fn active_transient_server_error_preserves_retryability() {
-        let poll = classify_active_message(
-            r#"{"error":{"code":503,"status":"UNAVAILABLE","message":"retry"}}"#,
-            LiveWireFormat::Text,
+    fn peer_close_keeps_its_code_and_reason() {
+        let close = LiveCloseInfo {
+            code: 1011,
+            reason: "You exceeded your current quota.".into(),
+        };
+        let error = peer_close_error(Some(&close));
+        assert_eq!(
+            error.to_string(),
+            "Gemini closed (code 1011): You exceeded your current quota."
         );
         assert_eq!(
-            poll,
-            LivePoll::ServerError(LiveServerError {
-                message: "retry".to_string(),
-                retryable: true,
-            })
+            crate::user_failure::failure_kind(&error),
+            crate::user_failure::FailureKind::QuotaExhausted
         );
     }
 

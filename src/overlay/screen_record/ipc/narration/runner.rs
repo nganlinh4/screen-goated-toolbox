@@ -240,15 +240,10 @@ pub(super) fn run_subtitle_narration(
         state.progress = 1.0;
         if state.results.is_empty() && !state.errors.is_empty() {
             state.state = "error".to_string();
-            // Include the first underlying error in the human-readable message
-            // so the side panel shows it instead of a generic "failed" string.
-            let first_error = state
-                .errors
-                .first()
-                .map(|error| error.message.clone())
-                .unwrap_or_else(|| "Subtitle narration failed".to_string());
-            state.message = format!("Subtitle narration failed: {}", first_error);
-            state.error = Some(first_error);
+            // The panel words the first item's cause from `error`; the raw
+            // text stays out of the message.
+            state.message = "Subtitle narration failed".to_string();
+            state.error = state.errors.first().map(|error| error.message.clone());
         } else {
             state.state = "completed".to_string();
             state.message = if state.errors.is_empty() {

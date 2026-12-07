@@ -79,12 +79,8 @@ pub(crate) fn prepare_html_save_exit() -> Option<HtmlSaveExitGuard> {
 }
 
 pub(crate) fn notify_pending_save_exit() {
-    let language = crate::APP
-        .try_lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_default();
     crate::overlay::auto_copy_badge::show_error_notification(
-        crate::gui::locale::LocaleText::get(&language)
+        crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language())
             .overlay
             .overlay_download_finish_before_exit,
     );
@@ -111,19 +107,22 @@ impl Drop for Slot {
 pub fn save_html_file(markdown_text: String) {
     let result = start_save_job(&SAVE_GATE, markdown_text, |markdown_text| {
         let filename = bounded_filename(&markdown_text);
-        match save_html_dialog(&markdown_text, &filename) {
-            Ok(()) => {}
-            Err(error) => {
-                eprintln!("Failed to save result HTML: {error:#}");
-                notify_save_error(false);
-            }
+        if let Err(error) = save_html_dialog(&markdown_text, &filename) {
+            crate::log_info!("[Result] Failed to save HTML: {error:#}");
+            crate::user_failure::notify_local(save_text().overlay_download_failed, &error);
         }
     });
     match result {
         Ok(_) => {}
-        Err(StartError::Busy) => notify_save_error(true),
+        Err(StartError::Busy) => {
+            crate::overlay::auto_copy_badge::show_error_notification(
+                save_text().overlay_download_busy,
+            );
+        }
         Err(StartError::Exiting) => notify_save_exit_in_progress(),
-        Err(StartError::Spawn) => notify_save_error(false),
+        Err(StartError::Spawn) => crate::overlay::auto_copy_badge::show_error_notification(
+            save_text().overlay_download_failed,
+        ),
     }
 }
 
@@ -149,27 +148,13 @@ fn start_save_job(
         .map_err(|_| StartError::Spawn)
 }
 
-fn notify_save_error(busy: bool) {
-    let language = crate::APP
-        .try_lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let locale = crate::gui::locale::LocaleText::get(&language);
-    let message = if busy {
-        locale.overlay.overlay_download_busy
-    } else {
-        locale.overlay.overlay_download_failed
-    };
-    crate::overlay::auto_copy_badge::show_error_notification(message);
+fn save_text() -> crate::gui::locale::OverlayLocaleText {
+    crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language()).overlay
 }
 
 fn notify_save_exit_in_progress() {
-    let language = crate::APP
-        .try_lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_default();
     crate::overlay::auto_copy_badge::show_error_notification(
-        crate::gui::locale::LocaleText::get(&language)
+        crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language())
             .overlay
             .overlay_download_exit_in_progress,
     );

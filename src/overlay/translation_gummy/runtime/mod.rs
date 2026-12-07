@@ -25,6 +25,8 @@ use crate::api::gemini_live::lifecycle::{
     LiveBackoffPolicy, LiveLifecycleEffect, LiveLifecycleEvent, LiveLifecycleFrame,
     LiveLifecyclePolicy, LiveSessionLifecycle,
 };
+use crate::api::gemini_live::ready_session::{LiveCloseInfo, peer_close_error};
+use crate::api::gemini_live::setup_failure::{NO_API_KEY, live_failure_is_transient};
 use crate::api::gemini_live::transport::{
     connect_websocket, set_socket_nonblocking, set_socket_short_timeout,
 };
@@ -32,6 +34,7 @@ use crate::api::realtime_audio::start_mic_capture;
 use crate::api::realtime_audio::websocket::send_audio_stream_end;
 use crate::api::tts::TTS_MANAGER;
 use crate::config::TranslationGummySettings;
+use crate::user_failure::UserFailure;
 use serde::Serialize;
 use tungstenite::Message;
 
@@ -74,35 +77,57 @@ static TRANSCRIPT_COUNTER: AtomicU64 = AtomicU64::new(1);
 static SESSION_CONTROL: LazyLock<Mutex<Option<SessionControl>>> =
     LazyLock::new(|| Mutex::new(None));
 
+/// The server sent more before `setupComplete` than a setup can need.
 #[derive(Debug)]
-enum SessionFailure {
-    Server { retryable: bool },
-    Close(u16),
-    Audio,
-    SetupOverflow,
-}
+struct SetupOverflow;
 
-impl std::fmt::Display for SessionFailure {
+impl std::fmt::Display for SetupOverflow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Live session failed")
+        f.write_str("Gemini Live sent too much data before setup completed")
     }
 }
 
-impl std::error::Error for SessionFailure {}
+impl std::error::Error for SetupOverflow {}
 
+/// Whether a fresh session can clear the failure; the shared Live rule
+/// decides everything but a setup overflow, which repeats.
 fn retryable(error: &anyhow::Error) -> bool {
-    if let Some(failure) = error.downcast_ref::<SessionFailure>() {
-        return match failure {
-            SessionFailure::Server { retryable } => *retryable,
-            SessionFailure::Close(code) => !matches!(code, 1008 | 1002 | 1003 | 1007 | 1009),
-            SessionFailure::Audio | SessionFailure::SetupOverflow => false,
-        };
+    error.downcast_ref::<SetupOverflow>().is_none() && live_failure_is_transient(error)
+}
+
+/// A peer close as an error that keeps Gemini's close code and reason.
+fn close_error(frame: Option<tungstenite::protocol::CloseFrame>) -> anyhow::Error {
+    let close = frame.map(|frame| LiveCloseInfo {
+        code: u16::from(frame.code),
+        reason: frame.reason.to_string(),
+    });
+    peer_close_error(close.as_ref())
+}
+
+/// Shows the final cause in the window's status line, and as a badge too
+/// when the window is hidden or minimized.
+fn report_failure(stop: &Arc<std::sync::atomic::AtomicBool>, hwnd: isize, error: &anyhow::Error) {
+    crate::log_info!("[TranslationGummy] session failed: {error:#}");
+    let language = super::current_ui_language();
+    let title = crate::gui::locale::LocaleText::get(&language)
+        .translation_gummy
+        .translation_gummy_title;
+    let failure = UserFailure::from_error(error);
+    let sentence = failure.sentence(&language, Some(title));
+    let published = publish_owned(stop, || {
+        super::state::publish_error(TranslationGummyConnectionState::Error, sentence, false)
+    });
+    if published && !window_on_screen(hwnd) {
+        crate::user_failure::notify(&failure, Some(title));
     }
-    if let Some(tungstenite::Error::Http(response)) = error.downcast_ref::<tungstenite::Error>() {
-        let status = response.status().as_u16();
-        return status == 408 || status == 429 || status >= 500;
-    }
-    true
+}
+
+fn window_on_screen(hwnd: isize) -> bool {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{IsIconic, IsWindowVisible};
+    let hwnd = HWND(hwnd as *mut std::ffi::c_void);
+    // SAFETY: both calls only query window state and tolerate a stale handle.
+    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
 }
 
 fn publish_owned(owner: &Arc<std::sync::atomic::AtomicBool>, update: impl FnOnce()) -> bool {
@@ -237,13 +262,7 @@ fn run_loop(
         Err(_) => String::new(),
     };
     if api_key.is_empty() {
-        publish_owned(&stop, || {
-            super::state::publish_error(
-                TranslationGummyConnectionState::Error,
-                "missing_api_key".to_string(),
-                false,
-            )
-        });
+        report_failure(&stop, hwnd, &anyhow::anyhow!(NO_API_KEY));
         return;
     }
 
@@ -297,15 +316,10 @@ fn run_loop(
                     _ => None,
                 });
                 let Some(delay) = delay else {
-                    publish_owned(&stop, || {
-                        super::state::publish_error(
-                            TranslationGummyConnectionState::Error,
-                            "connection_lost".to_string(),
-                            false,
-                        )
-                    });
+                    report_failure(&stop, hwnd, &error);
                     break;
                 };
+                crate::log_info!("[TranslationGummy] reconnecting after: {error:#}");
                 publish_owned(&stop, || {
                     super::state::publish_connection(
                         TranslationGummyConnectionState::Reconnecting,
@@ -348,6 +362,14 @@ fn run_single_session(
     lifecycle: &mut LiveSessionLifecycle,
     epoch: Instant,
 ) -> anyhow::Result<()> {
+    // The microphone opens first, so a missing one never spends a Live
+    // session; it stays paused until the session is ready.
+    let buffer = Arc::new(Mutex::new(Vec::<i16>::new()));
+    let pause = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let _keep_stream_alive = start_mic_capture(buffer.clone(), stop.clone(), pause.clone())?;
+    if stop.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     let mut socket = connect_websocket(api_key)?;
     if stop.load(Ordering::SeqCst) {
         return Ok(());
@@ -381,15 +403,7 @@ fn run_single_session(
         return Ok(());
     }
     request_persist();
-
-    let buffer = Arc::new(Mutex::new(Vec::<i16>::new()));
-    let pause = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let stream = start_mic_capture(buffer.clone(), stop.clone(), pause)
-        .map_err(|_| SessionFailure::Audio)?;
-    let _keep_stream_alive = stream;
-    if stop.load(Ordering::SeqCst) {
-        return Ok(());
-    }
+    pause.store(false, Ordering::SeqCst);
 
     let mut playback = PlaybackBridge::new(hwnd, stop.clone(), playback_ids)?;
     if stop.load(Ordering::SeqCst) {
@@ -445,10 +459,7 @@ fn run_single_session(
             }
             Ok(Message::Close(frame)) => {
                 playback.end();
-                return Err(SessionFailure::Close(
-                    frame.map(|f| u16::from(f.code)).unwrap_or(1006),
-                )
-                .into());
+                return Err(close_error(frame));
             }
             Ok(_) => {}
             Err(tungstenite::Error::Io(ref err))

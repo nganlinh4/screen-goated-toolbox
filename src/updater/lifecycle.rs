@@ -32,6 +32,11 @@ struct Selection {
     auto_started: bool,
 }
 
+fn failure_status(error: &anyhow::Error) -> UpdateStatus {
+    crate::log_info!("[Updater] failed: {error:#}");
+    UpdateStatus::Error(crate::user_failure::UserFailure::from_error(error))
+}
+
 pub(super) struct UpdateOwner {
     state: Mutex<Selection>,
     tx: Sender<UpdateEvent>,
@@ -121,7 +126,7 @@ impl UpdateOwner {
             }
             Err(error) => {
                 state.phase = Phase::Error;
-                UpdateStatus::Error(error.to_string())
+                failure_status(&error)
             }
         };
         self.publish(&mut state, status);
@@ -155,7 +160,7 @@ impl UpdateOwner {
             }
             Err(error) => {
                 state.phase = Phase::Error;
-                UpdateStatus::Error(error.to_string())
+                failure_status(&error)
             }
         };
         self.publish(&mut state, status);

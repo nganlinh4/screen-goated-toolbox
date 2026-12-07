@@ -120,9 +120,13 @@ pub enum UpdateStatus {
     Idle,
     Checking,
     UpToDate(String),
-    UpdateAvailable { version: String, body: String },
+    UpdateAvailable {
+        version: String,
+        body: String,
+    },
     Downloading,
-    Error(String),
+    /// The classified cause; the full chain is in the log.
+    Error(crate::user_failure::UserFailure),
     UpdatedAndRestartRequired(StagedUpdate),
 }
 

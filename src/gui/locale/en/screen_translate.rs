@@ -33,5 +33,33 @@ pub(super) fn get() -> ScreenTranslateLocaleText {
         screen_translate_preparing: "Preparing for the first run...",
         screen_translate_no_text: "No translatable text found",
         screen_translate_error: "Translation failed",
+        screen_translate_capture_failed: ("Couldn't capture the screen", "Try again."),
+        screen_translate_reader_failed: (
+            "The text reader couldn't start",
+            "Try again. If it keeps failing, remove Screen Translate in Downloaded Tools and let it download again.",
+        ),
+        screen_translate_reading_failed: ("Couldn't read the text on screen", "Try again."),
+        screen_translate_no_model: (
+            "No translation model available",
+            "Add an API key or turn on a provider in Settings, then choose a translation model.",
+        ),
+        screen_translate_layout_changed: ("The screen layout changed", "Try again."),
+        screen_translate_display_missing: (
+            "The saved display isn't connected",
+            "Open Adjust region to choose the region again.",
+        ),
+        screen_translate_selection_busy: (
+            "Another screen selection is open",
+            "Finish or cancel it, then try again.",
+        ),
+        screen_translate_editor_closed: (
+            "The region editor closed unexpectedly",
+            "Open Adjust region again.",
+        ),
+        screen_translate_display_failed: ("Couldn't show the translation", "Try again."),
+        screen_translate_partial_fmt: (
+            "{n} of {total} text parts weren't translated",
+            "They keep their original text.",
+        ),
     }
 }

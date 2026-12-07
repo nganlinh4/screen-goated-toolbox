@@ -134,14 +134,7 @@ impl DownloadManager {
     ) {
         let theme = AppTheme::from_ui(ui);
         ui.add_space(5.0);
-        ui.label(
-            egui::RichText::new(format!(
-                "{} {}",
-                text.auxiliary.download.download_status_error, err
-            ))
-            .color(theme.danger_text())
-            .small(),
-        );
+        ui.label(egui::RichText::new(err).color(theme.danger_text()).small());
 
         let btn_text = if self.sessions[idx].show_error_log {
             text.auxiliary.download.download_hide_log_btn

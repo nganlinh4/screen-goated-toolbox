@@ -139,6 +139,27 @@ describe("project import race guards", () => {
     expect(onError).toHaveBeenCalledWith(expect.stringContaining("project changed"));
   });
 
+  it("tells the user when a subtitle file holds no subtitles", async () => {
+    const setSegment = vi.fn();
+    const onError = vi.fn();
+    const { result } = renderHook(() => useSubtitleSrtImport({
+      segment: baseSegment,
+      getCurrentSegment: () => baseSegment,
+      duration: 5,
+      getCurrentProjectId: () => "project-a",
+      setSegment,
+      setActivePanel: vi.fn(),
+      setEditingSubtitleId: vi.fn(),
+      onCreateSubtitleProject: vi.fn(),
+      onError,
+    }));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await act(async () => result.current.importSubtitlePayload({ fileName: "empty.srt", content: "" }));
+
+    expect(setSegment).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledWith("No subtitles were found in this file.");
+  });
+
   it("preserves the project identity captured before dropped paths are drained", async () => {
     let activeProjectId: string | null = "project-a";
     const audioActions = deferred<Array<{ path: string }>>();

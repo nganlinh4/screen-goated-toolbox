@@ -32,12 +32,13 @@ pub(super) fn get() -> BadgeLocaleText {
         downloading_webview2_installer: "Đang tải bộ cài Microsoft Edge WebView2...",
         running_webview2_installer: "Đang chạy bộ cài WebView2...",
         webview2_install_failed: "Không thể cài WebView2",
+        webview2_prompt_declined: "Yêu cầu quyền quản trị đã bị từ chối. Hãy cài lại và chọn Có.",
+        webview2_blocked: "Windows hoặc chính sách của tổ chức đã chặn trình cài đặt. Hãy nhờ quản trị viên cài Microsoft Edge WebView2 Runtime.",
         webview2_ready: "WebView2 Runtime đã sẵn sàng",
         webview2_installed_restarting: "Đã cài Microsoft Edge WebView2 Runtime. Đang khởi động lại ứng dụng...",
         webview2_installed_restart_manually: "Đã cài Microsoft Edge WebView2 Runtime. Hãy khởi động lại ứng dụng khi bạn sẵn sàng.",
         restart_in_progress_title: "Đang khởi động lại",
         restart_in_progress_body: "Ứng dụng đang khởi động lại. Yêu cầu mới của bạn chưa được áp dụng.",
-        export_failed: "Xuất file thất bại",
         subtitles_saved: "Đã lưu phụ đề",
         feature_needs_webview2_fmt: "{name} cần WebView2 Runtime",
         feature_window_selector: "Bộ chọn cửa sổ",
@@ -47,5 +48,8 @@ pub(super) fn get() -> BadgeLocaleText {
         feature_text_input: "Lớp nhập văn bản",
         feature_screen_record: "Trình ghi màn hình",
         install_webview2_hint: "Mở Công cụ, cài Microsoft Edge WebView2 Runtime rồi thử lại.",
+        restore_results_failed: "Không mở lại được các cửa sổ kết quả đã đóng",
+        image_continuous_start_failed: "Không thể bắt đầu chụp ảnh liên tục",
+        image_continuous_stopped: "Chụp ảnh liên tục đã dừng đột ngột",
     }
 }

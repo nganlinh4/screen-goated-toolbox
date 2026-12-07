@@ -7,6 +7,7 @@
 //! - `recording` - Main recording functions
 
 pub(crate) mod activity;
+mod capture_device;
 pub(crate) mod capture_diagnostics;
 #[cfg(target_os = "windows")]
 pub(crate) mod endpoint_id;

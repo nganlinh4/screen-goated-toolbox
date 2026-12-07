@@ -202,3 +202,24 @@ fn bootstrapper_lock_precedes_signature_and_survives_launch() {
     .unwrap();
     fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn a_failed_install_names_the_refusal_or_the_connection() {
+    let en = crate::gui::locale::LocaleText::get("en");
+    let refused = |code: i32| {
+        let refusal = InstallerRefusal::of_exit_code(Some(code)).unwrap();
+        install_failure_hint(
+            &anyhow::Error::new(refusal).context("installer exited"),
+            "en",
+        )
+    };
+    assert_eq!(
+        refused(0x8007_04C7_u32 as i32),
+        en.badge.webview2_prompt_declined
+    );
+    assert_eq!(refused(0x8007_0005_u32 as i32), en.badge.webview2_blocked);
+    assert_eq!(InstallerRefusal::of_exit_code(Some(1)), None);
+    assert_eq!(InstallerRefusal::of_exit_code(None), None);
+    let offline = anyhow!("failed to download WebView2 bootstrapper: host not found");
+    assert_eq!(install_failure_hint(&offline, "en"), en.failure.offline.1);
+}

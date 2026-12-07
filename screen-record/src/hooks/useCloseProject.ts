@@ -19,6 +19,7 @@ import type { useEditorHistory } from "@/hooks/useEditorHistory";
 import { projectManager } from "@/lib/projectManager";
 import type { PersistOptions } from "@/hooks/useSequenceComposition";
 import { useSettings } from "@/hooks/useSettings";
+import { userFailureMessage } from "@/lib/userNotifications";
 
 interface CloseProjectOptions {
   backgroundConfig: BackgroundConfig;
@@ -104,7 +105,7 @@ export function useCloseProject({
     try {
       assertAudioImportWriteAllowed(currentProjectIdRef.current ?? currentProjectId ?? '', true);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setError(userFailureMessage(t, "close_project", error, t.projectSaveFailed));
       return false;
     }
     projects.cancelPendingProjectLoad?.();
@@ -120,15 +121,14 @@ export function useCloseProject({
         projectManager.invalidateEditorWrites(currentProjectId);
       }
     } catch (error) {
-      console.error("Could not save current project before closing", error);
-      setError(t.projectSaveFailed);
+      setError(userFailureMessage(t, "close_project_save", error, t.projectSaveFailed));
       endProjectInteractionShield();
       return false;
     }
     try {
       assertAudioImportWriteAllowed(currentProjectIdRef.current ?? currentProjectId ?? '', true);
     } catch (error) {
-      setError(error instanceof Error ? error.message : String(error));
+      setError(userFailureMessage(t, "close_project", error, t.projectSaveFailed));
       endProjectInteractionShield();
       return false;
     }
@@ -202,7 +202,7 @@ export function useCloseProject({
     setPreviewDuration,
     setThumbnails,
     setError,
-    t.projectSaveFailed,
+    t,
     webcamConfig,
   ]);
 }

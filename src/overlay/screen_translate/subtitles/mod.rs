@@ -63,6 +63,8 @@ pub(super) struct Session {
     wake: Condvar,
     /// Renderer failures repeat per subtitle line; the user is told once.
     renderer_failure_reported: Arc<AtomicBool>,
+    /// Translation failures repeat per batch; each cause is told once.
+    translation_notices: super::failure::OncePerCause,
     capture_lifetime: capture_lifetime::CaptureLifetime,
 }
 
@@ -164,7 +166,7 @@ fn toggle_debug(hotkey: String, observed: Option<u64>) {
         Err(error) => {
             crate::overlay::set_is_busy(false);
             drop(admission);
-            super::capture::notify_error(&error.to_string());
+            super::failure::notify(&error);
             return;
         }
     };
@@ -220,7 +222,8 @@ fn launch_selector(hotkey: String, #[cfg(debug_assertions)] selector: u64) {
     std::thread::spawn(move || {
         crate::initialization::init_com_and_dpi();
         let result = (|| -> anyhow::Result<Option<RECT>> {
-            let capture = crate::screen_capture::capture_screen_fast()?;
+            let capture = crate::screen_capture::capture_screen_fast()
+                .map_err(|error| error.context(super::failure::Stage::Capture))?;
             crate::screen_capture::with_published_capture(
                 capture,
                 crate::overlay::selection::draw_region,
@@ -231,17 +234,17 @@ fn launch_selector(hotkey: String, #[cfg(debug_assertions)] selector: u64) {
                 match result {
                     Ok(Some(rect)) => {
                         if let Err(error) = start_region(rect, hotkey) {
-                            super::capture::notify_error(&error.to_string());
+                            super::failure::notify(&error);
                         }
                     }
                     Ok(None) => {}
-                    Err(error) => super::capture::notify_error(&error.to_string()),
+                    Err(error) => super::failure::notify(&error),
                 }
             }
         };
         #[cfg(debug_assertions)]
         if let Err(error) = engine::complete_interactive_selector(selector, finish) {
-            super::capture::notify_error(&error.to_string());
+            super::failure::notify(&error);
         }
         #[cfg(not(debug_assertions))]
         finish(true);
@@ -313,6 +316,7 @@ fn new_session(
         scene: Mutex::new(tracks::Scene::default()),
         wake: Condvar::new(),
         renderer_failure_reported: Arc::new(AtomicBool::new(false)),
+        translation_notices: Default::default(),
         capture_lifetime: Default::default(),
     })
 }

@@ -6,6 +6,7 @@ use windows::Win32::Foundation::HWND;
 
 use super::refine_session::RefineSubmission;
 use super::state::{WINDOW_STATES, WindowState};
+use crate::user_failure::{FailureKind, UserFailure};
 
 fn same_request(current: Option<&Arc<AtomicBool>>, candidate: &Arc<AtomicBool>) -> bool {
     current.is_some_and(|current| Arc::ptr_eq(current, candidate))
@@ -279,6 +280,7 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
             app.config.ui_language.clone()
         };
 
+        let mut selected = (model_id.clone(), provider.clone());
         let result = crate::api::refine_text_streaming(
             crate::api::RefineTextRequest {
                 groq_api_key: &groq_key,
@@ -293,6 +295,7 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
                 cancel_token: Some(api_cancel.clone()),
                 on_model_selected: &mut |model, name, provider| {
                     update_refine_model(capture_hwnd, &api_cancel_model, model, name, provider);
+                    selected = (model.to_string(), provider.to_string());
                 },
             },
             move |chunk| {
@@ -339,22 +342,21 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
                 (final_text, None)
             }
             Err(e) => {
-                let (lang, model_full_name) = {
+                crate::log_info!("[Refine] failed: {e:#}");
+                let (lang, model) = {
                     let app = crate::APP.lock().unwrap();
-                    let full_name = crate::model_config::get_model_by_id(&model_id)
-                        .map(|m| m.full_name)
-                        .unwrap_or_else(|| model_id.to_string());
-                    (app.config.ui_language.clone(), full_name)
+                    let label = crate::overlay::process::chain::model_label(
+                        &selected.0,
+                        &selected.0,
+                        &app.config,
+                    );
+                    (app.config.ui_language.clone(), label)
                 };
-                let detail = e.to_string();
-                (
-                    crate::overlay::utils::get_error_message(
-                        &detail,
-                        &lang,
-                        Some(&model_full_name),
-                    ),
-                    Some((detail, lang)),
-                )
+                let failure = UserFailure::from_error(&e).at(&selected.1, Some(&model));
+                let text = crate::overlay::utils::outcome_message(&e, &lang).unwrap_or_else(|| {
+                    crate::overlay::utils::failure_message(&failure, &lang, None)
+                });
+                (text, Some(failure))
             }
         };
         let accepted = {
@@ -374,10 +376,16 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
             }
         };
         if accepted {
-            if let Some((detail, lang)) = notification
+            // The window shows the failure; only a key, fixed in Settings,
+            // also gets a badge.
+            if let Some(failure) = notification
+                && matches!(
+                    failure.kind,
+                    FailureKind::MissingKey | FailureKind::InvalidKey
+                )
                 && !api_cancel.load(Ordering::SeqCst)
             {
-                crate::overlay::utils::show_api_key_error_notification(&detail, &lang);
+                crate::user_failure::notify(&failure, None);
             }
             super::scene_compositor::queue_window_sync(capture_hwnd);
             super::raw_webview::request_sync(capture_hwnd);

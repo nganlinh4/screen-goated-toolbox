@@ -3,6 +3,11 @@ use crate::gui::locale::RealtimeLocaleText;
 pub(super) fn get() -> RealtimeLocaleText {
     RealtimeLocaleText {
         realtime_audio_gap: "Kết nối bị gián đoạn; một phần âm thanh có thể bị thiếu.",
+        realtime_device_reconnecting: "Đang kết nối lại thiết bị âm thanh…",
+        realtime_selected_app_closed: "Mất âm thanh của ứng dụng đã chọn",
+        realtime_selected_app_closed_hint: "Ứng dụng đã đóng hoặc ngừng phát. Hãy chọn lại ứng dụng để tiếp tục nghe.",
+        realtime_no_app_selected: "Chưa chọn ứng dụng nào",
+        realtime_no_app_selected_hint: "Hãy chọn ứng dụng cần thu âm thanh rồi bắt đầu lại.",
         listening: "Đang nghe...",
         device: "Thiết bị",
         waiting: "Đang chờ nói...",

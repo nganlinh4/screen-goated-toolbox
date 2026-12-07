@@ -187,6 +187,9 @@ fn status_body() -> Value {
         "active": super::is_active(),
         "idle": turn_idle() && !text_command_queued(),
         "queued": text_command_queued(),
+        // Why the last session ended with a failure: `{kind, message,
+        // command_dropped}`, cleared when a new session starts.
+        "last_error": super::failure_notice::last_failure(),
     })
 }
 

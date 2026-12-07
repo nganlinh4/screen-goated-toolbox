@@ -429,17 +429,8 @@ pub(super) fn handle_export_result(
             let _ = fs::remove_file(encode_output_path);
             let _ = fs::remove_file(final_output_path);
 
-            let outcome = classify_unwound_export(e, export_user_cancelled());
-            if let Err(e) = &outcome {
-                let badge = crate::overlay::auto_copy_badge::locale_text();
-                crate::overlay::auto_copy_badge::show_timed_detailed_notification(
-                    badge.export_failed,
-                    e,
-                    crate::overlay::auto_copy_badge::NotificationType::Error,
-                    5200,
-                );
-            }
-            outcome
+            // The export dialog words the cause; the message is logged here.
+            classify_unwound_export(e, export_user_cancelled())
         }
     }
 }

@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicBool;
 
 use crate::APP;
 use crate::model_config::get_model_by_id;
+use crate::user_failure::{FailureKind, kind_of_text};
 
 use super::media::PreparedSubtitleMedia;
 use super::types::{CompactSubtitleSegment, SubtitleGenerationMethod, SubtitleMethodCapability};
@@ -59,64 +60,48 @@ pub fn create_backend(
     }
 }
 
+/// Whether each method can run now. An unavailable method's reason is a
+/// failure-kind code (`missing_key`, `provider_disabled`, `model_unavailable`)
+/// for the frontend to word.
 pub fn capabilities() -> Vec<SubtitleMethodCapability> {
-    vec![
-        SubtitleMethodCapability {
-            method: SubtitleGenerationMethod::GroqWhisperAccurate,
-            available: true,
-            reason: None,
-        },
-        SubtitleMethodCapability {
-            method: SubtitleGenerationMethod::GroqWhisperLargeV3Turbo,
-            available: true,
-            reason: None,
-        },
-        gemini_subtitle_capability(SubtitleGenerationMethod::Gemini3_1FlashLite),
-        gemini_subtitle_capability(SubtitleGenerationMethod::Gemini3FlashPreview),
+    let config = APP
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .config
+        .clone();
+    [
+        SubtitleGenerationMethod::GroqWhisperAccurate,
+        SubtitleGenerationMethod::GroqWhisperLargeV3Turbo,
+        SubtitleGenerationMethod::Gemini3_1FlashLite,
+        SubtitleGenerationMethod::Gemini3FlashPreview,
     ]
+    .into_iter()
+    .map(|method| {
+        let reason = crate::retry_model_chain::provider_preflight_skip_reason(
+            method.provider(),
+            &config,
+        )
+        .map(|reason| kind_of_text(&reason.to_ascii_lowercase()))
+        .or_else(|| {
+            get_model_by_id(subtitle_model_id(method))
+                .is_none()
+                .then_some(FailureKind::ModelUnavailable)
+        });
+        SubtitleMethodCapability {
+            method,
+            available: reason.is_none(),
+            reason: reason.map(|kind| kind.code().to_string()),
+        }
+    })
+    .collect()
 }
 
-fn gemini_subtitle_capability(method: SubtitleGenerationMethod) -> SubtitleMethodCapability {
-    let app = match APP.lock() {
-        Ok(app) => app,
-        Err(_) => {
-            return SubtitleMethodCapability {
-                method,
-                available: false,
-                reason: Some("APP lock poisoned".to_string()),
-            };
-        }
-    };
-    if !app.config.use_gemini {
-        return SubtitleMethodCapability {
-            method,
-            available: false,
-            reason: Some("Enable Gemini in Settings to use Gemini subtitles.".to_string()),
-        };
-    }
-    if app.config.gemini_api_key.trim().is_empty() {
-        return SubtitleMethodCapability {
-            method,
-            available: false,
-            reason: Some("Add a Gemini API key in Settings to use Gemini subtitles.".to_string()),
-        };
-    }
-    let model_id = gemini::gemini_subtitle_model_id(method);
-    if get_model_by_id(model_id).is_none() {
-        let model_label = match method {
-            SubtitleGenerationMethod::Gemini3_1FlashLite => "Gemini 3.1 Flash Lite",
-            SubtitleGenerationMethod::Gemini3FlashPreview => "Gemini 3 Flash Preview",
-            _ => "Gemini",
-        };
-        return SubtitleMethodCapability {
-            method,
-            available: false,
-            reason: Some(format!("{model_label} subtitle model config is missing.")),
-        };
-    }
-    SubtitleMethodCapability {
-        method,
-        available: true,
-        reason: None,
+/// The catalog model each method transcribes with.
+pub(super) fn subtitle_model_id(method: SubtitleGenerationMethod) -> &'static str {
+    match method {
+        SubtitleGenerationMethod::GroqWhisperAccurate => "groq-whisper-large-v3-audio",
+        SubtitleGenerationMethod::GroqWhisperLargeV3Turbo => "groq-whisper-large-v3-turbo-audio",
+        SubtitleGenerationMethod::Gemini3_1FlashLite => "google-gemini-3-1-flash-lite-audio",
+        SubtitleGenerationMethod::Gemini3FlashPreview => "google-gemini-3-flash-audio",
     }
 }

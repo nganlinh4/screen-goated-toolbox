@@ -207,6 +207,10 @@ fn translate_with_gemini_live(
     history_entries: &[(String, String)],
     request_timeout: Option<crate::api::client::RequestTimeouts>,
 ) -> ProviderResult {
+    // Like the other providers, a missing key falls through to the next one.
+    if api_key.trim().is_empty() {
+        return Err(ProviderFailure::Unusable);
+    }
     let prompt = build_structured_prompt(request, target_language, history_entries);
     let text = crate::api::gemini_live::gemini_live_generate(
         crate::api::gemini_live::GeminiLiveGenerateRequest {

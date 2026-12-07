@@ -16,7 +16,8 @@ export interface VideoControllerOptions {
   onPlayingChange?: (isPlaying: boolean) => void;
   onVideoReady?: (ready: boolean) => void;
   onBufferingChange?: (isBuffering: boolean) => void;
-  onError?: (error: string) => void;
+  /** Classifiable media error detail (`MEDIA_ERR_*: message`), for logs and cause wording. */
+  onError?: (detail: string) => void;
   onDurationChange?: (duration: number) => void;
   onMetadataLoaded?: (metadata: {
     duration: number;

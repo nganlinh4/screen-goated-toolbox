@@ -19,6 +19,7 @@ use self::models::{
     localized_model_label,
 };
 use self::retry::{AttemptModelArgs, AttemptOutcome, attempt_model};
+use super::super::super::failure_cause::JobFailure;
 use super::super::job_registry::{self, JobHandle, JobState};
 use super::translation_providers::{
     TranslationConversationTurn, translate_subtitle_chunk, translate_subtitle_chunk_with_gtx,
@@ -213,6 +214,7 @@ fn run_subtitle_translation(
         }
         Err(error) => {
             locked.state = "error".to_string();
+            locked.failure = JobFailure::of_text(&error, None);
             locked.message = error.clone();
             locked.message_key = Some("subtitleTranslationStatusFailed".to_string());
             locked.error = Some(error);

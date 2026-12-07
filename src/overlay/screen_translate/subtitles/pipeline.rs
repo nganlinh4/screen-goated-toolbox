@@ -1,7 +1,7 @@
 //! Batch current text groups through shared inference; render with independent ownership.
 use super::super::{
     contract::{DetectedTextRegion, TranslationDocument, TranslationRegion},
-    inference, render, runtime,
+    failure, inference, render, runtime,
 };
 use super::{Session, history::History, tracks::Ticket};
 use std::{
@@ -225,6 +225,9 @@ pub(super) fn run(session: Arc<Session>) {
         if scene.epoch != epoch || session.stop.load(Ordering::Acquire) {
             continue;
         }
+        if !cancel.load(Ordering::Acquire) {
+            report_translation(&session.translation_notices, &result, candidates.len());
+        }
         if let Ok(outcome) = &result {
             for region in &outcome.document.regions {
                 let Some(request) = requests.iter().find(|r| r.candidate.id == region.id) else {
@@ -242,8 +245,6 @@ pub(super) fn run(session: Arc<Session>) {
                     );
                 }
             }
-        } else if let Err(error) = result {
-            crate::log_info!("[Subtitles] batch failed: {error:#}");
         }
         for request in requests {
             if let Some(track) = scene
@@ -339,32 +340,65 @@ fn publish(
     }
 }
 
-fn notify_error(cause: &str) {
-    super::super::capture::notify_error(cause);
+/// A failed or partial batch is shown once per cause for the session; every
+/// batch is logged.
+fn report_translation(
+    notices: &failure::OncePerCause,
+    result: &anyhow::Result<inference::TranslationOutcome>,
+    total: usize,
+) {
+    let lang = crate::user_failure::ui_language();
+    let (kind, notice) = match result {
+        Err(error) => {
+            crate::log_info!("[Subtitles] batch failed: {error:#}");
+            let kind = crate::user_failure::UserFailure::from_error(error).kind;
+            (kind, failure::notice(error, &lang))
+        }
+        Ok(outcome) if !outcome.unresolved.is_empty() => {
+            if let Some(warning) = outcome.warning() {
+                crate::log_info!("[Subtitles] {warning}");
+            }
+            let cause = outcome.cause.as_ref();
+            let kind = cause.map_or(crate::user_failure::FailureKind::Other, |c| c.kind);
+            let untranslated = outcome.unresolved.len();
+            (
+                kind,
+                failure::partial_notice(untranslated, total.max(untranslated), cause, &lang),
+            )
+        }
+        Ok(_) => return,
+    };
+    if notices.first(kind) {
+        failure::show(&notice);
+    }
+}
+
+fn notify_error(error: anyhow::Error) {
+    failure::notify(&error.context(failure::Stage::Display));
 }
 
 /// Ends a subtitle line's job after its renderer stopped. A user stop or a
-/// superseded line stays silent; a real failure is shown once per session
-/// through the screen-translate error notification.
+/// superseded line stays silent; a real failure is shown once per session.
 fn report_renderer_end(
     job: u64,
     cancel: &AtomicBool,
     result: anyhow::Result<()>,
     reported: &AtomicBool,
-    notify: impl FnOnce(&str),
+    notify: impl FnOnce(anyhow::Error),
 ) {
-    let cause = match runtime::end_job(job, cancel, result) {
-        runtime::JobEnd::Failed(error) => format!("{error:#}"),
-        runtime::JobEnd::ComponentFailed(cause) => cause,
-        runtime::JobEnd::Completed | runtime::JobEnd::Cancelled => String::new(),
+    let error = match runtime::end_job(job, cancel, result) {
+        runtime::JobEnd::Failed(error) => error,
+        runtime::JobEnd::ComponentFailed(cause) => anyhow::anyhow!(cause),
+        runtime::JobEnd::Completed | runtime::JobEnd::Cancelled => {
+            runtime::cancel_job(job);
+            return;
+        }
     };
     runtime::cancel_job(job);
-    if cause.is_empty() {
-        return;
-    }
-    crate::log_info!("[Subtitles] renderer failed: {cause}");
-    if !reported.swap(true, Ordering::AcqRel) {
-        notify(&cause);
+    if reported.swap(true, Ordering::AcqRel) {
+        crate::log_info!("[Subtitles] renderer failed: {error:#}");
+    } else {
+        notify(error);
     }
 }
 
@@ -383,7 +417,7 @@ mod renderer_report_tests {
                 &cancel,
                 Err(anyhow::anyhow!(cause)),
                 &reported,
-                |cause| notices.borrow_mut().push(cause.to_string()),
+                |error| notices.borrow_mut().push(error.to_string()),
             );
             assert!(cancel.load(Ordering::SeqCst));
             assert!(!runtime::is_current(job));

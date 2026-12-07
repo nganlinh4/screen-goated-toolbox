@@ -110,6 +110,8 @@ pub(super) struct Reader {
     pub(super) frame_delivery: super::frame_cache::FrameDelivery,
     pub(super) memory: super::session_memory::ConversationMemory,
     pub(super) connection_health: super::reconnect_gate::ConnectionHealth,
+    /// Why the connection last dropped, reported if reconnects run out.
+    pub(super) last_connection_loss: Option<anyhow::Error>,
     pub(super) pending: Pending,
     /// Spoken output since the last tool call, used for latency diagnostics.
     pub(super) reasoning: String,

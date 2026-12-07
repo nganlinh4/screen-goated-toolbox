@@ -4,14 +4,15 @@ pub(crate) mod listener;
 mod modifiers;
 pub(crate) mod names;
 mod processor;
+mod registration;
 pub(crate) mod web_binding;
 
 pub(crate) use capture::{CaptureOwner, set_binding_capture};
 pub(crate) use listener::{RegisteredBindings, reload_registrations};
 pub use processor::hotkey_proc;
+use registration::{HotkeyRegistrationGroup, RegistrationPass};
 
 use crate::APP;
-use crate::config::Hotkey;
 use crate::win_types::{SendHhook, SendHwnd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -38,98 +39,6 @@ pub const SCREEN_TRANSLATE_SUBTITLE_HOTKEY_ID: i32 = 9300;
 pub const LIVE_TRANSLATE_HOTKEY_ID: i32 = 9500;
 pub const TRANSLATION_GUMMY_HOTKEY_ID: i32 = 9800;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum HotkeyRegistrationGroup {
-    Preset(usize),
-    LiveTranslate,
-    ScreenTranslate,
-    ComputerControl,
-    ScreenRecord,
-    TranslationGummy,
-}
-
-impl HotkeyRegistrationGroup {
-    fn log_name(self) -> String {
-        match self {
-            Self::Preset(index) => format!("preset[{index}]"),
-            Self::LiveTranslate => "live_translate".to_string(),
-            Self::ScreenTranslate => "screen_translate".to_string(),
-            Self::ComputerControl => "computer_control".to_string(),
-            Self::ScreenRecord => "screen_record".to_string(),
-            Self::TranslationGummy => "translation_gummy".to_string(),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct HotkeyRegistrationFailure {
-    group: HotkeyRegistrationGroup,
-    registration_id: i32,
-    hotkey_name: String,
-    os_error: u32,
-}
-
-fn registration_outcome(
-    group: HotkeyRegistrationGroup,
-    registration_id: i32,
-    hotkey: &Hotkey,
-    os_error: Option<u32>,
-) -> std::result::Result<i32, HotkeyRegistrationFailure> {
-    match os_error {
-        None => Ok(registration_id),
-        Some(os_error) => Err(HotkeyRegistrationFailure {
-            group,
-            registration_id,
-            hotkey_name: hotkey.display_name(),
-            os_error,
-        }),
-    }
-}
-
-fn register_configured_hotkey(
-    hwnd: HWND,
-    group: HotkeyRegistrationGroup,
-    registration_id: i32,
-    hotkey: &Hotkey,
-) -> std::result::Result<i32, HotkeyRegistrationFailure> {
-    let repeat_flag = if (SCREEN_TRANSLATE_SUBTITLE_HOTKEY_ID..LIVE_TRANSLATE_HOTKEY_ID)
-        .contains(&registration_id)
-    {
-        MOD_NOREPEAT.0
-    } else {
-        0
-    };
-    let result = unsafe {
-        RegisterHotKey(
-            Some(hwnd),
-            registration_id,
-            HOT_KEY_MODIFIERS(hotkey.modifiers | repeat_flag),
-            hotkey.code,
-        )
-    };
-    let os_error = result.err().map(|_| unsafe { GetLastError().0 });
-    registration_outcome(group, registration_id, hotkey, os_error)
-}
-
-fn register_and_track(
-    hwnd: HWND,
-    group: HotkeyRegistrationGroup,
-    registration_id: i32,
-    hotkey: &Hotkey,
-    registered_ids: &mut Vec<i32>,
-) {
-    match register_configured_hotkey(hwnd, group, registration_id, hotkey) {
-        Ok(id) => registered_ids.push(id),
-        Err(failure) => crate::log_info!(
-            "[Hotkey] registration failed: group={} id={} key='{}' os_error={}",
-            failure.group.log_name(),
-            failure.registration_id,
-            failure.hotkey_name,
-            failure.os_error
-        ),
-    }
-}
-
 /// Global handle for the listener window (for the mouse hook to post messages to).
 static LISTENER_HWND: LazyLock<Mutex<SendHwnd>> = LazyLock::new(|| Mutex::new(SendHwnd::default()));
 /// Global handle for the mouse hook.
@@ -145,7 +54,7 @@ pub fn register_all_hotkeys(hwnd: HWND) {
     let mut app = APP.lock().unwrap();
     let presets = &app.config.presets;
 
-    let mut registered_ids = Vec::new();
+    let mut pass = RegistrationPass::default();
     for (p_idx, preset) in presets.iter().enumerate() {
         for (h_idx, hotkey) in preset.hotkeys.iter().enumerate() {
             // Skip Mouse Buttons for RegisterHotKey (handled via hook)
@@ -154,13 +63,7 @@ pub fn register_all_hotkeys(hwnd: HWND) {
             }
 
             let id = listener::preset_hotkey_id(p_idx, h_idx);
-            register_and_track(
-                hwnd,
-                HotkeyRegistrationGroup::Preset(p_idx),
-                id,
-                hotkey,
-                &mut registered_ids,
-            );
+            pass.register(hwnd, HotkeyRegistrationGroup::Preset(p_idx), id, hotkey);
         }
     }
 
@@ -168,12 +71,11 @@ pub fn register_all_hotkeys(hwnd: HWND) {
         if idx >= 100 || [0x04, 0x05, 0x06].contains(&hotkey.code) {
             continue;
         }
-        register_and_track(
+        pass.register(
             hwnd,
             HotkeyRegistrationGroup::ComputerControl,
             COMPUTER_CONTROL_HOTKEY_ID + idx as i32,
             hotkey,
-            &mut registered_ids,
         );
     }
 
@@ -195,12 +97,11 @@ pub fn register_all_hotkeys(hwnd: HWND) {
             if [0x04, 0x05, 0x06].contains(&hotkey.code) {
                 continue;
             }
-            register_and_track(
+            pass.register(
                 hwnd,
                 HotkeyRegistrationGroup::ScreenTranslate,
                 base + idx as i32,
                 hotkey,
-                &mut registered_ids,
             );
         }
     }
@@ -209,12 +110,11 @@ pub fn register_all_hotkeys(hwnd: HWND) {
         if idx >= 100 || [0x04, 0x05, 0x06].contains(&hotkey.code) {
             continue;
         }
-        register_and_track(
+        pass.register(
             hwnd,
             HotkeyRegistrationGroup::LiveTranslate,
             LIVE_TRANSLATE_HOTKEY_ID + idx as i32,
             hotkey,
-            &mut registered_ids,
         );
     }
 
@@ -227,29 +127,28 @@ pub fn register_all_hotkeys(hwnd: HWND) {
         if [0x04, 0x05, 0x06].contains(&sr_hotkey.code) {
             continue;
         }
-        register_and_track(
-            hwnd,
-            HotkeyRegistrationGroup::ScreenRecord,
-            id,
-            sr_hotkey,
-            &mut registered_ids,
-        );
+        pass.register(hwnd, HotkeyRegistrationGroup::ScreenRecord, id, sr_hotkey);
     }
 
     for (idx, hotkey) in app.config.translation_gummy.hotkeys.iter().enumerate() {
         if idx >= 100 || [0x04, 0x05, 0x06].contains(&hotkey.code) {
             continue;
         }
-        register_and_track(
+        pass.register(
             hwnd,
             HotkeyRegistrationGroup::TranslationGummy,
             TRANSLATION_GUMMY_HOTKEY_ID + idx as i32,
             hotkey,
-            &mut registered_ids,
         );
     }
 
+    let (registered_ids, refused) = pass.finish();
     app.registered_hotkey_ids = registered_ids;
+    let lang = app.config.ui_language.clone();
+    drop(app);
+    for shortcut in refused {
+        shortcut.notify(&lang);
+    }
 }
 
 /// Unregister all hotkeys.
@@ -511,61 +410,6 @@ pub fn run_hotkey_listener() {
                     DispatchMessageW(&msg);
                 }
             }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        HotkeyRegistrationFailure, HotkeyRegistrationGroup, MOD_CONTROL, registration_outcome,
-    };
-    use crate::config::Hotkey;
-
-    #[test]
-    fn registration_outcome_tracks_success_and_structured_failure() {
-        let hotkey = Hotkey::new(0x75, MOD_CONTROL);
-
-        assert_eq!(
-            registration_outcome(
-                HotkeyRegistrationGroup::ComputerControl,
-                9700,
-                &hotkey,
-                None,
-            ),
-            Ok(9700)
-        );
-        assert_eq!(
-            registration_outcome(
-                HotkeyRegistrationGroup::ComputerControl,
-                9700,
-                &hotkey,
-                Some(1409),
-            ),
-            Err(HotkeyRegistrationFailure {
-                group: HotkeyRegistrationGroup::ComputerControl,
-                registration_id: 9700,
-                hotkey_name: "Ctrl + F6".to_string(),
-                os_error: 1409,
-            })
-        );
-    }
-
-    #[test]
-    fn every_registration_group_has_a_stable_log_name() {
-        let cases = [
-            (HotkeyRegistrationGroup::Preset(3), "preset[3]"),
-            (HotkeyRegistrationGroup::ScreenTranslate, "screen_translate"),
-            (HotkeyRegistrationGroup::ComputerControl, "computer_control"),
-            (HotkeyRegistrationGroup::ScreenRecord, "screen_record"),
-            (
-                HotkeyRegistrationGroup::TranslationGummy,
-                "translation_gummy",
-            ),
-        ];
-
-        for (group, expected) in cases {
-            assert_eq!(group.log_name(), expected);
         }
     }
 }

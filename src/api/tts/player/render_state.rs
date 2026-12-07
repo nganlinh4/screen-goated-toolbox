@@ -5,6 +5,7 @@ use std::sync::{
 };
 use windows::Win32::Media::Audio::WAVEFORMATEX;
 
+use super::audio_player::OutputOutage;
 use super::device_failure::DeviceFailure;
 
 pub(super) struct RenderState {
@@ -15,6 +16,7 @@ pub(super) struct RenderState {
     pub submitted_frames: Arc<AtomicU64>,
     pub played_frames: Arc<AtomicU64>,
     pub device_failure: Arc<DeviceFailure>,
+    pub output_outage: Arc<OutputOutage>,
 }
 
 pub(super) fn with_output_deck<T>(deck: &Mutex<VecDeque<i16>>, f: impl FnOnce() -> T) -> T {

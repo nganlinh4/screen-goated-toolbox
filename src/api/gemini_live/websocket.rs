@@ -152,10 +152,11 @@ pub fn is_setup_complete(msg: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Check if the message contains an error
+/// The server error a message carries, with its code and status kept for the
+/// classifier.
 #[cfg(not(feature = "recorder-worker"))]
-pub fn parse_error(msg: &str) -> Option<String> {
-    parse_server_frame(msg).ok()?.error
+pub fn parse_error(msg: &str) -> Option<crate::user_failure::ProviderError> {
+    parse_server_frame(msg).ok()?.server_error()
 }
 
 #[cfg(test)]

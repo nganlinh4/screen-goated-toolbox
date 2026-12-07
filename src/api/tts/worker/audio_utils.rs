@@ -6,35 +6,15 @@ use symphonia::core::formats::probe::Hint;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 
-/// Decode in-memory MP3 bytes to interleaved-then-mono-downmixed PCM16, mirroring
-/// the previous `minimp3` decode loop used by the Edge and Google TTS workers.
+/// Decode in-memory MP3 bytes to mono PCM16 and its sample rate (stereo is
+/// downmixed via `(L + R) / 2`).
 ///
-/// - Stereo frames are downmixed to mono via `(L + R) / 2`.
-/// - `source_sample_rate` is overwritten with the decoded stream's sample rate
-///   (kept as an in-out param to preserve each worker's existing default).
-/// - `is_interrupted` is polled before each packet; returning `true` aborts the
-///   decode early. The function returns `false` in that case (caller should send
-///   `AudioEvent::End` and clear state), and `true` when decoding completes.
+/// Cancellation (`is_interrupted`, polled before each packet) returns
+/// `Ok(None)`. Bytes that are not MP3 audio, or that decode to nothing, are an
+/// error. `strict` also fails on a damaged packet instead of skipping it.
 pub(crate) fn decode_mp3_to_pcm(
     mp3_data: Vec<u8>,
-    all_samples: &mut Vec<i16>,
-    source_sample_rate: &mut u32,
-    is_interrupted: impl Fn() -> bool,
-) -> bool {
-    decode_mp3_inner(
-        mp3_data,
-        all_samples,
-        source_sample_rate,
-        is_interrupted,
-        false,
-    )
-    .unwrap_or(true)
-}
-
-/// Decode an Edge response without exposing partial samples on failure.
-/// Cancellation returns `Ok(None)`; malformed or empty audio is an error.
-pub(crate) fn decode_edge_mp3_to_pcm(
-    mp3_data: Vec<u8>,
+    strict: bool,
     is_interrupted: impl Fn() -> bool,
 ) -> anyhow::Result<Option<(Vec<i16>, u32)>> {
     if is_interrupted() {
@@ -47,12 +27,12 @@ pub(crate) fn decode_edge_mp3_to_pcm(
         &mut samples,
         &mut sample_rate,
         is_interrupted,
-        true,
+        strict,
     )? {
         return Ok(None);
     }
     if samples.is_empty() {
-        bail!("Edge TTS returned no decodable audio");
+        bail!("TTS response contained no decodable audio");
     }
     Ok(Some((samples, sample_rate)))
 }
@@ -69,34 +49,27 @@ fn decode_mp3_inner(
     let mut hint = Hint::new();
     hint.with_extension("mp3");
 
-    let mut format = match symphonia::default::get_probe().probe(
-        &hint,
-        mss,
-        FormatOptions::default(),
-        MetadataOptions::default(),
-    ) {
-        Ok(p) => p,
-        Err(error) if strict => return Err(error).context("probe Edge TTS MP3"),
-        Err(_) => return Ok(true),
-    };
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .context("probe TTS MP3")?;
 
-    let track = match format.tracks().iter().find_map(|track| {
-        let params = track.codec_params.as_ref()?.audio()?;
-        (params.codec != CODEC_ID_NULL_AUDIO).then_some((track.id, params.clone()))
-    }) {
-        Some(track) => track,
-        None if strict => bail!("Edge TTS MP3 has no audio track"),
-        None => return Ok(true),
-    };
-    let (track_id, codec_params) = track;
+    let (track_id, codec_params) = format
+        .tracks()
+        .iter()
+        .find_map(|track| {
+            let params = track.codec_params.as_ref()?.audio()?;
+            (params.codec != CODEC_ID_NULL_AUDIO).then_some((track.id, params.clone()))
+        })
+        .context("TTS MP3 has no audio track")?;
 
-    let mut decoder = match symphonia::default::get_codecs()
+    let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&codec_params, &AudioDecoderOptions::default())
-    {
-        Ok(d) => d,
-        Err(error) if strict => return Err(error).context("initialize Edge TTS MP3 decoder"),
-        Err(_) => return Ok(true),
-    };
+        .context("initialize TTS MP3 decoder")?;
 
     loop {
         if is_interrupted() {
@@ -106,9 +79,8 @@ fn decode_mp3_inner(
         let packet = match format.next_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => break,
-            // EOF (and any other read error) ends decoding, matching the previous
-            // `minimp3::Error::Eof => break` / `Err(_) => break` behavior.
-            Err(error) if strict => return Err(error).context("read Edge TTS MP3 packet"),
+            Err(error) if strict => return Err(error).context("read TTS MP3 packet"),
+            // A lenient decode keeps what it read before a trailing read error.
             Err(_) => break,
         };
 
@@ -118,7 +90,7 @@ fn decode_mp3_inner(
 
         let decoded = match decoder.decode(&packet) {
             Ok(d) => d,
-            Err(error) if strict => return Err(error).context("decode Edge TTS MP3 packet"),
+            Err(error) if strict => return Err(error).context("decode TTS MP3 packet"),
             Err(_) => continue,
         };
 

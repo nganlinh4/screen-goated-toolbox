@@ -7,6 +7,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use super::super::failure::Stage;
 use anyhow::{Context, Result, anyhow, bail};
 
 pub(super) struct LaunchResources {
@@ -35,7 +36,8 @@ impl LaunchResources {
             |done, total| {
                 badge.report(done, total);
             },
-        )?;
+        )
+        .context(Stage::ComponentDownload(names.tool_vc_runtime))?;
         badge.finish();
         let vc_ms = started.elapsed().as_secs_f64() * 1000.0;
         crate::log_info!("[Screen Translate] VC runtime ready ms={vc_ms:.1}");
@@ -45,7 +47,8 @@ impl LaunchResources {
         let runtime =
             crate::component_registry::local_asr::ensure_runtime(cancelled, |done, total| {
                 badge.report(done, total);
-            })?;
+            })
+            .context(Stage::ComponentDownload(names.tool_ai_runtime))?;
         badge.finish();
         let runtime_ms = started.elapsed().as_secs_f64() * 1000.0;
         crate::log_info!("[Screen Translate] ONNX runtime ready ms={runtime_ms:.1}");
@@ -56,7 +59,10 @@ impl LaunchResources {
         let detector =
             crate::component_registry::screen_text_detector::ensure(cancelled, |done, total| {
                 badge.report(done, total);
-            })?;
+            })
+            .context(Stage::ComponentDownload(
+                names.tool_screen_translate_detector,
+            ))?;
         crate::log_info!(
             "[Screen Translate] detector_delivery vc_ms={vc_ms:.1} runtime_ms={runtime_ms:.1} models_ms={:.1}",
             started.elapsed().as_secs_f64() * 1000.0

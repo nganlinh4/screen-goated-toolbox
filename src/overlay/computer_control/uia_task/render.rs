@@ -388,36 +388,6 @@ pub(super) fn format_state(
     )
 }
 
-pub(super) fn wait_for_setup(
-    socket: &mut Sock,
-    stop: &std::sync::atomic::AtomicBool,
-    attempt_stop: &std::sync::atomic::AtomicBool,
-    attempt_deadline: Instant,
-) -> Result<()> {
-    set_socket_short_timeout(socket)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        session::check_connection_attempt(stop, Some(attempt_stop), Some(attempt_deadline))?;
-        if Instant::now() > deadline {
-            anyhow::bail!("timed out waiting for setupComplete");
-        }
-        let text = match socket.read() {
-            Ok(Message::Text(t)) => t.to_string(),
-            Ok(Message::Binary(b)) => match String::from_utf8(b.to_vec()) {
-                Ok(s) => s,
-                Err(_) => continue,
-            },
-            Ok(Message::Close(f)) => anyhow::bail!("server closed during setup: {f:?}"),
-            Ok(_) => continue,
-            Err(e) if is_transient_socket_read_error(&e) => continue,
-            Err(e) => anyhow::bail!("setup read error: {e}"),
-        };
-        if session::setup_frame_ready(&text)? {
-            return Ok(());
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{frame_file_name, perception_matches};

@@ -12,7 +12,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::StreamTrait;
 use windows::Win32::Foundation::*;
 
 use super::failure_notice::report_audio_failure;
@@ -83,7 +83,10 @@ pub(crate) fn record_and_stream_gemini_live(
     .unwrap_or_else(|| GEMINI_LIVE_API_MODEL_2_5.to_string());
 
     if gemini_api_key.trim().is_empty() {
-        report_audio_failure(&recording_token, &anyhow::anyhow!("NO_API_KEY:gemini"));
+        report_audio_failure(
+            &recording_token,
+            &anyhow::anyhow!(crate::api::gemini_live::setup_failure::NO_API_KEY),
+        );
         crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
         return;
     }
@@ -122,12 +125,18 @@ pub(crate) fn record_and_stream_gemini_live(
     crate::overlay::recording::mark_ready_if_current_recording(&recording_token);
     println!("[GeminiLiveStream] Setup complete, starting audio...");
 
+    // A capture device that can't open ends the session with its cause shown.
+    let fail_capture = |session: &mut ReadyLiveSession, error: anyhow::Error| {
+        report_audio_failure(&recording_token, &error);
+        let _ = session.close();
+        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    };
+
     // Start audio capture
-    let (device, config) = match setup_audio_device(&preset) {
-        Some(d) => d,
-        None => {
-            let _ = session.close();
-            crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    let (device, config) = match super::capture_device::open(&preset.audio_source) {
+        Ok(opened) => opened,
+        Err(error) => {
+            fail_capture(&mut session, error);
             return;
         }
     };
@@ -151,10 +160,9 @@ pub(crate) fn record_and_stream_gemini_live(
     );
 
     let stream = match stream {
-        Some(s) => s,
-        None => {
-            let _ = session.close();
-            crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+        Ok(stream) => stream,
+        Err(error) => {
+            fail_capture(&mut session, error);
             return;
         }
     };
@@ -165,9 +173,10 @@ pub(crate) fn record_and_stream_gemini_live(
         return;
     }
 
-    if stream.play().is_err() {
-        let _ = session.close();
-        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    if let Err(error) = stream.play() {
+        let error =
+            super::capture_device::failure(&preset.audio_source, format!("play stream: {error}"));
+        fail_capture(&mut session, error);
         return;
     }
 
@@ -277,34 +286,6 @@ pub(crate) fn record_and_stream_gemini_live(
     );
 }
 
-/// Setup audio device based on preset configuration
-fn setup_audio_device(preset: &Preset) -> Option<(cpal::Device, cpal::SupportedStreamConfig)> {
-    #[cfg(target_os = "windows")]
-    let host = if preset.audio_source == "device" {
-        cpal::host_from_id(cpal::HostId::Wasapi).unwrap_or(cpal::default_host())
-    } else {
-        cpal::default_host()
-    };
-    #[cfg(not(target_os = "windows"))]
-    let host = cpal::default_host();
-
-    let device = if preset.audio_source == "device" {
-        host.default_output_device()?
-    } else {
-        crate::audio_input::microphone_device()?
-    };
-
-    let config = if preset.audio_source == "device" {
-        device
-            .default_output_config()
-            .or_else(|_| device.default_input_config())
-    } else {
-        device.default_input_config()
-    };
-
-    config.ok().map(|c| (device, c))
-}
-
 /// Build capture through the same format, diagnostic, and resampling adapter.
 fn build_audio_stream(
     device: &cpal::Device,
@@ -317,7 +298,7 @@ fn build_audio_stream(
         Arc<crate::overlay::result::ChainCancelToken>,
     ),
     source: &str,
-) -> Option<cpal::Stream> {
+) -> anyhow::Result<cpal::Stream> {
     let (stop_signal, recording_token) = session;
     let diagnostics = super::capture_diagnostics::CaptureDiagnostics::new("preset-live", source);
     let callback_diagnostics = diagnostics.clone();
@@ -356,11 +337,14 @@ fn build_audio_stream(
     match result {
         Ok(stream) => {
             diagnostics.event("configured_stream", "target_rate=16000 mono");
-            Some(stream)
+            Ok(stream)
         }
         Err(error) => {
             diagnostics.event("open_error", &format!("{error:#}"));
-            None
+            Err(super::capture_device::failure(
+                source,
+                format!("build stream: {error:#}"),
+            ))
         }
     }
 }

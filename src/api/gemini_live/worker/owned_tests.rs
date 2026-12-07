@@ -75,7 +75,7 @@ fn accepted_tls_socket_is_closed_when_response_is_abandoned_before_output() {
     });
     entered_rx.recv_timeout(Duration::from_secs(3)).unwrap();
     drop(response);
-    assert_eq!(worker.join().unwrap(), ServeOutcome::Retired);
+    assert!(matches!(worker.join().unwrap(), ServeOutcome::Retired));
     server.join().unwrap();
 }
 
@@ -116,7 +116,7 @@ fn cancellation_after_tls_output_rejects_late_chunks_and_closes_owner() {
     });
     assert!(result.is_err());
     assert_eq!(delivered, ["first"]);
-    assert_eq!(worker.join().unwrap(), ServeOutcome::Retired);
+    assert!(matches!(worker.join().unwrap(), ServeOutcome::Retired));
     server.join().unwrap();
 }
 
@@ -152,7 +152,7 @@ fn silent_server_outcome(reused_warm: bool) -> (ServeOutcome, Option<LiveEvent>)
 fn silent_warm_session_is_handed_back_for_one_cold_retry() {
     let (outcome, event) = silent_server_outcome(true);
     assert!(
-        matches!(&outcome, ServeOutcome::Stale(detail) if detail.contains("no server frame")),
+        matches!(&outcome, ServeOutcome::Stale(error) if error.to_string().contains("no server frame")),
         "{outcome:?}"
     );
     assert!(
@@ -164,8 +164,11 @@ fn silent_warm_session_is_handed_back_for_one_cold_retry() {
 #[test]
 fn silent_cold_session_reports_response_timeout() {
     let (outcome, event) = silent_server_outcome(false);
-    assert_eq!(outcome, ServeOutcome::Failed);
-    assert!(matches!(event, Some(LiveEvent::Error(error)) if error == "Response timeout"));
+    assert!(matches!(outcome, ServeOutcome::Failed), "{outcome:?}");
+    assert!(matches!(
+        event,
+        Some(LiveEvent::Error(error)) if error.to_string() == "Gemini Live response timed out"
+    ));
 }
 
 #[test]
@@ -185,15 +188,18 @@ fn final_stale_close_reports_the_close_detail_to_the_caller() {
     });
     let outcome = serve(&mut ready, &queued, ServeAttempt::new(false));
     assert!(
-        matches!(&outcome, ServeOutcome::Stale(detail) if detail.contains("1008")),
+        matches!(&outcome, ServeOutcome::Stale(error) if error.to_string().contains("1008")),
         "{outcome:?}"
     );
-    report_unrecovered_stale(&queued, &outcome);
+    report_unrecovered_stale(&queued, outcome);
     let _ = ready.close();
     server.join().unwrap();
     match response.receiver.try_recv() {
         Ok(LiveEvent::Error(error)) => {
-            assert!(error.contains("code 1008: policy violation"), "{error}");
+            assert_eq!(
+                error.to_string(),
+                "Gemini closed (code 1008): policy violation"
+            );
         }
         other => panic!("expected a final close error, got {other:?}"),
     }

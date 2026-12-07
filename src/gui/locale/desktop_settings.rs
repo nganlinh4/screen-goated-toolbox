@@ -33,6 +33,8 @@ pub struct DesktopSettingsLocaleText {
     pub downloading_update: &'static str,
     pub update_failed: &'static str,
     pub app_folder_writable_hint: &'static str,
+    /// GitHub refused an anonymous update check over its hourly allowance.
+    pub update_rate_limited_hint: &'static str,
     pub retry_btn: &'static str,
     pub update_success: &'static str,
     pub restart_to_use_new_version: &'static str,

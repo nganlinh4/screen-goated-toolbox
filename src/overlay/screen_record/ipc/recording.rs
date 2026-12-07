@@ -9,6 +9,7 @@ use super::super::engine::{
     SHOULD_STOP, VIDEO_PATH, WEBCAM_ENCODING_FINISHED, WEBCAM_VIDEO_PATH,
     WEBCAM_VIDEO_START_OFFSET_MS,
 };
+use super::super::failure_cause::IpcRejection;
 use super::super::{MEDIA_SERVER_TOKEN, SERVER_PORT, input_capture};
 use super::media_server::start_global_media_server;
 use windows::Win32::Foundation::*;
@@ -33,12 +34,18 @@ fn capture_stop_state() -> String {
 
 pub(super) fn handle_start_recording(
     args: &serde_json::Value,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, IpcRejection> {
     if super::super::compatibility_capture::is_requested(args) {
         return super::super::compatibility_capture::start(args);
     }
-
     let start_claim = super::recording_state::RecordingStartClaim::claim(true)?;
+    start_claimed(args, start_claim).map_err(IpcRejection::from)
+}
+
+fn start_claimed(
+    args: &serde_json::Value,
+    start_claim: super::recording_state::RecordingStartClaim,
+) -> Result<serde_json::Value, String> {
     let target_type = args["targetType"].as_str().unwrap_or("monitor");
     let target_id = args["targetId"]
         .as_str()
@@ -282,13 +289,17 @@ pub(super) fn handle_start_recording(
     Ok(serde_json::Value::Null)
 }
 
-pub(super) fn handle_stop_recording() -> Result<serde_json::Value, String> {
+pub(super) fn handle_stop_recording() -> Result<serde_json::Value, IpcRejection> {
     if let Some(error) = super::super::engine::FINALIZATION_ERROR.lock().clone() {
-        return Err(error);
+        return Err(error.into());
     }
     if super::super::compatibility_capture::is_active() {
         return super::super::compatibility_capture::stop();
     }
+    stop_capture().map_err(IpcRejection::from)
+}
+
+fn stop_capture() -> Result<serde_json::Value, String> {
     // A recording stays claimed until its result is handed out, including one
     // whose capture ended on its own or whose earlier stop failed, so an
     // unclaimed stop has nothing to finish and must not touch shared state.
@@ -576,7 +587,7 @@ mod tests {
 
         let stopped = handle_stop_recording();
         let retained = VIDEO_PATH.lock().unwrap().take();
-        assert_eq!(stopped, Err("No active recording to stop".to_string()));
+        assert_eq!(stopped, Err("No active recording to stop".into()));
         assert_eq!(retained.as_deref(), Some("previous-recording.mp4"));
     }
 }

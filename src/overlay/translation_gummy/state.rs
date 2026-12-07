@@ -361,17 +361,7 @@ pub(super) fn payload_json() -> Option<String> {
         draft: state.draft.clone(),
         hotkeys: state.draft.hotkeys.clone(),
         hotkey_error: state.hotkey_error.clone(),
-        last_error: state.last_error.clone().map(|err| match err.as_str() {
-            "missing_api_key" => text
-                .translation_gummy
-                .translation_gummy_api_key_required
-                .to_string(),
-            "connection_lost" => text
-                .translation_gummy
-                .translation_gummy_status_error
-                .to_string(),
-            _ => err,
-        }),
+        last_error: state.last_error.clone(),
         transcripts: state.transcripts.clone(),
         transcript_limit: state.applied.max_transcript_items,
         guide_seen: crate::APP

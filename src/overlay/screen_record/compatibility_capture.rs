@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::audio_engine;
+use super::failure_cause::{IpcRejection, RecorderCause};
 use super::engine;
 use super::engine::types::AUDIO_PATH;
 use super::input_capture;
@@ -131,16 +132,19 @@ pub(super) fn is_active() -> bool {
     ACTIVE_SESSION.lock().is_some()
 }
 
-pub(super) fn start(args: &Value) -> std::result::Result<Value, String> {
-    start_inner(args).map_err(|error| format!("{error:#}"))
+pub(super) fn start(args: &Value) -> std::result::Result<Value, IpcRejection> {
+    start_inner(args).map_err(|error| IpcRejection::from_error(&error))
 }
 
 fn start_inner(args: &Value) -> Result<Value> {
     if is_active() {
-        bail!("A compatibility capture job is already active");
+        return Err(IpcRejection::new(
+            RecorderCause::RecordingActive,
+            "A compatibility capture job is already active",
+        )
+        .into());
     }
-    let start_claim = super::ipc::recording_state::RecordingStartClaim::claim(false)
-        .map_err(anyhow::Error::msg)?;
+    let start_claim = super::ipc::recording_state::RecordingStartClaim::claim(false)?;
 
     let request = CaptureRequest::from_args(args)?;
     let monitors = engine::get_monitors();
@@ -253,8 +257,8 @@ fn start_inner(args: &Value) -> Result<Value> {
     Ok(Value::Null)
 }
 
-pub(super) fn stop() -> std::result::Result<Value, String> {
-    stop_inner().map_err(|error| format!("{error:#}"))
+pub(super) fn stop() -> std::result::Result<Value, IpcRejection> {
+    stop_inner().map_err(|error| IpcRejection::from_error(&error))
 }
 
 fn stop_inner() -> Result<Value> {

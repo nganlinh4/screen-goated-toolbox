@@ -17,9 +17,3 @@ pub fn begin_window_drag(hwnd: HWND) {
         );
     }
 }
-
-pub fn show_api_key_error_notification(error: &str, language: &str) {
-    if let Some(message) = crate::credential_error::message(error, language) {
-        crate::overlay::auto_copy_badge::show_error_notification(&message);
-    }
-}

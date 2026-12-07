@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getCompositionClipRenderSegment } from '@/lib/compositionSubtitles';
 import { invoke } from "@/lib/ipc";
-import { notifyUserError } from "@/lib/userNotifications";
+import { logFailureDetail, notifyUserError } from "@/lib/userNotifications";
 import { cloneBackgroundConfig } from "@/lib/backgroundConfig";
 import {
   BackgroundConfig,
@@ -461,12 +461,8 @@ export function useExport(props: UseExportProps) {
       }
     } catch (error) {
       if (!exportCancellationRef.current.isCurrent(exportGeneration)) return;
-      console.error("[Export] Error:", error);
-      setExportErrorMessage(getExportFailureMessage(error, {
-        diskFull: t.exportDiskFull,
-        alreadyRunning: t.exportAlreadyRunning,
-        unknown: t.exportUnknownFailure,
-      }));
+      logFailureDetail("export", error);
+      setExportErrorMessage(getExportFailureMessage(t, error));
     } finally {
       if (exportCancellationRef.current.isCurrent(exportGeneration)) {
         exportInFlightRef.current = false;
@@ -480,9 +476,7 @@ export function useExport(props: UseExportProps) {
     isProcessing,
     props,
     resolveSourceVideoPath,
-    t.exportAlreadyRunning,
-    t.exportDiskFull,
-    t.exportUnknownFailure,
+    t,
   ]);
 
   const cancelExport = useCallback(() => {

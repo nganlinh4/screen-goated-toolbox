@@ -2,6 +2,7 @@
 //! transcription, so server errors, premature closes and hard read errors
 //! fail the request instead of ending it as an empty success.
 
+use crate::api::gemini_live::ready_session::{LiveCloseInfo, peer_close_error};
 use crate::api::gemini_live::transport::is_transient_socket_read_error;
 use crate::api::gemini_live::websocket::parse_error;
 
@@ -23,18 +24,21 @@ pub(super) fn classify_live_read(
         Ok(tungstenite::Message::Text(text)) => text.as_str().to_owned(),
         Ok(tungstenite::Message::Binary(data)) => String::from_utf8(data.to_vec())
             .map_err(|_| anyhow::anyhow!("Live audio provider sent invalid UTF-8 {phase}"))?,
+        // The close reason carries the cause (quota, rejected key).
         Ok(tungstenite::Message::Close(frame)) => {
-            let detail = frame
-                .map(|frame| format!(" (code {}: {})", u16::from(frame.code), frame.reason))
-                .unwrap_or_default();
-            anyhow::bail!("Live audio connection closed {phase}{detail}");
+            let close = frame.map(|frame| LiveCloseInfo {
+                code: u16::from(frame.code),
+                reason: frame.reason.to_string(),
+            });
+            return Err(peer_close_error(close.as_ref())
+                .context(format!("Live audio connection closed {phase}")));
         }
         Ok(_) => return Ok(LiveRead::Other),
         Err(error) if is_transient_socket_read_error(&error) => return Ok(LiveRead::Idle),
         Err(error) => return Err(error.into()),
     };
-    if let Some(error) = parse_error(&text) {
-        anyhow::bail!("Server returned error: {error}");
+    if let Some(report) = parse_error(&text) {
+        return Err(report.into());
     }
     Ok(LiveRead::Text(text))
 }
@@ -78,6 +82,10 @@ mod tests {
         let frame = r#"{"error":{"code":429,"message":"RESOURCE_EXHAUSTED","status":"RESOURCE_EXHAUSTED"}}"#;
         let error = classify_live_read(Ok(Message::Text(frame.into())), PHASE).unwrap_err();
         assert!(error.to_string().contains("RESOURCE_EXHAUSTED"), "{error}");
+        assert_eq!(
+            crate::user_failure::failure_kind(&error),
+            crate::user_failure::FailureKind::QuotaExhausted
+        );
         let transcript = r#"{"serverContent":{"inputTranscription":{"text":"hi"}}}"#;
         assert_eq!(
             classify_live_read(
@@ -92,6 +100,15 @@ mod tests {
     #[test]
     fn premature_close_and_hard_read_errors_fail() {
         assert!(classify_live_read(Ok(Message::Close(None)), PHASE).is_err());
+        let rejected = tungstenite::protocol::CloseFrame {
+            code: tungstenite::protocol::frame::coding::CloseCode::Policy,
+            reason: "API key not valid. Please pass a valid API key.".into(),
+        };
+        let error = classify_live_read(Ok(Message::Close(Some(rejected))), PHASE).unwrap_err();
+        assert_eq!(
+            crate::user_failure::failure_kind(&error),
+            crate::user_failure::FailureKind::InvalidKey
+        );
         let reset = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
         assert!(classify_live_read(Err(tungstenite::Error::Io(reset)), PHASE).is_err());
     }

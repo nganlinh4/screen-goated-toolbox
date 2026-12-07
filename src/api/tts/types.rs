@@ -5,11 +5,56 @@ pub const SOURCE_SAMPLE_RATE: u32 = 24000;
 #[cfg(not(feature = "recorder-worker"))]
 pub const PLAYBACK_SAMPLE_RATE: u32 = 48000;
 
+/// Provider keys a TTS failure is attributed to (model-catalog keys).
+pub const GEMINI_PROVIDER: &str = "google";
+pub const GOOGLE_TRANSLATE_PROVIDER: &str = "google-gtx";
+pub const EDGE_PROVIDER: &str = "edge-tts";
+
 /// Events passed from socket workers to the player thread
 pub enum AudioEvent {
     Data(Vec<u8>),
-    Error(String),
+    Error(TtsFailure),
     End,
+}
+
+/// Why a TTS request produced no audio: the provider that failed and, where
+/// the worker knows the cause better than the error text says, its kind.
+#[derive(Debug)]
+pub struct TtsFailure {
+    pub provider: &'static str,
+    pub kind: Option<crate::user_failure::FailureKind>,
+    pub error: anyhow::Error,
+}
+
+impl TtsFailure {
+    pub fn new(provider: &'static str, error: anyhow::Error) -> Self {
+        Self {
+            provider,
+            kind: None,
+            error,
+        }
+    }
+
+    pub fn with_kind(mut self, kind: crate::user_failure::FailureKind) -> Self {
+        self.kind = Some(kind);
+        self
+    }
+}
+
+impl std::fmt::Display for TtsFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} text-to-speech failed",
+            crate::model_config::provider_full_name(self.provider)
+        )
+    }
+}
+
+impl std::error::Error for TtsFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.error.as_ref())
+    }
 }
 
 /// Fully collected TTS audio for artifact-style callers.

@@ -131,17 +131,14 @@ pub(crate) fn launch_when_ready(component: WebAssetComponent, launch: fn()) {
         "web-asset-install",
         move || {
             super::update_catalog::refresh_for_use(component.id(), "before-open");
-            let result = download(component, Arc::new(AtomicBool::new(false)), true);
+            // A failure is reported by `download_from_manager` itself.
+            let result = download_from_manager(component, Arc::new(AtomicBool::new(false)), true);
             INSTALLING
                 .lock()
                 .unwrap_or_else(|value| value.into_inner())
                 .remove(component.id());
-            match result {
-                Ok(()) => launch(),
-                Err(error) => {
-                    crate::log_info!("[Web assets] {}: {error}", component.id());
-                    notify_install_error(component, &error);
-                }
+            if result.is_ok() {
+                launch();
             }
         },
     );
@@ -236,26 +233,12 @@ pub(crate) fn download_from_manager(
     stop: Arc<AtomicBool>,
     use_badge: bool,
 ) -> Result<()> {
-    let result = download(component, stop, use_badge);
+    let result = download(component, stop.clone(), use_badge);
     if let Err(error) = &result {
-        crate::log_info!("[Web assets] {}: {error}", component.id());
-        notify_install_error(component, error);
+        let name = notifications::localized_name(component);
+        super::install_notice::notify_install_failed(&name, error, &stop);
     }
     result
-}
-
-fn notify_install_error(component: WebAssetComponent, error: &anyhow::Error) {
-    let name = notifications::localized_name(component);
-    let locale = crate::overlay::auto_copy_badge::locale_text();
-    let title = crate::overlay::auto_copy_badge::format_locale(
-        locale.component_install_failed_fmt,
-        &[("name", &name)],
-    );
-    crate::overlay::auto_copy_badge::show_detailed_notification(
-        &title,
-        &error.to_string(),
-        crate::overlay::auto_copy_badge::NotificationType::Error,
-    );
 }
 
 fn delivery(component: WebAssetComponent) -> Option<&'static WebAssetDelivery> {

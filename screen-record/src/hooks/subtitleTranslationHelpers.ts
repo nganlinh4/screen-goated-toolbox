@@ -207,11 +207,11 @@ export function localizeStatus(
   t: Translations,
   status: Pick<
     SubtitleTranslationJobStatus,
-    'message' | 'messageKey' | 'messageParams'
+    'state' | 'message' | 'messageKey' | 'messageParams' | 'error' | 'failureKind' | 'failureProvider'
   > | null,
 ) {
   if (!status) return null;
-  return localizeMessageKey(t, status);
+  return localizeMessageKey(t, status, t.subtitleTranslationStatusFailed);
 }
 
 export function buildTranslationItems(

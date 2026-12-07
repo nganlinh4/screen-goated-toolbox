@@ -33,5 +33,33 @@ pub(super) fn get() -> ScreenTranslateLocaleText {
         screen_translate_preparing: "Đang chuẩn bị cho lần đầu chạy...",
         screen_translate_no_text: "Không tìm thấy chữ cần dịch",
         screen_translate_error: "Dịch thất bại",
+        screen_translate_capture_failed: ("Không chụp được màn hình", "Hãy thử lại."),
+        screen_translate_reader_failed: (
+            "Không khởi động được trình đọc chữ",
+            "Hãy thử lại. Nếu vẫn lỗi, gỡ Dịch màn hình trong Công cụ rồi để ứng dụng tải lại.",
+        ),
+        screen_translate_reading_failed: ("Không đọc được chữ trên màn hình", "Hãy thử lại."),
+        screen_translate_no_model: (
+            "Không có mô hình dịch nào khả dụng",
+            "Hãy thêm khóa API hoặc bật một nhà cung cấp trong Cài đặt, rồi chọn mô hình dịch.",
+        ),
+        screen_translate_layout_changed: ("Bố cục màn hình đã thay đổi", "Hãy thử lại."),
+        screen_translate_display_missing: (
+            "Màn hình đã lưu không được kết nối",
+            "Hãy mở Điều chỉnh vùng để chọn lại vùng.",
+        ),
+        screen_translate_selection_busy: (
+            "Đang mở một vùng chọn màn hình khác",
+            "Hãy hoàn tất hoặc hủy nó rồi thử lại.",
+        ),
+        screen_translate_editor_closed: (
+            "Trình chỉnh vùng đã đóng bất ngờ",
+            "Hãy mở lại Điều chỉnh vùng.",
+        ),
+        screen_translate_display_failed: ("Không hiển thị được bản dịch", "Hãy thử lại."),
+        screen_translate_partial_fmt: (
+            "{n}/{total} đoạn chữ chưa được dịch",
+            "Các đoạn đó giữ nguyên chữ gốc.",
+        ),
     }
 }

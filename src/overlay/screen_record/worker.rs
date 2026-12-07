@@ -5,6 +5,7 @@ pub(crate) mod bg_download;
 mod close_show;
 mod diagnostics;
 mod embedded_assets;
+mod failure_cause;
 mod ipc;
 pub(crate) use ipc::run_gt_narration_test_cli;
 mod owned_file;

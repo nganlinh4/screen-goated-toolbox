@@ -225,6 +225,7 @@ pub fn provider_full_name(provider: &str) -> &str {
     match provider {
         "google" | "gemini-live" => "Gemini",
         "google-gtx" => "Google Translate",
+        "edge-tts" => "Microsoft Edge",
         "groq" => "Groq",
         "openrouter" => "OpenRouter",
         "nvidia" => "NVIDIA",

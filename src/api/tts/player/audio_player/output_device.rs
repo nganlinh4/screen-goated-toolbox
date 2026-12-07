@@ -2,11 +2,76 @@
 
 use std::time::Duration;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+use crate::user_failure::{FailureKind, local};
+
+/// A shared-mode render stream ready to start.
+pub(super) struct OpenedOutput {
+    pub enumerator: IMMDeviceEnumerator,
+    pub follows_default_device: bool,
+    pub active_device_id: Option<String>,
+    pub client: IAudioClient,
+    pub buffer_size: u32,
+    pub render_client: IAudioRenderClient,
+}
+
+/// Opens the render endpoint for `format`. Any failure here means there is
+/// no usable output device (none present, disabled, or held exclusively).
+pub(super) unsafe fn open_output(
+    format: WAVEFORMATEX,
+    configured_id: Option<&str>,
+) -> anyhow::Result<OpenedOutput> {
+    unsafe { open_output_inner(format, configured_id) }.map_err(|error| {
+        local(
+            FailureKind::AudioOutputUnavailable,
+            format!("open audio output: {error:#}"),
+        )
+    })
+}
+
+unsafe fn open_output_inner(
+    format: WAVEFORMATEX,
+    configured_id: Option<&str>,
+) -> anyhow::Result<OpenedOutput> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let (device, follows_default_device) = resolve_render_device(&enumerator, configured_id)?;
+        let active_device_id = crate::api::audio::endpoint_id::read(&device)?;
+        crate::log_info!(
+            "[TTS WASAPI] selected_endpoint={:?} follows_default={}",
+            active_device_id,
+            follows_default_device
+        );
+        let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
+        // The queue contains mono PCM at the format's rate; the shared-mode
+        // audio engine converts it to the endpoint's actual mix format.
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            1000000,
+            0,
+            &format,
+            None,
+        )?;
+        let buffer_size = client.GetBufferSize()?;
+        let render_client: IAudioRenderClient = client.GetService()?;
+        Ok(OpenedOutput {
+            enumerator,
+            follows_default_device,
+            active_device_id,
+            client,
+            buffer_size,
+            render_client,
+        })
+    }
+}
 
 /// Opens the configured render endpoint, or the Windows default when nothing
 /// is configured or the configured endpoint is missing or not active. Returns
 /// the device and whether the stream follows the default endpoint.
-pub(super) unsafe fn resolve_render_device(
+unsafe fn resolve_render_device(
     enumerator: &IMMDeviceEnumerator,
     configured_id: Option<&str>,
 ) -> anyhow::Result<(IMMDevice, bool)> {

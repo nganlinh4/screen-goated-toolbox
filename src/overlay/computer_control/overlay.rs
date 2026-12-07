@@ -132,9 +132,10 @@ pub(crate) fn start_session() -> Result<(), SessionUnavailable> {
     if let Err(error) = super::session::load_key() {
         CC_ACTIVE.store(false, Ordering::SeqCst);
         drop(current_stop);
-        show_startup_credential_error(&error);
+        super::failure_notice::session_failed(&error, false);
         return Err(SessionUnavailable::Credentials);
     }
+    super::failure_notice::clear_last_failure();
     let stop = Arc::new(AtomicBool::new(false));
     *current_stop = stop.clone();
     drop(current_stop);
@@ -150,16 +151,13 @@ pub(crate) fn start_session() -> Result<(), SessionUnavailable> {
     Ok(())
 }
 
-pub(super) fn show_startup_credential_error(error: &anyhow::Error) -> bool {
-    let Some(code) = super::session::api_key_error_code(error) else {
-        return false;
-    };
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    crate::overlay::utils::show_api_key_error_notification(code, &language);
-    true
+/// Show why the session ended: the badge (which outlives the orb) and a red
+/// orb caption held briefly before the orb leaves.
+pub(super) fn show_session_failure(error: &anyhow::Error, command_dropped: bool) {
+    let title = super::failure_notice::session_failed(error, command_dropped);
+    set_status("error");
+    set_orb_state(OrbState::Error, Some(&title));
+    std::thread::sleep(super::failure_notice::ORB_FAILURE_HOLD);
 }
 
 /// Signal the running session to stop (the runtime thread clears CC_ACTIVE).

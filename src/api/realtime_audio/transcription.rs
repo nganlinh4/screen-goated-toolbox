@@ -27,6 +27,10 @@ use super::REALTIME_RMS;
 use super::capture::{
     start_device_loopback_capture_resilient, start_mic_capture_resilient, start_per_app_capture,
 };
+use super::engine_failure::{
+    CaptureSource, NoAppSelected, notify_device_reconnecting, report_device_lost,
+    report_engine_failure,
+};
 use super::state::SharedRealtimeState;
 use super::translation::run_translation_loop;
 use restart_policy::{DeviceReconnectBackoff, should_spawn_text_translation};
@@ -88,22 +92,26 @@ fn setup_cancelled(stop_signal: &Arc<AtomicBool>) -> bool {
         || crate::overlay::realtime_webview::AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
 }
 
-fn wait_for_selected_audio_app(stop_signal: &Arc<AtomicBool>) -> Option<u32> {
+/// The app the user picked, `None` when the wait was cancelled or superseded,
+/// or [`NoAppSelected`] when the selector timed out without a choice.
+fn wait_for_selected_audio_app(stop_signal: &Arc<AtomicBool>) -> Result<Option<u32>> {
     let started = Instant::now();
     while !stop_signal.load(Ordering::SeqCst) {
         let pid = SELECTED_APP_PID.load(Ordering::SeqCst);
         if pid > 0 {
-            return Some(pid);
+            return Ok(Some(pid));
         }
         if crate::overlay::realtime_webview::AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
             || crate::overlay::realtime_webview::TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
-            || started.elapsed() > Duration::from_secs(30)
         {
-            return None;
+            return Ok(None);
+        }
+        if started.elapsed() > Duration::from_secs(30) {
+            return Err(NoAppSelected.into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    None
+    Ok(None)
 }
 
 /// Start realtime audio transcription
@@ -259,7 +267,12 @@ fn transcription_thread_entry(
         drop(transition);
 
         let engine_started = Instant::now();
-        let result = if crate::model_config::is_gemini_live_s2s_model_id(&trans_model) {
+        let is_s2s = crate::model_config::is_gemini_live_s2s_model_id(&trans_model);
+        let capture_source = CaptureSource::of(
+            &audio_source,
+            is_s2s || crate::overlay::realtime_webview::REALTIME_TTS_ENABLED.load(Ordering::SeqCst),
+        );
+        let result = if is_s2s {
             super::s2s::run_gemini_live_s2s(
                 audio_source.clone(),
                 stop_signal.clone(),
@@ -282,6 +295,7 @@ fn transcription_thread_entry(
             )
         };
 
+        let run_error = result.err();
         let mut reconnect_requested = false;
         let mut restart_source = false;
         let mut restart_model = false;
@@ -291,20 +305,16 @@ fn transcription_thread_entry(
             restart_source = AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst);
             restart_model = TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst);
             restart_language = LANGUAGE_CHANGE.load(Ordering::SeqCst);
-            if let Err(e) = result
+            // Every final failure is shown with its classified cause; only a
+            // user stop or a restart the user asked for ends a run silently.
+            if let Some(error) = &run_error
                 && !restart_source
                 && !restart_model
+                && !restart_language
                 && !reconnect_requested
-                && !crate::api::gemini_live::transport::is_recoverable_anyhow_socket_error(&e)
                 && !stop_signal.load(Ordering::SeqCst)
             {
-                eprintln!("Realtime transcription error: {}", e);
-                crate::overlay::auto_copy_badge::enqueue_notification_with_duration(
-                    format!("Realtime transcription error: {e}"),
-                    String::new(),
-                    crate::overlay::auto_copy_badge::NotificationType::Error,
-                    Some(10_000),
-                );
+                report_engine_failure(error);
             }
             if restart_source
                 && let Ok(new_source) = NEW_AUDIO_SOURCE.lock()
@@ -324,16 +334,13 @@ fn transcription_thread_entry(
 
         if reconnect_requested {
             if let Some(delay) = device_reconnect.next_delay(engine_started.elapsed()) {
+                if device_reconnect.starts_streak() {
+                    notify_device_reconnecting();
+                }
                 std::thread::sleep(delay);
                 continue;
             }
-            crate::overlay::auto_copy_badge::enqueue_notification_with_duration(
-                "Realtime audio device is unavailable. Check the selected audio source."
-                    .to_string(),
-                String::new(),
-                crate::overlay::auto_copy_badge::NotificationType::Error,
-                Some(10_000),
-            );
+            report_device_lost(capture_source, run_error.as_ref());
             break;
         }
 
@@ -424,7 +431,7 @@ fn run_realtime_transcription(
                 stop_signal.clone(),
                 None,
             );
-            wait_for_selected_audio_app(&stop_signal)
+            wait_for_selected_audio_app(&stop_signal)?
         } else if selected_pid > 0 {
             Some(selected_pid)
         } else {

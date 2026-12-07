@@ -73,7 +73,7 @@ fn public_field_names(source: &str) -> Vec<&str> {
 }
 
 #[test]
-fn locale_root_contains_only_the_eighteen_typed_sections() {
+fn locale_root_contains_only_the_twenty_typed_sections() {
     let LocaleText {
         locale_code: _,
         badge: _,
@@ -94,6 +94,8 @@ fn locale_root_contains_only_the_eighteen_typed_sections() {
         tool_runtime: _,
         overlay: _,
         auxiliary: _,
+        failure: _,
+        computer_control: _,
     } = LocaleText::get("en");
 
     assert_eq!(
@@ -118,6 +120,8 @@ fn locale_root_contains_only_the_eighteen_typed_sections() {
             "tool_runtime",
             "overlay",
             "auxiliary",
+            "failure",
+            "computer_control",
         ]
     );
 }
@@ -125,28 +129,30 @@ fn locale_root_contains_only_the_eighteen_typed_sections() {
 #[test]
 fn locale_leaf_fields_have_one_section_owner() {
     let sections = [
-        ("badge", include_str!("badge.rs"), 45),
+        ("badge", include_str!("badge.rs"), 49),
         ("workspace", include_str!("workspace.rs"), 29),
-        ("preset_basics", include_str!("preset_basics.rs"), 36),
-        ("desktop_settings", include_str!("desktop_settings.rs"), 42),
+        ("preset_basics", include_str!("preset_basics.rs"), 40),
+        ("desktop_settings", include_str!("desktop_settings.rs"), 43),
         ("preset_editor", include_str!("preset_editor.rs"), 51),
         ("global_settings", include_str!("global_settings.rs"), 39),
-        ("tts_playground", include_str!("tts_playground.rs"), 28),
+        ("tts_playground", include_str!("tts_playground.rs"), 41),
         ("model_catalog", include_str!("model_catalog.rs"), 34),
         ("tts_settings", include_str!("tts_settings.rs"), 30),
         ("tts_advanced", include_str!("tts_advanced.rs"), 8),
-        ("realtime", include_str!("realtime.rs"), 35),
+        ("realtime", include_str!("realtime.rs"), 40),
         ("live_translate", include_str!("live_translate.rs"), 11),
-        ("screen_translate", include_str!("screen_translate.rs"), 31),
-        ("shell", include_str!("shell.rs"), 75),
+        ("screen_translate", include_str!("screen_translate.rs"), 41),
+        ("shell", include_str!("shell.rs"), 74),
         (
             "translation_gummy",
             include_str!("translation_gummy.rs"),
             30,
         ),
         ("tool_runtime", include_str!("tool_runtime.rs"), 2),
-        ("overlay", include_str!("overlay.rs"), 43),
+        ("overlay", include_str!("overlay.rs"), 48),
         ("auxiliary", include_str!("auxiliary.rs"), 12),
+        ("failure", include_str!("failure.rs"), 32),
+        ("computer_control", include_str!("computer_control.rs"), 9),
     ];
     let mut owners = BTreeMap::new();
 
@@ -161,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 581);
+    assert_eq!(owners.len(), 663);
     assert_eq!(owners["history_write_failed"], "workspace");
     assert_eq!(owners["history_load_failed"], "workspace");
     for field in [
@@ -199,6 +205,39 @@ fn locale_leaf_fields_have_one_section_owner() {
     assert_eq!(owners["text_input_delivery_failed"], "shell");
     assert_eq!(owners["text_input_delivery_uncertain"], "shell");
     assert_eq!(owners["graph_invalid_readonly"], "preset_editor");
+    assert_eq!(owners["feature_text_to_speech"], "failure");
+    assert_eq!(owners["auto_paste_stopped_focus"], "overlay");
+    assert_eq!(owners["paste_no_text_box"], "overlay");
+    assert_eq!(owners["hotkey_taken_fmt"], "preset_basics");
+    assert_eq!(owners["tts_playground_generated_fmt"], "tts_playground");
+}
+
+#[test]
+fn templated_notices_keep_their_placeholders_in_every_language() {
+    for code in ["en", "ko", "vi"] {
+        let locale = LocaleText::get(code);
+        for template in [
+            locale.preset_basics.hotkey_taken_fmt,
+            locale.preset_basics.hotkey_unavailable_fmt,
+        ] {
+            assert!(template.contains("{hotkey}"), "{code}: {template}");
+        }
+        let generated = locale.tts_playground.tts_playground_generated_fmt;
+        assert!(generated.contains("{ms}"), "{code}: {generated}");
+        for (template, placeholder) in [
+            (locale.tts_playground.tts_playground_saved_fmt, "{path}"),
+            (
+                locale.tts_playground.tts_playground_previewing_fmt,
+                "{voice}",
+            ),
+            (
+                locale.tts_playground.tts_playground_mic_saved_fmt,
+                "{seconds}",
+            ),
+        ] {
+            assert!(template.contains(placeholder), "{code}: {template}");
+        }
+    }
 }
 
 #[test]

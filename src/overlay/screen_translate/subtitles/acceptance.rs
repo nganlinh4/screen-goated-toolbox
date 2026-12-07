@@ -32,7 +32,7 @@ pub(in super::super) fn start(value: &serde_json::Value, observed: super::super:
         result
     });
     if let Some(Err(error)) = result {
-        super::super::capture::notify_error(&error.to_string());
+        super::super::failure::notify(&error);
     }
 }
 

@@ -118,6 +118,18 @@ describe("useRecording", () => {
     cancelAudioImportShutdown(token);
   });
 
+  it("explains a refused recording start in plain words instead of host text", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "start_recording") throw new Error("A recording is still waiting to be saved");
+      return null;
+    });
+    const { result } = renderHook(() => useRecording(makeProps()));
+    await act(async () => result.current.startNewRecording("0", "withoutCursor"));
+    expect(result.current.error).toBe(
+      "Could not start the recording. A previous recording still needs to be saved or dismissed first.",
+    );
+  });
+
   it("restores a still-finalizing recording after the editor reloads", async () => {
     vi.mocked(invoke).mockImplementation(async (command) => {
       if (command === "get_pending_recording") return { recordingActive: true, recordingMode: "withCursor" };

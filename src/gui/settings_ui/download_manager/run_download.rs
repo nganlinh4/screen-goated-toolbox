@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use super::DownloadManager;
 use super::download_args::{DownloadRequest, build_download_args};
+use super::failure::DownloadError;
 use super::types::{CookieBrowser, DownloadState, InstallStatus};
 use super::utils::{fetch_video_formats, log};
 use super::ytdlp_process::{CompletedDownload, run_ytdlp_download_attempt};
@@ -25,9 +26,9 @@ fn finish_if_cancelled(
     state: &Arc<Mutex<DownloadState>>,
     logs: &Arc<Mutex<Vec<String>>>,
     cancel: &Arc<AtomicBool>,
-    error: &str,
+    error: &DownloadError,
 ) -> bool {
-    if cancel.load(Ordering::Relaxed) || error == "Cancelled" {
+    if cancel.load(Ordering::Relaxed) || matches!(error, DownloadError::Cancelled) {
         *state.lock().unwrap() = DownloadState::Idle;
         log(logs, "Download cancelled.");
         true
@@ -41,9 +42,9 @@ fn prepare_tool(
     status: &Arc<Mutex<InstallStatus>>,
     state: &Arc<Mutex<DownloadState>>,
     cancel: &Arc<AtomicBool>,
-) -> Result<ExternalToolUse, String> {
+) -> Result<ExternalToolUse, DownloadError> {
     if cancel.load(Ordering::Relaxed) {
-        return Err("Cancelled".to_string());
+        return Err(DownloadError::Cancelled);
     }
     let component_name = localized_tool_name(tool);
     set_download_stage(
@@ -118,16 +119,22 @@ fn prepare_tool(
         }
         Err(_error) if cancel.load(Ordering::Relaxed) => {
             *status.lock().unwrap() = InstallStatus::Missing;
-            Err("Cancelled".to_string())
+            Err(DownloadError::Cancelled)
         }
         Err(error) => {
-            let message = format!("Prepare {}: {error:#}", tool.id());
             crate::log_info!(
                 "[VideoDownloader] dependency_prepare_failed component={} error={error:#}",
                 tool.id()
             );
-            *status.lock().unwrap() = InstallStatus::Error(message.clone());
-            Err(message)
+            let line = crate::component_registry::install_notice::install_failure_line(
+                &error,
+                &crate::user_failure::ui_language(),
+            );
+            *status.lock().unwrap() = InstallStatus::Error(line);
+            Err(DownloadError::Tool {
+                name: localized_tool_name(tool),
+                error,
+            })
         }
     }
 }
@@ -228,7 +235,7 @@ impl DownloadManager {
         };
         std::thread::spawn(move || {
             let _activity = activity;
-            let attempt = |attempt_label: &str| -> Result<CompletedDownload, String> {
+            let attempt = |attempt_label: &str| -> Result<CompletedDownload, DownloadError> {
                 log(&logs, format!("Processing URL: {url}"));
                 let ytdlp = prepare_tool(ExternalTool::YtDlp, &ytdlp_status, &state, &cancel)?;
                 let ffmpeg = prepare_tool(ExternalTool::Ffmpeg, &ffmpeg_status, &state, &cancel)?;
@@ -313,7 +320,8 @@ impl DownloadManager {
                 Err(error) if finish_if_cancelled(&state, &logs, &cancel, &error) => {}
                 Err(error) => {
                     crate::log_info!("[VideoDownloader] download_failed error={error}");
-                    *state.lock().unwrap() = DownloadState::Error(error.clone());
+                    let message = error.message(&crate::user_failure::ui_language());
+                    *state.lock().unwrap() = DownloadState::Error(message);
                     log(&logs, format!("Download failed: {error}"));
                 }
             }

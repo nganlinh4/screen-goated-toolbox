@@ -27,4 +27,21 @@ pub struct TtsPlaygroundLocaleText {
     pub tts_playground_stop: &'static str,
     pub tts_playground_clear: &'static str,
     pub tts_playground_instruction_hint: &'static str,
+    /// `{ms}` is the generation time in milliseconds.
+    pub tts_playground_generated_fmt: &'static str,
+    pub tts_playground_cancelled: &'static str,
+    pub tts_playground_need_text: &'static str,
+    pub tts_playground_need_source: &'static str,
+    pub tts_playground_draft_save_failed: &'static str,
+    /// `{path}` is where the file was saved.
+    pub tts_playground_saved_fmt: &'static str,
+    /// `{voice}` is the voice being previewed.
+    pub tts_playground_previewing_fmt: &'static str,
+    pub tts_playground_mic_recording: &'static str,
+    /// `{seconds}` is the clip length with one decimal.
+    pub tts_playground_mic_saved_fmt: &'static str,
+    pub tts_playground_no_audio_captured: &'static str,
+    pub tts_playground_mic_save_failed: &'static str,
+    pub tts_playground_save_failed: &'static str,
+    pub tts_playground_clip_not_cached: &'static str,
 }

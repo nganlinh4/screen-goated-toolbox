@@ -29,12 +29,15 @@ pub struct BadgeLocaleText {
     pub downloading_webview2_installer: &'static str,
     pub running_webview2_installer: &'static str,
     pub webview2_install_failed: &'static str,
+    /// The Windows administrator prompt for the installer was declined.
+    pub webview2_prompt_declined: &'static str,
+    /// Windows or an organization policy refused the installer.
+    pub webview2_blocked: &'static str,
     pub webview2_ready: &'static str,
     pub webview2_installed_restarting: &'static str,
     pub webview2_installed_restart_manually: &'static str,
     pub restart_in_progress_title: &'static str,
     pub restart_in_progress_body: &'static str,
-    pub export_failed: &'static str,
     pub subtitles_saved: &'static str,
     pub feature_needs_webview2_fmt: &'static str,
     pub feature_window_selector: &'static str,
@@ -44,4 +47,7 @@ pub struct BadgeLocaleText {
     pub feature_text_input: &'static str,
     pub feature_screen_record: &'static str,
     pub install_webview2_hint: &'static str,
+    pub restore_results_failed: &'static str,
+    pub image_continuous_start_failed: &'static str,
+    pub image_continuous_stopped: &'static str,
 }

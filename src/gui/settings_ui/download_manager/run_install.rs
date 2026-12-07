@@ -97,7 +97,12 @@ fn install_in_background(
                 &logs,
                 format!("{} installation failed: {error:#}", tool.id()),
             );
-            *status.lock().unwrap() = InstallStatus::Error(error.to_string());
+            *status.lock().unwrap() = InstallStatus::Error(
+                crate::component_registry::install_notice::install_failure_line(
+                    &error,
+                    &crate::user_failure::ui_language(),
+                ),
+            );
         }
     }
 }

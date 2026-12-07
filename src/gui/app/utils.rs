@@ -187,11 +187,19 @@ impl SettingsApp {
             self.config
                 .sync_live_translate_overlay_controls_from(&state.config);
         }
-        let merged = match super::config_merge::merge_settings_edits(
+        // A failed merge or rebase keeps the edit and opens the
+        // retry-or-discard dialog instead of dropping it silently.
+        let merged = super::config_merge::merge_settings_edits(
             &self.config_baseline,
             &self.config,
             &state.config,
-        ) {
+        )
+        .and_then(|merged| {
+            self.config_save
+                .absorb_shared_changes(&self.config_baseline, &state.config)?;
+            Ok(merged)
+        });
+        let merged = match merged {
             Ok(merged) => merged,
             Err(error) => {
                 crate::log_info!("[config] failed to merge settings edits: {error}");
@@ -202,13 +210,6 @@ impl SettingsApp {
                 return;
             }
         };
-        if let Err(error) = self
-            .config_save
-            .absorb_shared_changes(&self.config_baseline, &state.config)
-        {
-            crate::log_info!("[config] could not rebase pending save: {error}");
-            return;
-        }
         // The disk write is coalesced: a slider drag or typing commits every
         // frame, and one write follows once the edits go idle.
         self.config_save

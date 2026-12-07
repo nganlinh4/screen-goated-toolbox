@@ -11,8 +11,8 @@ use super::dedicated::{compute_i16_rms, samples_to_ms, uses_periodic_silence_cyc
 use super::reconnect::{
     ReconnectContext, capture_may_have_dropped, retain_audio, show_audio_gap, try_reconnect,
 };
-use crate::api::gemini_live::ready_session::{LivePoll, ReadyLiveSession};
-use crate::api::gemini_live::transport::is_recoverable_anyhow_socket_error;
+use crate::api::gemini_live::ready_session::{LivePoll, ReadyLiveSession, peer_close_error};
+use crate::api::gemini_live::setup_failure::{live_failure_is_transient, live_report_is_transient};
 use crate::api::realtime_audio::state::SharedRealtimeState;
 use crate::api::realtime_audio::utils::notify_transcript_changed;
 use crate::api::realtime_audio::{DEVICE_RECONNECT_REQUESTED, WM_VOLUME_UPDATE};
@@ -406,10 +406,17 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                     break;
                 }
             }
-            Ok(LivePoll::PeerClosed(_)) => {
+            Ok(LivePoll::PeerClosed(close)) => {
+                // The close reason is the real cause (quota, revoked key);
+                // a session Gemini refused is not reopened.
+                let cause = peer_close_error(close.as_ref());
+                if !live_failure_is_transient(&cause) {
+                    return Err(cause);
+                }
                 show_audio_gap(&mut gap_notified);
                 crate::log_info!(
-                    "[RealtimeGeminiLiveHealth] reconnect-start reason=close empty_reads={} since_transcript_ms={} mode={}",
+                    "[RealtimeGeminiLiveHealth] reconnect-start reason=close cause={} empty_reads={} since_transcript_ms={} mode={}",
+                    cause,
                     consecutive_empty_reads,
                     last_transcription_time.elapsed().as_millis(),
                     audio_mode.as_str()
@@ -458,10 +465,13 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                     );
                 }
             }
-            Ok(LivePoll::ServerError(error)) => {
-                if !error.retryable {
-                    return Err(anyhow::anyhow!("Gemini Live server error: {error}"));
+            Ok(LivePoll::ServerError(report)) => {
+                if !live_report_is_transient(&report) {
+                    return Err(anyhow::Error::new(report));
                 }
+                crate::log_info!(
+                    "[RealtimeGeminiLiveHealth] reconnect-start reason=server-error cause={report}"
+                );
                 show_audio_gap(&mut gap_notified);
                 if !reconnect!() {
                     break;
@@ -469,8 +479,8 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
             }
             Ok(LivePoll::Unparsed { .. }) => {}
             Err(e) => {
-                let error_str = e.to_string();
-                if is_recoverable_anyhow_socket_error(&e) {
+                let error_str = format!("{e:#}");
+                if live_failure_is_transient(&e) {
                     show_audio_gap(&mut gap_notified);
                     crate::log_info!(
                         "[RealtimeGeminiLiveHealth] reconnect-start reason=socket-error error={} empty_reads={} since_transcript_ms={} mode={}",

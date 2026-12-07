@@ -59,12 +59,15 @@ pub(super) fn collect_response(
                 }
                 return Ok(content);
             }
+            // The caller classifies and reports the failure once; a key
+            // rejection keeps the shared credential code its surfaces expect.
             LiveEvent::Error(error) => {
-                if error.contains("NO_API_KEY") || error.contains("INVALID_API_KEY") {
-                    crate::overlay::utils::show_api_key_error_notification(&error, ui_language);
-                    anyhow::bail!("{error}");
-                }
-                anyhow::bail!("Gemini Live error: {error}");
+                return Err(
+                    match super::setup_failure::live_api_key_error_code(&error) {
+                        Some(code) => error.context(code),
+                        None => error,
+                    },
+                );
             }
         }
     }

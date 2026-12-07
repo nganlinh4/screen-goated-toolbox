@@ -39,13 +39,14 @@ impl ExecutionTrace {
         );
     }
 
-    pub(super) fn finish(&self, model: &str, result: &anyhow::Result<String>) {
+    /// `failure` is the reported failure kind, or `None` on success.
+    pub(super) fn finish(&self, model: &str, failure: Option<&str>) {
         crate::log_info!(
             "[PresetExecution] execution={} total_ms={} final_model={:?} status={}",
             self.id,
             self.started.elapsed().as_millis(),
             model,
-            if result.is_ok() { "ok" } else { "error" },
+            failure.unwrap_or("ok"),
         );
     }
 }

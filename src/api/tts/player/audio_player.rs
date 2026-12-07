@@ -4,17 +4,17 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
-use windows::Win32::Media::Audio::*;
-use windows::Win32::System::Com::*;
 
 use super::device_failure::DeviceFailure;
 use super::render_state::{RenderState, playback_format, with_output_deck};
 use crate::api::tts::types::SOURCE_SAMPLE_RATE;
 use crate::api::tts::wsola::WsolaStretcher;
 use auto_speed::compute_realtime_auto_speed;
-use output_device::{StreamRetry, default_render_endpoint_id, resolve_render_device};
+use output_device::{OpenedOutput, StreamRetry, default_render_endpoint_id, open_output};
+pub(super) use output_outage::OutputOutage;
 mod auto_speed;
 mod output_device;
+mod output_outage;
 mod pcm_frames;
 mod stream_tail;
 
@@ -34,6 +34,7 @@ pub(crate) struct AudioPlayer {
     submitted_frames: Arc<AtomicU64>,
     reset_generation: Arc<AtomicU64>,
     device_failure: Arc<DeviceFailure>,
+    output_outage: Arc<OutputOutage>,
     shutdown: Arc<AtomicBool>,
     /// Paired with `shared_buffer`; wakes the idle render thread when audio is
     /// queued, a reset is requested or the player shuts down.
@@ -62,6 +63,8 @@ impl AudioPlayer {
         let reset_clone = reset_generation.clone();
         let device_failure = Arc::new(DeviceFailure::default());
         let failure_clone = device_failure.clone();
+        let output_outage = Arc::new(OutputOutage::default());
+        let outage_clone = output_outage.clone();
         let shutdown = Arc::new(AtomicBool::new(false));
         let shutdown_clone = shutdown.clone();
         let deck_ready = Arc::new(Condvar::new());
@@ -95,6 +98,7 @@ impl AudioPlayer {
                             submitted_frames: submitted_clone.clone(),
                             played_frames: played_frames.clone(),
                             device_failure: failure_clone.clone(),
+                            output_outage: outage_clone.clone(),
                         },
                     )
                 };
@@ -110,6 +114,8 @@ impl AudioPlayer {
                         if shutdown_clone.load(Ordering::Relaxed) {
                             break;
                         }
+                        let audio_waiting = !buffer_clone.lock().unwrap().is_empty();
+                        outage_clone.stream_failed(&e, audio_waiting);
                         let (delay, log) =
                             retry.record_failure(&e.to_string(), stream_started.elapsed());
                         if log {
@@ -131,6 +137,7 @@ impl AudioPlayer {
             submitted_frames,
             reset_generation,
             device_failure,
+            output_outage,
             shutdown,
             deck_ready,
             _thread: Some(thread),
@@ -161,38 +168,20 @@ impl AudioPlayer {
             submitted_frames,
             played_frames,
             device_failure,
+            output_outage,
         } = state;
         unsafe {
             eprintln!("[TTS WASAPI] Initializing audio output...");
 
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-
-            let (device, follows_default_device) =
-                resolve_render_device(&enumerator, target_device_id.as_deref())?;
-
-            let active_device_id = crate::api::audio::endpoint_id::read(&device)?;
-            crate::log_info!(
-                "[TTS WASAPI] selected_endpoint={:?} follows_default={}",
+            let OpenedOutput {
+                enumerator,
+                follows_default_device,
                 active_device_id,
-                follows_default_device
-            );
-
-            let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
-            // The queue contains mono PCM at `sample_rate`; let the shared-mode
-            // audio engine convert it to the endpoint's actual mix format.
-            let stream_format = playback_format(sample_rate);
-            client.Initialize(
-                AUDCLNT_SHAREMODE_SHARED,
-                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                1000000,
-                0,
-                &stream_format,
-                None,
-            )?;
-
-            let buffer_size = client.GetBufferSize()?;
-            let render_client: IAudioRenderClient = client.GetService()?;
+                client,
+                buffer_size,
+                render_client,
+            } = open_output(playback_format(sample_rate), target_device_id.as_deref())?;
+            output_outage.opened();
 
             let mut client_started = false;
 
@@ -441,6 +430,7 @@ impl AudioPlayer {
         &self,
         progress: Option<&crate::api::tts::manager::PlaybackProgress>,
     ) -> u64 {
+        self.output_outage.request_started();
         with_output_deck(&self.shared_buffer, || {
             if let Some(progress) = progress {
                 progress.start();

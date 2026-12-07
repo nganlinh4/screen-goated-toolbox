@@ -34,17 +34,14 @@ pub struct GroqSubtitleBackend {
 
 impl GroqSubtitleBackend {
     pub fn new(method: SubtitleGenerationMethod) -> Result<Self, String> {
-        let model_id = match method {
-            SubtitleGenerationMethod::GroqWhisperAccurate => "groq-whisper-large-v3-audio",
-            SubtitleGenerationMethod::GroqWhisperLargeV3Turbo => {
-                "groq-whisper-large-v3-turbo-audio"
-            }
-            _ => return Err("Unsupported Groq subtitle method".to_string()),
-        };
+        let model_id = super::subtitle_model_id(method);
         let (api_key, model_name) = {
             let app = APP.lock().map_err(|_| "APP lock poisoned".to_string())?;
+            if !app.config.use_groq {
+                return Err("PROVIDER_DISABLED:groq".to_string());
+            }
             let model = get_model_by_id(model_id)
-                .ok_or_else(|| format!("{model_id} model config missing"))?;
+                .ok_or_else(|| format!("Model config not found: {model_id}"))?;
             (app.config.api_key.clone(), model.full_name)
         };
         if api_key.trim().is_empty() {

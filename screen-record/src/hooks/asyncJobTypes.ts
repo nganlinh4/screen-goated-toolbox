@@ -20,4 +20,7 @@ export interface BaseAsyncJobStatus {
   error?: string | null;
   messageKey?: string | null;
   messageParams?: Record<string, string> | null;
+  /** Host failure kind and provider for a failed job; see `lib/failureCause.ts`. */
+  failureKind?: string | null;
+  failureProvider?: string | null;
 }

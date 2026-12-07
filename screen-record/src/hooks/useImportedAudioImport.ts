@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import { importProjectLoadCurrent, importStartOwnerCurrent, type ImportProjectLoadResult, type ImportStartOwner } from './importProjectOwnership';
-import { AudioSavedNotPublishedError, AudioSavedPreviewError } from './timelineWriteOwner';
 import { projectManager } from "@/lib/projectManager";
 import { beginAudioImport, finishAudioImport } from "@/lib/audioImportWriteFence";
 import {
@@ -10,6 +9,9 @@ import {
 } from "@/lib/mediaServer";
 import { DEFAULT_BACKGROUND_CONFIG } from "@/lib/appUtils";
 import { invoke, logToHost } from "@/lib/ipc";
+import { LocalizedError } from "@/lib/failureText";
+import { userFailureMessage } from "@/lib/userNotifications";
+import { useSettings } from "@/hooks/useSettings";
 import { createSubtitleTrackStateFromSegments } from "@/lib/subtitleTracks";
 import type {
   BackgroundConfig,
@@ -126,6 +128,7 @@ function buildAudioPlaceholderSegment(duration: number): VideoSegment {
 export function useImportedAudioImport(
   opts: UseImportedAudioImportOpts,
 ): UseImportedAudioImportResult {
+  const { t } = useSettings();
   const [isImporting, setIsImporting] = useState(false);
   const isImportingRef = useRef(false);
 
@@ -199,7 +202,7 @@ export function useImportedAudioImport(
     ) => {
       if (imported.length === 0) return;
       if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
-        throw new Error("The open project changed while audio was importing");
+        throw new LocalizedError("audioImportProjectChanged");
       }
       if (expectedProjectId) {
         await opts.onAttachToCurrentProject(
@@ -219,7 +222,7 @@ export function useImportedAudioImport(
       });
       const project = await createAudioProjectFromSegment(segments, traceId);
       if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
-        throw new Error("The open project changed while audio was importing");
+        throw new LocalizedError("audioImportProjectChanged");
       }
       logToHost(
         `[AudioImport:${traceId}][Frontend] project callback start id="${project.id}"`,
@@ -245,7 +248,7 @@ export function useImportedAudioImport(
       if (isImportingRef.current) return;
       let importToken: object;
       try { importToken = beginAudioImport(); }
-      catch (error) { opts.onError?.(String(error)); return; }
+      catch (error) { opts.onError?.(userFailureMessage(t, "audio_import", error, t.audioImportFailed)); return; }
       isImportingRef.current = true;
       setIsImporting(true);
       const traceId = buildAudioImportTraceId();
@@ -265,21 +268,20 @@ export function useImportedAudioImport(
           if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
             await deleteAbandonedImports(imported);
             imported.length = 0;
-            throw new Error("The open project changed while audio was importing");
+            throw new LocalizedError("audioImportProjectChanged");
           }
         }
         await handleImported(imported, traceId, expectedProjectId, owner);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error(`[AudioImport:${traceId}] failed`, err);
-        opts.onError?.(err instanceof AudioSavedNotPublishedError || err instanceof AudioSavedPreviewError ? err.message : `Audio import failed: ${String(err)}`);
+        opts.onError?.(userFailureMessage(t, `audio_import:${traceId}`, err, t.audioImportFailed));
       } finally {
         finishAudioImport(importToken);
         isImportingRef.current = false;
         setIsImporting(false);
       }
     },
-    [handleImported, opts],
+    [handleImported, opts, t],
   );
 
   const importAudio = useCallback(
@@ -301,7 +303,7 @@ export function useImportedAudioImport(
       if (isImportingRef.current) return;
       let importToken: object;
       try { importToken = beginAudioImport(); }
-      catch (error) { opts.onError?.(String(error)); return; }
+      catch (error) { opts.onError?.(userFailureMessage(t, "audio_import", error, t.audioImportFailed)); return; }
       isImportingRef.current = true;
       setIsImporting(true);
       const traceId = buildAudioImportTraceId();
@@ -320,21 +322,20 @@ export function useImportedAudioImport(
           if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
             await deleteAbandonedImports(imported);
             imported.length = 0;
-            throw new Error("The open project changed while audio was importing");
+            throw new LocalizedError("audioImportProjectChanged");
           }
         }
         await handleImported(imported, traceId, expectedProjectId, owner);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
-        console.error(`[AudioImport:${traceId}] failed`, err);
-        opts.onError?.(err instanceof AudioSavedNotPublishedError || err instanceof AudioSavedPreviewError ? err.message : `Audio import failed: ${String(err)}`);
+        opts.onError?.(userFailureMessage(t, `audio_import:${traceId}`, err, t.audioImportFailed));
       } finally {
         finishAudioImport(importToken);
         isImportingRef.current = false;
         setIsImporting(false);
       }
     },
-    [handleImported, opts],
+    [handleImported, opts, t],
   );
 
   const importAudioPath = useCallback(

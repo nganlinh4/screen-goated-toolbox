@@ -7,9 +7,9 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::api::audio::retention::retain_pending;
-use crate::api::gemini_live::ready_session::LivePoll;
+use crate::api::gemini_live::ready_session::{LivePoll, peer_close_error};
+use crate::api::gemini_live::setup_failure::{live_failure_is_transient, live_report_is_transient};
 use crate::api::gemini_live::transcription_recovery::TranscriptionRecovery;
-use crate::api::gemini_live::transport::is_recoverable_anyhow_socket_error;
 use crate::config::Preset;
 
 mod reconnect;
@@ -302,7 +302,15 @@ where
                         reconnect_or_exit!();
                     }
                 }
-                Ok(LivePoll::PeerClosed(_)) => reconnect_or_exit!(),
+                Ok(LivePoll::PeerClosed(close)) => {
+                    // The close reason is the real cause; a refused session
+                    // (quota, revoked key) is not reopened.
+                    let cause = peer_close_error(close.as_ref());
+                    if !live_failure_is_transient(&cause) {
+                        return Some(cause);
+                    }
+                    reconnect_or_exit!();
+                }
                 Ok(LivePoll::Idle) => {
                     consecutive_empty_reads += 1;
                     if !uses_interim_transcripts
@@ -313,16 +321,16 @@ where
                     }
                     break;
                 }
-                Ok(LivePoll::ServerError(error)) => {
-                    eprintln!("[GeminiLiveStream] Server error: {error}");
-                    if !error.retryable {
-                        return Some(anyhow::anyhow!("Gemini Live error: {error}"));
+                Ok(LivePoll::ServerError(report)) => {
+                    crate::log_info!("[GeminiLiveStream] server error: {report}");
+                    if !live_report_is_transient(&report) {
+                        return Some(anyhow::Error::new(report));
                     }
                     reconnect_or_exit!();
                 }
                 Ok(LivePoll::Unparsed { .. }) => {}
                 Err(e) => {
-                    if !is_recoverable_anyhow_socket_error(&e) {
+                    if !live_failure_is_transient(&e) {
                         return Some(e);
                     }
                     reconnect_or_exit!();

@@ -33,7 +33,6 @@ pub(super) fn get() -> ShellLocaleText {
         restart_launch_failed_body: "Ứng dụng vẫn đang mở. Hãy thử lại hoặc hủy yêu cầu.",
         restart_launch_retry: "Thử lại",
         restart_launch_cancel: "Hủy",
-        cannot_type_no_caret: "Dùng tự động dán/ghi nhưng chưa chọn chỗ để ghi!",
         drop_overlay_text: "Thả vào đây để xử lý",
         drop_unsupported: "Tệp này không phải hình ảnh hoặc văn bản được hỗ trợ.",
         drop_too_large: "Tệp này quá lớn để xử lý.",

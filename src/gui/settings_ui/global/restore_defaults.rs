@@ -233,7 +233,7 @@ pub(super) fn render_restore_defaults_modal(
         let selection = config.restore_defaults_selection;
         if selection.app_settings && !startup.system_disabled() {
             if !startup.request_restore(config, *run_at_startup, selection, ui.ctx()) {
-                crate::overlay::auto_copy_badge::show_notification(
+                crate::overlay::auto_copy_badge::show_error_notification(
                     text.desktop_settings.admin_startup_operation_failed,
                 );
             }
@@ -327,7 +327,7 @@ pub(crate) fn complete_restore(
         crate::log_info!("[restore-defaults] failed to save settings: {error}");
         let text = crate::gui::locale::LocaleText::get(&app.config.ui_language);
         drop(app);
-        crate::overlay::auto_copy_badge::show_notification(text.shell.settings_save_failed_title);
+        crate::user_failure::notify_local(text.shell.settings_save_failed_title, &error.into());
         return false;
     }
     app.config = restored;

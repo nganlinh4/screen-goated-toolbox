@@ -93,13 +93,19 @@ mod tests {
     #[test]
     fn all_microphone_entry_points_share_the_policy() {
         for source in [
-            include_str!("api/audio/recording.rs"),
-            include_str!("api/audio/gemini_live.rs"),
+            include_str!("api/audio/capture_device.rs"),
             include_str!("api/realtime_audio/capture.rs"),
             include_str!("overlay/screen_record/audio_engine/mic_capture.rs"),
         ] {
             assert!(source.contains("crate::audio_input::microphone_device()"));
             assert!(!source.contains(".default_input_device()"));
+        }
+        // Preset recording and live dictation open their device through it.
+        for source in [
+            include_str!("api/audio/recording.rs"),
+            include_str!("api/audio/gemini_live.rs"),
+        ] {
+            assert!(source.contains("capture_device::open("));
         }
     }
 

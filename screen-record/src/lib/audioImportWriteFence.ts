@@ -1,3 +1,5 @@
+import { LocalizedError } from '@/lib/failureText';
+
 export interface AudioImportWriteFence {
   readonly projectId: string;
   committed: boolean;
@@ -21,7 +23,7 @@ export function cancelAudioImportShutdown(token: object | null): void {
 
 /** Keep shutdown from overtaking imports before their project write begins. */
 export function beginAudioImport(): object {
-  if (shutdownToken) throw new Error('The recorder is closing; audio import cannot start yet.');
+  if (shutdownToken) throw new LocalizedError('audioImportRecorderClosing');
   const token = {};
   imports.add(token);
   return token;
@@ -33,7 +35,7 @@ export function hasPendingAudioImport(): boolean { return imports.size > 0 || fe
 export function recorderShutdownPreparing(): boolean { return shutdownToken !== null; }
 
 export function beginAudioImportWrite(projectId: string): AudioImportWriteFence {
-  if (shutdownToken) throw new Error('The recorder is closing; audio import cannot start yet.');
+  if (shutdownToken) throw new LocalizedError('audioImportRecorderClosing');
   if (fences.has(projectId)) throw new Error('Audio recovery is pending for this project. Retry saving the current edits.');
   const fence = { projectId, committed: false };
   fences.set(projectId, fence);
@@ -74,9 +76,7 @@ export function finishAudioImportWrite(fence: AudioImportWriteFence, published: 
 export function assertAudioImportWriteAllowed(projectId: string, changesTimeline: boolean, fence?: AudioImportWriteFence): void {
   const current = fences.get(projectId);
   if (current && current !== fence && changesTimeline) {
-    throw new Error(current.committed
-      ? 'Audio was saved, but later edits are not saved. Retry saving the current edits.'
-      : 'Audio import is in progress; try saving again when it finishes.');
+    throw new LocalizedError(current.committed ? 'audioImportEditsUnsaved' : 'audioImportInProgress');
   }
 }
 

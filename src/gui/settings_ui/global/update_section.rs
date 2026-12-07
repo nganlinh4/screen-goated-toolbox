@@ -1,5 +1,6 @@
 use crate::gui::locale::LocaleText;
 use crate::updater::{UpdateStatus, Updater};
+use crate::user_failure::{FailureKind, UserFailure};
 use eframe::egui;
 
 pub fn render_update_section_content(
@@ -74,14 +75,20 @@ pub fn render_update_section_content(
                 ui.label(text.desktop_settings.downloading_update);
             });
         }
-        UpdateStatus::Error(e) => {
+        UpdateStatus::Error(failure) => {
             ui.colored_label(
                 theme.danger_text(),
-                format!("{} {}", text.desktop_settings.update_failed, e),
+                format!(
+                    "{} {}",
+                    text.desktop_settings.update_failed,
+                    failure_hint(failure, text)
+                ),
             );
-            ui.label(
-                egui::RichText::new(text.desktop_settings.app_folder_writable_hint).size(11.0),
-            );
+            if failure.kind == FailureKind::FileAccessDenied {
+                ui.label(
+                    egui::RichText::new(text.desktop_settings.app_folder_writable_hint).size(11.0),
+                );
+            }
             if ui.button(text.desktop_settings.retry_btn).clicked()
                 && let Some(u) = updater
             {
@@ -99,5 +106,50 @@ pub fn render_update_section_content(
                 crate::gui::app::request_update_restart(staged.clone());
             }
         }
+    }
+}
+
+/// Why the check or download failed. GitHub answers an anonymous client
+/// over its hourly allowance with 403 or 429, which says nothing about
+/// the user's access, so both read as a temporary limit.
+fn failure_hint(failure: &UserFailure, text: &LocaleText) -> String {
+    match failure.kind {
+        FailureKind::RateLimited | FailureKind::AccessDenied => {
+            text.desktop_settings.update_rate_limited_hint.to_string()
+        }
+        _ => failure.local_hint(text.locale_code),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hint(raw: &str) -> String {
+        let error = anyhow::anyhow!("{raw}").context("failed to fetch app update manifest");
+        failure_hint(&UserFailure::from_error(&error), &LocaleText::get("en"))
+    }
+
+    #[test]
+    fn update_failures_name_their_cause_without_raw_text() {
+        let en = LocaleText::get("en");
+        assert_eq!(
+            hint("http status: 403"),
+            en.desktop_settings.update_rate_limited_hint
+        );
+        assert_eq!(
+            hint("http status: 429"),
+            en.desktop_settings.update_rate_limited_hint
+        );
+        assert_eq!(hint("host not found"), en.failure.offline.1);
+        assert_eq!(
+            hint("stable update feed was rejected"),
+            en.failure.other_hint
+        );
+        let locked = hint("replace: Access is denied. (os error 5)");
+        assert!(
+            locked.starts_with(en.failure.file_access_denied.0),
+            "{locked}"
+        );
     }
 }

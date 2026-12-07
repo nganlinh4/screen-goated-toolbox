@@ -6,12 +6,29 @@ use std::time::Instant;
 use tungstenite::Message;
 
 use super::super::manager::TtsManager;
-use super::super::types::AudioEvent;
+use super::super::types::{AudioEvent, EDGE_PROVIDER, TtsFailure};
 use super::open_weights::{fail_request, stream_pcm_samples};
 use crate::APP;
+use crate::user_failure::FailureKind;
+use edge_transport::EdgeError;
 
 #[path = "edge_transport.rs"]
 mod edge_transport;
+
+/// Reports a failed request as Edge's, with the kind when the outcome says it.
+fn fail(tx: &std::sync::mpsc::Sender<AudioEvent>, error: anyhow::Error, kind: Option<FailureKind>) {
+    fail_request(
+        tx,
+        TtsFailure {
+            kind,
+            ..TtsFailure::new(EDGE_PROVIDER, error)
+        },
+    );
+}
+
+fn fail_outcome(tx: &std::sync::mpsc::Sender<AudioEvent>, outcome: EdgeError) {
+    fail(tx, anyhow::Error::new(outcome), Some(outcome.kind()));
+}
 
 pub(super) fn handle_edge_tts(
     manager: Arc<TtsManager>,
@@ -42,7 +59,7 @@ pub(super) fn handle_edge_tts(
             if request.is_cancelled(&manager) {
                 let _ = tx.send(AudioEvent::End);
             } else {
-                fail_request("Edge", request.req.hwnd, &tx, e);
+                fail(&tx, e, None);
             }
             return;
         }
@@ -62,23 +79,16 @@ pub(super) fn handle_edge_tts(
         chrono::Utc::now().format("%a %b %d %Y %H:%M:%S GMT+0000 (Coordinated Universal Time)")
     );
 
-    if edge_transport::send_message(
+    if let Err(outcome) = edge_transport::send_message(
         &mut socket,
         Message::Text(config_msg.into()),
         started,
         &|| request.is_cancelled(&manager),
-    )
-    .is_err()
-    {
+    ) {
         if request.is_cancelled(&manager) {
             let _ = tx.send(AudioEvent::End);
         } else {
-            fail_request(
-                "Edge",
-                request.req.hwnd,
-                &tx,
-                "Edge connection failed while sending configuration",
-            );
+            fail_outcome(&tx, outcome);
         }
         return;
     }
@@ -117,23 +127,16 @@ pub(super) fn handle_edge_tts(
         ssml
     );
 
-    if edge_transport::send_message(
+    if let Err(outcome) = edge_transport::send_message(
         &mut socket,
         Message::Text(ssml_msg.into()),
         started,
         &|| request.is_cancelled(&manager),
-    )
-    .is_err()
-    {
+    ) {
         if request.is_cancelled(&manager) {
             let _ = tx.send(AudioEvent::End);
         } else {
-            fail_request(
-                "Edge",
-                request.req.hwnd,
-                &tx,
-                "Edge connection failed while sending speech request",
-            );
+            fail_outcome(&tx, outcome);
         }
         return;
     }
@@ -150,14 +153,14 @@ pub(super) fn handle_edge_tts(
     }
     let mp3_data = match received {
         Ok(audio) => audio,
-        Err(error) => {
-            fail_request("Edge", request.req.hwnd, &tx, error);
+        Err(outcome) => {
+            fail_outcome(&tx, outcome);
             return;
         }
     };
 
     let (all_samples, source_sample_rate) =
-        match super::audio_utils::decode_edge_mp3_to_pcm(mp3_data, || {
+        match super::audio_utils::decode_mp3_to_pcm(mp3_data, true, || {
             request.is_cancelled(&manager_clone)
         }) {
             Ok(Some(audio)) => audio,
@@ -166,11 +169,10 @@ pub(super) fn handle_edge_tts(
                 return;
             }
             Err(error) => {
-                fail_request(
-                    "Edge",
-                    request.req.hwnd,
+                fail(
                     &tx,
-                    format!("Edge MP3 decode failed: {error:#}"),
+                    error.context("Edge MP3 decode failed"),
+                    Some(FailureKind::BadResponse),
                 );
                 return;
             }
@@ -231,7 +233,7 @@ fn connect_edge_websocket(
     started: Instant,
     manager: Arc<TtsManager>,
     request: super::super::types::QueuedRequest,
-) -> Result<tungstenite::WebSocket<native_tls::TlsStream<std::net::TcpStream>>, String> {
+) -> anyhow::Result<tungstenite::WebSocket<native_tls::TlsStream<std::net::TcpStream>>> {
     fn generate_sec_ms_gec(trusted_token: &str) -> String {
         let win_epoch_offset: u64 = 11_644_473_600;
         let now_secs = std::time::SystemTime::now()
@@ -264,7 +266,7 @@ fn connect_edge_websocket(
     eprintln!("[TTS Edge] Connecting to Bing Speech WebSocket...");
 
     let connector = native_tls::TlsConnector::new()
-        .map_err(|e| format!("TLS connector creation failed: {:?}", e))?;
+        .map_err(|e| anyhow::Error::new(e).context("TLS connector creation failed"))?;
 
     let host = "speech.platform.bing.com";
     let stream = crate::api::gemini_live::transport::connect_tcp_until(
@@ -273,11 +275,11 @@ fn connect_edge_websocket(
         started + edge_transport::SETUP_BUDGET,
         &|| request.is_cancelled(&manager),
     )
-    .map_err(|e| format!("TCP connection to {} failed: {:?}", host, e))?;
+    .map_err(|e| anyhow::Error::new(e).context(format!("TCP connection to {host} failed")))?;
     if request.is_cancelled(&manager) || started.elapsed() >= edge_transport::SETUP_BUDGET {
-        return Err("Edge connection setup timed out or was cancelled".to_owned());
+        anyhow::bail!("Edge connection setup timed out or was cancelled");
     }
-    stream.set_nonblocking(true).map_err(|e| e.to_string())?;
+    stream.set_nonblocking(true)?;
     let cancelled = || request.is_cancelled(&manager);
     let setup_deadline = started + edge_transport::SETUP_BUDGET;
     let tls_stream = crate::api::gemini_live::transport::tls_handshake(
@@ -287,7 +289,11 @@ fn connect_edge_websocket(
         setup_deadline,
         &cancelled,
     )
-    .map_err(|failure| format!("Edge {failure}"))?;
+    .map_err(|failure| {
+        failure
+            .into_anyhow()
+            .context("Edge connection setup failed")
+    })?;
 
     let ws_request = tungstenite::http::Request::builder()
         .uri(&wss_url)
@@ -313,9 +319,13 @@ fn connect_edge_websocket(
         setup_deadline,
         &cancelled,
     )
-    .map_err(|failure| format!("Edge {failure}"))?;
+    .map_err(|failure| {
+        failure
+            .into_anyhow()
+            .context("Edge connection setup failed")
+    })?;
     if request.is_cancelled(&manager) || started.elapsed() >= edge_transport::SETUP_BUDGET {
-        return Err("Edge connection setup timed out or was cancelled".to_owned());
+        anyhow::bail!("Edge connection setup timed out or was cancelled");
     }
     eprintln!("[TTS Edge] WebSocket connected successfully");
     Ok(socket)

@@ -33,5 +33,36 @@ pub(super) fn get() -> ScreenTranslateLocaleText {
         screen_translate_preparing: "첫 실행 준비 중...",
         screen_translate_no_text: "번역할 텍스트를 찾지 못했습니다",
         screen_translate_error: "번역 실패",
+        screen_translate_capture_failed: ("화면을 캡처할 수 없습니다", "다시 시도해 주세요."),
+        screen_translate_reader_failed: (
+            "텍스트 인식기를 시작할 수 없습니다",
+            "다시 시도해 주세요. 계속 실패하면 다운로드한 도구에서 화면 번역을 제거한 뒤 다시 다운로드하세요.",
+        ),
+        screen_translate_reading_failed: (
+            "화면의 텍스트를 읽을 수 없습니다",
+            "다시 시도해 주세요.",
+        ),
+        screen_translate_no_model: (
+            "사용할 수 있는 번역 모델이 없습니다",
+            "설정에서 API 키를 추가하거나 제공업체를 켠 뒤 번역 모델을 선택해 주세요.",
+        ),
+        screen_translate_layout_changed: ("화면 배치가 바뀌었습니다", "다시 시도해 주세요."),
+        screen_translate_display_missing: (
+            "저장된 디스플레이가 연결되어 있지 않습니다",
+            "영역 조정을 열어 영역을 다시 선택해 주세요.",
+        ),
+        screen_translate_selection_busy: (
+            "다른 화면 선택이 열려 있습니다",
+            "완료하거나 취소한 뒤 다시 시도해 주세요.",
+        ),
+        screen_translate_editor_closed: (
+            "영역 편집기가 예기치 않게 닫혔습니다",
+            "영역 조정을 다시 열어 주세요.",
+        ),
+        screen_translate_display_failed: ("번역을 표시할 수 없습니다", "다시 시도해 주세요."),
+        screen_translate_partial_fmt: (
+            "텍스트 {total}개 중 {n}개를 번역하지 못했습니다",
+            "해당 부분은 원래 텍스트를 유지합니다.",
+        ),
     }
 }

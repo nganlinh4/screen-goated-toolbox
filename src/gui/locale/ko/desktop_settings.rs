@@ -36,6 +36,7 @@ pub(super) fn get() -> DesktopSettingsLocaleText {
         downloading_update: "다운로드 중... 앱이 제자리에서 업데이트됩니다.",
         update_failed: "업데이트 실패:",
         app_folder_writable_hint: "앱 폴더에 쓰기 권한이 있는지 확인하세요.",
+        update_rate_limited_hint: "GitHub가 업데이트 확인을 제한하고 있습니다. 한 시간 후에 다시 시도해 주세요.",
         retry_btn: "다시 시도",
         update_success: "업데이트 성공!",
         restart_to_use_new_version: "새 버전을 사용하려면 다시 시작하세요.",

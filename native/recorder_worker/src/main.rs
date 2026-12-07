@@ -7,6 +7,8 @@ mod atomic_json;
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
 mod config;
+// The worker shows no credential badges; the shared parity test still runs here.
+#[cfg(test)]
 #[path = "../../../src/credential_error.rs"]
 mod credential_error;
 #[path = "../../../src/crypto.rs"]
@@ -43,6 +45,8 @@ mod runtime_support;
 mod system_command;
 mod task_runtime;
 mod usage_stats;
+#[path = "../../../src/user_failure/report.rs"]
+mod user_failure;
 #[path = "../../../src/verified_scratch.rs"]
 mod verified_scratch;
 mod win_types;

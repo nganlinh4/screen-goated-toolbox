@@ -1,5 +1,6 @@
 import type { Translations } from "./en";
 import { koEditor } from "./koEditor";
+import { koFailure } from "./koFailure";
 
 const ko: Translations = {
   // Header
@@ -55,9 +56,7 @@ const ko: Translations = {
   projectDeleteFailed: '프로젝트를 삭제할 수 없습니다.',
   projectClearFailed: '모든 프로젝트를 삭제할 수 없습니다.',
   projectSaveFailed: '현재 프로젝트를 저장할 수 없습니다.',
-  exportDiskFull: '출력 드라이브의 공간이 부족하여 내보내지 못했습니다. 공간을 확보하거나 다른 폴더를 선택한 뒤 다시 시도하세요.',
-  exportAlreadyRunning: '이전 내보내기 작업이 아직 완료 또는 정리 중입니다. 잠시 기다리거나 계속 멈춰 있으면 앱을 다시 시작하세요.',
-  exportUnknownFailure: '알 수 없는 오류로 내보내지 못했습니다.',
+  exportUnknownFailure: '예기치 않은 문제로 내보내기가 중단되었습니다. 자세한 내용은 앱 로그에 기록되었습니다. 다시 시도하고, 계속 실패하면 앱을 다시 시작해 주세요.',
   keystrokeDelay: '키 입력 타이밍 오프셋',
   trackDelay: '트랙 지연',
   uploadBackground: '배경 업로드',
@@ -135,7 +134,7 @@ const ko: Translations = {
   backgroundStyle: '배경 스타일',
   backgroundDownloadingProgress: '다운로드 중... {progress}%',
   backgroundPreparingExport: '내보내기용 이미지 준비 중...',
-  backgroundDownloadError: '오류: {message}. 클릭하여 다시 시도하세요.',
+  backgroundDownloadError: '{message} 클릭하여 다시 시도하세요.',
   backgroundClickToDownload: '클릭하여 다운로드',
   backgroundDeleteDownloadedFile: '다운로드한 파일 삭제',
   backgroundRemoveUploaded: '업로드한 배경 제거',
@@ -212,6 +211,7 @@ const ko: Translations = {
   cursorLabErrorShort: '오류',
 
   ...koEditor,
+  ...koFailure,
 };
 
 export default ko;

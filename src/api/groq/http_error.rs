@@ -4,9 +4,10 @@
 /// Only a key Groq actually rejects becomes the invalid-key signal. Groq also
 /// answers 403 for blocked models, regions, and restricted organizations;
 /// those keep Groq's own reason so the notice does not blame a valid key.
-/// Anything else keeps the output-limit prefix the chain retries on.
+/// Anything else keeps the output-limit prefix the chain retries on, with
+/// Groq's machine code (`insufficient_quota`, ...) on the typed report.
 pub(crate) fn http_error(status: u16, body: &str) -> anyhow::Error {
-    let error = ProviderError::parse(status, body);
+    let error = GroqErrorBody::parse(status, body);
     if matches!(status, 401 | 403) {
         crate::log_info!(
             "[Groq] request rejected status={status} code={} reason={}",
@@ -17,19 +18,26 @@ pub(crate) fn http_error(status: u16, body: &str) -> anyhow::Error {
     if status == 401 || error.code.as_deref() == Some("invalid_api_key") {
         return anyhow::anyhow!("INVALID_API_KEY:groq");
     }
-    anyhow::anyhow!(
-        "{}Groq API HTTP {status}: {}",
-        super::output_limit::failure_prefix(status, body),
-        error.message
-    )
+    let prefix = super::output_limit::failure_prefix(status, body);
+    let summary = format!("{prefix}Groq API HTTP {status}: {}", error.message);
+    crate::user_failure::ProviderError {
+        provider: Some("groq"),
+        http_status: Some(status),
+        // A request larger than the minute's token allowance can never fit.
+        status: (!prefix.is_empty()).then(|| "PROVIDER_REQUEST_LIMIT".to_string()),
+        code: error.code,
+        close_code: None,
+        message: error.message,
+    }
+    .into_error(summary)
 }
 
-struct ProviderError {
+struct GroqErrorBody {
     code: Option<String>,
     message: String,
 }
 
-impl ProviderError {
+impl GroqErrorBody {
     fn parse(status: u16, body: &str) -> Self {
         let root = serde_json::from_str::<serde_json::Value>(body).ok();
         let field = |name: &str| {
@@ -63,7 +71,7 @@ mod tests {
             "error": {"message": format!("payload too large: {}", "x".repeat(800))}
         })
         .to_string();
-        let message = ProviderError::parse(413, &body).message;
+        let message = GroqErrorBody::parse(413, &body).message;
         assert!(message.starts_with("payload too large:"));
         assert_eq!(message.chars().count(), 500);
     }
@@ -71,7 +79,7 @@ mod tests {
     #[test]
     fn malformed_error_body_reports_only_the_status() {
         assert_eq!(
-            ProviderError::parse(429, "not-json").message,
+            GroqErrorBody::parse(429, "not-json").message,
             "request failed with status 429"
         );
     }
@@ -90,6 +98,24 @@ mod tests {
             http_error(500, "not-json")
                 .to_string()
                 .contains("Groq API HTTP 500: request failed with status 500")
+        );
+    }
+
+    #[test]
+    fn the_typed_report_keeps_groqs_code_for_classification() {
+        use crate::user_failure::{FailureKind, failure_kind};
+        let quota = r#"{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}"#;
+        let error = http_error(429, quota);
+        assert_eq!(
+            error.to_string(),
+            "Groq API HTTP 429: You exceeded your current quota"
+        );
+        assert_eq!(failure_kind(&error), FailureKind::QuotaExhausted);
+        assert!(format!("{error:#}").contains("insufficient_quota"));
+        let too_large = r#"{"error":{"message":"Request too large for model `x` on tokens per minute (TPM): Limit 6000, Requested 9000.","type":"tokens","code":"rate_limit_exceeded"}}"#;
+        assert_eq!(
+            failure_kind(&http_error(429, too_large)),
+            FailureKind::InputTooLarge
         );
     }
 

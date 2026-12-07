@@ -33,7 +33,6 @@ pub(super) fn get() -> ShellLocaleText {
         restart_launch_failed_body: "The app is still open. Retry your request or cancel it.",
         restart_launch_retry: "Retry",
         restart_launch_cancel: "Cancel",
-        cannot_type_no_caret: "Auto paste/write active but no text input selected!",
         drop_overlay_text: "Drop here to process",
         drop_unsupported: "This file is not a supported image or text file.",
         drop_too_large: "This file is too large to process.",

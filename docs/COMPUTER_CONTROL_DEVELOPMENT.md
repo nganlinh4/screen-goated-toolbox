@@ -49,9 +49,15 @@ permission logic. Do not silently reroute the model's requested tool.
 - Classify credentials only from explicit provider evidence. Network, quota,
   model, and generic setup failures must not be mislabeled as key failures.
 - Cancellation retains a typed identity through startup and error context.
-  Connection deadlines remain failures. Resource-limit status requires an
-  explicit provider status/code or HTTP 429; generic error wording cannot
-  establish a provider limit or a particular retry interval.
+  Connection deadlines remain failures. Provider closes, setup and mid-session
+  error frames, and upgrade refusals become typed provider reports; the shared
+  `user_failure` classifier decides their kind (quota, key, model, outage) and
+  whether a retry can clear it. Only transient kinds get the bounded setup
+  retry or a reconnect; anything else ends the session with its own cause.
+- Every session failure reaches the user once: a localized badge through
+  `failure_notice` that outlives the orb, a short red orb caption, and the
+  `last_error` field of the external status. Logs keep the full `{:#}` chain;
+  `Privacy::Safe` telemetry keeps only the `failure_kind` code.
 - Initial setup, its bounded retry, and reconnect request the complete normal
   catalog, including provider search. A setup failure cannot silently select a
   reduced catalog or claim a missing capability; report the setup failure.

@@ -34,7 +34,12 @@ pub(super) fn upload_audio_to_whisper(
             &format!("multipart/form-data; boundary={boundary}"),
         )
         .send(&body)
-        .map_err(|error| anyhow::anyhow!("Groq transcription transport error: {error}"))?;
+        .map_err(|error| {
+            anyhow::anyhow!(crate::api::client::transport_error_message(
+                "Groq transcription transport error",
+                &error,
+            ))
+        })?;
 
     record_usage_simple(response.headers(), model);
     if !response.status().is_success() {

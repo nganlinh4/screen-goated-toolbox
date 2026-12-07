@@ -119,7 +119,6 @@ fn worker_strings(text: LocaleText) -> Vec<(&'static str, &'static str, &'static
         win_select_count,
     } = auxiliary;
     let BadgeLocaleText {
-        export_failed,
         subtitles_saved,
         feature_needs_webview2_fmt,
         feature_window_selector,
@@ -154,7 +153,6 @@ fn worker_strings(text: LocaleText) -> Vec<(&'static str, &'static str, &'static
             win_select_count,
         ],
         "badge" => [
-            export_failed,
             subtitles_saved,
             feature_needs_webview2_fmt,
             feature_window_selector,

@@ -2,8 +2,10 @@ use super::LocaleText;
 
 mod auxiliary;
 mod badge;
+mod computer_control;
 mod desktop_settings;
 mod download;
+mod failure;
 mod global_settings;
 mod live_translate;
 mod managed_tools;
@@ -42,5 +44,7 @@ pub fn get() -> LocaleText {
         tool_runtime: tool_runtime::get(),
         overlay: overlay::get(),
         auxiliary: auxiliary::get(),
+        failure: failure::get(),
+        computer_control: computer_control::get(),
     }
 }

@@ -20,6 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use super::super::failure_cause::JobFailure;
 use super::job_registry::{self, JobHandle, JobState};
 use super::subtitles::types::SubtitleClipRequest;
 
@@ -94,6 +95,8 @@ struct JobSnapshot {
     #[serde(skip_serializing)]
     result_events: Vec<ResultEvent>,
     error: Option<String>,
+    #[serde(flatten)]
+    failure: JobFailure,
 }
 
 #[derive(Clone)]
@@ -118,6 +121,7 @@ impl Default for JobSnapshot {
             results: Vec::new(),
             result_events: Vec::new(),
             error: None,
+            failure: JobFailure::default(),
         }
     }
 }
@@ -277,6 +281,7 @@ fn run_job(
         }
         Err(error) => {
             locked.state = "error".to_string();
+            locked.failure = JobFailure::of_text(&error, Some("google"));
             locked.message = error.clone();
             locked.error = Some(error.clone());
             locked.active_clip_id = None;

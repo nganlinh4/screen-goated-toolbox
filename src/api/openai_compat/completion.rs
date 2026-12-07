@@ -187,8 +187,11 @@ mod tests {
                     assert_eq!(result.unwrap(), expected, "{}", case["name"]);
                 } else {
                     let error = result.unwrap_err().to_string();
-                    assert!(
-                        crate::overlay::utils::should_advance_retry_chain(&error),
+                    // A content-filter stop is not resent to another model.
+                    let blocked = case["body"].to_string().contains("content_filter");
+                    assert_eq!(
+                        crate::retry_model_chain::ChainFailure::of_text(&error).advances_chain(),
+                        !blocked,
                         "{}",
                         case["name"]
                     );

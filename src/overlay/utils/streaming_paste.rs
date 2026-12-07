@@ -22,7 +22,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-use capture::{report_failure, report_unavailable};
+use capture::{PasteStop, report_failure, report_unavailable};
 use policy::{Event, Policy};
 use target::Target;
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(0);
@@ -76,13 +76,13 @@ impl StreamingAutoPaste {
             return Self { shared: None };
         }
         let Some(foreground) = target.and_then(capture::WindowIdentity::capture) else {
-            report_unavailable(&abort);
+            report_unavailable(&abort, PasteStop::NoTextField);
             return Self { shared: None };
         };
         let generation = NEXT_SESSION_ID.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(ticket) = SESSION_GATE.reserve(generation, &abort) else {
             crate::log_info!("[AutoPaste] suspended reason=worker_capacity_or_cancelled");
-            report_unavailable(&abort);
+            report_unavailable(&abort, PasteStop::Interrupted);
             return Self { shared: None };
         };
         let shared = Arc::new(Shared {
@@ -103,7 +103,7 @@ impl StreamingAutoPaste {
             .spawn(move || capture::monitor(monitor_shared, capture_deadline))
             .is_err()
         {
-            report_failure(&shared);
+            report_failure(&shared, PasteStop::Interrupted);
             return Self { shared: None };
         }
         if std::thread::Builder::new()
@@ -125,7 +125,7 @@ impl StreamingAutoPaste {
                         CoUninitialize();
                     }
                 } else {
-                    report_failure(&worker_shared);
+                    report_failure(&worker_shared, PasteStop::Interrupted);
                 }
             })
             .is_err()
@@ -136,7 +136,7 @@ impl StreamingAutoPaste {
                 state.accepting = false;
                 shared.changed.notify_all();
             }
-            report_failure(&shared);
+            report_failure(&shared, PasteStop::Interrupted);
             return Self { shared: None };
         }
         Self {
@@ -184,7 +184,7 @@ impl StreamingAutoPaste {
         );
         enqueue(&mut state, event);
         if state.overflow {
-            report_failure(shared);
+            report_failure(shared, PasteStop::TooMuchText);
         }
         shared.changed.notify_one();
     }
@@ -202,7 +202,7 @@ impl StreamingAutoPaste {
                 state.queue.clear();
                 shared.changed.notify_all();
                 crate::log_info!("[AutoPaste] suspended reason=finish_deadline");
-                report_failure(shared);
+                report_failure(shared, PasteStop::Interrupted);
             }
         }
     }
@@ -255,11 +255,11 @@ fn run_worker(
             capture_deadline,
             abort.load(Ordering::SeqCst),
         ) {
-            report_failure(shared);
+            report_failure(shared, PasteStop::Interrupted);
             return;
         }
         if !foreground.is_current_foreground() {
-            report_failure(shared);
+            report_failure(shared, PasteStop::FocusMoved);
             return;
         }
         let allowed =
@@ -268,19 +268,21 @@ fn run_worker(
             Ok(target) => target,
             Err(error) => {
                 crate::log_info!("[AutoPaste] suspended reason=no_safe_target detail={error:#}");
-                report_failure(shared);
+                report_failure(shared, PasteStop::NoTextField);
                 return;
             }
         }
     };
-    if !foreground.is_current_foreground()
-        || !capture_allowed(
-            Instant::now(),
-            capture_deadline,
-            abort.load(Ordering::SeqCst),
-        )
-    {
-        report_failure(shared);
+    if !foreground.is_current_foreground() {
+        report_failure(shared, PasteStop::FocusMoved);
+        return;
+    }
+    if !capture_allowed(
+        Instant::now(),
+        capture_deadline,
+        abort.load(Ordering::SeqCst),
+    ) {
+        report_failure(shared, PasteStop::Interrupted);
         return;
     }
     let mut policy = Policy::new(target.replaceable());
@@ -472,7 +474,7 @@ fn run_worker(
                 );
                 continue;
             }
-            report_failure(shared);
+            report_failure(shared, PasteStop::Interrupted);
             crate::log_info!(
                 "[AutoPaste] session={generation} dispatch={dispatched} suspended reason=unverified_mutation detail={error:#}"
             );
@@ -534,7 +536,7 @@ fn defer_event(shared: &Shared, event: Option<Event>) {
     state.queue.push_front(event);
     enforce_capacity(&mut state);
     if state.overflow {
-        report_failure(shared);
+        report_failure(shared, PasteStop::TooMuchText);
     }
 }
 

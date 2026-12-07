@@ -8,6 +8,8 @@ import {
 } from "@/types/recordingAudio";
 import { type RecordingMode, type VideoSegment } from "@/types/video";
 import { type MonitorInfo } from "@/hooks/useAppHooks";
+import { useSettings } from "@/hooks/useSettings";
+import { userFailureMessage } from "@/lib/userNotifications";
 
 export const RECORDING_MODE_KEY = "screen-record-recording-mode-v1";
 export const CAPTURE_SOURCE_KEY = "screen-record-capture-source-v1";
@@ -87,6 +89,7 @@ export function useRecordingControls({
   setLastRawSavedPath,
   setRawButtonSavedFlash,
 }: UseRecordingControlsParams) {
+  const { t } = useSettings();
   const [selectedRecordingMode, setSelectedRecordingMode] =
     useState<RecordingMode>(getInitialRecordingMode);
   const [captureSource, setCaptureSource] = useState<"monitor" | "window">(
@@ -264,10 +267,10 @@ export function useRecordingControls({
       try {
         await finalizeStartRecording(windowId, "window");
       } catch (err) {
-        setError(err as string);
+        setError(userFailureMessage(t, "start_recording_window", err, t.recordingStartFailed));
       }
     },
-    [finalizeStartRecording, setError],
+    [finalizeStartRecording, setError, t],
   );
 
   const handleStartRecording = useCallback(async () => {
@@ -312,7 +315,7 @@ export function useRecordingControls({
 
       await finalizeStartRecording(finalTargetId, captureSource);
     } catch (err) {
-      setError(err as string);
+      setError(userFailureMessage(t, "start_recording", err, t.recordingStartFailed));
     }
   }, [
     isRecording,
@@ -327,6 +330,7 @@ export function useRecordingControls({
     getMonitors,
     finalizeStartRecording,
     setError,
+    t,
     setCurrentRecordingMode,
     setCurrentRawVideoPath,
     setCurrentRawMicAudioPath,

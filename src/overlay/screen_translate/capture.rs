@@ -8,6 +8,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
+use super::failure::Stage;
 use crate::overlay::selection::CapturedRegion;
 
 pub(super) fn start_foreground() {
@@ -102,57 +103,31 @@ pub(super) fn process_captured_region(image: image::RgbaImage, rect: RECT) {
     });
 }
 
-pub(super) fn notify_error(error: &str) {
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let text = crate::gui::locale::LocaleText::get(&language);
-    crate::overlay::auto_copy_badge::show_detailed_notification(
-        text.screen_translate.screen_translate_error,
-        error,
-        crate::overlay::auto_copy_badge::NotificationType::Error,
-    );
-}
-
 /// A user cancel or superseded job stays silent; every failure is shown.
 fn report_job_end(job_id: u64, cancel: &AtomicBool, result: Result<()>) {
     match super::runtime::end_job(job_id, cancel, result) {
         super::runtime::JobEnd::Failed(error) => {
             crate::log_info!("[Screen Translate] {error:#}");
-            notify_job_error(job_id, &error.to_string());
+            let notice = super::failure::notice(&error, &crate::user_failure::ui_language());
+            let _ = super::runtime::with_current_primary(job_id, || super::failure::show(&notice));
         }
         // The component already ended the job, so the notice is not gated on it.
-        super::runtime::JobEnd::ComponentFailed(cause) => notify_error(&cause),
+        super::runtime::JobEnd::ComponentFailed(cause) => {
+            super::failure::notify(&anyhow::anyhow!(cause).context(Stage::Display));
+        }
         super::runtime::JobEnd::Completed | super::runtime::JobEnd::Cancelled => {}
     }
 }
 
-fn notify_job_error(job_id: u64, error: &str) {
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let text = crate::gui::locale::LocaleText::get(&language);
-    let _ = super::runtime::with_current_primary(job_id, || {
-        crate::overlay::auto_copy_badge::show_detailed_notification(
-            text.screen_translate.screen_translate_error,
-            error,
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-        );
-    });
-}
-
 fn capture_foreground() -> Result<CapturedRegion> {
-    let capture = crate::screen_capture::capture_screen_fast().context("screen capture failed")?;
+    let capture = crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
     let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
     let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
     let virtual_width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
     let virtual_height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
     let mut window_rect = RECT::default();
     let window = unsafe { GetForegroundWindow() };
-    unsafe { GetWindowRect(window, &mut window_rect) }
-        .context("foreground window bounds failed")?;
+    unsafe { GetWindowRect(window, &mut window_rect) }.context(Stage::Capture)?;
     let left = (window_rect.left - virtual_left).clamp(0, virtual_width.saturating_sub(1));
     let top = (window_rect.top - virtual_top).clamp(0, virtual_height.saturating_sub(1));
     let right = (window_rect.right - virtual_left).clamp(left + 1, virtual_width);

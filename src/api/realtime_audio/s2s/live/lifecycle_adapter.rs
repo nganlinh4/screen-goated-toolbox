@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 
 use super::super::transport::{activate_s2s_socket, connect_s2s_socket};
 use super::super::*;
+use crate::api::gemini_live::ready_session::peer_close_error;
+use crate::api::gemini_live::setup_failure::{live_failure_is_transient, live_report_is_transient};
 
 struct PendingConnection {
     generation: u64,
@@ -17,7 +19,7 @@ struct ActiveConnection {
 enum SetupFailureDisposition {
     TimeoutAt(u64),
     ServerError { retryable: bool },
-    RetryableTransport,
+    Transport { retryable: bool },
 }
 
 pub(super) enum AdapterPoll {
@@ -37,6 +39,9 @@ pub(super) struct LiveTranslateLifecycleAdapter {
     pending: Option<PendingConnection>,
     active: Option<ActiveConnection>,
     failure: Option<String>,
+    /// The most recent real failure; the run reports it when the lifecycle
+    /// gives up, instead of the lifecycle's internal reason.
+    last_cause: Option<anyhow::Error>,
 }
 
 impl LiveTranslateLifecycleAdapter {
@@ -51,6 +56,7 @@ impl LiveTranslateLifecycleAdapter {
             pending: None,
             active: None,
             failure: None,
+            last_cause: None,
         }
     }
 
@@ -123,19 +129,13 @@ impl LiveTranslateLifecycleAdapter {
             .send_audio_pcm(samples, 16_000);
         if let Err(error) = result {
             crate::log_info!(
-                "[{}] continuous send failed generation={} error={}",
+                "[{}] continuous send failed generation={} error={:#}",
                 self.settings.mode.log_tag(),
                 generation,
                 error
             );
-            let effects = self.lifecycle.reduce(
-                self.now_ms(),
-                LiveLifecycleEvent::TransportFailure {
-                    generation,
-                    retryable: true,
-                },
-            );
-            self.execute_effects(effects, cancelled)?;
+            let retryable = self.remember(error);
+            self.transport_failure(generation, retryable, cancelled)?;
             return Ok(false);
         }
 
@@ -178,18 +178,21 @@ impl LiveTranslateLifecycleAdapter {
                     generation,
                     frame
                 );
-                self.transport_failure(generation, true, cancelled)?;
+                let retryable = self.remember(peer_close_error(frame.as_ref()));
+                self.transport_failure(generation, retryable, cancelled)?;
                 Ok(AdapterPoll::StateChanged)
             }
-            Ok(LivePoll::ServerError(error)) => {
+            Ok(LivePoll::ServerError(report)) => {
+                let error = Some(LiveClassifiedError {
+                    kind: format!("server: {report}"),
+                    retryable: live_report_is_transient(&report),
+                });
+                self.last_cause = Some(anyhow::Error::new(report));
                 let effects = self.lifecycle.reduce(
                     self.now_ms(),
                     LiveLifecycleEvent::Frame(LiveLifecycleFrame {
                         generation,
-                        error: Some(LiveClassifiedError {
-                            kind: format!("server: {error}"),
-                            retryable: error.retryable,
-                        }),
+                        error,
                         ..LiveLifecycleFrame::default()
                     }),
                 );
@@ -197,14 +200,13 @@ impl LiveTranslateLifecycleAdapter {
                 Ok(AdapterPoll::StateChanged)
             }
             Err(error) => {
-                let retryable = is_recoverable_anyhow_socket_error(&error);
                 crate::log_info!(
-                    "[{}] continuous socket read failed generation={} retryable={} error={}",
+                    "[{}] continuous socket read failed generation={} error={:#}",
                     self.settings.mode.log_tag(),
                     generation,
-                    retryable,
                     error
                 );
+                let retryable = self.remember(error);
                 self.transport_failure(generation, retryable, cancelled)?;
                 Ok(AdapterPoll::StateChanged)
             }
@@ -242,6 +244,14 @@ impl LiveTranslateLifecycleAdapter {
 
     pub(super) fn since_input_activity_ms(&self) -> u64 {
         self.elapsed_since(self.lifecycle.state().last_input_activity_ms)
+    }
+
+    /// Keeps a failure as the run's latest cause; returns whether a fresh
+    /// session can clear it.
+    fn remember(&mut self, error: anyhow::Error) -> bool {
+        let retryable = live_failure_is_transient(&error);
+        self.last_cause = Some(error);
+        retryable
     }
 
     fn transport_failure(
@@ -301,7 +311,10 @@ impl LiveTranslateLifecycleAdapter {
             }
         }
         if let Some(failure) = &self.failure {
-            anyhow::bail!("Gemini Live lifecycle failed: {failure}");
+            return Err(self
+                .last_cause
+                .take()
+                .unwrap_or_else(|| anyhow::anyhow!("Gemini Live session failed: {failure}")));
         }
         Ok(feature_effects)
     }
@@ -329,16 +342,17 @@ impl LiveTranslateLifecycleAdapter {
             }
             Err(error) => {
                 crate::log_info!(
-                    "[{}] continuous socket connect failed generation={} error={}",
+                    "[{}] continuous socket connect failed generation={} error={:#}",
                     self.settings.mode.log_tag(),
                     generation,
                     error
                 );
+                let retryable = self.remember(error);
                 pending_effects.extend(self.lifecycle.reduce(
                     self.now_ms(),
                     LiveLifecycleEvent::TransportFailure {
                         generation,
-                        retryable: true,
+                        retryable,
                     },
                 ));
             }
@@ -367,6 +381,8 @@ impl LiveTranslateLifecycleAdapter {
             &mut *cancelled,
         ) {
             Ok(session) => {
+                // A session that came up clears any cause from earlier attempts.
+                self.last_cause = None;
                 self.active = Some(ActiveConnection {
                     generation,
                     session,
@@ -394,7 +410,7 @@ impl LiveTranslateLifecycleAdapter {
             }
             Err(error) => {
                 crate::log_info!(
-                    "[{}] continuous setup failed generation={} error={}",
+                    "[{}] continuous setup failed generation={} error={:#}",
                     self.settings.mode.log_tag(),
                     generation,
                     error
@@ -405,6 +421,7 @@ impl LiveTranslateLifecycleAdapter {
                     now_ms,
                     self.lifecycle.state().setup_deadline_ms,
                 );
+                self.last_cause = Some(error);
                 match disposition {
                     SetupFailureDisposition::TimeoutAt(at_ms) => {
                         pending_effects
@@ -423,12 +440,12 @@ impl LiveTranslateLifecycleAdapter {
                             }),
                         ));
                     }
-                    SetupFailureDisposition::RetryableTransport => {
+                    SetupFailureDisposition::Transport { retryable } => {
                         pending_effects.extend(self.lifecycle.reduce(
                             now_ms,
                             LiveLifecycleEvent::TransportFailure {
                                 generation,
-                                retryable: true,
+                                retryable,
                             },
                         ));
                     }
@@ -490,12 +507,15 @@ fn classify_setup_failure(
             setup_deadline_ms.map_or(now_ms, |deadline| now_ms.max(deadline)),
         );
     }
-    if let Some(server_error) = error.downcast_ref::<LiveSetupServerError>() {
-        SetupFailureDisposition::ServerError {
+    // A refused setup (quota close, rejected key) is not retried, however long
+    // the continuous session would otherwise keep reconnecting.
+    match error.downcast_ref::<LiveSetupServerError>() {
+        Some(server_error) => SetupFailureDisposition::ServerError {
             retryable: server_error.server.retryable,
-        }
-    } else {
-        SetupFailureDisposition::RetryableTransport
+        },
+        None => SetupFailureDisposition::Transport {
+            retryable: live_failure_is_transient(error),
+        },
     }
 }
 

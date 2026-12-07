@@ -20,7 +20,7 @@ pub(crate) use state::stop_if_current_recording;
 pub(crate) use state::{
     close_if_current_recording, close_recording_session, mark_ready_if_current_recording,
     notify_if_current_recording, recording_session_id, set_initializing_if_current_recording,
-    update_viz_if_current_recording,
+    show_if_current_recording, update_viz_if_current_recording,
 };
 
 // --- PUBLIC API ---

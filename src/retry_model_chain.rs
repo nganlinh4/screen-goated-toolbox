@@ -14,6 +14,16 @@ mod budget;
 #[path = "retry_model_chain/cooldown.rs"]
 mod cooldown;
 #[cfg(not(feature = "recorder-worker"))]
+#[path = "retry_model_chain/failure_policy.rs"]
+mod failure_policy;
+#[cfg(not(feature = "recorder-worker"))]
+#[path = "retry_model_chain/skip.rs"]
+mod skip;
+#[cfg(not(feature = "recorder-worker"))]
+pub use failure_policy::ChainFailure;
+#[cfg(not(feature = "recorder-worker"))]
+pub use skip::skip_failure;
+#[cfg(not(feature = "recorder-worker"))]
 mod priority_order;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use priority_order::{
@@ -57,8 +67,13 @@ const UNBENCHMARKED_FEED_QUALITY_TIER: u8 = 4;
 use cooldown::model_cooldown_skip_reason;
 #[cfg(not(feature = "recorder-worker"))]
 pub use cooldown::{
-    claim_model_attempt, record_model_failure, record_model_success, release_model_probe,
+    claim_model_attempt, record_chain_failure, record_model_failure, record_model_success,
+    release_model_probe,
 };
+
+/// A model whose provider reported too few tokens left this minute.
+#[cfg(not(feature = "recorder-worker"))]
+const MODEL_TOKEN_BUDGET: &str = "MODEL_TOKEN_BUDGET";
 
 /// Stores the token balance a provider reported for one endpoint.
 ///
@@ -312,65 +327,32 @@ fn candidate_rank(
 }
 
 pub fn provider_is_available(provider: &str, config: &Config) -> bool {
-    match provider {
-        "groq" => config.use_groq && credential_present("GROQ_API_KEY", &config.api_key),
-        "google" | "gemini-live" => {
-            config.use_gemini && credential_present("GEMINI_API_KEY", &config.gemini_api_key)
-        }
-        "openrouter" => {
-            config.use_openrouter
-                && credential_present("OPENROUTER_API_KEY", &config.openrouter_api_key)
-        }
-        "nvidia" => {
-            config.use_nvidia && credential_present("NVIDIA_API_KEY", &config.nvidia_api_key)
-        }
-        "ollama" => config.use_ollama,
-        "google-gtx" | "qrserver" | "taalas" => true,
-        _ => false,
-    }
+    provider_preflight_skip_reason(provider, config).is_none()
 }
 
-fn provider_preflight_skip_reason(provider: &str, config: &Config) -> Option<String> {
-    match provider {
-        "groq" => {
-            if !config.use_groq {
-                Some("PROVIDER_DISABLED:groq".to_string())
-            } else if !credential_present("GROQ_API_KEY", &config.api_key) {
-                Some("NO_API_KEY:groq".to_string())
-            } else {
-                None
-            }
+/// Why no request can go to `provider` now: switched off in Settings, or no key.
+pub(crate) fn provider_preflight_skip_reason(provider: &str, config: &Config) -> Option<String> {
+    let (enabled, environment, saved) = match provider {
+        "groq" => (config.use_groq, "GROQ_API_KEY", &config.api_key),
+        "google" | "gemini-live" => (config.use_gemini, "GEMINI_API_KEY", &config.gemini_api_key),
+        "openrouter" => (
+            config.use_openrouter,
+            "OPENROUTER_API_KEY",
+            &config.openrouter_api_key,
+        ),
+        "nvidia" => (config.use_nvidia, "NVIDIA_API_KEY", &config.nvidia_api_key),
+        "ollama" => {
+            return (!config.use_ollama).then(|| "PROVIDER_DISABLED:ollama".to_string());
         }
-        "google" | "gemini-live" => {
-            if !config.use_gemini {
-                Some(format!("PROVIDER_DISABLED:{provider}"))
-            } else if !credential_present("GEMINI_API_KEY", &config.gemini_api_key) {
-                Some(format!("NO_API_KEY:{provider}"))
-            } else {
-                None
-            }
-        }
-        "openrouter" => {
-            if !config.use_openrouter {
-                Some("PROVIDER_DISABLED:openrouter".to_string())
-            } else if !credential_present("OPENROUTER_API_KEY", &config.openrouter_api_key) {
-                Some("NO_API_KEY:openrouter".to_string())
-            } else {
-                None
-            }
-        }
-        "nvidia" => {
-            if !config.use_nvidia {
-                Some("PROVIDER_DISABLED:nvidia".to_string())
-            } else if !credential_present("NVIDIA_API_KEY", &config.nvidia_api_key) {
-                Some("NO_API_KEY:nvidia".to_string())
-            } else {
-                None
-            }
-        }
-        "ollama" => (!config.use_ollama).then_some("PROVIDER_DISABLED:ollama".to_string()),
-        "google-gtx" | "qrserver" | "taalas" => None,
-        _ => Some(format!("Provider {provider} is disabled.")),
+        "google-gtx" | "qrserver" | "taalas" => return None,
+        _ => return Some(format!("Provider {provider} is disabled.")),
+    };
+    if !enabled {
+        Some(format!("PROVIDER_DISABLED:{provider}"))
+    } else if !credential_present(environment, saved) {
+        Some(format!("NO_API_KEY:{provider}"))
+    } else {
+        None
     }
 }
 
@@ -396,7 +378,7 @@ pub fn preflight_skip_reason(
         && let Some(wait) = budget::shortfall(&budget_key(&model.provider, &model.full_name), 1)
     {
         return Some(format!(
-            "MODEL_TOKEN_BUDGET:{model_id}:{}s",
+            "{MODEL_TOKEN_BUDGET}:{model_id}:{}s",
             wait.as_secs().max(1)
         ));
     }

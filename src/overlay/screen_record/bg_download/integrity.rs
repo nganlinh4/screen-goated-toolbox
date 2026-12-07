@@ -49,7 +49,7 @@ pub(super) fn copy_pinned(
         copied = copied
             .checked_add(count as u64)
             .filter(|total| *total <= pin.bytes)
-            .ok_or_else(|| "Background image is larger than the catalog pin".to_string())?;
+            .ok_or_else(|| "Background download is larger than its pinned digest allows".to_string())?;
         hasher.update(&buffer[..count]);
         out.write_all(&buffer[..count])
             .map_err(|error| format!("Download write error: {error}"))?;
@@ -57,7 +57,7 @@ pub(super) fn copy_pinned(
     }
     if copied != pin.bytes {
         return Err(format!(
-            "Background image is {copied} bytes, the catalog pin is {}",
+            "Background download ended at byte {copied}; the catalog pin is {} bytes",
             pin.bytes
         ));
     }
@@ -67,7 +67,7 @@ pub(super) fn copy_pinned(
         .map(|byte| format!("{byte:02x}"))
         .collect();
     if digest != pin.sha256 {
-        return Err("Background image does not match the catalog integrity pin".to_string());
+        return Err("Background image does not match its pinned digest".to_string());
     }
     Ok(())
 }

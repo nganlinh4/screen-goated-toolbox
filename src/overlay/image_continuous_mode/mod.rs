@@ -180,29 +180,36 @@ fn launch(admission: lifecycle::Admission) {
                 .name("image-continuous".into())
                 .spawn(move || {
                     let result = std::panic::catch_unwind(|| worker::run(id, request));
-                    let failed = !matches!(result, Ok(Ok(())));
-                    retire(id, failed);
+                    // Read before `retire` clears it: whether capture had started.
+                    let started = RUNNING.load(Ordering::SeqCst);
+                    let failure = match result {
+                        Ok(Ok(())) => None,
+                        Ok(Err(step)) => Some(step),
+                        Err(_) => Some("worker panic"),
+                    };
+                    retire(id, failure.map(|step| (step, started)));
                 })
                 .is_err()
             {
-                retire(id, true);
+                retire(id, Some(("worker thread", false)));
             }
         }
         lifecycle::Admission::Exhausted => {
             IS_ACTIVE.store(false, Ordering::SeqCst);
-            report_failure();
+            report_failure("session id space exhausted", false);
         }
         lifecycle::Admission::Queued | lifecycle::Admission::Ignored => {}
     }
 }
 
-fn retire(id: u64, failed: bool) {
+/// `failure` is the step that failed and whether capture had started.
+fn retire(id: u64, failure: Option<(&'static str, bool)>) {
     let (next, report) = {
         let mut state = LIFECYCLE.lock().unwrap();
         if !state.owns(id) {
             return;
         }
-        let report = failed && state.live(id);
+        let report = failure.filter(|_| state.live(id));
         RUNNING.store(false, Ordering::SeqCst);
         crate::overlay::text_selection::set_image_continuous_badge(false);
         let next = state.finish(id);
@@ -211,24 +218,28 @@ fn retire(id: u64, failed: bool) {
         }
         (next, report)
     };
-    if report {
-        report_failure();
+    if let Some((step, started)) = report {
+        report_failure(step, started);
     }
     launch(next);
 }
 
-fn report_failure() {
-    crate::log_info!("[ImageContinuous] Could not start capture mode");
-    let language = crate::APP
-        .lock()
-        .map(|app| app.config.ui_language.clone())
-        .unwrap_or_else(|_| "en".to_string());
-    let message = match language.as_str() {
-        "vi" => "Không thể bắt đầu chụp ảnh liên tục",
-        "ko" => "이미지 연속 캡처를 시작할 수 없습니다",
-        _ => "Could not start continuous image capture",
+/// A failed start and a session that ended by itself read differently; the
+/// failed step goes to the log.
+fn report_failure(step: &str, started: bool) {
+    crate::log_info!("[ImageContinuous] capture mode failed at {step} (started={started})");
+    let lang = crate::user_failure::ui_language();
+    let locale = crate::gui::locale::LocaleText::get(&lang);
+    let title = if started {
+        locale.badge.image_continuous_stopped
+    } else {
+        locale.badge.image_continuous_start_failed
     };
-    crate::overlay::auto_copy_badge::show_error_notification(message);
+    crate::overlay::auto_copy_badge::show_detailed_notification(
+        title,
+        locale.failure.other_hint,
+        crate::overlay::auto_copy_badge::NotificationType::Error,
+    );
 }
 
 pub fn get_target() -> crate::overlay::image_capture_target::ImageCaptureTarget {

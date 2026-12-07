@@ -10,7 +10,9 @@ pub struct DownloadLocaleText {
     pub download_open_folder_btn: &'static str,
     pub download_status_starting: &'static str,
     pub download_status_finished: &'static str,
-    pub download_status_error: &'static str,
+    /// Headline of a failed download's status line; its cause follows.
+    pub download_failed: &'static str,
+    pub download_folder_picker_failed: &'static str,
     pub download_deps_missing: &'static str,
     pub download_deps_ytdlp: &'static str,
     pub download_deps_ffmpeg: &'static str,

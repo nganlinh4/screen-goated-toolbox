@@ -145,6 +145,10 @@ pub(super) fn await_startup_readiness(stop: &AtomicBool) -> bool {
             "wait_budget_ms": policy.duration().as_millis(),
         }),
     );
+    if outcome == Some(readiness::WaitOutcome::TimedOut) {
+        // A paired extension did not come back: browser tools wait for it.
+        super::failure_notice::browser_not_connected();
+    }
     outcome != Some(readiness::WaitOutcome::Cancelled)
 }
 

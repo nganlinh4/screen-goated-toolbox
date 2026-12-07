@@ -6,6 +6,7 @@ use crate::overlay::result::{
     ChainCancelToken, RefineContext, ResultWindowParams, WINDOW_STATES, WindowType,
     create_result_window_shell, get_chain_color, initialize_result_window, link_windows,
 };
+use crate::user_failure::{FailureKind, UserFailure};
 use crate::win_types::SendHwnd;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
@@ -110,22 +111,13 @@ pub fn run_chain_step(request: ChainStepRequest) {
         if let Some(h) = processing_indicator_hwnd {
             h.close();
         }
-        let message = match (
-            config.ui_language.as_str(),
+        report_unrunnable_block(
+            &block,
+            &config,
+            &preset_id,
             unsupported_image_search,
             implicit_search,
-        ) {
-            ("vi", true, _) => "Tìm kiếm không được hỗ trợ cho hình ảnh.".to_string(),
-            ("ko", true, _) => "이미지 검색은 지원되지 않습니다.".to_string(),
-            (_, true, _) => "Search is not supported for image requests.".to_string(),
-            ("vi", _, true) => "Mô hình này cần bật tìm kiếm.".to_string(),
-            ("ko", _, true) => "이 모델을 사용하려면 검색을 활성화해야 합니다.".to_string(),
-            (_, _, true) => "This model requires search to be enabled.".to_string(),
-            ("vi", _, _) => format!("Mô hình không khả dụng: {block_model_id}"),
-            ("ko", _, _) => format!("모델을 사용할 수 없습니다: {block_model_id}"),
-            (_, _, _) => format!("Model unavailable: {block_model_id}"),
-        };
-        crate::overlay::auto_copy_badge::show_error_notification(&message);
+        );
         return;
     }
     let model_id = resolved
@@ -314,6 +306,47 @@ pub fn run_chain_step(request: ChainStepRequest) {
 #[cfg(test)]
 #[path = "traversal_tests.rs"]
 mod traversal_tests;
+
+/// The one badge for a step that cannot run as configured, saying why: a
+/// search setting the model can't honour, or a model that is gone, turned
+/// off, or of the wrong kind for the step.
+fn report_unrunnable_block(
+    block: &ProcessingBlock,
+    config: &Config,
+    preset_id: &str,
+    image_search: bool,
+    implicit_search: bool,
+) {
+    let lang = config.ui_language.as_str();
+    let overlay = crate::gui::locale::LocaleText::get(lang).overlay;
+    if image_search || implicit_search {
+        crate::overlay::auto_copy_badge::show_error_notification(if image_search {
+            overlay.chain_image_search_unsupported
+        } else {
+            overlay.chain_search_required
+        });
+        return;
+    }
+    let model =
+        crate::model_config::get_model_by_id_with_custom(&block.model, &config.custom_models);
+    // An enabled model that still did not resolve is of the wrong type.
+    let kind = if model.as_ref().is_some_and(|model| model.enabled) {
+        FailureKind::Unsupported
+    } else {
+        FailureKind::ModelUnavailable
+    };
+    let label = super::model_label(&block.model, &block.model, config);
+    let failure = UserFailure::from_error(&crate::user_failure::local(
+        kind,
+        format!("preset step model {} cannot run", block.model),
+    ))
+    .at(
+        model.as_ref().map_or("", |model| model.provider.as_str()),
+        Some(&label),
+    );
+    let preset_name = crate::gui::settings_ui::get_localized_preset_name(preset_id, lang);
+    crate::user_failure::notify(&failure, Some(&preset_name));
+}
 
 fn resolve_block_model(
     block: &ProcessingBlock,

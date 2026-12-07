@@ -12,6 +12,7 @@ mod cancel_transition;
 use cancel_transition::commit_download_cancel;
 pub(crate) use cancel_transition::renderer_cancel_is_current;
 mod capture;
+mod engine_failure;
 pub(crate) mod s2s;
 mod state;
 #[cfg(test)]

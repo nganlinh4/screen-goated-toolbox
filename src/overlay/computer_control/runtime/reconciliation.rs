@@ -113,6 +113,7 @@ impl Reconciliation {
 
 pub(super) fn warn_unresolved() {
     super::overlay::push_log("[warn] The earlier action may have taken effect. Automatic reconciliation is unavailable; inspect the affected state before starting another session.".to_string());
+    super::super::failure_notice::action_uncertain();
 }
 
 pub(super) fn discharge_if_quiet(state: &mut Reader, browser_unsettled: bool) {

@@ -32,7 +32,6 @@ pub struct GeminiGenerateRequest<'a> {
     pub ui_language: &'a str,
     pub cancel_token: &'a Option<Arc<AtomicBool>>,
     pub error_label: Option<&'a str>,
-    pub map_auth_errors: bool,
     pub request_timeout: Option<crate::api::client::RequestTimeouts>,
     pub response_schema: Option<&'a serde_json::Value>,
     pub audio_transcription_config: Option<&'a serde_json::Value>,
@@ -92,7 +91,6 @@ where
         ui_language,
         cancel_token,
         error_label,
-        map_auth_errors,
         request_timeout,
         response_schema,
         audio_transcription_config,
@@ -145,14 +143,17 @@ where
         if response.status().is_success() {
             break response;
         }
-        if map_auth_errors && matches!(status, 401 | 403) {
+        // Gemini answers 403 for keys it rejects and for access a valid key
+        // lacks (a restricted key, a model outside the plan); only the key's
+        // own reasons blame the key.
+        if status == 401 {
             return Err(anyhow::anyhow!("INVALID_API_KEY:gemini"));
         }
 
         let header_delay = retry_after_seconds(response.headers());
         let body = read_error_body(response);
         let error = GeminiHttpError::parse(status, &body, header_delay);
-        if map_auth_errors && error.is_invalid_api_key() {
+        if error.is_invalid_api_key() {
             return Err(anyhow::anyhow!("INVALID_API_KEY:gemini"));
         }
         if response_schema.is_some() && error.rejects_response_schema() {
@@ -186,7 +187,7 @@ where
             retry_attempt += 1;
             continue;
         }
-        return Err(labeled_error(error_label, error.display()));
+        return Err(error.into_error(error_label));
     };
 
     if streaming {
@@ -370,8 +371,29 @@ impl GeminiHttpError {
             && (self.fields.iter().any(|field| names_schema(field)) || names_schema(&self.message))
     }
 
+    /// A transient status whose cause can clear while we wait: not a used-up
+    /// balance or a plan with no allowance for the model.
     fn retryable(&self) -> bool {
         matches!(self.status, 429 | 500 | 502 | 503 | 504)
+            && crate::retry_model_chain::ChainFailure::of_text(&self.display()).reopens_by_itself()
+    }
+
+    /// The typed report under the familiar one-line text callers and logs read.
+    fn into_error(self, label: Option<&str>) -> anyhow::Error {
+        let display = self.display();
+        let summary = match label {
+            Some(label) => format!("{label}: {display}"),
+            None => display,
+        };
+        crate::user_failure::ProviderError {
+            provider: Some("google"),
+            http_status: Some(self.status),
+            status: self.api_status,
+            code: self.reasons.into_iter().next(),
+            close_code: None,
+            message: self.message,
+        }
+        .into_error(summary)
     }
 
     fn display(&self) -> String {

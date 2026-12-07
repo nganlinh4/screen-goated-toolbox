@@ -26,6 +26,7 @@ mod wav_decode;
 mod window_monitor;
 
 use super::bg_download;
+use super::failure_cause::IpcRejection;
 use super::engine::get_monitors;
 use super::mf_decode;
 use super::native_export;
@@ -43,15 +44,41 @@ pub(super) fn cancel_all_jobs() {
     s2s_narration::cancel_all_jobs();
     gemini_translate_narration::cancel_all_jobs();
 }
-pub(super) fn start_recording(args: &serde_json::Value) -> Result<serde_json::Value, String> {
+pub(super) fn start_recording(args: &serde_json::Value) -> Result<serde_json::Value, IpcRejection> {
     recording::handle_start_recording(args)
 }
 
-pub(super) fn stop_recording() -> Result<serde_json::Value, String> {
+pub(super) fn stop_recording() -> Result<serde_json::Value, IpcRejection> {
     recording::handle_stop_recording()
 }
 
+/// Commands whose rejections the frontend words by cause; every other
+/// command rejects with its message.
 pub fn handle_ipc_command(
+    cmd: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, IpcRejection> {
+    match cmd.as_str() {
+        "start_recording" => super::shutdown::start_recording(&args),
+        "stop_recording" => super::shutdown::stop_recording(),
+        "start_export_server" => export_reply(native_export::start_native_export(args)),
+        "start_composition_export_server" => {
+            export_reply(native_export::start_composition_export(args))
+        }
+        _ => handle_plain_command(cmd, args).map_err(IpcRejection::from),
+    }
+}
+
+/// The export dialog words the cause; the full message is kept for its log
+/// and the last-export record.
+fn export_reply(
+    result: Result<serde_json::Value, String>,
+) -> Result<serde_json::Value, IpcRejection> {
+    native_export::persist_export_result(&result);
+    result.map_err(IpcRejection::export)
+}
+
+fn handle_plain_command(
     cmd: String,
     args: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
@@ -181,16 +208,6 @@ pub fn handle_ipc_command(
         "stage_export_data" => stage_export::handle_stage_export_data(&args),
         "load_cursor_anim_cache" => cursor_anim_cache::handle_load(&args),
         "save_cursor_anim_cache" => cursor_anim_cache::handle_save(&args),
-        "start_export_server" => {
-            let result = native_export::start_native_export(args);
-            native_export::persist_export_result(&result);
-            result
-        }
-        "start_composition_export_server" => {
-            let result = native_export::start_composition_export(args);
-            native_export::persist_export_result(&result);
-            result
-        }
         "start_audio_download" => native_export::start_audio_download(args),
         "get_export_capabilities" => Ok(native_export::get_export_capabilities()),
         "cancel_export" => {
@@ -430,8 +447,6 @@ pub fn handle_ipc_command(
             super::audio_source_selection::show_audio_app_selector(is_dark, lang);
             Ok(serde_json::Value::Null)
         }
-        "start_recording" => super::shutdown::start_recording(&args),
-        "stop_recording" => super::shutdown::stop_recording(),
         "start_subtitle_generation" => subtitles::handle_start_subtitle_generation(&args),
         "get_subtitle_generation_capabilities" => {
             subtitles::handle_get_subtitle_generation_capabilities(&args)
@@ -543,7 +558,7 @@ mod retired_command_tests {
     fn the_retired_window_list_command_is_unknown() {
         assert_eq!(
             super::handle_ipc_command("get_windows".to_string(), serde_json::json!({})),
-            Err("Unknown command: get_windows".to_string())
+            Err("Unknown command: get_windows".into())
         );
     }
 }

@@ -9,6 +9,7 @@ mod diagnostics;
 mod diagnostics_model_attempts;
 #[cfg(debug_assertions)]
 mod evidence_capture;
+pub(crate) mod failure;
 pub(crate) mod fixed_region;
 pub(crate) mod geometry;
 mod image_payload;

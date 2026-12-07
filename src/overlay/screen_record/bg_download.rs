@@ -553,11 +553,29 @@ pub fn start_download(id: String, url: String) -> Result<(), String> {
                 Err(_) if cancelled.load(Ordering::Acquire) => {
                     BG_DOWNLOAD_STATUS.lock().unwrap().remove(&id);
                 }
-                Err(error) => set_download_status(&id, BgDownloadStatus::Error(error)),
+                Err(error) => {
+                    crate::log_info!("[Backgrounds] download {id} failed: {error}");
+                    set_download_status(&id, BgDownloadStatus::Error(failure_code(error)));
+                }
             }
         });
     }
     Ok(())
+}
+
+/// The cause code the recorder frontend words (`offline`, `disk_full`,
+/// `download_damaged`, ...); an unclassified failure keeps its message for
+/// the frontend log and is shown without a cause.
+fn failure_code(error: String) -> String {
+    use crate::user_failure::{FailureKind, kind_of_text};
+    match kind_of_text(&error.to_ascii_lowercase()) {
+        kind @ (FailureKind::DiskFull
+        | FailureKind::FileAccessDenied
+        | FailureKind::DownloadDamaged
+        | FailureKind::Offline) => kind.code().to_string(),
+        FailureKind::Timeout | FailureKind::ProviderOutage => FailureKind::Offline.code().to_string(),
+        _ => error,
+    }
 }
 
 fn ensure_download_not_cancelled(cancelled: &AtomicBool) -> Result<(), String> {

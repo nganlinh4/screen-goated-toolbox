@@ -1,99 +1,39 @@
-use super::{extract_http_status_code, should_advance_retry_chain, should_block_retry_provider};
+use super::{failure_message, retry_message};
+use crate::retry_model_chain::ChainFailure;
 
-#[test]
-fn extracts_status_codes_from_provider_phrasings() {
-    assert_eq!(
-        extract_http_status_code("OpenRouter API Error HTTP 402: Payment required"),
-        Some(402)
-    );
-    assert_eq!(
-        extract_http_status_code("request failed with status code 429"),
-        Some(429)
-    );
-    assert_eq!(
-        extract_http_status_code("upstream returned: 503"),
-        Some(503)
-    );
-    assert_eq!(
-        extract_http_status_code("Error 422: unprocessable"),
-        Some(422)
-    );
+fn should_advance_retry_chain(error: &str) -> bool {
+    ChainFailure::of_text(error).advances_chain()
+}
+use crate::user_failure::{FailureKind, UserFailure};
+
+fn worded(raw: &str, provider: &str, model: &str, lang: &str) -> String {
+    failure_message(
+        &UserFailure::from_text(raw).at(provider, Some(model)),
+        lang,
+        Some("Translate"),
+    )
 }
 
 #[test]
-fn ignores_digits_embedded_in_model_names() {
-    assert_eq!(extract_http_status_code("model qwen3-235b failed"), None);
-    assert_eq!(extract_http_status_code("llama-3.3-70b-versatile"), None);
-    assert_eq!(extract_http_status_code("connection reset by peer"), None);
-}
-
-#[test]
-fn advances_chain_for_billing_and_payload_failures() {
-    assert!(should_advance_retry_chain(
-        "OpenRouter API Error HTTP 402: Payment required to access this resource. Visit your billing tab."
-    ));
-    assert!(should_advance_retry_chain("insufficient_quota"));
-    assert!(should_advance_retry_chain(
-        "request failed with status code 422"
-    ));
-    assert!(should_advance_retry_chain("deadline exceeded"));
-    assert!(should_advance_retry_chain(
-        "PROVIDER_TRANSPORT_UNAVAILABLE: TLS handshake failed"
-    ));
-}
-
-#[test]
-fn blocks_provider_for_billing_exhaustion() {
-    assert!(should_block_retry_provider(
-        "OpenRouter API Error HTTP 402: Payment required to access this resource. Visit your billing tab."
-    ));
-    assert!(should_block_retry_provider("credit balance is too low"));
-    assert!(!should_block_retry_provider(
-        "Error 429: quota exceeded, please retry"
-    ));
-}
-
-#[test]
-fn advances_chain_for_auth_and_not_found_failures() {
-    assert!(should_advance_retry_chain("NO_API_KEY:google"));
-    assert!(should_advance_retry_chain("INVALID_API_KEY"));
-    assert!(should_advance_retry_chain(
-        "request failed with status code 401"
-    ));
-    assert!(should_advance_retry_chain(
-        "request failed with status code 404"
-    ));
-    assert!(should_advance_retry_chain("unsupported model"));
-    assert!(should_advance_retry_chain(
-        "EMPTY_MODEL_RESPONSE:qwen/qwen3.8-27b"
-    ));
-}
-
-#[test]
-fn blocks_provider_for_provider_wide_failures() {
-    assert!(should_block_retry_provider("NO_API_KEY:groq"));
-    assert!(should_block_retry_provider("INVALID_API_KEY"));
-    assert!(should_block_retry_provider("PROVIDER_DISABLED:google"));
-    assert!(should_block_retry_provider(
-        "Groq transport error: PROVIDER_TRANSPORT_UNAVAILABLE: timeout: send request"
-    ));
-    assert!(should_block_retry_provider(
-        "STRUCTURED_OUTPUT_REJECTED:google:HTTP 400 INVALID_ARGUMENT"
-    ));
-    assert!(should_block_retry_provider(
-        "request failed with status code 403"
-    ));
-    assert!(!should_block_retry_provider(
-        "request failed with status code 404"
-    ));
-    assert!(!should_block_retry_provider(
-        "Groq transport error: timeout: receive response"
-    ));
-    assert!(!should_block_retry_provider(
-        "Groq transport error: timeout: receive body"
-    ));
-    assert!(!should_block_retry_provider(
-        "Groq transport error: timeout: global"
+fn advances_chain_for_billing_auth_payload_and_transport_failures() {
+    for raw in [
+        "OpenRouter API Error HTTP 402: Payment required to access this resource.",
+        "insufficient_quota",
+        "request failed with status code 422",
+        "deadline exceeded",
+        "PROVIDER_TRANSPORT_UNAVAILABLE: TLS handshake failed",
+        "NO_API_KEY:google",
+        "INVALID_API_KEY",
+        "request failed with status code 401",
+        "request failed with status code 404",
+        "unsupported model",
+        "EMPTY_MODEL_RESPONSE:qwen/qwen3.8-27b",
+        "SEARCH_UNSUPPORTED:groq:model",
+    ] {
+        assert!(should_advance_retry_chain(raw), "{raw}");
+    }
+    assert!(!should_advance_retry_chain(
+        "PROVIDER_RESPONSE_INVALID:Provider blocked response: PROHIBITED_CONTENT"
     ));
 }
 
@@ -109,7 +49,7 @@ fn credential_errors_keep_the_shared_notice_text() {
             continue;
         }
         assert_eq!(
-            super::get_error_message(raw, "en", None),
+            failure_message(&UserFailure::from_text(raw), "en", None),
             case["expected_en"].as_str().unwrap(),
             "{}",
             case["name"]
@@ -118,56 +58,101 @@ fn credential_errors_keep_the_shared_notice_text() {
 }
 
 #[test]
-fn http_failures_name_the_provider_apart_from_the_message_text() {
-    let failure = super::HttpFailure::detect(
-        "Error: https://api.groq.com/openai/v1/chat/completions: status code 429",
-        Some("Llama"),
-    )
-    .unwrap();
-    assert_eq!(failure.status_code, 429);
+fn result_windows_name_the_real_cause_in_plain_words() {
     assert_eq!(
-        failure.provider,
-        crate::model_config::provider_full_name("groq")
+        worded(
+            "Gemini Refine Error: transport error: PROVIDER_TRANSPORT_UNAVAILABLE: host not found",
+            "google",
+            "Flash",
+            "en"
+        ),
+        "Can't reach Gemini. Check your internet connection."
     );
-    assert_eq!(super::HttpFailure::detect("connection reset", None), None);
+    assert_eq!(
+        worded(
+            "Gemini API HTTP 429 RESOURCE_EXHAUSTED: You exceeded your current quota",
+            "google",
+            "Flash",
+            "en"
+        ),
+        "Gemini quota reached. Your plan's request limit is used up. Wait a minute, or check your plan and billing with Gemini."
+    );
+    assert_eq!(
+        worded(
+            "PROVIDER_RESPONSE_INVALID:Provider blocked response: SAFETY",
+            "google",
+            "Flash",
+            "en"
+        ),
+        "Gemini blocked this request. The provider's safety filter refused this content."
+    );
+    assert_eq!(
+        worded(
+            "Ollama API Error: io: No connection could be made because the target machine actively refused it. (os error 10061)",
+            "ollama",
+            "llama3",
+            "en"
+        ),
+        "Ollama isn't running. Start Ollama, or check its address in Settings."
+    );
+    assert_eq!(
+        worded(
+            "Ollama API Error: http status: 404",
+            "ollama",
+            "llama3",
+            "en"
+        ),
+        "llama3 isn't installed in Ollama. Download it with Ollama, or choose another model."
+    );
+    let other = worded("socket closed", "groq", "Llama", "en");
+    assert_eq!(other, "Translate failed. socket closed");
 }
 
 #[test]
-fn every_ui_language_fills_every_http_message() {
+fn every_ui_language_words_every_kind_without_placeholders_or_markers() {
+    let raws = [
+        "NO_API_KEY:groq",
+        "INVALID_API_KEY:openrouter",
+        "insufficient_quota",
+        "Groq API HTTP 429: rate limit",
+        "Gemini API HTTP 404: models/x is not found",
+        "SEARCH_UNSUPPORTED:groq:x",
+        "PROVIDER_DISABLED:nvidia",
+        "User location is not supported",
+        "PROVIDER_REQUEST_LIMIT:Groq API HTTP 429: too big",
+        "blockReason",
+        "PROVIDER_TRANSPORT_UNAVAILABLE: x",
+        "request timed out",
+        "Gemini API HTTP 503",
+        "EMPTY_MODEL_RESPONSE:x",
+        "Groq API HTTP 403: nope",
+        "socket closed",
+    ];
     for lang in ["en", "vi", "ko"] {
-        let text = crate::gui::locale::LocaleText::get(lang).overlay;
-        for code in [400, 401, 402, 403, 404, 418, 429, 500, 502, 503, 504] {
-            for model_name in [Some("Model-X"), None] {
-                let failure = super::HttpFailure {
-                    status_code: code,
-                    provider: "Provider-Y".to_string(),
-                    model_name,
-                };
-                let message = failure.message(&text);
-                assert!(!message.contains('{'), "{lang} {code}: {message}");
-                assert!(message.contains(&code.to_string()), "{lang}: {message}");
-                assert!(message.contains("Provider-Y"), "{lang}: {message}");
-                if code == 404 {
-                    assert!(
-                        message.contains(model_name.unwrap_or(text.chain_error_unnamed_model)),
-                        "{lang}: {message}"
-                    );
-                }
+        for raw in raws {
+            let message = worded(raw, "groq", "Model-X", lang);
+            assert!(!message.contains('{'), "{lang} {raw}: {message}");
+            for marker in ["PROVIDER_", "EMPTY_MODEL", "SEARCH_", "Error 4", "Error 5"] {
+                assert!(!message.contains(marker), "{lang} {raw}: {message}");
             }
         }
-        let generic = super::get_error_message("socket closed", lang, None);
-        assert!(generic.contains("socket closed") && !generic.contains('{'));
-        let retry = super::retry_message(lang, "Model-X");
-        assert!(retry.contains("Model-X") && !retry.contains('{'));
+        let failure = UserFailure::from_text("Groq API HTTP 429: slow down").at("groq", None);
+        let retry = retry_message(lang, &failure, "Model-X");
+        assert!(
+            retry.contains("Model-X") && retry.contains("Groq") && !retry.contains('{'),
+            "{retry}"
+        );
     }
 }
 
 #[test]
 fn ui_languages_without_a_locale_table_read_english() {
+    let failure = UserFailure::from_text("status code 503 from api.openai.com");
+    assert_eq!(failure.kind, FailureKind::ProviderOutage);
     for lang in ["ja", "zh"] {
         assert_eq!(
-            super::get_error_message("status code 503 from api.openai.com", lang, None),
-            super::get_error_message("status code 503 from api.openai.com", "en", None)
+            failure_message(&failure, lang, None),
+            failure_message(&failure, "en", None)
         );
     }
 }

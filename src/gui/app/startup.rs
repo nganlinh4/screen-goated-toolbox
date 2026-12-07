@@ -27,7 +27,7 @@ impl super::SettingsApp {
             self.save_and_sync();
         } else if completion.restore_failed {
             let text = crate::gui::locale::LocaleText::get(&self.config.ui_language);
-            crate::overlay::auto_copy_badge::show_notification(
+            crate::overlay::auto_copy_badge::show_error_notification(
                 text.desktop_settings.admin_startup_operation_failed,
             );
         }

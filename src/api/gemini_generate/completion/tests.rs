@@ -32,7 +32,15 @@ fn shared_completion_contract() {
                         "{}: {error}",
                         case["name"]
                     );
-                    assert!(crate::overlay::utils::should_advance_retry_chain(&error));
+                    // Another model may answer, unless the content itself was
+                    // refused: that prompt is not resent elsewhere.
+                    let blocked = case["body"].to_string().contains("SAFETY");
+                    assert_eq!(
+                        crate::retry_model_chain::ChainFailure::of_text(&error).advances_chain(),
+                        !blocked,
+                        "{}",
+                        case["name"]
+                    );
                 }
             }
         }

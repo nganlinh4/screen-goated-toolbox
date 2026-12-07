@@ -29,5 +29,20 @@ pub struct ScreenTranslateLocaleText {
     pub screen_translate_locating: &'static str,
     pub screen_translate_preparing: &'static str,
     pub screen_translate_no_text: &'static str,
+    /// Title for a failure with no more specific wording; the hint says
+    /// what to do.
     pub screen_translate_error: &'static str,
+    /// (title, hint) pairs for failures Screen Translate words itself.
+    pub screen_translate_capture_failed: (&'static str, &'static str),
+    pub screen_translate_reader_failed: (&'static str, &'static str),
+    pub screen_translate_reading_failed: (&'static str, &'static str),
+    pub screen_translate_no_model: (&'static str, &'static str),
+    pub screen_translate_layout_changed: (&'static str, &'static str),
+    pub screen_translate_display_missing: (&'static str, &'static str),
+    pub screen_translate_selection_busy: (&'static str, &'static str),
+    pub screen_translate_editor_closed: (&'static str, &'static str),
+    pub screen_translate_display_failed: (&'static str, &'static str),
+    /// Some text stayed untranslated: `{n}` of `{total}` parts. The hint is
+    /// used when no cause is known.
+    pub screen_translate_partial_fmt: (&'static str, &'static str),
 }

@@ -4,6 +4,7 @@ import { PanelSelect } from '@/components/ui/PanelSelect';
 import { LabelledField } from '@/components/ui/FieldLabelContext';
 import { useSettings } from '@/hooks/useSettings';
 import { invoke } from '@/lib/ipc';
+import { localizeMessageKey } from '@/lib/statusFormat';
 import { projectSubtitleForNarration } from '@/lib/compositionSubtitleNarration';
 import {
   useSubtitleNarration,
@@ -379,11 +380,13 @@ export function NarrationPanel({
       case 'cancelled':
         return t.subtitleNarrationStatusCancelled;
       case 'completed':
-        return status.message || t.subtitleNarrationStatusComplete;
+        return status.messageKey
+          ? localizeMessageKey(t, status, t.subtitleNarrationStatusFailed)
+          : status.message || t.subtitleNarrationStatusComplete;
       case 'error':
-        return status.message || t.subtitleNarrationStatusFailed;
+        return localizeMessageKey(t, status, t.subtitleNarrationStatusFailed);
       default:
-        return status.message ?? t.subtitleNarrationIdleHint;
+        return t.subtitleNarrationIdleHint;
     }
   })();
 

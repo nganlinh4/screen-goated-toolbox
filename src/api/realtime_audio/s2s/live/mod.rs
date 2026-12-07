@@ -48,18 +48,20 @@ pub fn run_gemini_live_s2s(
                 stop_signal.clone(),
                 None,
             );
-            wait_for_selected_app(stop_signal.clone(), session_id, engine_revision)
+            wait_for_selected_app(stop_signal.clone(), session_id, engine_revision)?
         } else {
             Some(selected_pid)
         };
-        if !crate::overlay::realtime_webview::state::engine_is_current(engine_revision) {
-            return Ok(());
+        // Device mode captures one app so the translated speech it plays is
+        // never captured back; without a choice there is nothing to capture.
+        match selected_pid {
+            Some(pid)
+                if crate::overlay::realtime_webview::state::engine_is_current(engine_revision) =>
+            {
+                Some(pid)
+            }
+            _ => return Ok(()),
         }
-        Some(selected_pid.ok_or_else(|| {
-            anyhow::anyhow!(
-                "S2S device mode needs a selected app to avoid capturing its own translated audio"
-            )
-        })?)
     } else {
         None
     };
@@ -132,25 +134,21 @@ pub fn run_gemini_live_s2s(
     }
 
     let adaptive_vad = Arc::new(Mutex::new(AdaptiveS2sVadState::default()));
+    let failures = Arc::new(S2sFailureGate::default());
     let mut segment_senders = Vec::with_capacity(SESSION_COUNT);
     for session_index in 0..SESSION_COUNT {
         let (segment_tx, segment_rx) = mpsc::channel::<Segment>();
         segment_senders.push(segment_tx);
-        let worker_stop = run.stop.clone();
-        let worker_events = event_tx.clone();
-        let worker_settings = settings.clone();
-        let worker_context = context_memory.clone();
-        let worker_adaptive_vad = adaptive_vad.clone();
+        let resources = S2sSessionResources {
+            event_tx: event_tx.clone(),
+            stop_signal: run.stop.clone(),
+            settings: settings.clone(),
+            context_memory: context_memory.clone(),
+            adaptive_vad: adaptive_vad.clone(),
+        };
+        let worker_failures = failures.clone();
         run.workers.push(std::thread::spawn(move || {
-            session_worker(
-                session_index,
-                segment_rx,
-                worker_events,
-                worker_stop,
-                worker_settings,
-                worker_context,
-                worker_adaptive_vad,
-            );
+            session_worker(session_index, segment_rx, resources, worker_failures);
         }));
     }
 
@@ -165,9 +163,8 @@ pub fn run_gemini_live_s2s(
         adaptive_vad,
         settings.mode,
         backlog,
-    )?;
-
-    Ok(())
+        &failures,
+    )
 }
 
 struct S2sRunWorkers {
@@ -314,11 +311,13 @@ fn apply_tts_speed_for_s2s(speed: &str) {
         .store(mapped_speed, Ordering::SeqCst);
 }
 
+/// The app the user picked, `None` when the wait was cancelled or superseded,
+/// or `NoAppSelected` when the selector timed out without a choice.
 fn wait_for_selected_app(
     stop_signal: Arc<AtomicBool>,
     session_id: u64,
     engine_revision: u64,
-) -> Option<u32> {
+) -> Result<Option<u32>> {
     let started = Instant::now();
     while !stop_signal.load(Ordering::SeqCst)
         && !is_stale_session(session_id)
@@ -328,12 +327,12 @@ fn wait_for_selected_app(
     {
         let pid = SELECTED_APP_PID.load(Ordering::SeqCst);
         if pid > 0 {
-            return Some(pid);
+            return Ok(Some(pid));
         }
         if started.elapsed() > Duration::from_secs(30) {
-            return None;
+            return Err(crate::api::realtime_audio::engine_failure::NoAppSelected.into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    None
+    Ok(None)
 }

@@ -171,7 +171,7 @@ fn download(tools: &Tools, case: &Case, root: &Path) -> serde_json::Value {
         }
         Err(error) => serde_json::json!({
             "ok": false, "secs": secs, "timed_out": cancel.load(Ordering::Relaxed),
-            "error": error, "files": files, "log_tail": log_tail,
+            "error": error.to_string(), "files": files, "log_tail": log_tail,
         }),
     }
 }

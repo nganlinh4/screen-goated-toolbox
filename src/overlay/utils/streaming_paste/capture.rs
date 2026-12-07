@@ -8,17 +8,52 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-pub(super) fn report_unavailable(abort: &AtomicBool) {
-    if !abort.load(Ordering::SeqCst) {
-        crate::overlay::auto_copy_badge::show_error_notification(
-            "Streaming auto-paste unavailable",
-        );
+/// Why streaming auto-paste stopped, in the few terms the user can act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PasteStop {
+    /// The window being typed into is no longer in front.
+    FocusMoved,
+    /// There was no window or no editable field to type into.
+    NoTextField,
+    /// Speech arrived faster than it could be typed.
+    TooMuchText,
+    /// Anything else: busy, timed out, or an edit that could not be verified.
+    Interrupted,
+}
+
+impl PasteStop {
+    /// Badge title and hint. The transcript is saved to History either way.
+    fn text(self, lang: &str) -> (&'static str, &'static str) {
+        let text = crate::gui::locale::LocaleText::get(lang).overlay;
+        let title = match self {
+            Self::FocusMoved => text.auto_paste_stopped_focus,
+            Self::NoTextField => text.auto_paste_stopped_no_field,
+            Self::TooMuchText => text.auto_paste_stopped_too_much,
+            Self::Interrupted => text.auto_paste_stopped,
+        };
+        (title, text.auto_paste_text_kept)
     }
 }
 
-pub(super) fn report_failure(shared: &Shared) {
+pub(super) fn report_unavailable(abort: &AtomicBool, stop: PasteStop) {
+    if abort.load(Ordering::SeqCst) {
+        return;
+    }
+    crate::log_info!("[AutoPaste] stopped reason={stop:?}");
+    let (title, hint) = stop.text(&crate::user_failure::ui_language());
+    // Switching windows is the user's own move, not a fault.
+    let kind = if stop == PasteStop::FocusMoved {
+        crate::overlay::auto_copy_badge::NotificationType::Info
+    } else {
+        crate::overlay::auto_copy_badge::NotificationType::Error
+    };
+    crate::overlay::auto_copy_badge::show_detailed_notification(title, hint, kind);
+}
+
+/// Reports the first stop of a session; later ones are the same outage.
+pub(super) fn report_failure(shared: &Shared, stop: PasteStop) {
     if !shared.failure_reported.swap(true, Ordering::SeqCst) {
-        report_unavailable(&shared.abort);
+        report_unavailable(&shared.abort, stop);
     }
 }
 
@@ -89,7 +124,7 @@ pub(super) fn monitor(shared: Arc<Shared>, deadline: Instant) {
             state.queue.clear();
             shared.changed.notify_all();
             drop(state);
-            report_failure(&shared);
+            report_failure(&shared, PasteStop::Interrupted);
             return;
         }
         state = shared
@@ -122,8 +157,33 @@ mod tests {
         assert!(!mutation_is_uncertain(&before_mutation, false));
         let shared = Shared::default();
         shared.abort.store(true, Ordering::SeqCst);
-        report_failure(&shared);
+        report_failure(&shared, PasteStop::Interrupted);
         assert!(shared.failure_reported.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn each_stop_names_its_cause_and_that_the_text_is_kept() {
+        let stops = [
+            PasteStop::FocusMoved,
+            PasteStop::NoTextField,
+            PasteStop::TooMuchText,
+            PasteStop::Interrupted,
+        ];
+        for lang in ["en", "ko", "vi"] {
+            let titles: std::collections::HashSet<_> =
+                stops.iter().map(|stop| stop.text(lang).0).collect();
+            assert_eq!(titles.len(), stops.len(), "{lang}");
+            for stop in stops {
+                assert!(!stop.text(lang).1.is_empty(), "{lang}");
+            }
+        }
+        assert_eq!(
+            PasteStop::FocusMoved.text("en"),
+            (
+                "Auto-paste stopped: you switched windows",
+                "The full text is saved in History."
+            )
+        );
     }
 
     #[test]

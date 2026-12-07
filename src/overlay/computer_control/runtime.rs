@@ -8,9 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use tungstenite::Message;
 
-use crate::api::gemini_live::transport::{
-    is_transient_socket_read_error, set_socket_nonblocking, set_socket_short_timeout,
-};
+use crate::api::gemini_live::transport::{is_transient_socket_read_error, set_socket_nonblocking};
 use crate::api::realtime_audio::websocket::send_audio_chunk;
 
 use super::overlay;
@@ -22,8 +20,10 @@ use super::uia_task;
 
 mod action_worker;
 mod action_worker_receive;
+mod audio_output;
 mod cleanup;
 mod completion_responses;
+mod connection_loss;
 pub(super) mod control;
 mod dropped_receipt;
 mod effect_reporting;
@@ -79,7 +79,8 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
     session::check_connection_attempt(stop, None, None)?;
     let engine = super::engine::SessionGuard::start(stop);
     session::check_connection_attempt(stop, None, None)?;
-    let _engine = engine?;
+    let _engine =
+        engine.map_err(|error| error.context(super::failure_notice::EngineUnavailable))?;
     let target = configured_target()?;
     overlay::set_status("connecting...");
 
@@ -96,17 +97,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
         }));
         cleanup.register_worker("microphone", worker);
     }
-    let mut sink = AudioSink::new();
-    let mut last_sink_recovery = Instant::now();
-    if sink.is_none() {
-        overlay::push_log("(no audio output device - replies shown as text only)".to_string());
-        telemetry::typed_error(
-            "ERR_AUDIO_OUTPUT_UNAVAILABLE",
-            "speech",
-            "no usable audio output device; replies will remain text-only",
-            serde_json::json!({}),
-        );
-    }
+    let mut output = audio_output::AudioOutput::start();
 
     let startup_catalog = super::mcp::connect_all_installed(Arc::clone(stop));
     cleanup.mark_mcp_started();
@@ -172,12 +163,38 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             match $result {
                 Ok(value) => value,
                 Err(error) => {
-                    if !write_recovery::recover_write(error, &mut socket, &mut reconnects, &mut state, write_recovery::ReconnectRequest { key: &key, target: target.as_deref(), stop, trigger: $trigger })? { exit_reason = "write_reconnect_exhausted"; break $label; }
+                    if !write_recovery::recover_write(error, &mut socket, &mut reconnects, &mut state, write_recovery::ReconnectRequest { key: &key, target: target.as_deref(), stop, trigger: $trigger })? { exit_reason = "stopped_during_reconnect"; break $label; }
                     last_event = Instant::now();
                     state.frame_delivery.defer_periodic();
                     continue $label;
                 }
             }
+        };
+    }
+    // `Ok(false)` from a reconnect means the session was stopped meanwhile.
+    macro_rules! reconnect_or_stop {
+        ($label:lifetime, $trigger:expr) => {
+            if !reconnect_session(
+                &mut socket,
+                &key,
+                target.as_deref(),
+                &mut reconnects,
+                &mut state,
+                stop,
+                $trigger,
+            )? {
+                exit_reason = "stopped_during_reconnect";
+                break $label;
+            }
+        };
+    }
+    // A loss reconnects for a transient cause and ends the session otherwise.
+    macro_rules! recover_loss {
+        ($label:lifetime, $trigger:literal, $error:expr) => {
+            if let Some(error) = connection_loss::assess(&mut state, $trigger, $error) {
+                return Err(error);
+            }
+            reconnect_or_stop!($label, $trigger);
         };
     }
     let run_result = (|| -> anyhow::Result<()> {
@@ -187,28 +204,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                 write_or_reconnect!('session, Err::<(), _>(error), "initial_frame_write");
             }
             cleanup::drain_turn_cleanup_acks(&cleanup_ack_rx, &mut state);
-            let sink_failed = sink.as_ref().is_some_and(AudioSink::needs_rebuild);
-            let retry_missing_sink =
-                sink.is_none() && last_sink_recovery.elapsed() >= Duration::from_secs(2);
-            if sink_failed || retry_missing_sink {
-                let dropped_samples = sink.as_ref().map(AudioSink::queued_samples).unwrap_or(0);
-                sink = AudioSink::new();
-                last_sink_recovery = Instant::now();
-                telemetry::event(
-                    "audio_output_rebuilt",
-                    "speech",
-                    Privacy::Safe,
-                    serde_json::json!({
-                        "ok": sink.is_some(),
-                        "dropped_output_samples": dropped_samples,
-                    }),
-                );
-                if sink.is_none() {
-                    overlay::push_log(
-                        "(audio output recovery failed - replies remain text-only)".to_string(),
-                    );
-                }
-            }
+            output.maintain();
             let user_is_speaking = reconnect_gate::user_audio_active(
                 &mic_buf,
                 last_voice,
@@ -221,7 +217,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             let reconnect_ready = reconnect_gate::intentional_reconnect_ready(
                 &state,
                 user_is_speaking,
-                sink.as_ref().is_some_and(AudioSink::is_playing),
+                output.is_playing(),
             );
 
             if activation_reconnect_pending && reconnect_ready {
@@ -234,7 +230,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                     &mut state,
                     stop,
                 )? {
-                    exit_reason = "integration_activation_reconnect_exhausted";
+                    exit_reason = "stopped_during_reconnect";
                     break;
                 }
                 last_event = Instant::now();
@@ -245,18 +241,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             if state.go_away && reconnect_ready {
                 state.go_away = false;
                 overlay::push_log("(goAway) reconnecting before the session ends".to_string());
-                if !reconnect_session(
-                    &mut socket,
-                    &key,
-                    target.as_deref(),
-                    &mut reconnects,
-                    &mut state,
-                    stop,
-                    "go_away",
-                )? {
-                    exit_reason = "go_away_reconnect_exhausted";
-                    break;
-                }
+                reconnect_or_stop!('session, "go_away");
                 last_event = Instant::now();
                 state.frame_delivery.defer_periodic();
                 continue;
@@ -268,18 +253,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             {
                 super::mcp::clear_tools_changed();
                 overlay::push_log("(mcp) reconnecting to activate full catalog".to_string());
-                if !reconnect_session(
-                    &mut socket,
-                    &key,
-                    target.as_deref(),
-                    &mut reconnects,
-                    &mut state,
-                    stop,
-                    "tool_catalog_changed",
-                )? {
-                    exit_reason = "tool_catalog_reconnect_exhausted";
-                    break;
-                }
+                reconnect_or_stop!('session, "tool_catalog_changed");
                 last_event = Instant::now();
                 state.frame_delivery.defer_periodic();
                 continue;
@@ -289,8 +263,8 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                 let mut b = mic_buf.lock().unwrap();
                 std::mem::take(&mut *b)
             };
-            let playing = sink.as_ref().map(|s| s.is_playing()).unwrap_or(false);
-            playback_tracker.update(playing, &mut state, sink.as_ref());
+            let playing = output.is_playing();
+            playback_tracker.update(playing, &mut state, output.sink());
             let muted = echo_gate && playing;
             let rms = mic::rms(&chunk);
             let has_mic_audio = mic::should_upload(chunk.len(), muted);
@@ -336,8 +310,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             }
             mic_uplink.flush_if_due(muted);
 
-            let text_turn_idle =
-                text_turn::ready(&state, sink.as_ref().is_some_and(AudioSink::is_playing));
+            let text_turn_idle = text_turn::ready(&state, output.is_playing());
             control::set_turn_idle(text_turn_idle);
             if text_turn_idle && let Ok(cmd) = cmd_rx.try_recv() {
                 control::mark_text_command_consumed();
@@ -348,7 +321,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                     input_activity::begin_epoch(&mut state);
                     handle_event(
                         ServerEvent::InputTranscript(cmd),
-                        sink.as_ref(),
+                        output.sink(),
                         &exec_tx,
                         &mut state,
                     );
@@ -360,7 +333,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             }
 
             let action_result =
-                poll_action_result(&mut socket, &res_rx, &mut state, sink.as_ref(), stop);
+                poll_action_result(&mut socket, &res_rx, &mut state, output.sink(), stop);
             if let Some(reconnect_for_mcp_activation) =
                 write_or_reconnect!('session, action_result, "action_response_write")
             {
@@ -387,19 +360,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                     Err(_) => continue,
                 },
                 Ok(Message::Close(frame)) => {
-                    overlay::push_log(format!("socket closed: {frame:?} - reconnecting"));
-                    if !reconnect_session(
-                        &mut socket,
-                        &key,
-                        target.as_deref(),
-                        &mut reconnects,
-                        &mut state,
-                        stop,
-                        &format!("socket_close:{frame:?}"),
-                    )? {
-                        exit_reason = "socket_close_reconnect_exhausted";
-                        break;
-                    }
+                    recover_loss!('session, "socket_close", session::close_error(frame.as_ref()));
                     state.frame_delivery.defer_periodic();
                     continue;
                 }
@@ -417,18 +378,11 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                         let silent = last_event.elapsed();
                         if silent > RECONNECT_SILENCE {
                             overlay::push_log("(session still silent - reconnecting)".to_string());
-                            if !reconnect_session(
-                                &mut socket,
-                                &key,
-                                target.as_deref(),
-                                &mut reconnects,
-                                &mut state,
-                                stop,
-                                &format!("silence_timeout:{}ms", silent.as_millis()),
-                            )? {
-                                exit_reason = "silence_reconnect_exhausted";
-                                break;
-                            }
+                            state.last_connection_loss = Some(connection_loss::silence(silent));
+                            reconnect_or_stop!(
+                                'session,
+                                &format!("silence_timeout:{}ms", silent.as_millis())
+                            );
                             last_event = Instant::now();
                             state.frame_delivery.defer_periodic();
                             continue;
@@ -449,28 +403,23 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
                             state.source_frame = None;
                         }
                     }
-                    terminal_drain::expire_after_socket_drained(&mut state, sink.as_ref());
+                    terminal_drain::expire_after_socket_drained(&mut state, output.sink());
                     std::thread::sleep(Duration::from_millis(10));
                     continue;
                 }
-                Err(e) => {
-                    overlay::push_log(format!("read error: {e} - reconnecting"));
-                    if !reconnect_session(
-                        &mut socket,
-                        &key,
-                        target.as_deref(),
-                        &mut reconnects,
-                        &mut state,
-                        stop,
-                        &format!("read_error:{e}"),
-                    )? {
-                        exit_reason = "read_error_reconnect_exhausted";
-                        break;
-                    }
+                Err(error) => {
+                    let error = anyhow::Error::new(error).context("Live socket read failed");
+                    recover_loss!('session, "read_error", error);
                     state.frame_delivery.defer_periodic();
                     continue;
                 }
             };
+            if let Some(error) = connection_loss::provider_error_frame(&text) {
+                recover_loss!('session, "provider_error", error);
+                last_event = Instant::now();
+                state.frame_delivery.defer_periodic();
+                continue;
+            }
             let Some(events) = provider_frames.decode(&text)? else {
                 continue 'session;
             };
@@ -481,24 +430,13 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
             for ev in events {
                 let commits_user_audio =
                     matches!(&ev, ServerEvent::InputTranscript(text) if !text.trim().is_empty());
-                handle_event(ev, sink.as_ref(), &exec_tx, &mut state);
+                handle_event(ev, output.sink(), &exec_tx, &mut state);
                 if commits_user_audio {
                     user_audio_tracker.commit_transcript("provider_input_transcript");
                 }
                 if tool_call_ids::take_queue_overflow(&mut state) {
                     // The rejected call can never be answered on this transport.
-                    if !reconnect_session(
-                        &mut socket,
-                        &key,
-                        target.as_deref(),
-                        &mut reconnects,
-                        &mut state,
-                        stop,
-                        "tool_response_queue_overflow",
-                    )? {
-                        exit_reason = "queue_overflow_reconnect_exhausted";
-                        break 'session;
-                    }
+                    reconnect_or_stop!('session, "tool_response_queue_overflow");
                     last_event = Instant::now();
                     state.frame_delivery.defer_periodic();
                     continue 'session;
@@ -513,7 +451,7 @@ fn run_inner(stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
         Ok(())
     })();
     provider_frames.report_summary();
-    results::record_executor_disconnect_reason(&run_result, &mut exit_reason);
+    exit_reason = connection_loss::exit_reason(&run_result, exit_reason);
     speech_events::discard_generation_audio(&mut state, "session_stopped");
     flush_reply(&mut state); // close the final spoken reply into the transcript
     emit_turn_summary(&mut state, "session_stop");

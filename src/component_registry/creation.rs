@@ -130,11 +130,14 @@ pub(crate) fn launch_when_ready(launch: fn()) {
         "creation-install",
         move || {
             super::update_catalog::refresh_for_use(COMPONENT_ID, "before-open");
-            let result = download(Arc::new(AtomicBool::new(false)), true);
+            let stop = Arc::new(AtomicBool::new(false));
+            let result = download(stop.clone(), true);
             *INSTALLING.lock().unwrap_or_else(|value| value.into_inner()) = false;
             match result {
                 Ok(()) => launch(),
-                Err(error) => notify_error(&error),
+                Err(error) => {
+                    super::install_notice::notify_install_failed(&localized_name(), &error, &stop);
+                }
             }
         },
     );
@@ -256,20 +259,6 @@ fn localized_name() -> String {
         .managed_tools
         .tool_creation_card
         .to_string()
-}
-
-fn notify_error(error: &anyhow::Error) {
-    let name = localized_name();
-    let locale = crate::overlay::auto_copy_badge::locale_text();
-    let title = crate::overlay::auto_copy_badge::format_locale(
-        locale.component_install_failed_fmt,
-        &[("name", &name)],
-    );
-    crate::overlay::auto_copy_badge::show_detailed_notification(
-        &title,
-        &error.to_string(),
-        crate::overlay::auto_copy_badge::NotificationType::Error,
-    );
 }
 
 #[cfg(test)]

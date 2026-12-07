@@ -8,10 +8,39 @@ use crate::config::TtsMethod;
 
 use super::runtime::{
     CANCEL_FLAG, PLAYBACK_TIMER, cache_method, cache_put, describe_voice, next_clip_id,
-    persist_recent, recent_limit,
+    persist_recent, playground_text, recent_limit,
 };
 use super::runtime_playback::start_pcm_playback;
 use super::state::{self, CurrentClip, RecentClip};
+
+/// The failure in plain words for the playground's error line: what went
+/// wrong and what to do, never the raw provider text.
+fn error_text(error: &anyhow::Error) -> String {
+    crate::log_info!("[TTS Playground] generation failed: {error:#}");
+    let lang = super::current_ui_language();
+    let failure = crate::api::tts::failure::classify(error);
+    crate::overlay::utils::failure_message(
+        &failure,
+        &lang,
+        Some(crate::api::tts::failure::feature(&lang)),
+    )
+}
+
+fn generated_status(started_at: Instant) -> String {
+    playground_text()
+        .tts_playground_generated_fmt
+        .replace("{ms}", &started_at.elapsed().as_millis().to_string())
+}
+
+/// Shows `error` on the error line and ends the generating state.
+fn show_generation_error(error: &anyhow::Error) {
+    let message = error_text(error);
+    state::with_state(|s| {
+        s.is_generating = false;
+        s.error = Some(message);
+        s.status.clear();
+    });
+}
 
 pub(super) fn start_generation() {
     let mode = match crate::APP.lock() {
@@ -31,8 +60,9 @@ pub(super) fn start_generation() {
         Err(_) => return,
     };
     if text.trim().is_empty() {
+        let message = playground_text().tts_playground_need_text.to_string();
         state::with_state(|s| {
-            s.error = Some("Type some text first.".to_string());
+            s.error = Some(message);
             s.status.clear();
         });
         state::sync_to_webview();
@@ -48,10 +78,11 @@ pub(super) fn start_generation() {
         *slot = Some(cancel.clone());
     }
 
+    let generating = playground_text().tts_playground_generating.to_string();
     state::with_state(|s| {
         s.is_generating = true;
         s.error = None;
-        s.status = "Generating…".to_string();
+        s.status = generating;
     });
     state::sync_to_webview();
 
@@ -89,6 +120,7 @@ pub(super) fn start_generation() {
                 let total_samples = audio.pcm_samples.len();
                 let sample_rate = audio.sample_rate;
                 let recent_limit = recent_limit();
+                let status = generated_status(started_at);
                 state::with_state(|s| {
                     s.recent.retain(|item| item.id != id);
                     s.recent.insert(
@@ -105,8 +137,7 @@ pub(super) fn start_generation() {
                     s.current = Some(clip);
                     s.is_generating = false;
                     s.error = None;
-                    let latency = started_at.elapsed().as_millis();
-                    s.status = format!("Generated in {latency}ms");
+                    s.status = status;
                     s.position_sec = 0.0;
                     s.is_playing = true;
                     s.paused = false;
@@ -117,11 +148,7 @@ pub(super) fn start_generation() {
                 state::sync_to_webview();
             }
             Err(err) => {
-                state::with_state(|s| {
-                    s.is_generating = false;
-                    s.error = Some(err.to_string());
-                    s.status.clear();
-                });
+                show_generation_error(&err);
                 state::sync_to_webview();
             }
         }
@@ -145,8 +172,9 @@ fn start_s2s_generation() {
         Err(_) => return,
     };
     if source_path.is_empty() {
+        let message = playground_text().tts_playground_need_source.to_string();
         state::with_state(|s| {
-            s.error = Some("Pick or record source audio first.".to_string());
+            s.error = Some(message);
             s.status.clear();
         });
         state::sync_to_webview();
@@ -160,7 +188,8 @@ fn start_s2s_generation() {
     ) {
         Ok(settings) => settings,
         Err(error) => {
-            state::with_state(|s| s.error = Some(error.to_string()));
+            let message = error_text(&error);
+            state::with_state(|s| s.error = Some(message));
             state::sync_to_webview();
             return;
         }
@@ -174,10 +203,11 @@ fn start_s2s_generation() {
         }
         *slot = Some(cancel.clone());
     }
+    let generating = playground_text().tts_playground_generating.to_string();
     state::with_state(|s| {
         s.is_generating = true;
         s.error = None;
-        s.status = "Generating Gemini S2S audio...".to_string();
+        s.status = generating;
     });
     state::sync_to_webview();
 
@@ -190,7 +220,6 @@ fn start_s2s_generation() {
                     settings,
                     cancel.clone(),
                 )
-                .map_err(|error| error.to_string())
             })
             .and_then(|segments| {
                 let mut pcm_samples = Vec::new();
@@ -205,9 +234,7 @@ fn start_s2s_generation() {
                     }
                     pcm_samples.extend(segment.audio_pcm_24k);
                 }
-                if pcm_samples.is_empty() {
-                    return Err("Gemini S2S returned no audio".to_string());
-                }
+                anyhow::ensure!(!pcm_samples.is_empty(), "Gemini S2S returned no audio");
                 let wav_data = crate::api::audio::encode_wav(&pcm_samples, 24_000, 1);
                 let duration_ms = ((pcm_samples.len() as f64 / 24_000.0) * 1000.0).round() as u64;
                 Ok(TtsCollectedAudio {
@@ -247,6 +274,7 @@ fn start_s2s_generation() {
                 let total = audio.pcm_samples.len();
                 let sample_rate = audio.sample_rate;
                 let recent_limit = recent_limit();
+                let status = generated_status(started_at);
                 state::with_state(|s| {
                     s.recent.retain(|item| item.id != id);
                     s.recent.insert(
@@ -263,7 +291,7 @@ fn start_s2s_generation() {
                     s.current = Some(clip);
                     s.is_generating = false;
                     s.error = None;
-                    s.status = format!("Generated S2S in {}ms", started_at.elapsed().as_millis());
+                    s.status = status;
                     s.position_sec = 0.0;
                     s.is_playing = true;
                     s.paused = false;
@@ -271,13 +299,7 @@ fn start_s2s_generation() {
                 persist_recent();
                 start_pcm_playback(audio.pcm_samples.clone(), sample_rate, total, 0);
             }
-            Err(err) => {
-                state::with_state(|s| {
-                    s.is_generating = false;
-                    s.error = Some(err);
-                    s.status.clear();
-                });
-            }
+            Err(err) => show_generation_error(&err),
         }
         state::sync_to_webview();
     });
@@ -310,15 +332,19 @@ impl AudioWithText for TtsCollectedAudio {
     }
 }
 
-fn decode_audio_16k_mono(path: &str) -> Result<Vec<i16>, String> {
+fn decode_audio_16k_mono(path: &str) -> anyhow::Result<Vec<i16>> {
     let decoder = crate::overlay::screen_record::mf_audio::MfAudioDecoder::new_with_output_format(
         path,
         Some(16_000),
         Some(1),
-    )?;
+    )
+    .map_err(|error| anyhow::anyhow!("decode source audio: {error}"))?;
     let channels = decoder.channels().max(1) as usize;
     let mut samples = Vec::new();
-    while let Some((bytes, _)) = decoder.read_samples()? {
+    while let Some((bytes, _)) = decoder
+        .read_samples()
+        .map_err(|error| anyhow::anyhow!("decode source audio: {error}"))?
+    {
         let floats = bytes
             .as_chunks::<4>()
             .0
@@ -338,10 +364,11 @@ pub(super) fn cancel_generation() {
         cancel.store(true, Ordering::SeqCst);
     }
     super::runtime_playback::stop_owned_playback();
+    let cancelled = playground_text().tts_playground_cancelled.to_string();
     state::with_state(|s| {
         s.is_generating = false;
         s.is_playing = false;
-        s.status = "Cancelled".to_string();
+        s.status = cancelled;
     });
     *PLAYBACK_TIMER.lock().unwrap() = None;
     state::sync_to_webview();

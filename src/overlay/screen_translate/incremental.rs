@@ -1,6 +1,7 @@
 use super::contract::{
     DetectedTextRegion, RecognitionEvidence, TranslationDocument, TranslationRegion,
 };
+use super::failure::Stage;
 use crate::overlay::selection::CapturedRegion;
 use anyhow::{Context, Result, bail};
 use sgt_screen_text_detector_protocol::{
@@ -21,9 +22,9 @@ mod workers;
 
 enum Message {
     Ocr(Event),
-    OcrDone(Result<(), String>),
+    OcrDone(Result<()>),
     Translated(usize, TranslationRegion),
-    BatchDone(usize, Result<super::inference::TranslationOutcome, String>),
+    BatchDone(usize, Result<super::inference::TranslationOutcome>),
 }
 
 struct Batch {
@@ -91,12 +92,14 @@ pub(super) fn translate_region(
                 &ocr_cancel,
                 send,
             );
-            let _ = ocr_sender.send(Message::OcrDone(result.map_err(|e| e.to_string())));
+            let _ = ocr_sender.send(Message::OcrDone(result));
         });
         let requests = workers::start(scope, &sender, &work_cancel, &trace_id, &settings);
         drop(sender);
         let mut capture = Some(region);
         let mut untranslated = Vec::new();
+        let mut dispatched = 0;
+        let mut causes = Vec::new();
         let mut overlay: Option<super::render::TranslationOverlay> = None;
         let mut candidates = Vec::new();
         let mut indices = HashMap::new();
@@ -119,7 +122,7 @@ pub(super) fn translate_region(
                     bail!("screen translation cancelled");
                 }
                 if let Some(overlay) = overlay.as_mut() {
-                    overlay.check_ready()?;
+                    overlay.check_ready().context(Stage::Display)?;
                 }
                 match queued
                     .take()
@@ -162,7 +165,8 @@ pub(super) fn translate_region(
                                 &trace_id,
                                 Some(render_units),
                                 processing.id(),
-                            )?;
+                            )
+                            .context(Stage::Display)?;
                             overlay = Some(renderer);
                         }
                         crate::overlay::result::latency::mark(&trace_id, "geometry_ready");
@@ -198,7 +202,7 @@ pub(super) fn translate_region(
                     Ok(Message::Ocr(Event::Finished { .. })) => {}
                     Ok(Message::Ocr(_)) => bail!("unexpected capture event"),
                     Ok(Message::OcrDone(result)) => {
-                        result.map_err(anyhow::Error::msg)?;
+                        result?;
                         ocr_done = true;
                         crate::overlay::result::latency::mark(&trace_id, "detector_complete");
                         evidence.as_mut().unwrap().detected(&candidates);
@@ -230,9 +234,10 @@ pub(super) fn translate_region(
                             .as_mut()
                             .context("translation preceded scene")?
                             .finished(lane, std::time::Instant::now());
-                        let translated = result.map_err(anyhow::Error::msg)?;
+                        let translated = result?;
                         processing.resolved(&translated.unresolved);
                         untranslated.extend(translated.unresolved);
+                        causes.extend(translated.cause);
                         document.regions.extend(translated.document.regions);
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -258,9 +263,10 @@ pub(super) fn translate_region(
                         groups.take_ready(unit_candidates, std::time::Instant::now())
                     {
                         if let Some(overlay) = overlay.as_mut() {
-                            overlay.wait_ready(&cancel)?;
+                            overlay.wait_ready(&cancel).context(Stage::Display)?;
                         }
                         batch_sequence += 1;
+                        dispatched += dispatch.candidates.len();
                         crate::overlay::result::latency::mark(&trace_id, "translation_dispatched");
                         requests[dispatch.lane]
                             .send(Batch {
@@ -285,7 +291,7 @@ pub(super) fn translate_region(
                 .sort_by_key(|region| region.member_ids.iter().copied().min());
             let recorded = document.clone();
             let rendered = if let Some(overlay) = overlay.take() {
-                overlay.complete(document)?
+                overlay.complete(document).context(Stage::Display)?
             } else {
                 0
             };
@@ -303,9 +309,15 @@ pub(super) fn translate_region(
             let warning = (!warnings.is_empty()).then(|| warnings.join("; "));
             if let Some(warning) = &warning {
                 crate::log_info!("[Screen Translate] {warning}");
-                if !untranslated.is_empty() {
-                    crate::overlay::auto_copy_badge::show_notification(warning);
-                }
+            }
+            if !untranslated.is_empty() {
+                let cause = crate::overlay::process::chain::most_actionable(causes.iter());
+                super::failure::show(&super::failure::partial_notice(
+                    untranslated.len(),
+                    dispatched.max(untranslated.len()),
+                    cause,
+                    &config.ui_language,
+                ));
             }
             if candidates.is_empty() {
                 evidence.take().unwrap().no_text();

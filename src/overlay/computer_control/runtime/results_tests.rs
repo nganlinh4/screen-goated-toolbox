@@ -37,9 +37,10 @@ fn executor_disconnect_preserves_admitted_job_uncertainty_and_stop_race() {
     let error = receive_action_result(&receiver, &mut state, &stop).unwrap_err();
     assert!(error.is::<super::ExecutorDisconnected>());
     assert!(error.to_string().contains("may have taken effect"));
-    let mut exit_reason = "external_stop_flag";
-    super::record_executor_disconnect_reason(&Err(error), &mut exit_reason);
-    assert_eq!(exit_reason, "action_executor_disconnected");
+    assert_eq!(
+        super::super::connection_loss::exit_reason(&Err(error), "external_stop_flag"),
+        "action_executor_disconnected"
+    );
     assert!(cancel.load(Ordering::SeqCst));
     assert!(state.reconciliation.required());
     assert_eq!(state.pending.id.as_deref(), Some("admitted"));

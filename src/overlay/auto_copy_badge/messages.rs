@@ -96,6 +96,7 @@ pub(super) unsafe extern "system" fn badge_wnd_proc(
                                     NotificationType::Info => "info",
                                     #[cfg(not(feature = "recorder-worker"))]
                                     NotificationType::Update => "update",
+                                    #[cfg(not(feature = "recorder-worker"))]
                                     NotificationType::Error => "error",
                                 };
 

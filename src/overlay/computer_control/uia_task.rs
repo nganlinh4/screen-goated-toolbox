@@ -3,13 +3,10 @@
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::{Value, json};
-use tungstenite::Message;
 
-use crate::api::gemini_live::transport::{
-    is_transient_socket_read_error, set_socket_nonblocking, set_socket_short_timeout,
-};
+use crate::api::gemini_live::transport::set_socket_nonblocking;
 
 use super::executor;
 use super::grid::Grid;
@@ -67,7 +64,7 @@ pub(super) fn reconnect(
     deadline: Instant,
 ) -> Result<Sock> {
     session::check_connection_attempt(stop, Some(attempt_stop), Some(deadline))?;
-    let mut socket = connect_ws(key, stop, Some(attempt_stop), deadline).context("reconnect")?;
+    let mut socket = connect_ws(key, stop, Some(attempt_stop), deadline)?;
     session::check_connection_attempt(stop, Some(attempt_stop), Some(deadline))?;
     socket
         .get_mut()
@@ -81,7 +78,9 @@ pub(super) fn reconnect(
         Some(deadline),
         || send(&mut socket, setup),
     )?;
-    wait_for_setup(&mut socket, stop, attempt_stop, deadline)?;
+    session::wait_for_setup(&mut socket, || {
+        session::check_connection_attempt(stop, Some(attempt_stop), Some(deadline))
+    })?;
     session::check_connection_attempt(stop, Some(attempt_stop), Some(deadline))?;
     set_socket_nonblocking(&mut socket)?;
     Ok(socket)

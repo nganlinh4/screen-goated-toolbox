@@ -44,7 +44,9 @@ mod launch_slot;
 #[cfg(all(test, not(feature = "recorder-worker")))]
 #[path = "process_job/launch_tests.rs"]
 mod launch_tests;
-pub(crate) use launch_slot::{LaunchSlot, Permit};
+pub(crate) use launch_slot::LaunchSlot;
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) use launch_slot::Permit;
 #[path = "process_job/batch_line.rs"]
 mod batch_line;
 #[path = "process_job/helper.rs"]

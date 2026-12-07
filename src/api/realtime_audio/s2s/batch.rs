@@ -299,6 +299,7 @@ fn run_s2s_timed_segment_without_context(
 ) -> S2sParallelSegmentResult {
     let id = timed.segment.id;
     let mut last_attempt = None;
+    let mut attempts = 0;
     for attempt in 0..S2S_BATCH_SEGMENT_ATTEMPTS {
         if stop_signal.load(Ordering::SeqCst) {
             break;
@@ -306,6 +307,7 @@ fn run_s2s_timed_segment_without_context(
         let (event_tx, event_rx) = mpsc::channel::<S2sEvent>();
         let context_memory = Arc::new(Mutex::new(S2sContextMemory::default()));
         let adaptive_vad = Arc::new(Mutex::new(AdaptiveS2sVadState::default()));
+        attempts = attempt + 1;
         let resources = S2sSessionResources {
             event_tx: event_tx.clone(),
             stop_signal: stop_signal.clone(),
@@ -330,8 +332,13 @@ fn run_s2s_timed_segment_without_context(
                 S2S_BATCH_SEGMENT_ATTEMPTS,
                 err
             );
-            last_attempt = Some(SegmentAttempt::Failed(err.to_string()));
-            continue;
+            // A missing key or a used-up quota fails every attempt alike.
+            let retry = crate::api::gemini_live::setup_failure::live_failure_is_transient(&err);
+            last_attempt = Some(SegmentAttempt::Failed(format!("{err:#}")));
+            if retry {
+                continue;
+            }
+            break;
         }
         if let Some(error) = error {
             eprintln!(
@@ -341,8 +348,13 @@ fn run_s2s_timed_segment_without_context(
                 S2S_BATCH_SEGMENT_ATTEMPTS,
                 error
             );
+            let retry =
+                crate::user_failure::kind_of_text(&error.to_ascii_lowercase()).is_transient();
             last_attempt = Some(SegmentAttempt::Failed(error));
-            continue;
+            if retry {
+                continue;
+            }
+            break;
         }
         if audio_bytes.is_empty() {
             eprintln!(
@@ -369,7 +381,7 @@ fn run_s2s_timed_segment_without_context(
             error: None,
         };
     }
-    match exhausted_segment(id, last_attempt) {
+    match exhausted_segment(id, attempts, last_attempt) {
         Ok(Some((source_text, target_text))) => S2sParallelSegmentResult {
             segment: Some(timed_to_batch_segment(
                 &timed,
@@ -400,18 +412,19 @@ enum SegmentAttempt {
     },
 }
 
-/// Settles a segment whose retries are exhausted, matching the sequential
-/// path: a last attempt that ended cleanly without audio is non-speech, so it
-/// is skipped (or keeps only its text). Only transport and event failures
-/// fail the batch.
+/// Settles a segment whose retries are exhausted or stopped, matching the
+/// sequential path: a last attempt that ended cleanly without audio is
+/// non-speech, so it is skipped (or keeps only its text). Only transport and
+/// event failures fail the batch.
 fn exhausted_segment(
     id: u64,
+    attempts: usize,
     last_attempt: Option<SegmentAttempt>,
 ) -> std::result::Result<Option<(String, String)>, String> {
     match last_attempt {
         None => Ok(None),
         Some(SegmentAttempt::Failed(error)) => Err(format!(
-            "S2S segment {id} failed after {S2S_BATCH_SEGMENT_ATTEMPTS} attempts: {error}"
+            "S2S segment {id} failed after {attempts} attempt(s): {error}"
         )),
         Some(SegmentAttempt::NoAudio {
             source_text,
@@ -433,8 +446,8 @@ mod exhausted_segment_tests {
             source_text: " ".to_string(),
             target_text: String::new(),
         };
-        assert_eq!(exhausted_segment(3, Some(silent)), Ok(None));
-        assert_eq!(exhausted_segment(3, None), Ok(None));
+        assert_eq!(exhausted_segment(3, 4, Some(silent)), Ok(None));
+        assert_eq!(exhausted_segment(3, 0, None), Ok(None));
     }
 
     #[test]
@@ -444,7 +457,7 @@ mod exhausted_segment_tests {
             target_text: "xin chao".to_string(),
         };
         assert_eq!(
-            exhausted_segment(3, Some(text_only)),
+            exhausted_segment(3, 4, Some(text_only)),
             Ok(Some(("hello".to_string(), "xin chao".to_string())))
         );
     }
@@ -452,7 +465,8 @@ mod exhausted_segment_tests {
     #[test]
     fn transport_failure_still_fails_the_batch() {
         let failed = SegmentAttempt::Failed("connection reset".to_string());
-        let error = exhausted_segment(3, Some(failed)).unwrap_err();
+        let error = exhausted_segment(3, 1, Some(failed)).unwrap_err();
         assert!(error.contains("segment 3") && error.contains("connection reset"));
+        assert!(error.contains("after 1 attempt"));
     }
 }

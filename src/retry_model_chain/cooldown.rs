@@ -8,6 +8,12 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use super::failure_policy::{ChainFailure, CooldownCause};
+use crate::user_failure::FailureKind;
+
+/// A recovering model whose one probe request is already under way.
+pub(super) const PROBE_IN_FLIGHT: &str = "MODEL_COOLDOWN_PROBE_IN_FLIGHT";
+
 pub(super) const MODEL_RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(300);
 pub(super) const MODEL_TIMEOUT_COOLDOWN: Duration = Duration::from_secs(60);
 pub(super) const MODEL_UNAVAILABLE_COOLDOWN: Duration = Duration::from_secs(6 * 60 * 60);
@@ -38,7 +44,28 @@ impl ModelCooldownKind {
         }
     }
 
-    fn reason(self) -> &'static str {
+    pub(super) const ALL: [Self; 7] = [
+        Self::RateLimit,
+        Self::FirstTimeout,
+        Self::SecondTimeout,
+        Self::InvalidResponse,
+        Self::Timeout,
+        Self::Unavailable,
+        Self::Billing,
+    ];
+
+    /// What the bench means to the user: the failure that caused it.
+    pub(super) fn failure_kind(self) -> FailureKind {
+        match self {
+            Self::RateLimit => FailureKind::RateLimited,
+            Self::FirstTimeout | Self::SecondTimeout | Self::Timeout => FailureKind::Timeout,
+            Self::InvalidResponse => FailureKind::BadResponse,
+            Self::Unavailable => FailureKind::ModelUnavailable,
+            Self::Billing => FailureKind::QuotaExhausted,
+        }
+    }
+
+    pub(super) fn reason(self) -> &'static str {
         match self {
             Self::RateLimit => "MODEL_RATE_LIMIT_COOLDOWN",
             Self::FirstTimeout => "MODEL_FIRST_TIMEOUT_COOLDOWN",
@@ -135,75 +162,31 @@ pub(super) fn parse_duration_seconds(text: &str) -> Option<f64> {
     matched.then_some(total).filter(|value| *value > 0.0)
 }
 
-pub(super) fn rate_limit_error(error: &str) -> bool {
-    if error.starts_with("PROVIDER_REQUEST_LIMIT:") {
-        return false;
-    }
-    let lower = error.to_ascii_lowercase();
-    lower.contains("http 429")
-        || lower.contains("status code 429")
-        || lower.contains("rate limit")
-        || lower.contains("too many requests")
-        || lower.contains("quota exceeded")
-}
-
-pub(super) fn timeout_error(error: &str) -> bool {
-    let lower = error.to_ascii_lowercase();
-    lower.contains("timeout") || lower.contains("timed out") || lower.contains("deadline exceeded")
-}
-
-pub(super) fn billing_error(error: &str) -> bool {
-    crate::overlay::utils::is_billing_exhausted_error(error)
-}
-
-pub(super) fn unavailable_model_error(error: &str) -> bool {
-    let lower = error.to_ascii_lowercase();
-    let is_404 = lower.contains("http 404")
-        || lower.contains("status code 404")
-        || lower.contains("error 404");
-    if !is_404 || !(lower.contains("model") || lower.contains("deployment")) {
-        return false;
-    }
-    lower.contains("unavailable")
-        || lower.contains("archived")
-        || lower.contains("not found")
-        || lower.contains("no such model")
-        || lower.contains("does not exist")
-        || lower.contains("doesn't exist")
-        || lower.contains("decommissioned")
-        || lower.contains("deprecated")
-        || lower.contains("has been removed")
-        || lower.contains("was removed")
-}
-
 pub fn record_model_failure(model_id: &str, error: &str) {
-    record_model_failure_at(model_id, error, Instant::now());
+    record_chain_failure(model_id, &ChainFailure::of_text(error));
 }
 
-pub(super) fn record_model_failure_at(model_id: &str, error: &str, now: Instant) {
-    let is_rate_limit = rate_limit_error(error);
-    let is_timeout = timeout_error(error);
-    let is_unavailable = unavailable_model_error(error);
-    let is_billing = billing_error(error);
-    let is_invalid = error.starts_with("EMPTY_MODEL_RESPONSE")
-        || (error.starts_with("PROVIDER_RESPONSE_INVALID:")
-            && !error.contains("Provider completion token limit reached"))
-        || crate::overlay::utils::extract_http_status_code(error)
-            .is_some_and(|code| (500..=599).contains(&code));
-    // A provider that tells us when it reopens is more accurate than any constant.
-    let reported = is_rate_limit.then(|| reported_cooldown(error)).flatten();
-    let cooldown_for = |kind: ModelCooldownKind| match kind {
-        ModelCooldownKind::RateLimit => reported.unwrap_or_else(|| kind.duration()),
-        other => other.duration(),
-    };
-    if !is_rate_limit && !is_timeout && !is_unavailable && !is_billing && !is_invalid {
+pub fn record_chain_failure(model_id: &str, failure: &ChainFailure) {
+    record_model_failure_at(model_id, failure, Instant::now());
+}
+
+pub(super) fn record_model_failure_at(model_id: &str, failure: &ChainFailure, now: Instant) {
+    let Some(cause) = failure.cooldown() else {
+        // Nothing about the model's health: a probe that ended this way passed.
         if let Ok(mut circuits) = MODEL_CIRCUITS.lock()
             && let Some(ModelCircuitState::HalfOpen { .. }) = circuits.get(model_id)
         {
             circuits.remove(model_id);
         }
         return;
-    }
+    };
+    // A provider that tells us when it reopens is more accurate than any constant.
+    let cooldown_for = |kind: ModelCooldownKind| match kind {
+        ModelCooldownKind::RateLimit => {
+            reported_cooldown(failure.text()).unwrap_or_else(|| kind.duration())
+        }
+        other => other.duration(),
+    };
 
     let Ok(mut circuits) = MODEL_CIRCUITS.lock() else {
         return;
@@ -218,67 +201,25 @@ pub(super) fn record_model_failure_at(model_id: &str, error: &str, now: Instant)
         *state = ModelCircuitState::HalfOpen { kind };
     }
 
-    match *state {
-        ModelCircuitState::Open { until, .. } if until > now => {}
-        ModelCircuitState::HalfOpen { kind } => {
-            let kind = if is_billing {
-                ModelCooldownKind::Billing
-            } else if is_rate_limit {
-                ModelCooldownKind::RateLimit
-            } else if is_timeout {
-                match kind {
-                    ModelCooldownKind::FirstTimeout => ModelCooldownKind::SecondTimeout,
-                    ModelCooldownKind::SecondTimeout | ModelCooldownKind::Timeout => {
-                        ModelCooldownKind::Timeout
-                    }
-                    _ => ModelCooldownKind::FirstTimeout,
-                }
-            } else if is_unavailable {
-                ModelCooldownKind::Unavailable
-            } else if is_invalid {
-                ModelCooldownKind::InvalidResponse
-            } else {
-                kind
-            };
-            *state = ModelCircuitState::Open {
-                kind,
-                until: now + cooldown_for(kind),
-            };
-        }
-        ModelCircuitState::Monitoring if is_billing => {
-            let kind = ModelCooldownKind::Billing;
-            *state = ModelCircuitState::Open {
-                kind,
-                until: now + kind.duration(),
-            };
-        }
-        ModelCircuitState::Monitoring if is_rate_limit => {
-            let kind = ModelCooldownKind::RateLimit;
-            *state = ModelCircuitState::Open {
-                kind,
-                until: now + cooldown_for(kind),
-            };
-        }
-        ModelCircuitState::Monitoring if is_unavailable => {
-            let kind = ModelCooldownKind::Unavailable;
-            *state = ModelCircuitState::Open {
-                kind,
-                until: now + kind.duration(),
-            };
-        }
-        ModelCircuitState::Monitoring if is_timeout || is_invalid => {
-            let kind = if is_timeout {
-                ModelCooldownKind::FirstTimeout
-            } else {
-                ModelCooldownKind::InvalidResponse
-            };
-            *state = ModelCircuitState::Open {
-                kind,
-                until: now + kind.duration(),
-            };
-        }
-        _ => {}
-    }
+    let kind = match (*state, cause) {
+        (ModelCircuitState::Open { until, .. }, _) if until > now => return,
+        (ModelCircuitState::HalfOpen { kind }, CooldownCause::Timeout) => match kind {
+            ModelCooldownKind::FirstTimeout => ModelCooldownKind::SecondTimeout,
+            ModelCooldownKind::SecondTimeout | ModelCooldownKind::Timeout => {
+                ModelCooldownKind::Timeout
+            }
+            _ => ModelCooldownKind::FirstTimeout,
+        },
+        (_, CooldownCause::Timeout) => ModelCooldownKind::FirstTimeout,
+        (_, CooldownCause::RateLimit) => ModelCooldownKind::RateLimit,
+        (_, CooldownCause::Unavailable) => ModelCooldownKind::Unavailable,
+        (_, CooldownCause::Billing) => ModelCooldownKind::Billing,
+        (_, CooldownCause::InvalidResponse) => ModelCooldownKind::InvalidResponse,
+    };
+    *state = ModelCircuitState::Open {
+        kind,
+        until: now + cooldown_for(kind),
+    };
 }
 
 pub fn record_model_success(model_id: &str) {
@@ -320,9 +261,7 @@ pub(super) fn claim_model_attempt_at(model_id: &str, now: Instant) -> Option<Str
             *state = ModelCircuitState::HalfOpen { kind };
             None
         }
-        ModelCircuitState::HalfOpen { .. } => {
-            Some(format!("MODEL_COOLDOWN_PROBE_IN_FLIGHT:{model_id}"))
-        }
+        ModelCircuitState::HalfOpen { .. } => Some(format!("{PROBE_IN_FLIGHT}:{model_id}")),
     }
 }
 
@@ -342,8 +281,6 @@ pub(super) fn model_cooldown_skip_reason_at(model_id: &str, now: Instant) -> Opt
             until.saturating_duration_since(now).as_secs().max(1)
         )),
         ModelCircuitState::Open { .. } => None,
-        ModelCircuitState::HalfOpen { .. } => {
-            Some(format!("MODEL_COOLDOWN_PROBE_IN_FLIGHT:{model_id}"))
-        }
+        ModelCircuitState::HalfOpen { .. } => Some(format!("{PROBE_IN_FLIGHT}:{model_id}")),
     }
 }

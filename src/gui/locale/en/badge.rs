@@ -32,12 +32,13 @@ pub(super) fn get() -> BadgeLocaleText {
         downloading_webview2_installer: "Downloading Microsoft Edge WebView2 installer...",
         running_webview2_installer: "Running WebView2 installer...",
         webview2_install_failed: "WebView2 installation failed",
+        webview2_prompt_declined: "The administrator prompt was declined. Install again and choose Yes.",
+        webview2_blocked: "Windows or your organization blocked the installer. Ask your administrator to install Microsoft Edge WebView2 Runtime.",
         webview2_ready: "WebView2 Runtime ready",
         webview2_installed_restarting: "Microsoft Edge WebView2 Runtime installed. Restarting the app...",
         webview2_installed_restart_manually: "Microsoft Edge WebView2 Runtime installed. Restart the app when you are ready.",
         restart_in_progress_title: "Restart in progress",
         restart_in_progress_body: "The app is restarting. Your new request was not applied.",
-        export_failed: "Export failed",
         subtitles_saved: "Subtitles saved",
         feature_needs_webview2_fmt: "{name} needs WebView2 Runtime",
         feature_window_selector: "Window selector",
@@ -47,5 +48,8 @@ pub(super) fn get() -> BadgeLocaleText {
         feature_text_input: "Text input overlay",
         feature_screen_record: "Screen recorder",
         install_webview2_hint: "Open Downloaded Tools, install Microsoft Edge WebView2 Runtime, then try again.",
+        restore_results_failed: "Could not reopen the closed results",
+        image_continuous_start_failed: "Could not start continuous image capture",
+        image_continuous_stopped: "Continuous image capture stopped unexpectedly",
     }
 }

@@ -25,12 +25,12 @@ function buildSubtitleId(
 
 export function localizeSubtitleStatus(
   t: Translations,
-  status: Pick<SubtitleJobViewStatus, 'message' | 'messageKey' | 'messageParams'> | null,
+  status: Pick<SubtitleJobViewStatus, 'state' | 'message' | 'messageKey' | 'messageParams' | 'error' | 'failureKind' | 'failureProvider'> | null,
 ) {
   if (!status) {
     return null;
   }
-  return localizeMessageKey(t, status);
+  return localizeMessageKey(t, status, t.subtitleStatusFailed);
 }
 
 export function stripSubtitleJobResults(status: SubtitleJobStatus): SubtitleJobViewStatus {

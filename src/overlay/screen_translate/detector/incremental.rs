@@ -1,3 +1,4 @@
+use super::super::failure::Stage;
 use super::process::{LaunchResources, spawn_worker};
 use crate::process_job::{Input, OwnedProcess};
 use anyhow::{Context, Result, bail};
@@ -58,7 +59,8 @@ pub(crate) fn detect(
         .value
         .as_mut()
         .expect("initialized client")
-        .capture(jpeg, width, height, cancelled, &mut event);
+        .capture(jpeg, width, height, cancelled, &mut event)
+        .context(Stage::Reading);
     if result.is_ok()
         || slot
             .value
@@ -80,8 +82,13 @@ struct Client {
 }
 
 impl Client {
+    /// Downloads report their own part; everything after is the reader starting.
     fn start(cancelled: &Arc<AtomicBool>) -> Result<Self> {
         let resources = Arc::new(LaunchResources::ensure(cancelled)?);
+        Self::launch(resources, cancelled).context(Stage::ReaderStart)
+    }
+
+    fn launch(resources: Arc<LaunchResources>, cancelled: &Arc<AtomicBool>) -> Result<Self> {
         let language = crate::APP
             .lock()
             .map(|app| app.config.ui_language.clone())

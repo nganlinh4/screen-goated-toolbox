@@ -191,15 +191,17 @@ pub(crate) fn start_install() -> bool {
                     support.bin_dir().display()
                 );
             });
-            let mut notice = LAST_NOTICE
+            let language = crate::user_failure::ui_language();
+            *LAST_NOTICE
                 .lock()
-                .unwrap_or_else(|value| value.into_inner());
-            *notice = result.as_ref().err().map(ToString::to_string);
-            drop(notice);
+                .unwrap_or_else(|value| value.into_inner()) = result
+                .as_ref()
+                .err()
+                .map(|error| super::install_notice::install_failure_line(error, &language));
             INSTALLING.store(false, Ordering::Release);
-            let locale = crate::overlay::auto_copy_badge::locale_text();
             match result {
                 Ok(()) => {
+                    let locale = crate::overlay::auto_copy_badge::locale_text();
                     let title = crate::overlay::auto_copy_badge::format_locale(
                         locale.component_installed_fmt,
                         &[("name", &component_name)],
@@ -210,17 +212,12 @@ pub(crate) fn start_install() -> bool {
                         crate::overlay::auto_copy_badge::NotificationType::Success,
                     );
                 }
-                Err(error) => {
-                    let title = crate::overlay::auto_copy_badge::format_locale(
-                        locale.component_install_failed_fmt,
-                        &[("name", &component_name)],
-                    );
-                    crate::overlay::auto_copy_badge::show_detailed_notification(
-                        &title,
-                        &error.to_string(),
-                        crate::overlay::auto_copy_badge::NotificationType::Error,
-                    );
-                }
+                // The VC runtime install has no cancel control.
+                Err(error) => super::install_notice::notify_install_failed(
+                    &component_name,
+                    &error,
+                    &AtomicBool::new(false),
+                ),
             }
         },
     );
@@ -241,10 +238,13 @@ pub(crate) fn remove() -> Result<()> {
             paths.len()
         ),
     };
+    let language = crate::user_failure::ui_language();
     *LAST_NOTICE
         .lock()
-        .unwrap_or_else(|value| value.into_inner()) =
-        result.as_ref().err().map(ToString::to_string);
+        .unwrap_or_else(|value| value.into_inner()) = result
+        .as_ref()
+        .err()
+        .map(|error| super::install_notice::install_failure_line(error, &language));
     result
 }
 

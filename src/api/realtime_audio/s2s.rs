@@ -26,8 +26,6 @@ use crate::api::gemini_live::ready_session::{
 };
 use crate::api::gemini_live::server_frame::LiveServerFrame;
 #[cfg(not(feature = "recorder-worker"))]
-use crate::api::gemini_live::transport::is_recoverable_anyhow_socket_error;
-#[cfg(not(feature = "recorder-worker"))]
 use crate::api::tts::TTS_MANAGER;
 #[cfg(not(feature = "recorder-worker"))]
 use crate::api::tts::types::AudioEvent;
@@ -109,7 +107,12 @@ use context::{S2sContextMemory, S2sContextSnapshot};
 
 #[path = "s2s/events.rs"]
 mod events;
+#[cfg(not(feature = "recorder-worker"))]
+#[path = "s2s/failure_gate.rs"]
+mod failure_gate;
 use events::{S2sEvent, S2sRaceEvent, format_s2s_attempt_counts, s2s_attempt_counts};
+#[cfg(not(feature = "recorder-worker"))]
+use failure_gate::S2sFailureGate;
 
 #[path = "s2s/segment.rs"]
 mod segment;

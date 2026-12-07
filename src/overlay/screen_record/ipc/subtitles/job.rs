@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use super::super::super::failure_cause::JobFailure;
 use super::super::job_registry::{self, JobHandle, JobState, NarrationKind};
 use super::audio::{MIN_SUBTITLE_DURATION_SEC, compact_to_source_time};
 use super::media::prepare_clip_media;
@@ -221,9 +222,11 @@ fn run_subtitle_generation(
                 error
             );
             locked.state = "error".to_string();
+            locked.failure =
+                JobFailure::of_text(&error, Some(request.subtitle_method.provider()));
             locked.message = error.clone();
             locked.error = Some(error);
-            locked.message_key = None;
+            locked.message_key = Some("subtitleStatusFailed".to_string());
             locked.message_params.clear();
             locked.active_clip_id = None;
         }

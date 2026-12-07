@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 
+use super::failure_cause::{IpcRejection, RecorderCause};
+
 const PREPARE_TIMEOUT: Duration = Duration::from_secs(45);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 // Even generations admit starts; odd generations mean cleanup is underway.
@@ -157,14 +159,14 @@ impl RecordingReceipt {
     }
 }
 
-pub(super) fn start_recording(args: &serde_json::Value) -> Result<serde_json::Value, String> {
+pub(super) fn start_recording(args: &serde_json::Value) -> Result<serde_json::Value, IpcRejection> {
     start_recording_with_generation(args, recording_generation())
 }
 
 pub(super) fn start_recording_with_generation(
     args: &serde_json::Value,
     generation: u64,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, IpcRejection> {
     let mut receipt = RECORDING
         .lock()
         .map_err(|_| "Recording state unavailable")?;
@@ -174,19 +176,34 @@ pub(super) fn start_recording_with_generation(
         || !generation.is_multiple_of(2)
         || generation != recording_generation()
     {
-        return Err("Recorder is closing; reopen it before starting a recording".to_string());
+        return Err(IpcRejection::new(
+            RecorderCause::RecorderClosing,
+            "Recorder is closing; reopen it before starting a recording",
+        ));
     }
     if receipt.pending.is_some() {
-        return Err("A recording is still waiting to be saved".to_string());
+        return Err(IpcRejection::new(
+            RecorderCause::RecordingPending,
+            "A recording is still waiting to be saved",
+        ));
     }
     if receipt.interrupted.is_some() || receipt.recovery_error.is_some() {
-        return Err("An interrupted recording still needs attention".into());
+        return Err(IpcRejection::new(
+            RecorderCause::RecordingPending,
+            "An interrupted recording still needs attention",
+        ));
     }
     if super::engine::IS_RECORDING.load(Ordering::SeqCst) {
-        return Err("A recording is already active".to_string());
+        return Err(IpcRejection::new(
+            RecorderCause::RecordingActive,
+            "A recording is already active",
+        ));
     }
     if super::engine::FINALIZATION_ERROR.lock().is_some() {
-        return Err("A failed recording still needs attention".to_string());
+        return Err(IpcRejection::new(
+            RecorderCause::RecordingPending,
+            "A failed recording still needs attention",
+        ));
     }
     receipt.failure_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     receipt.recovered_from_previous_worker = false;
@@ -194,7 +211,7 @@ pub(super) fn start_recording_with_generation(
     let result = match super::ipc::start_recording(args) {
         Ok(result) => result,
         Err(error) => {
-            receipt.interrupted = super::recording_journal::failed_start(&error)?;
+            receipt.interrupted = super::recording_journal::failed_start(error.message())?;
             return Err(error);
         }
     };
@@ -206,13 +223,13 @@ pub(super) fn start_recording_with_generation(
     Ok(result)
 }
 
-pub(super) fn stop_recording() -> Result<serde_json::Value, String> {
+pub(super) fn stop_recording() -> Result<serde_json::Value, IpcRejection> {
     let mut receipt = RECORDING
         .lock()
         .map_err(|_| "Recording state unavailable")?;
     if let Some(result) = &receipt.pending {
         super::recording_journal::ready(result)?;
-        return super::recording_journal::refresh_media_urls(result);
+        return super::recording_journal::refresh_media_urls(result).map_err(IpcRejection::from);
     }
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|error| format!("Cannot identify recording: {error}"))?;
@@ -224,7 +241,7 @@ pub(super) fn stop_recording() -> Result<serde_json::Value, String> {
     let Some(object) = result.as_object_mut() else {
         *super::engine::FINALIZATION_ERROR.lock() =
             Some("Invalid recording result; recording files were retained".to_string());
-        return Err("Invalid recording result; recording files were retained".to_string());
+        return Err("Invalid recording result; recording files were retained".into());
     };
     object.insert("recordingId".into(), id.into());
     object.insert(

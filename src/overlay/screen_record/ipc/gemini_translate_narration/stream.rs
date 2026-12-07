@@ -81,7 +81,7 @@ pub(super) fn run_job_inner(
         .gemini_api_key
         .clone();
     if api_key.trim().is_empty() {
-        return Err("Gemini API key is not configured".to_string());
+        return Err(crate::api::gemini_live::setup_failure::NO_API_KEY.to_string());
     }
     crate::log_info!(
         "[GeminiTranslateNarration][job={}] start clips={} source={} target={} target_segment_sec={}",
@@ -127,16 +127,16 @@ fn process_clip(
     snapshot: &Arc<Mutex<JobSnapshot>>,
     cancelled: &Arc<AtomicBool>,
 ) -> Result<(), String> {
-    let mut socket = connect_websocket(api_key).map_err(|error| error.to_string())?;
+    let mut socket = connect_websocket(api_key).map_err(|error| format!("{error:#}"))?;
     send_live_translate_setup_message(
         &mut socket,
         crate::model_config::GEMINI_LIVE_TRANSLATE_API_MODEL,
         &request.target_language,
     )
-    .map_err(|error| error.to_string())?;
-    set_socket_short_timeout(&mut socket).map_err(|error| error.to_string())?;
+    .map_err(|error| format!("{error:#}"))?;
+    set_socket_short_timeout(&mut socket).map_err(|error| format!("{error:#}"))?;
     wait_for_setup(&mut socket, cancelled)?;
-    set_socket_nonblocking(&mut socket).map_err(|error| error.to_string())?;
+    set_socket_nonblocking(&mut socket).map_err(|error| format!("{error:#}"))?;
 
     // Latency-independent anchor: where the source narrator actually starts.
     let source_onset = detect_source_speech_onset(&samples);
@@ -190,7 +190,7 @@ fn process_clip(
         if cancelled.load(Ordering::SeqCst) {
             return Ok(());
         }
-        send_audio_chunk(&mut socket, chunk).map_err(|error| error.to_string())?;
+        send_audio_chunk(&mut socket, chunk).map_err(|error| format!("{error:#}"))?;
         sent_chunks += 1;
         sent_samples += chunk.len();
         let target_elapsed = Duration::from_secs_f64(sent_samples as f64 / INPUT_SAMPLE_RATE);
@@ -203,7 +203,7 @@ fn process_clip(
             std::thread::sleep(remaining.min(Duration::from_millis(20)));
         }
     }
-    send_audio_stream_end(&mut socket).map_err(|error| error.to_string())?;
+    send_audio_stream_end(&mut socket).map_err(|error| format!("{error:#}"))?;
     let source_sec = samples.len() as f64 / INPUT_SAMPLE_RATE;
     let drain_timeout_sec = (source_sec * 1.5 + 60.0).clamp(90.0, 900.0);
     let deadline = Instant::now() + Duration::from_secs_f64(drain_timeout_sec);

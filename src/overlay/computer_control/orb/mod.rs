@@ -144,8 +144,18 @@ pub(super) fn ensure_started() {
                 ORB_PAGE_READY.store(false, Ordering::SeqCst);
                 ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
+                host_failed("the orb host stopped during initialization");
             }
         });
+    }
+}
+
+/// The orb could not come up. A session waiting to show it would run
+/// invisibly, so it is told why and stopped.
+fn host_failed(detail: &str) {
+    if ORB_SHOW_REQUESTED.load(Ordering::SeqCst) {
+        super::failure_notice::orb_unavailable(detail);
+        super::overlay::stop_overlay();
     }
 }
 

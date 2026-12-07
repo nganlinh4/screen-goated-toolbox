@@ -55,8 +55,15 @@ pub fn start_webview2_runtime_install() -> bool {
     std::thread::spawn(|| {
         if let Err(error) = install_webview2_runtime() {
             crate::log_info!("[WebView2] Install failed: {error:#}");
-            crate::overlay::auto_copy_badge::show_error_notification(
-                crate::overlay::auto_copy_badge::locale_text().webview2_install_failed,
+            let failure = crate::user_failure::UserFailure::from_error(&error);
+            let lang = crate::user_failure::ui_language();
+            crate::user_failure::notify_worded(
+                &failure,
+                Some("WebView2"),
+                crate::gui::locale::LocaleText::get(&lang)
+                    .badge
+                    .webview2_install_failed,
+                &install_failure_hint(&error, &lang),
             );
         }
         WEBVIEW2_INSTALLING.store(false, Ordering::Release);
@@ -162,9 +169,13 @@ fn install_webview2_runtime() -> Result<()> {
     {
         match error {
             webview_readiness::Failure::InstallerFailed => {
-                bail!(
+                let summary = format!(
                     "WebView2 installer exited with status {status} and the runtime was not detected"
                 );
+                return Err(match InstallerRefusal::of_exit_code(status.code()) {
+                    Some(refusal) => anyhow::Error::new(refusal).context(summary),
+                    None => anyhow!(summary),
+                });
             }
             webview_readiness::Failure::NotDetected => {
                 bail!("WebView2 installer reported success but the runtime was not detected");
@@ -215,6 +226,50 @@ fn install_webview2_runtime() -> Result<()> {
         crate::log_info!("[WebView2] Installed; automatic restart failed: {error}");
     }
     Ok(())
+}
+
+/// Why Windows did not let the installer run, when its exit code says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum InstallerRefusal {
+    /// The administrator (UAC) prompt was declined.
+    PromptDeclined,
+    /// Access was denied, which for a signed Microsoft installer means a
+    /// Windows or organization policy.
+    Blocked,
+}
+
+impl InstallerRefusal {
+    /// HRESULT_FROM_WIN32(ERROR_CANCELLED) and E_ACCESSDENIED, or the plain
+    /// Win32 codes when the installer reports those.
+    fn of_exit_code(code: Option<i32>) -> Option<Self> {
+        match code? as u32 {
+            0x8007_04C7 | 1223 => Some(Self::PromptDeclined),
+            0x8007_0005 | 5 => Some(Self::Blocked),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for InstallerRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::PromptDeclined => "the administrator prompt was declined",
+            Self::Blocked => "the installer was blocked",
+        })
+    }
+}
+
+impl std::error::Error for InstallerRefusal {}
+
+/// What to do after a failed WebView2 install: the refusal Windows reported,
+/// otherwise the connection or disk cause.
+fn install_failure_hint(error: &anyhow::Error, lang: &str) -> String {
+    let badge = crate::gui::locale::LocaleText::get(lang).badge;
+    match crate::user_failure::typed_cause::<InstallerRefusal>(error) {
+        Some(InstallerRefusal::PromptDeclined) => badge.webview2_prompt_declined.to_string(),
+        Some(InstallerRefusal::Blocked) => badge.webview2_blocked.to_string(),
+        None => crate::user_failure::UserFailure::from_error(error).local_hint(lang),
+    }
 }
 
 fn webview2_restart_command(executable: &Path, parent_marker: &str) -> std::process::Command {

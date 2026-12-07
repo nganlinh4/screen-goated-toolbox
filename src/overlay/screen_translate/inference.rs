@@ -2,13 +2,15 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 
 use crate::api::{TranslateTextRequest, translate_text_streaming};
+use crate::overlay::process::chain::{AttemptLog, model_label};
 use crate::retry_model_chain::{
-    RetryChainKind, claim_model_attempt, preflight_skip_reason, record_model_failure,
-    record_model_success, release_model_probe, resolve_next_retry_model,
+    ChainFailure, RetryChainKind, claim_model_attempt, preflight_skip_reason, record_chain_failure,
+    record_model_success, release_model_probe, resolve_next_retry_model, skip_failure,
 };
+use crate::user_failure::UserFailure;
 
 use super::contract::{DetectedTextRegion, TranslationDocument, TranslationRegion};
 use super::request::{completed_response, prepare};
@@ -17,6 +19,8 @@ use super::stream_parser::TranslationStreamParser;
 pub(super) struct TranslationOutcome {
     pub document: TranslationDocument,
     pub unresolved: Vec<u16>,
+    /// Why units stayed unresolved: the most telling cause any model gave.
+    pub cause: Option<UserFailure>,
 }
 
 impl From<TranslationDocument> for TranslationOutcome {
@@ -24,11 +28,13 @@ impl From<TranslationDocument> for TranslationOutcome {
         Self {
             document,
             unresolved: Vec::new(),
+            cause: None,
         }
     }
 }
 
 impl TranslationOutcome {
+    /// The log line for units left untranslated; badges word it themselves.
     pub(super) fn warning(&self) -> Option<String> {
         (!self.unresolved.is_empty()).then(|| format!(
             "{} text unit(s) could not be translated; original pixels were preserved (units {:?})",
@@ -77,6 +83,7 @@ where
     let mut attempt_sequence = 0_usize;
     let mut copied_response = Vec::new();
     let selected_model = translation_model;
+    let mut attempts = AttemptLog::new(selected_model);
     let mut current =
         crate::model_config::get_model_by_id_with_custom(selected_model, &config.custom_models)
             .or_else(|| {
@@ -89,7 +96,7 @@ where
                     &config,
                 )
             })
-            .context("no text translation model is available")?;
+            .ok_or(super::failure::Stage::NoModel)?;
 
     loop {
         if cancel.load(Ordering::SeqCst) {
@@ -148,9 +155,14 @@ where
                 current.id
             );
             failed.push(current.id.clone());
-            if crate::overlay::utils::should_block_retry_provider(&reason) {
+            if ChainFailure::of_text(&reason).blocks_provider() {
                 blocked_providers.insert(current.provider.clone());
             }
+            let label = model_label(&current.id, &current.full_name, &config);
+            attempts.record(
+                &current.id,
+                skip_failure(&reason).at(&current.provider, Some(&label)),
+            );
         } else {
             // Cooldowns are shared across callers. Failed IDs bound this walk
             // without cutting off the configured chain at an arbitrary count.
@@ -330,18 +342,24 @@ where
                 release_model_probe(&current.id);
                 bail!("screen translation was cancelled");
             }
+            let chain_failure = ChainFailure::of_error(&error);
             if confirm_copied_batch && !copied_response.is_empty() && !structural_recovery {
                 // A valid unchanged response is not a provider-health failure.
                 release_model_probe(&current.id);
             } else {
-                record_model_failure(&current.id, &error.to_string());
+                record_chain_failure(&current.id, &chain_failure);
             }
-            if crate::overlay::utils::should_block_retry_provider(&error.to_string()) {
+            if chain_failure.blocks_provider() {
                 blocked_providers.insert(current.provider.clone());
             }
+            let label = model_label(&current.id, &current.full_name, &config);
+            attempts.record(
+                &current.id,
+                UserFailure::from_error(&error).at(&current.provider, Some(&label)),
+            );
             failed.push(current.id.clone());
             crate::log_info!(
-                "[Screen Translate] trace={trace_id} text model failed model={} reason={error}",
+                "[Screen Translate] trace={trace_id} text model failed model={} reason={error:#}",
                 current.id
             );
             attempt_trace.finish(
@@ -371,13 +389,17 @@ where
             false,
             &config,
         ) else {
-            return Ok(finish_confirmation(
+            let mut outcome = finish_confirmation(
                 &mut copied_response,
                 &mut accepted,
                 &mut covered,
                 candidates,
                 &mut on_event,
-            ));
+            );
+            if !outcome.unresolved.is_empty() {
+                outcome.cause = attempts.reported().cloned();
+            }
+            return Ok(outcome);
         };
         current = next;
     }
@@ -443,6 +465,7 @@ fn unresolved_outcome(
             .iter()
             .map(|candidate| candidate.id)
             .collect(),
+        cause: None,
     }
 }
 

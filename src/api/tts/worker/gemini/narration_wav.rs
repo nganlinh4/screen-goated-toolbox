@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 use super::super::super::types::{SOURCE_SAMPLE_RATE, TtsCollectedAudio, TtsRequestProfile};
 use super::super::super::websocket::{build_tts_setup, build_tts_text};
 use super::{
-    classify_setup_error, playground_language_instruction, premature_close_message,
-    tts_open_options,
+    playground_language_instruction, premature_close_error, server_error, tts_open_options,
 };
 use crate::APP;
 use crate::api::gemini_live::ready_session::{ConnectedLiveSocket, LivePoll};
+use crate::api::gemini_live::setup_failure::live_api_key_error_code;
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(90);
 
@@ -46,7 +46,7 @@ pub fn synthesize_gemini_live_to_wav_cancel(
         cancelled,
     );
     anyhow::ensure!(!cancelled(), "Generation cancelled");
-    let mut session = session.map_err(classify_setup_error)?;
+    let mut session = session.map_err(headed_by_key_code)?;
 
     if let Err(error) = session.send_json(&build_tts_text(text)) {
         let _ = session.close();
@@ -73,11 +73,9 @@ pub fn synthesize_gemini_live_to_wav_cancel(
             }
             // A close before turn completion would narrate a truncated clip.
             Ok(LivePoll::PeerClosed(close)) => {
-                break Err(anyhow::anyhow!(premature_close_message(close.as_ref())));
+                break Err(premature_close_error(close.as_ref()));
             }
-            Ok(LivePoll::ServerError(error)) => {
-                break Err(anyhow::anyhow!("Gemini TTS error: {error}"));
-            }
+            Ok(LivePoll::ServerError(report)) => break Err(server_error(report)),
             Ok(LivePoll::Unparsed { .. }) => {}
             Ok(LivePoll::Idle) => std::thread::sleep(Duration::from_millis(10)),
             Err(error) => break Err(error),
@@ -86,6 +84,15 @@ pub fn synthesize_gemini_live_to_wav_cancel(
     let _ = session.close();
     outcome?;
     collected_audio(&audio_bytes)
+}
+
+/// Narration reports only an error's top line, so a missing or rejected key
+/// leads with the shared key code; the setup failure stays its cause.
+fn headed_by_key_code(error: anyhow::Error) -> anyhow::Error {
+    match live_api_key_error_code(&error) {
+        Some(code) => error.context(code),
+        None => error,
+    }
 }
 
 /// Little-endian 16-bit mono PCM at the Live output rate, plus its WAV form.
@@ -109,7 +116,24 @@ fn collected_audio(audio_bytes: &[u8]) -> anyhow::Result<TtsCollectedAudio> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SOURCE_SAMPLE_RATE, collected_audio};
+    use super::{SOURCE_SAMPLE_RATE, collected_audio, headed_by_key_code};
+
+    #[test]
+    fn setup_key_rejection_leads_with_the_shared_invalid_key_code() {
+        let rejected = anyhow::anyhow!(
+            "Gemini Live peer closed during setup (code 1007: API key not valid. Please pass a valid API key.)"
+        );
+        assert_eq!(
+            headed_by_key_code(rejected).to_string(),
+            "INVALID_API_KEY:gemini"
+        );
+        let quota = anyhow::anyhow!("Gemini Live setup error: RESOURCE_EXHAUSTED");
+        assert!(
+            headed_by_key_code(quota)
+                .to_string()
+                .contains("RESOURCE_EXHAUSTED")
+        );
+    }
 
     #[test]
     fn pcm_bytes_become_timed_mono_samples_and_a_wav() {

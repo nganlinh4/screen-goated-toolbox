@@ -37,7 +37,10 @@ pub(super) fn recover_write(
     if !super::session::is_socket_write_failure(&error) {
         return Err(error);
     }
-    super::overlay::push_log(format!("(transport write failed: {error} - reconnecting)"));
+    super::overlay::push_log(format!(
+        "(transport write failed: {error:#} - reconnecting)"
+    ));
+    state.last_connection_loss = Some(error);
     super::reconnect_session(
         socket,
         request.key,
@@ -286,7 +289,7 @@ mod tests {
         let error = first.join().unwrap().unwrap_err();
         assert_eq!(
             super::super::session::failure_kind(&error),
-            super::super::session::SessionFailureKind::Other
+            super::super::session::SessionFailureKind::Transient
         );
         assert!(busy.load(Ordering::Acquire));
         let started = Arc::new(AtomicBool::new(false));

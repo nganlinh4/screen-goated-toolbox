@@ -1,4 +1,5 @@
 //! Monitor-relative capture using the ordinary Screen Translate processing target.
+use super::failure::Stage;
 use crate::config::types::ScreenTranslateRegion;
 use anyhow::{Context, Result, ensure};
 use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
@@ -53,7 +54,7 @@ fn resolve(saved: Option<&ScreenTranslateRegion>, editing: bool) -> Result<(Moni
     }
     ensure!(
         editing || saved.is_none_or(|r| monitors.iter().any(|m| m.name == r.monitor)),
-        "saved display is unavailable; adjust the capture region"
+        Stage::SavedDisplayMissing
     );
     let monitor = saved
         .and_then(|r| monitors.iter().find(|m| m.name == r.monitor))
@@ -132,7 +133,7 @@ pub(crate) fn translate() {
                 .ok()
                 .and_then(|app| app.config.screen_translate.fixed_region.clone());
             let (_, rect) = resolve(saved.as_ref(), false)?;
-            let capture = crate::screen_capture::capture_screen_fast()?;
+            let capture = crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
             let crop = unsafe {
                 RECT {
                     left: rect.left - GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -146,7 +147,7 @@ pub(crate) fn translate() {
                     && crop.top >= 0
                     && crop.right <= capture.width
                     && crop.bottom <= capture.height,
-                "display layout changed; retry capture"
+                Stage::LayoutChanged
             );
             let image = crate::overlay::selection::extract_crop_from_hbitmap_public(&capture, crop);
             // Freeze the source before first-use progress can appear on screen.
@@ -160,7 +161,7 @@ pub(crate) fn translate() {
         })();
         crate::overlay::set_is_busy(false);
         if let Err(error) = result {
-            super::capture::notify_error(&error.to_string());
+            super::failure::notify(&error);
         }
     });
 }
@@ -172,17 +173,15 @@ pub(crate) fn edit(
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let result = (|| -> Result<Option<ScreenTranslateRegion>> {
-            ensure!(
-                crate::overlay::try_claim_capture(),
-                "another screen selection is active"
-            );
+            ensure!(crate::overlay::try_claim_capture(), Stage::SelectionBusy);
             let result = (|| {
                 // Wait for the compositor to present the already-hidden settings window.
                 unsafe {
                     windows::Win32::Graphics::Dwm::DwmFlush()?;
                 }
                 let (monitor, rect) = resolve(saved.as_ref(), true)?;
-                let capture = crate::screen_capture::capture_screen_fast()?;
+                let capture =
+                    crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
                 let selected = crate::screen_capture::with_published_capture(capture, || {
                     crate::overlay::selection::edit_region(rect, monitor.bounds)
                 })??;

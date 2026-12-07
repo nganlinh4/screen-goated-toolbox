@@ -90,3 +90,56 @@ fn transient_setup_server_error_is_retryable() {
         SetupFailureDisposition::ServerError { retryable: true }
     );
 }
+
+#[test]
+fn refused_setup_close_is_final_and_a_lost_connection_is_not() {
+    let quota = anyhow::Error::new(
+        crate::api::gemini_live::ready_session::LiveCloseInfo {
+            code: 1011,
+            reason: "You exceeded your current quota, please check your plan and billing details."
+                .into(),
+        }
+        .report(),
+    );
+    assert_eq!(
+        classify_setup_failure(&quota, 100, Some(15_000)),
+        SetupFailureDisposition::Transport { retryable: false }
+    );
+    let reset = anyhow::anyhow!("read Gemini Live setup response: connection reset");
+    assert_eq!(
+        classify_setup_failure(&reset, 100, Some(15_000)),
+        SetupFailureDisposition::Transport { retryable: true }
+    );
+}
+
+#[test]
+fn a_failed_lifecycle_reports_the_last_real_cause() {
+    let mut adapter = LiveTranslateLifecycleAdapter::new(S2sSettings {
+        api_key: "key".into(),
+        model: "model".into(),
+        mode: S2sMode::LiveTranslate,
+        voice: String::new(),
+        speed: String::new(),
+        custom_instruction: String::new(),
+        target_language: "English".into(),
+    });
+    adapter.last_cause = Some(anyhow::Error::new(
+        crate::api::gemini_live::ready_session::LiveCloseInfo {
+            code: 1007,
+            reason: "API key not valid. Please pass a valid API key.".into(),
+        }
+        .report(),
+    ));
+    let error = adapter
+        .execute_effects(
+            vec![LiveLifecycleEffect::ReportFailure {
+                reason: "transportFailure".into(),
+            }],
+            &mut || false,
+        )
+        .unwrap_err();
+    assert_eq!(
+        crate::user_failure::failure_kind(&error),
+        crate::user_failure::FailureKind::InvalidKey
+    );
+}

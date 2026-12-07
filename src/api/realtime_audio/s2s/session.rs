@@ -1,25 +1,18 @@
 use super::*;
+use crate::api::gemini_live::setup_failure::live_failure_is_transient;
 
+/// Runs segments for one session slot; a failed segment goes to the run's
+/// failure gate, which ends the run or shows the cause once.
 #[cfg(not(feature = "recorder-worker"))]
 pub(super) fn session_worker(
     session_index: usize,
     segment_rx: mpsc::Receiver<Segment>,
-    event_tx: mpsc::Sender<S2sEvent>,
-    stop_signal: Arc<AtomicBool>,
-    settings: S2sSettings,
-    context_memory: Arc<Mutex<S2sContextMemory>>,
-    adaptive_vad: Arc<Mutex<AdaptiveS2sVadState>>,
+    resources: S2sSessionResources,
+    failures: Arc<S2sFailureGate>,
 ) {
-    let resources = S2sSessionResources {
-        event_tx: event_tx.clone(),
-        stop_signal: stop_signal.clone(),
-        settings,
-        context_memory,
-        adaptive_vad,
-    };
     let log_tag = resources.settings.mode.log_tag();
     let mut generation = 0u64;
-    while !stop_signal.load(Ordering::SeqCst) {
+    while !resources.stop_signal.load(Ordering::SeqCst) {
         match segment_rx.recv_timeout(Duration::from_millis(50)) {
             Ok(segment) => {
                 let segment_id = segment.id;
@@ -27,13 +20,16 @@ pub(super) fn session_worker(
                 if let Err(err) =
                     run_single_segment_session(session_index, generation, segment, &resources)
                 {
-                    eprintln!(
-                        "[{log_tag}] session={session_index} segment={segment_id} error: {err}"
+                    crate::log_info!(
+                        "[{log_tag}] session={session_index} segment={segment_id} error: {err:#}"
                     );
-                    let _ = event_tx.send(S2sEvent::Error {
+                    let _ = resources.event_tx.send(S2sEvent::Error {
                         id: segment_id,
                         message: err.to_string(),
                     });
+                    if let Some(failure) = failures.record(err) {
+                        crate::user_failure::notify(&failure, Some(live_translate_title()));
+                    }
                     std::thread::sleep(Duration::from_millis(250));
                 }
             }
@@ -268,21 +264,39 @@ fn run_hedged_segment_session(
                     return Ok(SegmentOutcome::RetryFresh);
                 }
             }
-            Ok(S2sRaceEvent::Error { attempt, message }) => {
+            Ok(S2sRaceEvent::Error { attempt, error }) => {
                 finished[attempt] = true;
-                eprintln!(
-                    "[{}] hedge-attempt-error segment={} session={} gen={} attempt={} error={}",
-                    log_tag, segment.id, session_index, generation, attempt, message
+                crate::log_info!(
+                    "[{}] hedge-attempt-error segment={} session={} gen={} attempt={} error={:#}",
+                    log_tag,
+                    segment.id,
+                    session_index,
+                    generation,
+                    attempt,
+                    error
                 );
+                // Neither the other hedge nor a fresh retry can clear a
+                // refusal (quota, rejected key); report it now.
+                if !live_failure_is_transient(&error) {
+                    for cancel in &cancel_flags {
+                        cancel.store(true, Ordering::SeqCst);
+                    }
+                    return Err(error);
+                }
                 if winner == Some(attempt) {
                     let _ = resources.event_tx.send(S2sEvent::Error {
                         id: segment.id,
-                        message,
+                        message: error.to_string(),
                     });
                     return Ok(SegmentOutcome::RetryFresh);
                 }
                 if finished.iter().all(|done| *done) && winner.is_none() {
-                    return Ok(SegmentOutcome::RetryFresh);
+                    // The last try of a segment keeps its cause.
+                    return if final_attempt {
+                        Err(error)
+                    } else {
+                        Ok(SegmentOutcome::RetryFresh)
+                    };
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -364,12 +378,17 @@ fn spawn_hedged_attempt(request: HedgedAttemptRequest, resources: HedgedAttemptR
             Ok(outcome) => {
                 let _ = race_tx.send(S2sRaceEvent::Finished { attempt, outcome });
             }
-            Err(err) => {
-                let _ = race_tx.send(S2sRaceEvent::Error {
-                    attempt,
-                    message: err.to_string(),
-                });
+            Err(error) => {
+                let _ = race_tx.send(S2sRaceEvent::Error { attempt, error });
             }
         }
     });
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+fn live_translate_title() -> &'static str {
+    let language = crate::user_failure::ui_language();
+    crate::gui::locale::LocaleText::get(&language)
+        .live_translate
+        .live_translate_title
 }

@@ -1,7 +1,9 @@
 mod auxiliary;
 mod badge;
+mod computer_control;
 mod desktop_settings;
 mod download;
+mod failure;
 mod global_settings;
 mod live_translate;
 mod managed_tools;
@@ -24,8 +26,10 @@ mod workspace;
 
 pub use auxiliary::AuxiliaryLocaleText;
 pub use badge::BadgeLocaleText;
+pub use computer_control::ComputerControlLocaleText;
 pub use desktop_settings::DesktopSettingsLocaleText;
 pub use download::DownloadLocaleText;
+pub use failure::FailureLocaleText;
 pub use global_settings::GlobalSettingsLocaleText;
 pub use live_translate::LiveTranslateLocaleText;
 pub use managed_tools::ManagedToolsLocaleText;

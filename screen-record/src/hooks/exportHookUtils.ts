@@ -1,6 +1,8 @@
 import { ExportArtifact, ExportOptions } from "@/types/video";
 import { getSavedExportFpsPref } from "./videoStatePreferences";
 import { getExportDefaults } from "@/lib/exportPreferences";
+import { describeFailure } from "@/lib/failureText";
+import type { Translations } from "@/i18n";
 
 export interface NativeVideoMetadataProbe {
   width: number;
@@ -28,35 +30,15 @@ export function createInitialExportOptions(): ExportOptions {
   };
 }
 
-export interface ExportFailureMessages {
-  diskFull: string;
-  alreadyRunning: string;
-  unknown: string;
-}
-
-const defaultExportFailureMessages: ExportFailureMessages = {
-  diskFull: "Export failed because the output drive is full. Free up disk space or choose another export folder, then export again.",
-  alreadyRunning: "An export is still finishing or cleaning up. Wait a moment, or restart the app if it stays stuck.",
-  unknown: "Export failed for an unknown reason.",
-};
-
-export function getExportFailureMessage(
-  error: unknown,
-  messages: ExportFailureMessages = defaultExportFailureMessages,
-): string {
-  const raw =
-    error instanceof Error
-      ? error.message
-      : typeof error === "string"
-        ? error
-        : String(error ?? "");
-  if (raw.includes("0x80070070") || /not enough space on the disk/i.test(raw)) {
-    return messages.diskFull;
-  }
-  if (/Export already in progress/i.test(raw)) {
-    return messages.alreadyRunning;
-  }
-  return raw || messages.unknown;
+/**
+ * The export dialog already says "Export failed"; its body names the cause in
+ * plain words (disk full, file in use, encoder or GPU unavailable, ...), or
+ * the generic sentence when nothing names one. Raw pipeline text is logged by
+ * the caller, never shown.
+ */
+export function getExportFailureMessage(t: Translations, error: unknown): string {
+  const { headline, cause } = describeFailure(t, error, t.exportUnknownFailure);
+  return cause ?? headline;
 }
 
 export function normalizeExportArtifacts(

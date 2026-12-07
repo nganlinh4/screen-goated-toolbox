@@ -1,8 +1,8 @@
 use super::cooldown::{
     MODEL_INITIAL_FAILURE_COOLDOWN, MODEL_TIMEOUT_COOLDOWN, claim_model_attempt_at,
-    model_cooldown_skip_reason_at, rate_limit_error, record_model_failure_at,
-    unavailable_model_error,
+    model_cooldown_skip_reason_at, record_model_failure_at,
 };
+use super::failure_policy::ChainFailure;
 use super::{
     INTERACTIVE_ATTEMPT_LATENCY_MULTIPLIER, INTERACTIVE_CONNECT_TIMEOUT_MS,
     INTERACTIVE_DEFAULT_LATENCY_MS, INTERACTIVE_FIRST_TOKEN_LATENCY_MULTIPLIER,
@@ -18,6 +18,10 @@ use super::{
 use crate::config::Config;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
+
+fn fail(model_id: &str, error: &str, at: Instant) {
+    record_model_failure_at(model_id, &ChainFailure::of_text(error), at);
+}
 
 #[test]
 fn response_workload_extends_generation_budget_but_remains_bounded() {
@@ -208,7 +212,7 @@ fn initial_failure_cooldowns_match_shared_fixture() {
         let model = format!("shared-initial-failure-{index}");
         let now = Instant::now();
         record_model_success(&model);
-        record_model_failure_at(&model, case["error"].as_str().unwrap(), now);
+        fail(&model, case["error"].as_str().unwrap(), now);
         let reason = case["reason"].as_str().unwrap();
         if reason.is_empty() {
             assert_eq!(claim_model_attempt_at(&model, now), None);
@@ -226,7 +230,7 @@ fn initial_failure_cooldowns_match_shared_fixture() {
                     .starts_with("MODEL_COOLDOWN_PROBE_IN_FLIGHT:")
             );
             // A request-dependent failure must also release a recovery probe.
-            record_model_failure_at(
+            fail(
                 &model,
                 "PROVIDER_RESPONSE_INVALID:Provider completion token limit reached",
                 probe_at,
@@ -252,14 +256,14 @@ fn timeout_backoff_is_gradual_capped_and_resets_after_success() {
     for _ in 0..2 {
         for seconds in durations {
             let seconds = seconds.as_u64().unwrap();
-            record_model_failure_at(model_id, "request timed out", now);
+            fail(model_id, "request timed out", now);
             assert!(
                 claim_model_attempt_at(model_id, now)
                     .unwrap()
                     .ends_with(&format!(":{seconds}s"))
             );
             // Concurrent failures during a cooldown must not escalate or extend it.
-            record_model_failure_at(model_id, "timeout", now + Duration::from_secs(1));
+            fail(model_id, "timeout", now + Duration::from_secs(1));
             now += Duration::from_secs(seconds);
             assert!(claim_model_attempt_at(model_id, now - Duration::from_millis(1)).is_some());
             assert_eq!(claim_model_attempt_at(model_id, now), None);
@@ -282,10 +286,10 @@ fn success_resets_timeout_failures() {
     let started = Instant::now();
     record_model_success(model_id);
 
-    record_model_failure_at(model_id, "timeout", started);
+    fail(model_id, "timeout", started);
     record_model_success(model_id);
     assert_eq!(claim_model_attempt_at(model_id, started), None);
-    record_model_failure_at(model_id, "timeout", started + Duration::from_secs(1));
+    fail(model_id, "timeout", started + Duration::from_secs(1));
 
     assert!(
         model_cooldown_skip_reason_at(model_id, started + Duration::from_secs(2))
@@ -300,9 +304,9 @@ fn open_circuit_does_not_extend_and_allows_only_one_probe() {
     let model_id = "test-timeout-half-open-vision";
     let started = Instant::now();
     record_model_success(model_id);
-    record_model_failure_at(model_id, "timeout", started);
-    record_model_failure_at(model_id, "timeout", started + Duration::from_secs(1));
-    record_model_failure_at(model_id, "timeout", started + Duration::from_secs(10));
+    fail(model_id, "timeout", started);
+    fail(model_id, "timeout", started + Duration::from_secs(1));
+    fail(model_id, "timeout", started + Duration::from_secs(10));
 
     let expiry = started + MODEL_INITIAL_FAILURE_COOLDOWN;
     assert_eq!(model_cooldown_skip_reason_at(model_id, expiry), None);
@@ -322,7 +326,7 @@ fn rate_limit_still_opens_its_existing_cooldown_immediately() {
     let model_id = "test-rate-limit-cooldown-text";
     let started = Instant::now();
     record_model_success(model_id);
-    record_model_failure_at(model_id, "HTTP 429: quota exceeded", started);
+    fail(model_id, "HTTP 429: quota exceeded", started);
 
     let reason = model_cooldown_skip_reason_at(model_id, started + Duration::from_secs(1))
         .expect("rate limits should open a cooldown immediately");
@@ -336,19 +340,16 @@ fn unavailable_model_opens_a_cooldown_immediately() {
     let started = Instant::now();
     record_model_success(model_id);
 
-    let error = "API HTTP 404: Model example is archived and unavailable";
-    assert!(unavailable_model_error(error));
-    record_model_failure_at(model_id, error, started);
+    fail(
+        model_id,
+        "API HTTP 404: Model example is archived and unavailable",
+        started,
+    );
 
     let reason = model_cooldown_skip_reason_at(model_id, started + Duration::from_secs(1))
         .expect("an unavailable model should open its circuit");
     assert!(reason.starts_with("MODEL_UNAVAILABLE_COOLDOWN:"));
     record_model_success(model_id);
-}
-
-#[test]
-fn unrelated_not_found_errors_do_not_disable_a_model() {
-    assert!(!unavailable_model_error("API HTTP 404: file not found"));
 }
 
 #[test]
@@ -366,12 +367,6 @@ fn skips_disabled_provider_in_preflight() {
     );
 
     assert_eq!(reason.as_deref(), Some("PROVIDER_DISABLED:google"));
-}
-
-#[test]
-fn distinguishes_rate_limits_from_transient_server_errors() {
-    assert!(rate_limit_error("vision API HTTP 429: quota exceeded"));
-    assert!(!rate_limit_error("vision API HTTP 503"));
 }
 
 #[test]

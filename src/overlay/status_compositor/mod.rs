@@ -23,7 +23,7 @@ static NEXT_CAPTURE_REQUEST: AtomicU64 = AtomicU64::new(1);
 static NEXT_PROGRESS_REMOVAL_REQUEST: AtomicU64 = AtomicU64::new(1);
 const MAX_ACTIVE_NOTIFICATIONS: usize = 32;
 const MAX_TITLE_CHARS: usize = 256;
-const MAX_SNIPPET_CHARS: usize = 2_048;
+const MAX_SNIPPET_CHARS: usize = 400;
 const MAX_BADGE_TEXT_CHARS: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,9 +115,12 @@ pub(crate) fn add_notification(
     let rect = notification_rect();
     let mut snapshot = parent::SNAPSHOT.lock().unwrap();
     snapshot.notification_rect = rect;
+    // A repeated failure (a hotkey pressed again, a retry loop) refreshes its
+    // badge instead of stacking copies of the same text.
+    let replaced = remove_same_notification(&mut snapshot.notifications, &notification);
     snapshot.notifications.push(notification.clone());
     let overflow = trim_notifications(&mut snapshot.notifications);
-    let command = if overflow {
+    let command = if overflow || replaced {
         HostCommand::Snapshot {
             scene: snapshot.clone(),
         }
@@ -281,6 +284,19 @@ fn bounded_text(mut text: String, max_chars: usize) -> String {
     text
 }
 
+fn remove_same_notification(
+    notifications: &mut Vec<NotificationScene>,
+    incoming: &NotificationScene,
+) -> bool {
+    let before = notifications.len();
+    notifications.retain(|shown| {
+        shown.title != incoming.title
+            || shown.snippet != incoming.snippet
+            || shown.kind != incoming.kind
+    });
+    notifications.len() != before
+}
+
 fn trim_notifications(notifications: &mut Vec<NotificationScene>) -> bool {
     if notifications.len() <= MAX_ACTIVE_NOTIFICATIONS {
         return false;
@@ -334,5 +350,23 @@ mod display_tests {
         assert!(trim_notifications(&mut notifications));
         assert_eq!(notifications.len(), MAX_ACTIVE_NOTIFICATIONS);
         assert_eq!(notifications.first().unwrap().id, 5);
+    }
+
+    #[test]
+    fn a_repeated_badge_replaces_its_copy_and_keeps_others() {
+        let scene = |id, title: &str| NotificationScene {
+            id,
+            title: title.to_string(),
+            snippet: "hint".to_string(),
+            kind: "error".to_string(),
+            duration_ms: None,
+        };
+        let mut shown = vec![scene(1, "Gemini quota reached"), scene(2, "Other")];
+        assert!(remove_same_notification(
+            &mut shown,
+            &scene(3, "Gemini quota reached")
+        ));
+        assert_eq!(shown.iter().map(|n| n.id).collect::<Vec<_>>(), [2]);
+        assert!(!remove_same_notification(&mut shown, &scene(4, "New")));
     }
 }

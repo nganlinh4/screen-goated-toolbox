@@ -105,7 +105,11 @@ pub(super) fn mic_thread(buf: Arc<Mutex<Vec<i16>>>, pause: Arc<AtomicBool>, stop
                         "mic_stream_retry",
                         "speech",
                         Privacy::Safe,
-                        serde_json::json!({"attempt": attempt, "error": error.to_string()}),
+                        serde_json::json!({
+                            "attempt": attempt,
+                            "error": error.to_string(),
+                            "failure_kind": telemetry::failure_kind_code(&error),
+                        }),
                     );
                     std::thread::sleep(Duration::from_millis(500));
                 }
@@ -115,13 +119,18 @@ pub(super) fn mic_thread(buf: Arc<Mutex<Vec<i16>>>, pause: Arc<AtomicBool>, stop
     };
     let mut stream = build()
         .map_err(|error| {
-            overlay::push_log(format!("(mic init failed: {error})"));
+            overlay::push_log(format!("(mic init failed: {error:#})"));
             telemetry::typed_error(
                 "ERR_MIC_INIT_FAILED",
                 "speech",
                 "microphone initialization failed",
-                serde_json::json!({"error": error.to_string()}),
+                serde_json::json!({
+                    "error": error.to_string(),
+                    "failure_kind": telemetry::failure_kind_code(&error),
+                }),
             );
+            // Voice input is gone, but typed commands still reach the session.
+            super::super::failure_notice::microphone_unavailable(&error);
         })
         .ok();
     let mut device = crate::api::realtime_audio::current_input_device_name();
@@ -144,7 +153,7 @@ pub(super) fn mic_thread(buf: Arc<Mutex<Vec<i16>>>, pause: Arc<AtomicBool>, stop
         if stream.is_none() {
             stream = build()
                 .map_err(|error| {
-                    overlay::push_log(format!("(mic recovery pending: {error})"));
+                    overlay::push_log(format!("(mic recovery pending: {error:#})"));
                 })
                 .ok();
             if stream.is_some() {

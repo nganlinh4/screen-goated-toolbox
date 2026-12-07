@@ -7,7 +7,7 @@ use std::sync::{
     mpsc,
 };
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::traits::StreamTrait;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -56,87 +56,30 @@ pub fn record_audio_and_transcribe(
         &preset.audio_source,
     );
     diagnostics.controls(stop_signal.clone(), pause_signal.clone());
+    let source = preset.audio_source.clone();
+    let fail = |error: anyhow::Error| {
+        diagnostics.event("open_error", &format!("{error:#}"));
+        super::failure_notice::report_audio_failure(&recording_token, &error);
+        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    };
     let _com_apartment = match AudioComApartment::initialize_mta() {
         Ok(apartment) => apartment,
         Err(error) => {
-            diagnostics.event("open_error", &format!("initialize COM: {error}"));
-            crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+            fail(super::capture_device::failure(
+                &source,
+                format!("initialize COM: {error}"),
+            ));
             return;
         }
     };
 
     let pause_signal_audio = pause_signal.clone();
 
-    #[cfg(target_os = "windows")]
-    let host = if preset.audio_source == "device" {
-        cpal::host_from_id(cpal::HostId::Wasapi).unwrap_or(cpal::default_host())
-    } else {
-        cpal::default_host()
-    };
-    #[cfg(not(target_os = "windows"))]
-    let host = cpal::default_host();
-
-    let device = if preset.audio_source == "device" {
-        #[cfg(target_os = "windows")]
-        {
-            match host.default_output_device() {
-                Some(d) => d,
-                None => {
-                    diagnostics.event("open_error", "No default output device found for loopback");
-                    crate::overlay::recording::close_if_current_recording(
-                        overlay_hwnd,
-                        &recording_token,
-                    );
-                    return;
-                }
-            }
-        }
-        #[cfg(not(target_os = "windows"))]
-        {
-            eprintln!("Error: Device capture not supported on this OS.");
-            crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    let (device, config) = match super::capture_device::open(&source) {
+        Ok(opened) => opened,
+        Err(error) => {
+            fail(error);
             return;
-        }
-    } else {
-        match crate::audio_input::microphone_device() {
-            Some(d) => d,
-            None => {
-                diagnostics.event("open_error", "No default input device available");
-                crate::overlay::recording::close_if_current_recording(
-                    overlay_hwnd,
-                    &recording_token,
-                );
-                return;
-            }
-        }
-    };
-
-    let config = if preset.audio_source == "device" {
-        match device.default_output_config() {
-            Ok(c) => c,
-            Err(_) => match device.default_input_config() {
-                Ok(c) => c,
-                Err(e) => {
-                    diagnostics.event("open_error", &format!("query config: {e}"));
-                    crate::overlay::recording::close_if_current_recording(
-                        overlay_hwnd,
-                        &recording_token,
-                    );
-                    return;
-                }
-            },
-        }
-    } else {
-        match device.default_input_config() {
-            Ok(c) => c,
-            Err(e) => {
-                diagnostics.event("open_error", &format!("query config: {e}"));
-                crate::overlay::recording::close_if_current_recording(
-                    overlay_hwnd,
-                    &recording_token,
-                );
-                return;
-            }
         }
     };
 
@@ -176,18 +119,24 @@ pub fn record_audio_and_transcribe(
         |_| {},
     );
 
-    if let Err(e) = stream_res {
-        diagnostics.event("open_error", &format!("build stream: {e}"));
-        eprintln!("Failed to build stream: {}", e);
-        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
-        return;
-    }
-    let stream = stream_res.unwrap();
+    // Privacy settings, another app holding the device exclusively, or an
+    // unplugged device all fail here.
+    let stream = match stream_res {
+        Ok(stream) => stream,
+        Err(error) => {
+            fail(super::capture_device::failure(
+                &source,
+                format!("build stream: {error:#}"),
+            ));
+            return;
+        }
+    };
 
-    if let Err(e) = stream.play() {
-        diagnostics.event("open_error", &format!("play stream: {e}"));
-        eprintln!("Failed to play stream: {}", e);
-        crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
+    if let Err(error) = stream.play() {
+        fail(super::capture_device::failure(
+            &source,
+            format!("play stream: {error}"),
+        ));
         return;
     }
 
@@ -274,7 +223,7 @@ pub fn record_audio_and_transcribe(
         diagnostics.event("recording_limit", "maximum recording duration exceeded");
         crate::overlay::recording::notify_if_current_recording(
             &recording_token,
-            "Recording stopped at the 10-minute limit.",
+            overlay_text().recording_time_limit,
         );
     }
 
@@ -285,7 +234,18 @@ pub fn record_audio_and_transcribe(
     let samples = collected_samples;
 
     if samples.is_empty() {
-        println!("Warning: Recorded audio buffer is empty.");
+        diagnostics.event("empty_capture", "no audio was delivered");
+        crate::overlay::recording::show_if_current_recording(&recording_token, || {
+            let (title, hint) = super::capture_device::nothing_captured_text(
+                &source,
+                &crate::user_failure::ui_language(),
+            );
+            crate::overlay::auto_copy_badge::show_detailed_notification(
+                title,
+                hint,
+                crate::overlay::auto_copy_badge::NotificationType::Error,
+            );
+        });
         crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
         return;
     }
@@ -424,16 +384,12 @@ fn process_recorded_audio(
                 app.history.save_audio(wav_data.clone(), String::new());
             }
         } else {
+            let message = overlay_text().audio_no_processing_block;
             if let Some(token) = recording_token.as_ref() {
-                crate::overlay::recording::notify_if_current_recording(
-                    token,
-                    "Audio preset has no reachable audio processing block.",
-                );
+                crate::overlay::recording::notify_if_current_recording(token, message);
                 crate::overlay::recording::close_if_current_recording(overlay_hwnd, token);
             } else {
-                crate::overlay::auto_copy_badge::show_error_notification(
-                    "Audio preset has no reachable audio processing block.",
-                );
+                crate::overlay::auto_copy_badge::show_error_notification(message);
             }
             return;
         }
@@ -448,6 +404,11 @@ fn process_recorded_audio(
         overlay_hwnd,
         crate::overlay::process::AudioResultMode::Recorded(recording_token, destination),
     );
+}
+
+/// Overlay wording in the current UI language.
+fn overlay_text() -> crate::gui::locale::OverlayLocaleText {
+    crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language()).overlay
 }
 
 #[cfg(test)]

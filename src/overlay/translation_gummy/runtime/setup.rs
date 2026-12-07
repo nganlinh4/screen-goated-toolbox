@@ -101,12 +101,7 @@ pub(super) fn wait_for_setup(
                     return Ok(pending.frames);
                 }
             }
-            Ok(Message::Close(frame)) => {
-                return Err(super::SessionFailure::Close(
-                    frame.map(|f| u16::from(f.code)).unwrap_or(1006),
-                )
-                .into());
-            }
+            Ok(Message::Close(frame)) => return Err(super::close_error(frame)),
             Ok(_) => {}
             Err(tungstenite::Error::Io(ref err))
                 if err.kind() == std::io::ErrorKind::WouldBlock
@@ -133,10 +128,10 @@ struct SetupFrames {
 impl SetupFrames {
     fn check_size(&self, len: usize) -> anyhow::Result<usize> {
         let Some(bytes) = self.bytes.checked_add(len) else {
-            return Err(super::SessionFailure::SetupOverflow.into());
+            return Err(super::SetupOverflow.into());
         };
         if self.frames.len() >= MAX_SETUP_FRAMES || bytes > MAX_SETUP_BYTES {
-            return Err(super::SessionFailure::SetupOverflow.into());
+            return Err(super::SetupOverflow.into());
         }
         Ok(bytes)
     }
@@ -152,11 +147,8 @@ impl SetupFrames {
 
 fn setup_complete(message: &str) -> anyhow::Result<bool> {
     let update = parse_update(message);
-    if update.error.is_some() {
-        return Err(super::SessionFailure::Server {
-            retryable: update.error_retryable,
-        }
-        .into());
+    if let Some(report) = update.error {
+        return Err(report.into());
     }
     Ok(update.setup_complete)
 }
@@ -186,7 +178,10 @@ mod setup_contract_tests {
         let payload = rejected["payload"].to_string();
         assert!(setup_complete(&payload).is_err());
         assert_eq!(
-            parse_update(&payload).error.as_deref(),
+            parse_update(&payload)
+                .error
+                .map(|report| report.message)
+                .as_deref(),
             rejected["expected"]["error"].as_str()
         );
         let case = &fixture["setupCompleteWithContent"];

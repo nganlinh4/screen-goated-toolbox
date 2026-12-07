@@ -98,6 +98,7 @@ fn safe_identifier_key(key: Option<&str>) -> bool {
                 | "error_code"
                 | "event"
                 | "finality"
+                | "failure_kind"
                 | "failure_phase"
                 | "goal_source"
                 | "kind"

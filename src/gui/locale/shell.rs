@@ -30,7 +30,6 @@ pub struct ShellLocaleText {
     pub restart_launch_failed_body: &'static str,
     pub restart_launch_retry: &'static str,
     pub restart_launch_cancel: &'static str,
-    pub cannot_type_no_caret: &'static str,
     pub drop_overlay_text: &'static str,
     pub drop_unsupported: &'static str,
     pub drop_too_large: &'static str,

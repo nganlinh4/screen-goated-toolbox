@@ -223,9 +223,9 @@ impl LiveLifecycleFrame {
                 .map(|call| call.id.clone())
                 .collect(),
             tool_cancellation_ids: frame.tool_cancellation_ids.clone().unwrap_or_default(),
-            error: frame.error.as_ref().map(|_| LiveClassifiedError {
+            error: frame.server_error().map(|report| LiveClassifiedError {
                 kind: "server".to_string(),
-                retryable: frame.error_retryable,
+                retryable: super::super::setup_failure::live_report_is_transient(&report),
             }),
         }
     }

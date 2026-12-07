@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use unicode_normalization::UnicodeNormalization;
 
+use super::super::failure_cause::JobFailure;
 use crate::api::tts::TTS_MANAGER;
 use crate::api::tts::types::TtsCollectedAudio;
 use crate::api::tts::types::TtsRequestProfile;
@@ -399,6 +400,12 @@ pub fn handle_get_subtitle_narration_status(
         snapshot.errors.clone()
     };
 
+    let failure = snapshot
+        .error
+        .as_deref()
+        .filter(|_| snapshot.state == "error")
+        .map(|error| JobFailure::of_text(error, None))
+        .unwrap_or_default();
     serde_json::to_value(serde_json::json!({
         "state": snapshot.state,
         "message": snapshot.message,
@@ -410,6 +417,8 @@ pub fn handle_get_subtitle_narration_status(
         "results": results,
         "errors": errors,
         "error": snapshot.error,
+        "failureKind": failure.kind(),
+        "failureProvider": failure.provider(),
     }))
     .map_err(|error| format!("Serialize subtitle narration status: {error}"))
 }

@@ -450,6 +450,11 @@ pub(super) fn typed_error(code: &str, component: &'static str, message: &str, fi
     );
 }
 
+/// A safe, bounded failure reason for records whose error text is redacted.
+pub(super) fn failure_kind_code(error: &anyhow::Error) -> &'static str {
+    crate::user_failure::failure_kind(error).code()
+}
+
 pub(super) fn typed_error_for_action(
     code: &str,
     component: &'static str,

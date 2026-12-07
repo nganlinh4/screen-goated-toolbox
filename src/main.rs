@@ -50,6 +50,7 @@ mod task_runtime;
 mod unpack_dlls;
 mod updater;
 mod usage_stats;
+mod user_failure;
 mod verbatim_path;
 mod verified_scratch;
 pub mod win_types;

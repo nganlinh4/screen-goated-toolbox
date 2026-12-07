@@ -47,7 +47,7 @@ pub(crate) fn resolve_external_tool_with_badge(
         external_tools::report_badge_event(&badge, &name, event);
     });
     badge.finish();
-    notify_resolution(&name, &result);
+    notify_resolution(&name, &result, cancelled);
     result
 }
 
@@ -80,7 +80,7 @@ pub(crate) fn resolve_external_tool_with_badge_before_capture(
         Err(error) => Err(error),
     };
     if result.is_err() {
-        notify_resolution(&name, &result);
+        notify_resolution(&name, &result, cancelled);
     }
     result
 }
@@ -98,22 +98,24 @@ pub(crate) fn requested_external_tool(error: &str) -> Option<ExternalTool> {
         })
 }
 
-fn notify_resolution(name: &str, result: &Result<ExternalToolUse>) {
-    let locale = crate::overlay::auto_copy_badge::locale_text();
-    let (template, kind, detail) = match result {
-        Ok(_) => (
-            locale.component_installed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Success,
-            String::new(),
-        ),
-        Err(error) => (
-            locale.component_install_failed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-            format!("{error:#}"),
-        ),
-    };
-    let title = crate::overlay::auto_copy_badge::format_locale(template, &[("name", name)]);
-    crate::overlay::auto_copy_badge::show_detailed_notification(&title, &detail, kind);
+/// The part's name in the title; on failure the cause (connection, disk,
+/// damaged download) as the hint, while the chain goes to the log.
+fn notify_resolution(name: &str, result: &Result<ExternalToolUse>, cancelled: &AtomicBool) {
+    match result {
+        Ok(_) => {
+            let locale = crate::overlay::auto_copy_badge::locale_text();
+            let title = crate::overlay::auto_copy_badge::format_locale(
+                locale.component_installed_fmt,
+                &[("name", name)],
+            );
+            crate::overlay::auto_copy_badge::show_detailed_notification(
+                &title,
+                "",
+                crate::overlay::auto_copy_badge::NotificationType::Success,
+            );
+        }
+        Err(error) => super::install_notice::notify_install_failed(name, error, cancelled),
+    }
 }
 
 #[cfg(test)]

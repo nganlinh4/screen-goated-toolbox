@@ -17,6 +17,19 @@ impl std::fmt::Display for MissingExternalCapability {
 
 impl std::error::Error for MissingExternalCapability {}
 
+/// A recorder capability whose install failed. Its resolver already showed
+/// the install badge, so the launch failure adds no second one.
+#[derive(Debug)]
+pub(super) struct CapabilityPreparation(ExternalTool);
+
+impl std::fmt::Display for CapabilityPreparation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "prepare recorder capability {}", self.0.id())
+    }
+}
+
+impl std::error::Error for CapabilityPreparation {}
+
 pub(super) fn prepare_external_capabilities(
     cancelled: &AtomicBool,
     requested: Option<ExternalTool>,
@@ -34,7 +47,7 @@ pub(super) fn prepare_external_capabilities(
             crate::component_registry::capabilities::resolve_external_tool_with_badge(
                 tool, cancelled, None,
             )
-            .with_context(|| format!("prepare recorder capability {}", tool.id()))
+            .context(CapabilityPreparation(tool))
         })
         .collect()
 }

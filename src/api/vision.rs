@@ -16,6 +16,19 @@ mod telemetry;
 use image_payload::{GROQ_SAFE_REQUEST_BYTES, prepare_image_payload};
 use payloads::{groq_vision_payload, nvidia_vision_payload, openrouter_vision_payload};
 
+/// A QR scan that read the image but found no code: an outcome to tell the
+/// user plainly, not a provider failure.
+#[derive(Debug)]
+pub struct QrNotFound(String);
+
+impl std::fmt::Display for QrNotFound {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "QR_NOT_FOUND: {}", self.0)
+    }
+}
+
+impl std::error::Error for QrNotFound {}
+
 pub struct TranslateImageRequest<'a> {
     pub groq_api_key: &'a str,
     pub gemini_api_key: &'a str,
@@ -281,13 +294,11 @@ where
             if let Some(error) = first_symbol.get("error").and_then(|e| e.as_str())
                 && !error.is_empty()
             {
-                return Err(anyhow::anyhow!("QR_NOT_FOUND: {}", error));
+                return Err(QrNotFound(error.to_string()).into());
             }
         }
 
-        return Err(anyhow::anyhow!(
-            "QR_NOT_FOUND: No QR code detected in image"
-        ));
+        return Err(QrNotFound("No QR code detected in image".into()).into());
     } else if Provider::from_wire(&provider) == Some(Provider::Google) {
         // Gemini API
         if gemini_api_key.trim().is_empty() {
@@ -315,7 +326,6 @@ where
                 ui_language: &ui_language,
                 cancel_token: &cancel_token,
                 error_label: None,
-                map_auth_errors: true,
                 request_timeout,
                 response_schema: response_schema.as_ref(),
                 audio_transcription_config: None,

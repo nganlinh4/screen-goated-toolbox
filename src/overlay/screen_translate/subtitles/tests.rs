@@ -30,6 +30,7 @@ pub(super) fn test_session() -> Arc<Session> {
         scene: Mutex::new(tracks::Scene::default()),
         wake: Condvar::new(),
         renderer_failure_reported: Arc::new(AtomicBool::new(false)),
+        translation_notices: Default::default(),
         capture_lifetime: Default::default(),
     })
 }

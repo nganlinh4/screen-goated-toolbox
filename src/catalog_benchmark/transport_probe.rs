@@ -149,7 +149,6 @@ fn run_google(
             ui_language: "en",
             cancel_token: &None,
             error_label: None,
-            map_auth_errors: true,
             request_timeout: timeout.map(crate::api::client::RequestTimeouts::uniform),
             response_schema: None,
             audio_transcription_config: None,

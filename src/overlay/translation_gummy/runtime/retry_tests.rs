@@ -24,9 +24,28 @@ fn failure_classification_matches_shared_fixture() {
     for case in fixture["failureCases"].as_array().unwrap() {
         let kind = case["kind"].as_str().unwrap();
         let failure: anyhow::Error = match kind {
-            "close" => SessionFailure::Close(case["code"].as_u64().unwrap() as u16).into(),
-            "server" => SessionFailure::Server {
-                retryable: case["retryable"].as_bool().unwrap(),
+            "close" => close_error(Some(tungstenite::protocol::CloseFrame {
+                code: (case["code"].as_u64().unwrap() as u16).into(),
+                reason: "".into(),
+            })),
+            // A server frame says what failed; its status is what makes it
+            // retryable or not.
+            "server" if case["retryable"].as_bool().unwrap() => {
+                crate::user_failure::ProviderError {
+                    provider: Some("google"),
+                    http_status: Some(503),
+                    status: Some("UNAVAILABLE".into()),
+                    message: "The service is currently unavailable.".into(),
+                    ..Default::default()
+                }
+                .into()
+            }
+            "server" => crate::user_failure::ProviderError {
+                provider: Some("google"),
+                http_status: Some(400),
+                status: Some("INVALID_ARGUMENT".into()),
+                message: "Request contains an invalid argument.".into(),
+                ..Default::default()
             }
             .into(),
             "transport" => continue,
@@ -39,6 +58,31 @@ fn failure_classification_matches_shared_fixture() {
             case["name"]
         );
     }
+}
+
+#[test]
+fn quota_key_and_microphone_failures_end_the_session() {
+    let quota = close_error(Some(tungstenite::protocol::CloseFrame {
+        code: 1011.into(),
+        reason: "You exceeded your current quota, please check your plan and billing details."
+            .into(),
+    }));
+    assert!(!retryable(&quota));
+    let key = close_error(Some(tungstenite::protocol::CloseFrame {
+        code: 1007.into(),
+        reason: "API key not valid. Please pass a valid API key.".into(),
+    }));
+    assert!(!retryable(&key));
+    let microphone = crate::user_failure::local(
+        crate::user_failure::FailureKind::MicrophoneUnavailable,
+        "no default input device",
+    );
+    assert!(!retryable(&microphone));
+    assert!(!retryable(&SetupOverflow.into()));
+    let lost = close_error(None);
+    assert!(retryable(&lost));
+    let sentence = UserFailure::from_error(&quota).sentence("en", Some("Translation Gummy"));
+    assert!(!sentence.contains("1011"), "{sentence}");
 }
 
 #[test]

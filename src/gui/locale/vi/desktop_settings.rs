@@ -36,6 +36,7 @@ pub(super) fn get() -> DesktopSettingsLocaleText {
         downloading_update: "Đang tải về... Ứng dụng sẽ cập nhật tại chỗ.",
         update_failed: "Cập Nhật Thất Bại:",
         app_folder_writable_hint: "Đảm bảo rằng thư mục ứng dụng có thể ghi được.",
+        update_rate_limited_hint: "GitHub đang giới hạn lượt kiểm tra cập nhật. Hãy thử lại sau một giờ.",
         retry_btn: "Thử Lại",
         update_success: "Cập Nhật Thành Công!",
         restart_to_use_new_version: "Khởi động lại để sử dụng phiên bản mới.",

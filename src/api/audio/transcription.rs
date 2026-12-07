@@ -35,6 +35,7 @@ pub fn transcribe_audio_gemini(
     }
 
     let b64_audio = general_purpose::STANDARD.encode(wav_data);
+    ensure_inline_request_fits(b64_audio.len() + prompt.len())?;
     let audio_part = serde_json::json!({
         "inline_data": {"mime_type": "audio/wav", "data": b64_audio}
     });
@@ -52,7 +53,6 @@ pub fn transcribe_audio_gemini(
             ui_language: &ui_language,
             cancel_token: &cancel_token,
             error_label: Some("Gemini Audio"),
-            map_auth_errors: true,
             request_timeout: None,
             response_schema: None,
             audio_transcription_config: None,
@@ -66,6 +66,23 @@ pub fn transcribe_audio_gemini(
         return Err(anyhow::anyhow!("No content received from Gemini Audio API"));
     }
     Ok(text)
+}
+
+/// Gemini refuses inline requests over 20 MB; saying so before uploading
+/// spares the user a long upload that can only fail.
+const GEMINI_INLINE_REQUEST_LIMIT: usize = 20 * 1024 * 1024;
+
+fn ensure_inline_request_fits(encoded_bytes: usize) -> Result<()> {
+    if encoded_bytes <= GEMINI_INLINE_REQUEST_LIMIT {
+        return Ok(());
+    }
+    Err(crate::user_failure::local(
+        crate::user_failure::FailureKind::InputTooLarge,
+        format!(
+            "audio needs {:.1} MB inline; Gemini accepts up to 20 MB",
+            encoded_bytes as f64 / (1024.0 * 1024.0)
+        ),
+    ))
 }
 
 fn transcribe_with_dedicated_model(
@@ -95,7 +112,6 @@ fn transcribe_with_dedicated_model(
             ui_language: &ui_language,
             cancel_token: &cancel_token,
             error_label: Some("Gemini Audio API Error"),
-            map_auth_errors: true,
             request_timeout: Some(crate::api::client::RequestTimeouts::uniform(
                 Duration::from_secs(10 * 60),
             )),
@@ -327,5 +343,18 @@ fn transcribe_with_gemini_live(
         Ok(String::new())
     } else {
         Ok(accumulated_text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::user_failure::{FailureKind, failure_kind};
+
+    #[test]
+    fn inline_audio_over_the_gemini_limit_is_too_much_input() {
+        assert!(super::ensure_inline_request_fits(super::GEMINI_INLINE_REQUEST_LIMIT).is_ok());
+        let error =
+            super::ensure_inline_request_fits(super::GEMINI_INLINE_REQUEST_LIMIT + 1).unwrap_err();
+        assert_eq!(failure_kind(&error), FailureKind::InputTooLarge);
     }
 }

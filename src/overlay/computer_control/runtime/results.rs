@@ -19,19 +19,6 @@ impl std::fmt::Display for ExecutorDisconnected {
 
 impl std::error::Error for ExecutorDisconnected {}
 
-pub(super) fn record_executor_disconnect_reason(
-    result: &anyhow::Result<()>,
-    exit_reason: &mut &'static str,
-) {
-    if result
-        .as_ref()
-        .err()
-        .is_some_and(|error| error.is::<ExecutorDisconnected>())
-    {
-        *exit_reason = "action_executor_disconnected";
-    }
-}
-
 pub(super) fn poll_action_result(
     socket: &mut Sock,
     receiver: &mpsc::Receiver<Done>,

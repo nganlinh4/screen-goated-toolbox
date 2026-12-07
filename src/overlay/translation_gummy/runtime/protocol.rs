@@ -20,11 +20,8 @@ pub(super) fn handle_update(
     now_ms: u64,
 ) -> anyhow::Result<()> {
     let update = parse_update(message);
-    if update.error.is_some() {
-        return Err(super::SessionFailure::Server {
-            retryable: update.error_retryable,
-        }
-        .into());
+    if let Some(report) = update.error {
+        return Err(report.into());
     }
     if let Ok(frame) = crate::api::gemini_live::server_frame::parse_server_frame(message) {
         let generation = lifecycle.state().generation;
@@ -63,7 +60,12 @@ pub(super) fn handle_update(
     }
     if update.go_away {
         // Server is about to terminate — trigger clean reconnect
-        return Err(super::SessionFailure::Close(1001).into());
+        return Err(super::close_error(Some(
+            tungstenite::protocol::CloseFrame {
+                code: tungstenite::protocol::frame::coding::CloseCode::Away,
+                reason: "Gemini Live session is going away".into(),
+            },
+        )));
     }
 
     Ok(())
@@ -137,8 +139,8 @@ pub(super) struct ParsedUpdate {
     pub(super) audio_chunks: Vec<Vec<u8>>,
     pub(super) turn_complete: bool,
     pub(super) interrupted: bool,
-    pub(super) error: Option<String>,
-    pub(super) error_retryable: bool,
+    /// The server error, with its code and status kept for the classifier.
+    pub(super) error: Option<crate::user_failure::ProviderError>,
     pub(super) go_away: bool,
 }
 
@@ -147,6 +149,7 @@ pub(super) fn parse_update(message: &str) -> ParsedUpdate {
         return ParsedUpdate::default();
     };
     let turn_complete = frame.response_complete();
+    let error = frame.server_error();
     ParsedUpdate {
         setup_complete: frame.setup_complete,
         input_transcript: trimmed_non_empty(frame.input_transcript),
@@ -154,8 +157,7 @@ pub(super) fn parse_update(message: &str) -> ParsedUpdate {
         audio_chunks: frame.audio_chunks,
         turn_complete,
         interrupted: frame.interrupted,
-        error: frame.error,
-        error_retryable: frame.error_retryable,
+        error,
         go_away: frame.go_away.is_some(),
     }
 }
@@ -240,14 +242,24 @@ mod tests {
         let update = parse_update(r#"{"error":{"message":"setupComplete failed"}}"#);
 
         assert!(!update.setup_complete);
-        assert_eq!(update.error.as_deref(), Some("setupComplete failed"));
+        assert_eq!(
+            update.error.map(|report| report.message).as_deref(),
+            Some("setupComplete failed")
+        );
     }
 
     #[test]
-    fn preserves_structured_server_retryability() {
-        let temporary = parse_update(r#"{"error":{"code":503,"message":"unavailable"}}"#);
-        let permanent = parse_update(r#"{"error":{"code":403,"message":"denied"}}"#);
-        assert!(temporary.error_retryable);
-        assert!(!permanent.error_retryable);
+    fn server_errors_keep_their_code_for_the_shared_retry_decision() {
+        use crate::api::gemini_live::setup_failure::live_report_is_transient;
+        let error = |frame: &str| parse_update(frame).error.unwrap();
+        assert!(live_report_is_transient(&error(
+            r#"{"error":{"code":503,"message":"unavailable"}}"#
+        )));
+        assert!(!live_report_is_transient(&error(
+            r#"{"error":{"code":403,"message":"denied"}}"#
+        )));
+        assert!(!live_report_is_transient(&error(
+            r#"{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","message":"You exceeded your current quota."}}"#
+        )));
     }
 }

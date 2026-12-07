@@ -11,6 +11,8 @@ import { useVideoImport } from "@/hooks/useVideoImport";
 import { useImportedAudioImport } from "@/hooks/useImportedAudioImport";
 import { useSubtitleImport } from "@/hooks/useSubtitleSrtImport";
 import { logToHost } from "@/lib/ipc";
+import { LocalizedError } from "@/lib/failureText";
+import { useSettings } from "@/hooks/useSettings";
 import { createAudioPlaceholderVideo, getMediaServerUrl } from "@/lib/mediaServer";
 import { getTimelineContentEnd, resizeSegmentDuration } from "@/lib/timelineDuration";
 import type { VideoController } from "@/lib/videoController";
@@ -99,6 +101,7 @@ export function useAppMediaImports({
   updateCurrentMusicSegments,
   videoControllerRef,
 }: AppMediaImportsOptions) {
+  const { t } = useSettings();
   const mountedRef = useRef(true);
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; }; }, []);
   const captureMountedOwner = () => {
@@ -124,7 +127,7 @@ export function useAppMediaImports({
         const isCurrent = () => mountedRef.current && currentProjectIdRef.current === expectedProjectId && (owner?.() ?? true)
           && !isNarrationProjectLoading(currentProjectIdRef) && narrationProjectEpoch(currentProjectIdRef) === epoch
           && loadedClipIdRef?.current === originalClipId && (!recovery || isSubtitleSaveEditorActive(currentProjectIdRef));
-        if (!isCurrent()) throw new Error('The open project changed while audio was importing');
+        if (!isCurrent()) throw new LocalizedError('audioImportProjectChanged');
         const audioFence = recovery?.fence ?? beginAudioImportWrite(expectedProjectId);
         const request: AudioRecoveryRequest = { fence: audioFence, projectId: expectedProjectId, epoch, clipId: originalClipId, segments };
         const attempt = async (): Promise<void> => {
@@ -140,7 +143,7 @@ export function useAppMediaImports({
           onInvalidated: (listener) => subscribeSubtitleSaveInvalidation(currentProjectIdRef, listener), audioFence };
         const assertProjectUnchanged = () => {
           if (!isCurrent()) {
-            throw new Error("The open project changed while audio was importing");
+            throw new LocalizedError('audioImportProjectChanged');
           }
         };
         const appendMissing = (existing: ImportedAudioSegment[]) => {
@@ -288,7 +291,7 @@ export function useAppMediaImports({
       && !isNarrationProjectLoading(currentProjectIdRef) && loadedClipIdRef?.current === request.clipId,
     resume: async (request) => {
       try { await attachToCurrentProject(request.segments, request.projectId, undefined, request); }
-      catch (error) { if (error instanceof AudioSavedPreviewError) setError(error.message); throw error; }
+      catch (error) { if (error instanceof AudioSavedPreviewError) setError(t[error.messageKey]); throw error; }
     },
   };
   useEffect(() => registerAudioRecoveryEditor(currentProjectIdRef, recoveryEditor), [currentProjectIdRef]);

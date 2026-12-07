@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::engine::IS_RECORDING;
+use super::super::failure_cause::{IpcRejection, RecorderCause};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 
 static TIMER_RESOLUTION_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -27,10 +28,15 @@ pub(in crate::overlay::screen_record) struct RecordingStartClaim {
 }
 
 impl RecordingStartClaim {
-    pub(in crate::overlay::screen_record) fn claim(timer_lease: bool) -> Result<Self, String> {
+    pub(in crate::overlay::screen_record) fn claim(timer_lease: bool) -> Result<Self, IpcRejection> {
         IS_RECORDING
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .map_err(|_| "A recording is already active or starting".to_string())?;
+            .map_err(|_| {
+                IpcRejection::new(
+                    RecorderCause::RecordingActive,
+                    "A recording is already active or starting",
+                )
+            })?;
 
         use super::super::engine::{
             AUDIO_ENCODING_FINISHED, MIC_AUDIO_ENCODING_FINISHED, WEBCAM_ENCODING_FINISHED,
@@ -44,9 +50,10 @@ impl RecordingStartClaim {
             ],
         ) {
             IS_RECORDING.store(false, Ordering::SeqCst);
-            return Err(
-                "A previous recording is still finishing its audio or webcam capture".to_string(),
-            );
+            return Err(IpcRejection::new(
+                RecorderCause::RecordingActive,
+                "A previous recording is still finishing its audio or webcam capture",
+            ));
         }
 
         if timer_lease {
@@ -55,12 +62,15 @@ impl RecordingStartClaim {
                 .is_err()
             {
                 IS_RECORDING.store(false, Ordering::SeqCst);
-                return Err("The recording timer lease is already active".to_string());
+                return Err(IpcRejection::new(
+                    RecorderCause::RecordingActive,
+                    "The recording timer lease is already active",
+                ));
             }
             if unsafe { timeBeginPeriod(1) } != 0 {
                 TIMER_RESOLUTION_ACTIVE.store(false, Ordering::SeqCst);
                 IS_RECORDING.store(false, Ordering::SeqCst);
-                return Err("Windows refused the requested recording timer resolution".to_string());
+                return Err("Windows refused the requested recording timer resolution".into());
             }
         }
 

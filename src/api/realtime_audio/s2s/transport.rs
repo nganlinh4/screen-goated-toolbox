@@ -1,4 +1,6 @@
 use super::*;
+use crate::api::gemini_live::ready_session::peer_close_error;
+use crate::api::gemini_live::setup_failure::{live_failure_is_transient, live_report_is_transient};
 
 pub(super) fn open_fresh_socket_session(
     _session_index: usize,
@@ -129,9 +131,8 @@ pub(super) fn process_segment(
     while !s2s_should_stop(stop_signal, cancel_signal) {
         match session.poll() {
             Ok(LivePoll::PeerClosed(frame)) => {
-                let detail = frame
-                    .map(|f| format!("connection closed ({}: {})", f.code, f.reason))
-                    .unwrap_or_else(|| "connection closed".to_string());
+                let cause = peer_close_error(frame.as_ref());
+                let detail = cause.to_string();
                 eprintln!(
                     "[{}] socket-close segment={} session={} gen={} elapsed_ms={} detail={} chunks={} text_updates={}",
                     log_tag,
@@ -146,6 +147,10 @@ pub(super) fn process_segment(
                 if audio_chunks > 0 {
                     let _ = event_tx.send(S2sEvent::Done { id: segment_id });
                     return Ok(SegmentOutcome::Healthy);
+                }
+                // A refused session (quota, rejected key) is not retried.
+                if !live_failure_is_transient(&cause) {
+                    return Err(cause);
                 }
                 return Ok(SegmentOutcome::RetryFresh);
             }
@@ -181,10 +186,13 @@ pub(super) fn process_segment(
                     });
                 }
             }
-            Ok(LivePoll::ServerError(error)) => {
+            Ok(LivePoll::ServerError(report)) => {
+                if !live_report_is_transient(&report) {
+                    return Err(report.into());
+                }
                 let _ = event_tx.send(S2sEvent::Error {
                     id: segment_id,
-                    message: error.message,
+                    message: report.to_string(),
                 });
                 if audio_chunks > 0 {
                     let _ = event_tx.send(S2sEvent::Done { id: segment_id });

@@ -287,16 +287,7 @@ pub(crate) fn download_from_manager(
         badge.finish();
     }
     if let Err(error) = &result {
-        let locale = crate::overlay::auto_copy_badge::locale_text();
-        let title = crate::overlay::auto_copy_badge::format_locale(
-            locale.component_install_failed_fmt,
-            &[("name", &component_name())],
-        );
-        crate::overlay::auto_copy_badge::show_detailed_notification(
-            &title,
-            &error.to_string(),
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-        );
+        super::install_notice::notify_install_failed(&component_name(), error, &stop);
     }
     result
 }

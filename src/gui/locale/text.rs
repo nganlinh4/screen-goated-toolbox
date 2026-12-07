@@ -1,9 +1,9 @@
 use super::{
-    AuxiliaryLocaleText, BadgeLocaleText, DesktopSettingsLocaleText, GlobalSettingsLocaleText,
-    LiveTranslateLocaleText, ModelCatalogLocaleText, OverlayLocaleText, PresetBasicsLocaleText,
-    PresetEditorLocaleText, RealtimeLocaleText, ScreenTranslateLocaleText, ShellLocaleText,
-    ToolRuntimeLocaleText, TranslationGummyLocaleText, TtsAdvancedLocaleText,
-    TtsPlaygroundLocaleText, TtsSettingsLocaleText, WorkspaceLocaleText,
+    AuxiliaryLocaleText, BadgeLocaleText, ComputerControlLocaleText, DesktopSettingsLocaleText,
+    FailureLocaleText, GlobalSettingsLocaleText, LiveTranslateLocaleText, ModelCatalogLocaleText,
+    OverlayLocaleText, PresetBasicsLocaleText, PresetEditorLocaleText, RealtimeLocaleText,
+    ScreenTranslateLocaleText, ShellLocaleText, ToolRuntimeLocaleText, TranslationGummyLocaleText,
+    TtsAdvancedLocaleText, TtsPlaygroundLocaleText, TtsSettingsLocaleText, WorkspaceLocaleText,
 };
 
 pub struct LocaleText {
@@ -26,4 +26,6 @@ pub struct LocaleText {
     pub tool_runtime: ToolRuntimeLocaleText,
     pub overlay: OverlayLocaleText,
     pub auxiliary: AuxiliaryLocaleText,
+    pub failure: FailureLocaleText,
+    pub computer_control: ComputerControlLocaleText,
 }

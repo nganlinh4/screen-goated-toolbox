@@ -1,5 +1,6 @@
 import type { Translations } from "./en";
 import { viEditor } from "./viEditor";
+import { viFailure } from "./viFailure";
 
 const vi: Translations = {
   // Header
@@ -55,9 +56,7 @@ const vi: Translations = {
   projectDeleteFailed: 'Không thể xóa dự án.',
   projectClearFailed: 'Không thể xóa tất cả dự án.',
   projectSaveFailed: 'Không thể lưu dự án hiện tại.',
-  exportDiskFull: 'Không thể xuất vì ổ đĩa đích đã đầy. Hãy giải phóng dung lượng hoặc chọn thư mục khác rồi thử lại.',
-  exportAlreadyRunning: 'Một tác vụ xuất vẫn đang hoàn tất hoặc dọn dẹp. Hãy chờ một chút hoặc khởi động lại ứng dụng nếu sự cố vẫn tiếp diễn.',
-  exportUnknownFailure: 'Xuất video thất bại do lỗi không xác định.',
+  exportUnknownFailure: 'Xuất video bị dừng do một sự cố không mong muốn. Chi tiết đã được ghi vào nhật ký ứng dụng; hãy thử lại, hoặc khởi động lại ứng dụng nếu vẫn lỗi.',
   keystrokeDelay: 'Độ lệch thời gian phím nhấn',
   trackDelay: 'độ trễ rãnh',
   uploadBackground: 'Tải ảnh nền lên',
@@ -135,7 +134,7 @@ const vi: Translations = {
   backgroundStyle: 'Kiểu Nền',
   backgroundDownloadingProgress: 'Đang tải... {progress}%',
   backgroundPreparingExport: 'Đang chuẩn bị ảnh để xuất...',
-  backgroundDownloadError: 'Lỗi: {message}. Click để thử lại.',
+  backgroundDownloadError: '{message} Click để thử lại.',
   backgroundClickToDownload: 'Click để tải',
   backgroundDeleteDownloadedFile: 'Xóa file đã tải',
   backgroundRemoveUploaded: 'Xóa nền đã tải lên',
@@ -212,6 +211,7 @@ const vi: Translations = {
   cursorLabErrorShort: 'Lỗi',
 
   ...viEditor,
+  ...viFailure,
 };
 
 export default vi;

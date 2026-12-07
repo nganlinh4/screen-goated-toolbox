@@ -31,6 +31,7 @@ mod effect_receipt;
 mod engine;
 mod executor;
 mod external_control;
+mod failure_notice;
 mod grid;
 mod human_input;
 mod mcp;

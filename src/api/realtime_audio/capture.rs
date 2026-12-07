@@ -9,6 +9,7 @@ use std::sync::{
 use std::time::Duration;
 
 use super::{DEVICE_RECONNECT_REQUESTED, REALTIME_RMS};
+use crate::user_failure::{FailureKind, LocalFailure};
 
 #[cfg(target_os = "windows")]
 use windows::Win32::Media::Audio::*;
@@ -305,6 +306,16 @@ pub(crate) fn start_device_loopback_capture_resilient(
             owner.clone(),
         )
     })
+    .map_err(device_failure(FailureKind::AudioOutputUnavailable))
+}
+
+/// Marks a capture start failure as the device problem the user can act on,
+/// keeping the device's own error as its cause.
+fn device_failure(kind: FailureKind) -> impl FnOnce(anyhow::Error) -> anyhow::Error {
+    move |error| {
+        let detail = format!("{error:#}");
+        error.context(LocalFailure { kind, detail })
+    }
 }
 
 /// Name of the current default input device — for detecting a device change (e.g.
@@ -383,8 +394,19 @@ fn start_mic_capture_diagnosed(
     diagnostics: crate::api::audio::capture_diagnostics::CaptureDiagnostics,
     owner: Option<RealtimeCaptureOwner>,
 ) -> Result<(cpal::Stream, Option<String>)> {
+    open_mic_stream(audio_buffer, stop_signal, pause_signal, diagnostics, owner)
+        .map_err(device_failure(FailureKind::MicrophoneUnavailable))
+}
+
+fn open_mic_stream(
+    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    stop_signal: Arc<AtomicBool>,
+    pause_signal: Arc<AtomicBool>,
+    diagnostics: crate::api::audio::capture_diagnostics::CaptureDiagnostics,
+    owner: Option<RealtimeCaptureOwner>,
+) -> Result<(cpal::Stream, Option<String>)> {
     let device = concrete_default_input_device()
-        .ok_or_else(|| anyhow::anyhow!("No microphone available. Please connect a microphone."))?;
+        .ok_or_else(|| anyhow::anyhow!("no default input device"))?;
     let opened_id = device.id().ok().map(|id| id.id().to_string());
     let config = device.default_input_config()?;
 

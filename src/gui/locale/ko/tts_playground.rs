@@ -30,5 +30,18 @@ pub(super) fn get() -> TtsPlaygroundLocaleText {
         tts_playground_stop: "중지",
         tts_playground_clear: "지우기",
         tts_playground_instruction_hint: "Gemini Live용 선택적 스타일 지시",
+        tts_playground_generated_fmt: "{ms}ms 만에 생성됨",
+        tts_playground_cancelled: "취소됨",
+        tts_playground_need_text: "먼저 텍스트를 입력하세요.",
+        tts_playground_need_source: "먼저 원본 오디오를 선택하거나 녹음하세요.",
+        tts_playground_draft_save_failed: "TTS 플레이그라운드 텍스트를 저장할 수 없습니다",
+        tts_playground_saved_fmt: "{path}에 저장됨",
+        tts_playground_previewing_fmt: "{voice} 미리 듣는 중",
+        tts_playground_mic_recording: "마이크로 녹음 중입니다. 끝나면 중지를 누르세요.",
+        tts_playground_mic_saved_fmt: "마이크 클립({seconds}초)을 원본 오디오로 저장했습니다",
+        tts_playground_no_audio_captured: "녹음된 오디오가 없습니다.",
+        tts_playground_mic_save_failed: "마이크 클립을 저장할 수 없습니다",
+        tts_playground_save_failed: "오디오 파일을 저장할 수 없습니다",
+        tts_playground_clip_not_cached: "이 클립은 더 이상 사용할 수 없습니다. 다시 생성하세요.",
     }
 }

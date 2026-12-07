@@ -70,8 +70,8 @@ impl ResponseState {
 
     pub(super) fn observe(&self, message: &str) -> Result<bool> {
         let frame = crate::api::gemini_live::server_frame::parse_server_frame(message)?;
-        if let Some(error) = &frame.error {
-            anyhow::bail!("Live audio provider error: {error}");
+        if let Some(report) = frame.server_error() {
+            return Err(report.into());
         }
         if frame.interrupted {
             anyhow::bail!("Live audio response was interrupted");

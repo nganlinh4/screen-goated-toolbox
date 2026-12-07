@@ -11,7 +11,7 @@ use super::seam::{Reopen, StreamClock, StreamSession};
 use crate::api::audio::retention::retain_pending;
 use crate::api::gemini_live::lifecycle::LiveBackoffPolicy;
 use crate::api::gemini_live::setup_failure::{
-    LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS, fatal_setup_error,
+    LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS, live_failure_is_transient,
 };
 use crate::api::gemini_live::transcription_recovery::TranscriptionRecovery;
 
@@ -60,7 +60,7 @@ pub(super) enum RetryVerdict {
 /// A rejected resumption handle is not fatal: the next attempt opens a fresh
 /// session without it.
 pub(super) fn retry_verdict(attempt: u32, error: &anyhow::Error, resumed: bool) -> RetryVerdict {
-    if (!resumed && fatal_setup_error(error))
+    if (!resumed && !live_failure_is_transient(error))
         || attempt + 1 >= LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS
     {
         return RetryVerdict::GiveUp;
@@ -169,9 +169,22 @@ mod tests {
             retry_verdict(LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS - 1, &transient, false),
             RetryVerdict::GiveUp
         );
-        let revoked =
-            anyhow::anyhow!("Gemini Live peer closed during setup (code 1007: API key not valid)");
+        let revoked = anyhow::Error::new(
+            crate::api::gemini_live::ready_session::LiveCloseInfo {
+                code: 1007,
+                reason: "API key not valid".into(),
+            }
+            .report(),
+        );
         assert_eq!(retry_verdict(0, &revoked, false), RetryVerdict::GiveUp);
+        let quota = anyhow::Error::new(
+            crate::api::gemini_live::ready_session::LiveCloseInfo {
+                code: 1011,
+                reason: "You exceeded your current quota".into(),
+            }
+            .report(),
+        );
+        assert_eq!(retry_verdict(0, &quota, false), RetryVerdict::GiveUp);
     }
 
     #[test]

@@ -99,11 +99,7 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
     let settings = match super::settings_exit_gate::begin_exit() {
         Ok(settings) => settings,
         Err(super::settings_exit_gate::Denied::Conflict) => {
-            let language = crate::APP
-                .lock()
-                .map(|app| app.config.ui_language.clone())
-                .unwrap_or_default();
-            let text = crate::gui::locale::LocaleText::get(&language);
+            let text = crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language());
             crate::overlay::auto_copy_badge::show_error_notification(
                 text.shell.settings_save_failed_title,
             );
@@ -124,11 +120,7 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
     }) {
         Ok(drain) => drain,
         Err(error) => {
-            let language = crate::APP
-                .lock()
-                .map(|app| app.config.ui_language.clone())
-                .unwrap_or_default();
-            let text = crate::gui::locale::LocaleText::get(&language);
+            let text = crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language());
             match error {
                 ExitPreparationError::Recorder(error) => {
                     crate::log_info!("[Shutdown] recorder preparation failed: {error:#}");
@@ -138,8 +130,9 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
                 }
                 ExitPreparationError::Draft(error) => {
                     crate::log_info!("[Shutdown] Could not save TTS draft: {error}");
-                    crate::overlay::auto_copy_badge::show_notification(
-                        text.shell.settings_save_failed_title,
+                    crate::user_failure::notify_local(
+                        text.tts_playground.tts_playground_draft_save_failed,
+                        &error.into(),
                     );
                 }
             }

@@ -255,7 +255,7 @@ mod tests {
         assert!(error.contains("HTTP 429"), "unexpected error: {error}");
         assert!(error.contains("retry-after: 12"));
         #[cfg(not(feature = "recorder-worker"))]
-        assert!(crate::overlay::utils::should_advance_retry_chain(&error));
+        assert!(crate::retry_model_chain::ChainFailure::of_text(&error).advances_chain());
     }
 
     #[test]

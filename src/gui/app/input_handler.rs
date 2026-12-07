@@ -226,8 +226,12 @@ fn process_audio_parallel_with_preset(rx: mpsc::Receiver<Option<Vec<u8>>>, prese
     };
 
     spawn_detached(TaskClass::Interactive, "dropped-audio-receive", move || {
-        if let Ok(Some(wav_data)) = rx.recv() {
-            crate::api::audio::process_audio_file_request(preset, wav_data, destination);
+        match rx.recv() {
+            Ok(Some(wav_data)) => {
+                crate::api::audio::process_audio_file_request(preset, wav_data, destination);
+            }
+            // The file could not be decoded (or its loader stopped).
+            Ok(None) | Err(_) => notify_drop_error(file_load::DropError::ReadFailed),
         }
     });
 }

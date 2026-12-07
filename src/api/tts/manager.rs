@@ -224,7 +224,7 @@ impl TtsManager {
             }
             match rx.recv_timeout(std::time::Duration::from_millis(100)) {
                 Ok(AudioEvent::Data(data)) => audio_bytes.extend_from_slice(&data),
-                Ok(AudioEvent::Error(error)) => return Err(anyhow::anyhow!(error)),
+                Ok(AudioEvent::Error(failure)) => return Err(anyhow::Error::new(failure)),
                 Ok(AudioEvent::End) => break,
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                     continue;

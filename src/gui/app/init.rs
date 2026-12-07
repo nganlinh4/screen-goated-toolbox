@@ -89,6 +89,7 @@ impl SettingsApp {
         };
 
         let initial_ui_language = config.ui_language.clone(); // Extract before move
+        crate::user_failure::remember_ui_language(&initial_ui_language);
 
         // Capture bubble state before config is moved
         let initial_bubble_enabled = config.show_favorite_bubble;

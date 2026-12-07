@@ -64,7 +64,8 @@ pub(super) fn handle_orb_ipc(hwnd: HWND, body: &str) {
             if let Some(t) = json.get("text").and_then(serde_json::Value::as_str) {
                 let t = t.trim();
                 if !t.is_empty() {
-                    let _ = super::super::runtime::submit_text_command(t.to_string());
+                    let disposition = super::super::runtime::submit_text_command(t.to_string());
+                    super::super::failure_notice::command_rejected(disposition);
                 }
             }
         }

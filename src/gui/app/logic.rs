@@ -131,6 +131,7 @@ impl SettingsApp {
 
         if self.config.ui_language != self.last_ui_language {
             self.last_ui_language = self.config.ui_language.clone();
+            crate::user_failure::remember_ui_language(&self.last_ui_language);
             crate::overlay::result::scene_compositor::update_locale();
         }
 

@@ -4,12 +4,11 @@ use std::io::Read;
 use std::sync::Arc;
 
 use super::super::manager::TtsManager;
-use super::super::types::AudioEvent;
+use super::super::types::{AudioEvent, GOOGLE_TRANSLATE_PROVIDER, TtsFailure};
 use super::open_weights::{fail_request, send_pcm_samples};
 use crate::api::client::UREQ_AGENT;
+use crate::user_failure::{FailureKind, ProviderError};
 use isolang::Language;
-
-const PROVIDER: &str = "Google";
 /// The translate_tts endpoint rejects `q` values longer than about 200 characters.
 const GOOGLE_TTS_MAX_CHARS: usize = 200;
 
@@ -22,7 +21,6 @@ pub(super) fn handle_google_tts(
     tx: std::sync::mpsc::Sender<AudioEvent>,
 ) {
     let text = request.req.text.clone();
-    let hwnd = request.req.hwnd;
     let speed = request
         .req
         .profile
@@ -51,22 +49,25 @@ pub(super) fn handle_google_tts(
         }
         let mp3_data = match fetch_google_tts_mp3(&piece, tl, tts_speed) {
             Ok(data) => data,
-            Err(reason) => {
-                fail_request(PROVIDER, hwnd, &tx, reason);
+            Err(error) => {
+                fail_request(&tx, TtsFailure::new(GOOGLE_TRANSLATE_PROVIDER, error));
                 return;
             }
         };
-        let mut source_sample_rate = 24000u32;
-        let mut samples: Vec<i16> = Vec::new();
-        if !super::audio_utils::decode_mp3_to_pcm(
-            mp3_data,
-            &mut samples,
-            &mut source_sample_rate,
-            || request.is_cancelled(&manager),
-        ) {
-            // Interrupted mid-decode.
-            break;
-        }
+        let (samples, source_sample_rate) =
+            match super::audio_utils::decode_mp3_to_pcm(mp3_data, false, || {
+                request.is_cancelled(&manager)
+            }) {
+                Ok(Some(audio)) => audio,
+                // Interrupted mid-decode.
+                Ok(None) => break,
+                Err(error) => {
+                    let failure = TtsFailure::new(GOOGLE_TRANSLATE_PROVIDER, error)
+                        .with_kind(FailureKind::BadResponse);
+                    fail_request(&tx, failure);
+                    return;
+                }
+            };
         if !send_pcm_samples(&manager, &request, &tx, samples, source_sample_rate) {
             break;
         }
@@ -74,27 +75,41 @@ pub(super) fn handle_google_tts(
     let _ = tx.send(AudioEvent::End);
 }
 
-fn fetch_google_tts_mp3(text: &str, tl: &str, tts_speed: &str) -> Result<Vec<u8>, String> {
+fn fetch_google_tts_mp3(text: &str, tl: &str, tts_speed: &str) -> anyhow::Result<Vec<u8>> {
     let url = format!(
         "https://translate.google.com/translate_tts?ie=UTF-8&q={}&tl={}&ttsspeed={}&client=tw-ob",
         urlencoding::encode(text),
         tl,
         tts_speed
     );
-    let resp = UREQ_AGENT
-        .get(&url)
-        .call()
-        .map_err(|error| format!("Google TTS request failed: {error}"))?;
+    let resp = UREQ_AGENT.get(&url).call().map_err(|error| match error {
+        ureq::Error::StatusCode(status) => http_failure(status),
+        error => anyhow::Error::new(error).context("Google Translate TTS request failed"),
+    })?;
     let status = resp.status().as_u16();
     if status != 200 {
-        return Err(format!("Google TTS HTTP {status}"));
+        return Err(http_failure(status));
     }
     let mut mp3_data = Vec::new();
     resp.into_body()
         .into_reader()
         .read_to_end(&mut mp3_data)
-        .map_err(|error| format!("Google TTS response read failed: {error}"))?;
+        .map_err(|error| {
+            anyhow::Error::new(error).context("Google Translate TTS response read failed")
+        })?;
     Ok(mp3_data)
+}
+
+/// The endpoint answers refusals with a bare status, so the status is the cause.
+fn http_failure(status: u16) -> anyhow::Error {
+    let report = ProviderError {
+        provider: Some(GOOGLE_TRANSLATE_PROVIDER),
+        http_status: Some(status),
+        message: "speech request refused".to_string(),
+        ..ProviderError::default()
+    };
+    let summary = report.to_string();
+    report.into_error(summary)
 }
 
 /// Splits text into pieces of at most `max_chars` characters, preferring
@@ -138,7 +153,21 @@ fn split_google_tts_text(text: &str, max_chars: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_google_tts_text;
+    use super::{http_failure, split_google_tts_text};
+    use crate::user_failure::{FailureKind, failure_kind};
+
+    #[test]
+    fn refused_requests_classify_by_their_status() {
+        assert_eq!(failure_kind(&http_failure(429)), FailureKind::RateLimited);
+        assert_eq!(
+            failure_kind(&http_failure(503)),
+            FailureKind::ProviderOutage
+        );
+        assert_eq!(
+            http_failure(429).to_string(),
+            "Google Translate HTTP 429: speech request refused"
+        );
+    }
 
     #[test]
     fn short_text_is_one_request() {

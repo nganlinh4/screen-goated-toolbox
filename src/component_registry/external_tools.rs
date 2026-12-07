@@ -200,8 +200,12 @@ pub(crate) fn current_status(tool: ExternalTool) -> ExternalToolStatus {
         Ok(()) => ExternalToolStatus::Installed {
             bytes: delivery.unpacked_size_bytes,
         },
+        // Status rows show this line; the repair install logs the chain.
         Err(error) if version_root(delivery).is_ok_and(|root| root.exists()) => {
-            ExternalToolStatus::Error(error.to_string())
+            ExternalToolStatus::Error(super::install_notice::install_failure_line(
+                &error,
+                &crate::user_failure::ui_language(),
+            ))
         }
         Err(_) => ExternalToolStatus::Missing,
     }
@@ -248,23 +252,20 @@ pub(crate) fn schedule_periodic_updates() {
             {
                 return;
             }
-            let name = localized_tool_name(ExternalTool::Ffmpeg);
-            let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(&name);
+            // Maintenance nobody asked for stays off screen; a later use of
+            // FFmpeg installs it with its own progress and failure badge.
             let cancelled = Arc::new(AtomicBool::new(false));
             let Ok(_activity) = crate::install_activity::register(cancelled.clone()) else {
-                badge.finish();
                 return;
             };
-            let result = ensure(ExternalTool::Ffmpeg, &cancelled, |event| {
-                report_badge_event(&badge, &name, event);
-            });
-            badge.finish();
-            match result {
+            match ensure(ExternalTool::Ffmpeg, &cancelled, |_| {}) {
                 Ok(component) => {
                     drop(component);
-                    notify_periodic_update(&name, None);
+                    crate::log_info!("[ExternalTools] periodic_update_installed component=ffmpeg");
                 }
-                Err(error) => notify_periodic_update(&name, Some(&error)),
+                Err(error) => crate::log_info!(
+                    "[ExternalTools] periodic_update_failed component=ffmpeg error={error:#}"
+                ),
             }
         },
     ) {
@@ -350,24 +351,6 @@ pub(crate) fn localized_tool_name(tool: ExternalTool) -> String {
         ExternalTool::Deno => text.auxiliary.managed_tools.tool_deno,
     }
     .to_string()
-}
-
-fn notify_periodic_update(name: &str, error: Option<&anyhow::Error>) {
-    let locale = crate::overlay::auto_copy_badge::locale_text();
-    let (template, kind, detail) = match error {
-        Some(error) => (
-            locale.component_install_failed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-            format!("{error:#}"),
-        ),
-        None => (
-            locale.component_installed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Success,
-            String::new(),
-        ),
-    };
-    let title = crate::overlay::auto_copy_badge::format_locale(template, &[("name", name)]);
-    crate::overlay::auto_copy_badge::show_detailed_notification(&title, &detail, kind);
 }
 
 const fn tool_index(tool: ExternalTool) -> usize {

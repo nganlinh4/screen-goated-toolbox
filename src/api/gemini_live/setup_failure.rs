@@ -1,14 +1,16 @@
-//! Structural classification of Gemini Live setup failures, shared by every
-//! Live client (TTS, preset dictation, realtime transcription).
+//! Whether a Gemini Live failure is worth a reconnect, shared by every Live
+//! client (TTS, preset dictation, realtime transcription, S2S, Translation
+//! Gummy).
 //!
-//! Live reports a rejected key as a setup close reason or setup error message
-//! rather than an HTTP status, so callers map it here to the shared
-//! `NO_API_KEY:gemini` / `INVALID_API_KEY:gemini` codes that drive the
-//! localized key notification. Network, quota and model failures stay
-//! unclassified so they are never mislabeled as a bad key.
+//! The shared classifier ([`crate::user_failure`]) decides what a failure
+//! means. Live adds two facts: Gemini rejects a key in a setup close reason
+//! rather than an HTTP status, and a failure the classifier cannot place is
+//! final only when Gemini itself refused the session (a server error frame, an
+//! upgrade refusal, or a protocol-violation close). An unexplained lost
+//! connection stays worth a reconnect.
 
-#[cfg(not(feature = "recorder-worker"))]
 use super::ready_session::LiveSetupServerError;
+use crate::user_failure::{FailureKind, ProviderError, failure_kind, typed_cause};
 
 /// Reconnect budget shared by Live transcription streams (host only).
 #[cfg(not(feature = "recorder-worker"))]
@@ -17,53 +19,56 @@ pub const LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS: u32 = 6;
 pub const NO_API_KEY: &str = "NO_API_KEY:gemini";
 pub const INVALID_API_KEY: &str = "INVALID_API_KEY:gemini";
 
-/// Returns the shared key error code when any cause in the chain is an
-/// explicit Gemini credential rejection.
+/// The shared key error code when the failure is a missing or rejected
+/// Gemini key, from a coded error or a Live setup rejection.
 pub fn live_api_key_error_code(error: &anyhow::Error) -> Option<&'static str> {
-    error
-        .chain()
-        .find_map(|cause| api_key_error_code_text(&cause.to_string()))
+    match failure_kind(error) {
+        FailureKind::MissingKey => Some(NO_API_KEY),
+        FailureKind::InvalidKey => Some(INVALID_API_KEY),
+        _ => None,
+    }
 }
 
-/// A setup failure that a reconnect cannot fix: a non-retryable server setup
-/// error, an explicit key rejection, or a client-side HTTP upgrade rejection.
-/// Only host reconnect loops use it; the recorder worker has none.
-#[cfg(not(feature = "recorder-worker"))]
-pub fn fatal_setup_error(error: &anyhow::Error) -> bool {
-    if let Some(server) = error.downcast_ref::<LiveSetupServerError>() {
-        return !server.server.retryable;
+/// Whether reconnecting can clear what Gemini reported.
+pub fn live_report_is_transient(report: &ProviderError) -> bool {
+    match report.kind() {
+        FailureKind::Other => !gemini_refused(report),
+        kind => kind.is_transient(),
     }
-    if let Some(tungstenite::Error::Http(response)) = error.downcast_ref::<tungstenite::Error>() {
-        let code = response.status().as_u16();
-        return (400..500).contains(&code) && code != 408 && code != 429;
-    }
-    live_api_key_error_code(error).is_some()
 }
 
-fn api_key_error_code_text(message: &str) -> Option<&'static str> {
-    let lower = message.to_ascii_lowercase();
-    if lower.contains("no_api_key") {
-        return Some(NO_API_KEY);
+/// Whether reconnecting can clear a Live failure of any origin.
+pub fn live_failure_is_transient(error: &anyhow::Error) -> bool {
+    if let Some(setup) = typed_cause::<LiveSetupServerError>(error) {
+        return setup.server.retryable;
     }
-    let rejected = [
-        "invalid_api_key",
-        "api_key_invalid",
-        "api_key_expired",
-        "api key not valid",
-        "api key is not valid",
-        "api key expired",
-        "invalid api key",
-        "api key is invalid",
-    ];
-    rejected
-        .iter()
-        .any(|marker| lower.contains(marker))
-        .then_some(INVALID_API_KEY)
+    let kind = failure_kind(error);
+    if kind != FailureKind::Other {
+        return kind.is_transient();
+    }
+    if let Some(report) = typed_cause::<ProviderError>(error) {
+        return !gemini_refused(report);
+    }
+    // An upgrade refusal the classifier could not place (408, 429 and 5xx
+    // already have kinds) is a client error a retry repeats.
+    !matches!(
+        typed_cause::<tungstenite::Error>(error),
+        Some(tungstenite::Error::Http(_))
+    )
+}
+
+/// A server error frame or a close for a protocol violation, invalid data or
+/// an oversized message: the same session would be refused again.
+fn gemini_refused(report: &ProviderError) -> bool {
+    report
+        .close_code
+        .is_none_or(|code| matches!(code, 1002 | 1003 | 1007 | 1008 | 1009))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::gemini_live::ready_session::LiveCloseInfo;
 
     #[test]
     fn setup_close_reason_with_rejected_key_maps_to_invalid_key() {
@@ -74,18 +79,14 @@ mod tests {
         assert_eq!(live_api_key_error_code(&error), Some(INVALID_API_KEY));
         let expired = anyhow::anyhow!("Gemini Live setup error: API_KEY_EXPIRED");
         assert_eq!(live_api_key_error_code(&expired), Some(INVALID_API_KEY));
-    }
-
-    #[cfg(not(feature = "recorder-worker"))]
-    #[test]
-    fn key_rejection_is_fatal_but_transport_loss_is_not() {
-        let rejected = anyhow::anyhow!(
-            "Gemini Live peer closed during setup (code 1008: API key expired. Please renew the API key.)"
+        let typed = anyhow::Error::new(
+            LiveCloseInfo {
+                code: 1007,
+                reason: "API key not valid. Please pass a valid API key.".into(),
+            }
+            .report(),
         );
-        assert!(fatal_setup_error(&rejected));
-        assert!(!fatal_setup_error(&anyhow::anyhow!(
-            "read Gemini Live setup response: connection reset"
-        )));
+        assert_eq!(live_api_key_error_code(&typed), Some(INVALID_API_KEY));
     }
 
     #[test]
@@ -97,5 +98,54 @@ mod tests {
         ] {
             assert_eq!(live_api_key_error_code(&anyhow::anyhow!(message)), None);
         }
+    }
+
+    #[test]
+    fn key_and_quota_closes_are_final_but_transport_loss_is_not() {
+        let close = |code, reason: &str| {
+            anyhow::Error::new(
+                LiveCloseInfo {
+                    code,
+                    reason: reason.into(),
+                }
+                .report(),
+            )
+        };
+        assert!(!live_failure_is_transient(&close(
+            1011,
+            "You exceeded your current quota, please check your plan and billing details."
+        )));
+        assert!(!live_failure_is_transient(&close(
+            1008,
+            "API key expired. Please renew the API key."
+        )));
+        assert!(!live_failure_is_transient(&close(1008, "policy violation")));
+        assert!(live_failure_is_transient(&close(
+            1011,
+            "Internal error encountered."
+        )));
+        assert!(live_failure_is_transient(&close(1000, "")));
+        assert!(live_failure_is_transient(&anyhow::anyhow!(
+            "read Gemini Live setup response: connection reset"
+        )));
+        let offline = anyhow::anyhow!("failed to lookup address information (os error 11001)");
+        assert!(live_failure_is_transient(&offline));
+    }
+
+    #[test]
+    fn server_reports_retry_only_when_the_classifier_says_it_can_clear() {
+        let report = |code, status: &str| ProviderError {
+            provider: Some("google"),
+            http_status: Some(code),
+            status: Some(status.into()),
+            message: "rejected".into(),
+            ..ProviderError::default()
+        };
+        assert!(live_report_is_transient(&report(503, "UNAVAILABLE")));
+        assert!(!live_report_is_transient(&report(
+            429,
+            "RESOURCE_EXHAUSTED"
+        )));
+        assert!(!live_report_is_transient(&report(400, "INVALID_ARGUMENT")));
     }
 }

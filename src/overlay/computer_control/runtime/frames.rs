@@ -77,6 +77,7 @@ fn send_frame(
 }
 
 pub(super) fn capture_failed(trigger: &str, target: Option<&str>, error: &dyn std::fmt::Display) {
+    let error = error.to_string();
     telemetry::typed_error(
         "ERR_FRAME_CAPTURE_FAILED",
         "capture",
@@ -84,7 +85,8 @@ pub(super) fn capture_failed(trigger: &str, target: Option<&str>, error: &dyn st
         serde_json::json!({
             "trigger": trigger,
             "target": target,
-            "error": error.to_string(),
+            "failure_kind": telemetry::failure_kind_code(&anyhow::anyhow!("{error}")),
+            "error": error,
         }),
     );
 }

@@ -6,6 +6,8 @@ import { cloneBackgroundConfig } from "@/lib/backgroundConfig";
 import { getDefaultAudioVolume } from "@/lib/recordingDefaults";
 import { recordingHandoff, waitForRecordingAck } from "@/lib/recordingHandoff";
 import { recorderShutdownPreparing } from "@/lib/audioImportWriteFence";
+import { userFailureMessage } from "@/lib/userNotifications";
+import { useSettings } from "@/hooks/useSettings";
 import { autoZoomGenerator } from "@/lib/autoZoom";
 import {
   BackgroundConfig,
@@ -109,6 +111,7 @@ export interface UseRecordingProps {
 }
 
 export function useRecording(props: UseRecordingProps) {
+  const { t } = useSettings();
   const [isRecording, setIsRecording] = useState(false);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [isLoadingVideo, setIsLoadingVideo] = useState(false);
@@ -153,7 +156,7 @@ export function useRecording(props: UseRecordingProps) {
     targetFps?: number,
     recordingAudioSelection?: RecordingAudioSelection,
   ) => {
-    if (recorderShutdownPreparing()) { setError('The recorder is closing; wait before starting a recording.'); return; }
+    if (recorderShutdownPreparing()) { setError(t.failureCauseRecorderClosing); return; }
     if (isRecording || recordingStartInFlightRef.current || !recordingHandoff.beginStart()) return;
     recordingStartInFlightRef.current = true;
     let started = false;
@@ -215,7 +218,7 @@ export function useRecording(props: UseRecordingProps) {
       setIsRecording(true);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(userFailureMessage(t, "start_recording", err, t.recordingStartFailed));
     } finally {
       recordingStartInFlightRef.current = false;
       recordingHandoff.finishStart(started);
@@ -523,7 +526,7 @@ export function useRecording(props: UseRecordingProps) {
       if (micAudioObjectUrl) URL.revokeObjectURL(micAudioObjectUrl);
       if (webcamVideoObjectUrl) URL.revokeObjectURL(webcamVideoObjectUrl);
       if (!(err instanceof DOMException && err.name === "AbortError")) {
-        setError(err instanceof Error ? err.message : String(err));
+        setError(userFailureMessage(t, "stop_recording", err, t.recordingStopFailed));
       }
       return null;
     } finally {

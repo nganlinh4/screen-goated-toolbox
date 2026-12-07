@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSettings } from "@/hooks/useSettings";
 import { invoke } from "@/lib/ipc";
+import { describeFailure } from "@/lib/failureText";
 import { recordingHandoff, waitForRecordingAck } from "@/lib/recordingHandoff";
 
 interface FailedRecording {
@@ -64,6 +65,7 @@ export function RecordingRecoveryNotice() {
   };
 
   if (!failure && !retryRequired) return null;
+  const failureCause = failure ? describeFailure(t, failure.error, '').cause : null;
   return (
     <section className="recording-recovery-notice mb-2 shrink-0 rounded-lg border border-[var(--tertiary-color)] bg-[var(--ui-surface-3)] p-3 text-sm text-[var(--on-surface)]" role="alert">
       {retryRequired && (
@@ -78,7 +80,7 @@ export function RecordingRecoveryNotice() {
       <p className="recording-recovery-description">{t.failedRecordingFiles}</p>
       <p className="recording-recovery-directory">{failure.directory}</p>
       {failure.paths.map((path) => <p className="recording-recovery-path" key={path}>{path}</p>)}
-      <p className="recording-recovery-error">{failure.error}</p>
+      {failureCause && <p className="recording-recovery-error">{failureCause}</p>}
       {failure.canRelease ? (
         <button className="recording-recovery-keep mt-2 rounded-md border border-[var(--ui-border)] px-3 py-1.5" disabled={busy} onClick={() => void keepFiles()}>
           {t.failedRecordingKeep}

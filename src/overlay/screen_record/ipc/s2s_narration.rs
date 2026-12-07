@@ -8,6 +8,7 @@ use crate::api::realtime_audio::s2s::{
     S2sBatchSegment, default_batch_settings_for_target, run_gemini_live_s2s_batch_with_callbacks,
 };
 
+use super::super::failure_cause::JobFailure;
 use super::job_registry::{self, JobHandle, JobState};
 use super::media_server;
 use super::subtitles::audio::compact_to_source_time;
@@ -78,6 +79,8 @@ struct S2sNarrationJobSnapshot {
     #[serde(skip_serializing)]
     result_events: Vec<S2sNarrationResultEvent>,
     error: Option<String>,
+    #[serde(flatten)]
+    failure: JobFailure,
 }
 
 #[derive(Clone)]
@@ -102,6 +105,7 @@ impl Default for S2sNarrationJobSnapshot {
             results: Vec::new(),
             result_events: Vec::new(),
             error: None,
+            failure: JobFailure::default(),
         }
     }
 }
@@ -261,6 +265,7 @@ fn run_job(
                 error
             );
             locked.state = "error".to_string();
+            locked.failure = JobFailure::of_text(&error, Some("google"));
             locked.message = error.clone();
             locked.error = Some(error);
             locked.active_clip_id = None;
@@ -284,7 +289,7 @@ fn run_job_inner(
         &request.gemini_voice,
         &request.gemini_speed,
     )
-    .map_err(|error: anyhow::Error| error.to_string())?;
+    .map_err(|error: anyhow::Error| format!("{error:#}"))?;
     let mut settings = settings;
     settings.parallel_requests = request.parallel_requests.clamp(1, 6);
     settings.vad_group_budget = request.group_text_budget.clamp(5, 120);
@@ -404,7 +409,7 @@ fn run_job_inner(
             Some(&mut progress),
             Some(&mut on_segment),
         )
-        .map_err(|error: anyhow::Error| error.to_string())?;
+        .map_err(|error: anyhow::Error| format!("{error:#}"))?;
         crate::log_info!(
             "[S2SNarration][job={}] clip {}/{} id={} finished",
             job_id,

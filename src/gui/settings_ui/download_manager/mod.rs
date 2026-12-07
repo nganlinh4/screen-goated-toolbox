@@ -3,6 +3,7 @@ mod analysis_process;
 mod browser_discovery;
 pub mod detection;
 mod download_args;
+mod failure;
 pub mod ffmpeg_dependency;
 mod folder_picker;
 #[cfg(test)]

@@ -1,5 +1,8 @@
 use super::file_dialogs;
-use super::runtime::{PLAYBACK_TIMER, cache_get, cache_remove, persist_recent, sanitize};
+use super::runtime::{
+    PLAYBACK_TIMER, cache_get, cache_remove, local_failure_line, persist_recent, playground_text,
+    sanitize,
+};
 use super::runtime_playback::start_pcm_playback;
 use super::state::{self, CurrentClip};
 
@@ -8,21 +11,28 @@ pub(super) fn download_wav() -> Result<Option<String>, String> {
         return Ok(None);
     };
     let Some(audio) = cache_get(&current.id) else {
-        return Err("Current clip has no cached audio".to_string());
+        return Err(playground_text().tts_playground_clip_not_cached.to_string());
     };
     let default = format!("tts-playground-{}.wav", sanitize(&current.voice_label));
     match file_dialogs::save_wav(&default, &audio.wav_data) {
         Ok(path) => {
             let path_str = path.display().to_string();
-            state::with_state(|s| {
-                s.status = format!("Saved {path_str}");
-            });
+            state::with_state(|s| s.status = saved_status(&path_str));
             state::sync_to_webview();
             Ok(Some(path_str))
         }
         Err(err) if err == "Save cancelled" => Ok(None),
-        Err(err) => Err(err),
+        Err(err) => Err(local_failure_line(
+            playground_text().tts_playground_save_failed,
+            &err,
+        )),
     }
+}
+
+fn saved_status(path: &str) -> String {
+    playground_text()
+        .tts_playground_saved_fmt
+        .replace("{path}", path)
 }
 
 pub(super) fn start_mp3_export() {
@@ -48,15 +58,19 @@ pub(super) fn start_mp3_export() {
         match file_dialogs::save_mp3(&default, &wav_bytes, id_seq) {
             Ok(path) => state::with_state(|s| {
                 s.is_exporting = false;
-                s.status = format!("Saved {}", path.display());
+                s.status = saved_status(&path.display().to_string());
             }),
             Err(err) if err == "Save cancelled" => state::with_state(|s| {
                 s.is_exporting = false;
             }),
-            Err(err) => state::with_state(|s| {
-                s.is_exporting = false;
-                s.error = Some(err);
-            }),
+            Err(err) => {
+                let message =
+                    local_failure_line(playground_text().tts_playground_save_failed, &err);
+                state::with_state(|s| {
+                    s.is_exporting = false;
+                    s.error = Some(message);
+                });
+            }
         }
         state::sync_to_webview();
     });
@@ -69,7 +83,7 @@ pub(super) fn start_mp3_export() {
 pub(super) fn play_recent(id: &str) {
     let Some(audio) = cache_get(id) else {
         state::with_state(|s| {
-            s.status = "Clip no longer cached".to_string();
+            s.status = playground_text().tts_playground_clip_not_cached.to_string();
         });
         state::sync_to_webview();
         return;

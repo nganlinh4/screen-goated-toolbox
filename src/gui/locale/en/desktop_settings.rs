@@ -36,6 +36,7 @@ pub(super) fn get() -> DesktopSettingsLocaleText {
         downloading_update: "Downloading... The app will update in-place.",
         update_failed: "Update Failed:",
         app_folder_writable_hint: "Make sure the app folder is writable.",
+        update_rate_limited_hint: "GitHub is limiting update checks. Try again in an hour.",
         retry_btn: "Retry",
         update_success: "Update Success!",
         restart_to_use_new_version: "Restart to use the new version.",

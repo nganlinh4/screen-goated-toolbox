@@ -16,8 +16,8 @@ pub enum LiveEvent {
     Thinking,
     /// Turn is complete
     TurnComplete,
-    /// Error occurred
-    Error(String),
+    /// The request failed; the error keeps its typed cause for the classifier.
+    Error(anyhow::Error),
 }
 
 /// Input content types for Gemini Live

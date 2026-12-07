@@ -2,6 +2,8 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
+use super::super::super::failure_cause::JobFailure;
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum SubtitleGenerationMethod {
@@ -12,6 +14,16 @@ pub enum SubtitleGenerationMethod {
     Gemini3_1FlashLite,
     #[serde(rename = "gemini-3-flash-preview")]
     Gemini3FlashPreview,
+}
+
+impl SubtitleGenerationMethod {
+    /// The catalog key of the provider that serves this method.
+    pub fn provider(self) -> &'static str {
+        match self {
+            Self::GroqWhisperAccurate | Self::GroqWhisperLargeV3Turbo => "groq",
+            Self::Gemini3_1FlashLite | Self::Gemini3FlashPreview => "google",
+        }
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -75,6 +87,8 @@ pub struct SubtitleJobSnapshot {
     pub result_events: Vec<SubtitleClipResultEvent>,
     pub skipped: Vec<SubtitleSkippedClip>,
     pub error: Option<String>,
+    #[serde(flatten)]
+    pub failure: JobFailure,
 }
 
 #[derive(Clone)]
@@ -178,6 +192,8 @@ pub struct SubtitleTranslationJobSnapshot {
     pub target_language: Option<String>,
     pub results: Vec<SubtitleTranslationResultItem>,
     pub error: Option<String>,
+    #[serde(flatten)]
+    pub failure: JobFailure,
 }
 
 #[derive(Clone, Debug, Serialize)]

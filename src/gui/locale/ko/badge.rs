@@ -32,12 +32,13 @@ pub(super) fn get() -> BadgeLocaleText {
         downloading_webview2_installer: "Microsoft Edge WebView2 설치 프로그램 다운로드 중...",
         running_webview2_installer: "WebView2 설치 프로그램 실행 중...",
         webview2_install_failed: "WebView2 설치 실패",
+        webview2_prompt_declined: "관리자 권한 요청이 거부되었습니다. 다시 설치하고 '예'를 선택해 주세요.",
+        webview2_blocked: "Windows 또는 조직 정책이 설치 프로그램을 차단했습니다. 관리자에게 Microsoft Edge WebView2 Runtime 설치를 요청해 주세요.",
         webview2_ready: "WebView2 Runtime 준비 완료",
         webview2_installed_restarting: "Microsoft Edge WebView2 Runtime 설치가 완료되었습니다. 앱을 다시 시작합니다...",
         webview2_installed_restart_manually: "Microsoft Edge WebView2 Runtime 설치가 완료되었습니다. 준비가 되면 앱을 다시 시작해 주세요.",
         restart_in_progress_title: "다시 시작 중",
         restart_in_progress_body: "앱을 다시 시작하는 중입니다. 새 요청은 적용되지 않았습니다.",
-        export_failed: "내보내기 실패",
         subtitles_saved: "자막 저장 완료",
         feature_needs_webview2_fmt: "{name}에 WebView2 Runtime이 필요합니다",
         feature_window_selector: "창 선택기",
@@ -47,5 +48,8 @@ pub(super) fn get() -> BadgeLocaleText {
         feature_text_input: "텍스트 입력 오버레이",
         feature_screen_record: "화면 녹화",
         install_webview2_hint: "다운로드한 도구를 열어 Microsoft Edge WebView2 Runtime을 설치한 후 다시 시도하세요.",
+        restore_results_failed: "닫은 결과 창을 다시 열 수 없습니다",
+        image_continuous_start_failed: "이미지 연속 캡처를 시작할 수 없습니다",
+        image_continuous_stopped: "이미지 연속 캡처가 예기치 않게 중지되었습니다",
     }
 }

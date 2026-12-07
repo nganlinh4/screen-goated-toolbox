@@ -111,15 +111,18 @@ impl DownloadManager {
                     super::persistence::try_save_config(&config)
                 }) {
                     crate::log_info!("[Downloader] Could not save folder choice: {error}");
-                    crate::overlay::auto_copy_badge::show_error_notification(
+                    crate::user_failure::notify_local(
                         text.shell.settings_save_failed_title,
+                        &error.into(),
                     );
                 }
             }
             Some(Err(error)) => {
                 crate::log_info!("[Downloader] Folder picker failed: {error}");
-                crate::overlay::auto_copy_badge::show_error_notification(
-                    text.auxiliary.download.download_status_error,
+                crate::overlay::auto_copy_badge::show_detailed_notification(
+                    text.auxiliary.download.download_folder_picker_failed,
+                    text.failure.other_hint,
+                    crate::overlay::auto_copy_badge::NotificationType::Error,
                 );
             }
             Some(Ok(None)) | None => {}

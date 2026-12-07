@@ -87,24 +87,15 @@ fn install_with_dependencies() {
     })();
     badge.finish();
     if let Err(error) = result {
-        crate::log_info!("[Screen Translate] detector install failed: {error:#}");
-        show_install_failed(&error);
+        // The card returns to "Missing" after a failure, so the reason has
+        // to be shown where the user will see it.
+        crate::component_registry::install_notice::notify_install_failed(
+            &detector::localized_name(),
+            &error,
+            &cancelled,
+        );
     }
     invalidate();
-}
-
-/// The card returns to "Missing" after a failure, so the reason has to be
-/// shown where the user will see it.
-fn show_install_failed(error: &anyhow::Error) {
-    use crate::overlay::auto_copy_badge::{
-        NotificationType, format_locale, locale_text, show_detailed_notification,
-    };
-    let name = detector::localized_name();
-    let title = format_locale(
-        locale_text().component_install_failed_fmt,
-        &[("name", &name)],
-    );
-    show_detailed_notification(&title, &format!("{error:#}"), NotificationType::Error);
 }
 
 fn invalidate() {

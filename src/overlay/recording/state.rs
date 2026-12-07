@@ -261,9 +261,17 @@ pub(crate) fn notify_if_current_recording(
     token: &Arc<crate::overlay::result::ChainCancelToken>,
     message: &str,
 ) {
-    ACTIVE_RECORDING_CHAIN.with_current(token, || {
+    show_if_current_recording(token, || {
         crate::overlay::auto_copy_badge::show_error_notification(message);
     });
+}
+/// Runs `show` only while `token`'s recording is still the current one, so a
+/// superseded recording never reports over its successor.
+pub(crate) fn show_if_current_recording(
+    token: &Arc<crate::overlay::result::ChainCancelToken>,
+    show: impl FnOnce(),
+) {
+    ACTIVE_RECORDING_CHAIN.with_current(token, show);
 }
 pub(crate) fn set_initializing_if_current_recording(
     token: &Arc<crate::overlay::result::ChainCancelToken>,

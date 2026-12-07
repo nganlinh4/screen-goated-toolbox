@@ -4,6 +4,8 @@ import { LabelledField } from '@/components/ui/FieldLabelContext';
 import { Slider } from '@/components/ui/Slider';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useSettings } from '@/hooks/useSettings';
+import { localizeS2sStatus, type S2sNarrationStatus } from '@/hooks/s2sNarrationSubtitles';
+import { failureSentence } from '@/lib/failureText';
 import {
   DEFAULT_NARRATION_GROUP_TEXT_BUDGET,
   MAX_NARRATION_GROUP_TEXT_BUDGET,
@@ -38,7 +40,7 @@ interface S2sState {
   handleCancel: () => void;
   handleGenerate: () => void;
   isGenerating: boolean;
-  status: { message?: string } | null;
+  status: S2sNarrationStatus | null;
 }
 
 interface SubtitleNarrationState {
@@ -281,7 +283,7 @@ export function NarrationModeSections({
             </button>
           </div>
           <div className="narration-s2s-status mt-2 truncate text-[10px] leading-4 text-on-surface-variant">
-            {s2s.status?.message ?? t.subtitleNarrationIdleHint}
+            {s2s.status ? localizeS2sStatus(t, s2s.status, directVoiceMethod) : t.subtitleNarrationIdleHint}
           </div>
         </div>
       )}
@@ -405,13 +407,13 @@ export function NarrationModeSections({
                 <div className="narration-panel-error-detail-body mt-1 max-h-32 overflow-y-auto rounded-sm border border-outline/30 bg-[var(--ui-surface-2)] p-1.5 font-mono text-[10px] text-on-surface-variant">
                   {status?.error && (
                     <div className="narration-panel-error-top break-words text-[var(--tertiary-color)]">
-                      {status.error}
+                      {failureSentence(t, status.error, t.subtitleNarrationStatusFailed)}
                     </div>
                   )}
                   {(status?.errors ?? []).map((entry, idx) => (
                     <div key={idx} className="narration-panel-error-line break-words">
                       <span className="text-[var(--secondary-color)]">{entry.subtitleId}</span>
-                      : {entry.message}
+                      : {failureSentence(t, entry.message, t.subtitleNarrationStatusFailed)}
                     </div>
                   ))}
                   <div className="narration-panel-error-hint mt-1 text-[9px] italic text-on-surface-variant/70">

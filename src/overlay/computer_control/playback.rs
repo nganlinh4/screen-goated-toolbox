@@ -87,7 +87,12 @@ impl AudioSink {
                                 "ERR_AUDIO_OUTPUT_STREAM",
                                 "speech",
                                 "audio output stream reported an error",
-                                serde_json::json!({"error": e.to_string()}),
+                                serde_json::json!({
+                                    "error": e.to_string(),
+                                    "failure_kind": super::telemetry::failure_kind_code(
+                                        &anyhow::anyhow!("{e}")
+                                    ),
+                                }),
                             );
                         },
                         None,
@@ -120,7 +125,12 @@ impl AudioSink {
                                 "ERR_AUDIO_OUTPUT_STREAM",
                                 "speech",
                                 "audio output stream reported an error",
-                                serde_json::json!({"error": e.to_string()}),
+                                serde_json::json!({
+                                    "error": e.to_string(),
+                                    "failure_kind": super::telemetry::failure_kind_code(
+                                        &anyhow::anyhow!("{e}")
+                                    ),
+                                }),
                             );
                         },
                         None,

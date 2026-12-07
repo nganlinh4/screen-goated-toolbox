@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trash2, Download, Loader2 } from '@/components/ui/MaterialIcon';
 import { BackgroundConfig } from '@/types/video';
 import { useSettings } from '@/hooks/useSettings';
+import { failureSentence } from '@/lib/failureText';
 import {
   type BgDlState,
   type DownloadableBg,
@@ -78,7 +79,7 @@ export function DownloadableBgButton({ bg, backgroundConfig, setBackgroundConfig
           : isPrewarming ? t.backgroundPreparingExport
           : isDownloaded ? bg.id
           : state.status === 'error'
-            ? t.backgroundDownloadError.replace('{message}', (state as { status: 'error'; message: string }).message)
+            ? t.backgroundDownloadError.replace('{message}', failureSentence(t, state.message, t.backgroundDownloadFailed))
           : t.backgroundClickToDownload
         }
         className={`downloadable-bg-btn ui-choice-tile w-full h-full rounded-lg relative overflow-hidden ${

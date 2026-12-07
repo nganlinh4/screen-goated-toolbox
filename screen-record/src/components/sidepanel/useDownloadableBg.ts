@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@/lib/ipc';
+import { failureDetailText } from '@/lib/failureCause';
+import { notifyUserError } from '@/lib/userNotifications';
 import { BackgroundConfig } from '@/types/video';
 import { DEFAULT_BUILT_IN_BACKGROUND_ID } from '@/lib/backgroundPresets';
 
@@ -133,7 +135,13 @@ export function useDownloadableBg(
           if ('Downloading' in progress) {
             next = { status: 'downloading', progress: progress.Downloading.progress };
           } else if ('Error' in progress) {
-            next = { status: 'error', message: progress.Error };
+            next = { status: 'error', message: String(progress.Error ?? '') };
+            if (pendingAutoApplyRef.current) {
+              // Report a download the user started once, not on every poll.
+              pendingAutoApplyRef.current = false;
+              pendingPostDownloadPrewarmRef.current = false;
+              notifyUserError('backgroundDownloadFailed', progress.Error);
+            }
           }
         } else if (progress === 'Done') {
           if (isDownloaded && ext) {
@@ -199,7 +207,8 @@ export function useDownloadableBg(
     } catch (e) {
       pendingPostDownloadPrewarmRef.current = false;
       pendingAutoApplyRef.current = false;
-      setState({ status: 'error', message: e instanceof Error ? e.message : String(e) });
+      setState({ status: 'error', message: failureDetailText(e) });
+      notifyUserError('backgroundDownloadFailed', e);
     }
   }, [bg.id, bg.downloadUrl, state.status]);
 

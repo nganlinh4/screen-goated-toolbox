@@ -29,6 +29,8 @@ it("shows retained paths, waits for writers, and preserves the retry after a los
   window.addEventListener("sr-abandon-recording", abandon);
   render(<RecordingRecoveryNotice />);
   expect(await screen.findByText(failure.paths[0])).toBeTruthy();
+  expect(screen.getByText(/The video encoder could not run/)).toBeTruthy();
+  expect(screen.queryByText("Encoder failed")).toBeNull();
   fireEvent.click(screen.getByText("Keep files"));
   await waitFor(() => expect(attempts).toBe(1));
   expect(screen.getByText("Keep files")).toBeTruthy();

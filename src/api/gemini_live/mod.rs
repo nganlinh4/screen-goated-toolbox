@@ -100,9 +100,9 @@ where
         cancel_token,
         request_timeout,
     } = request;
+    // The caller's failure surface shows the key notification.
     if api_key.trim().is_empty() {
-        crate::overlay::utils::show_api_key_error_notification("NO_API_KEY:gemini", ui_language);
-        anyhow::bail!("NO_API_KEY:gemini");
+        anyhow::bail!(setup_failure::NO_API_KEY);
     }
     let deadline = request_timeout.and_then(|timeout| Instant::now().checked_add(timeout));
 

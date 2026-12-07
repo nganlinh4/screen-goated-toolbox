@@ -140,21 +140,21 @@ fn show_removal_started(name: &str) {
 }
 
 fn show_removal_finished(name: &str, result: &anyhow::Result<()>) {
-    let locale = crate::overlay::auto_copy_badge::locale_text();
-    let (template, kind, detail) = match result {
-        Ok(()) => (
-            locale.component_removed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Success,
-            String::new(),
-        ),
-        Err(error) => (
-            locale.component_remove_failed_fmt,
-            crate::overlay::auto_copy_badge::NotificationType::Error,
-            format!("{error:#}"),
-        ),
-    };
-    let title = crate::overlay::auto_copy_badge::format_locale(template, &[("name", name)]);
-    crate::overlay::auto_copy_badge::show_detailed_notification(&title, &detail, kind);
+    match result {
+        Ok(()) => {
+            let locale = crate::overlay::auto_copy_badge::locale_text();
+            let title = crate::overlay::auto_copy_badge::format_locale(
+                locale.component_removed_fmt,
+                &[("name", name)],
+            );
+            crate::overlay::auto_copy_badge::show_detailed_notification(
+                &title,
+                "",
+                crate::overlay::auto_copy_badge::NotificationType::Success,
+            );
+        }
+        Err(error) => crate::component_registry::install_notice::notify_removal_failed(name, error),
+    }
 }
 
 pub(super) fn request_gui_repaint() {

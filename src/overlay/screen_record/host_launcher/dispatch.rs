@@ -180,18 +180,50 @@ fn dispatch_headless(command: Command) -> Result<serde_json::Value> {
     result
 }
 
+/// One badge in the UI language naming the cause; the chain stays in the log.
 fn report_launch_error(error: &anyhow::Error) {
     crate::log_info!("[ScreenRecord] worker failed: {error:#}");
+    if crate::user_failure::typed_cause::<super::capabilities::CapabilityPreparation>(error)
+        .is_some()
+    {
+        return;
+    }
+    let lang = crate::user_failure::ui_language();
+    let (title, hint) = launch_error_text(error, &lang);
     crate::overlay::auto_copy_badge::show_detailed_notification(
-        "Screen Recorder unavailable",
-        &format!("{error:#}"),
+        &title,
+        &hint,
         crate::overlay::auto_copy_badge::NotificationType::Error,
     );
+}
+
+fn launch_error_text(error: &anyhow::Error, lang: &str) -> (String, String) {
+    let feature = crate::gui::locale::LocaleText::get(lang)
+        .badge
+        .feature_screen_record;
+    crate::user_failure::UserFailure::from_error(error).plain_text(lang, Some(feature))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_launch_failure_names_its_cause_without_the_raw_chain() {
+        let internal = anyhow!("SystemRoot is unavailable").context("launch recorder worker");
+        let (title, hint) = launch_error_text(&internal, "en");
+        assert_eq!(title, "Screen recorder failed");
+        assert!(!hint.contains("SystemRoot"), "{hint}");
+
+        let disk = anyhow!("write worker: There is not enough space on the disk. (os error 112)");
+        let (title, _) = launch_error_text(&disk, "en");
+        assert!(title.starts_with("Not enough disk space"), "{title}");
+
+        for lang in ["en", "ko", "vi"] {
+            let (title, hint) = launch_error_text(&internal, lang);
+            assert!(!title.contains('{') && !hint.is_empty(), "{lang}");
+        }
+    }
 
     #[test]
     fn headless_jobs_run_off_the_caller_and_drain_waits_for_them() {

@@ -57,7 +57,9 @@ pub enum NotificationType {
     Info,    // Yellow - loading/warming up
     #[cfg(not(feature = "recorder-worker"))]
     Update, // Blue - update available (longer duration)
-    Error,   // Red - error (e.g., no writable area for auto-paste)
+    // The recorder window words its own failures, so its worker has no red badge.
+    #[cfg(not(feature = "recorder-worker"))]
+    Error, // Red - error (e.g., no writable area for auto-paste)
 }
 
 #[cfg(feature = "recorder-worker")]
@@ -235,6 +237,7 @@ pub fn show_update_notification(title: &str) {
 }
 
 /// Show an error notification (red theme)
+#[cfg(not(feature = "recorder-worker"))]
 pub fn show_error_notification(title: &str) {
     enqueue_notification(title.to_string(), String::new(), NotificationType::Error);
 }

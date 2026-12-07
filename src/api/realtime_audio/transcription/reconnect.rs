@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::api::gemini_live::lifecycle::LiveBackoffPolicy;
 use crate::api::gemini_live::ready_session::ReadyLiveSession;
 use crate::api::gemini_live::setup_failure::{
-    LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS, fatal_setup_error,
+    LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS, live_failure_is_transient,
 };
 use crate::api::realtime_audio::DEVICE_RECONNECT_REQUESTED;
 
@@ -29,11 +29,14 @@ pub(super) struct ReconnectContext<'a> {
 
 const MAX_RECONNECT_ATTEMPTS: u32 = LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS;
 
+/// Reopens the session, or returns the last attempt's real cause once a
+/// failure retrying cannot fix appears or the attempt budget is spent.
 pub(super) fn try_reconnect(context: ReconnectContext<'_>) -> anyhow::Result<bool> {
     let mut reconnect_buffer = std::mem::take(context.silence_buffer);
     let _ = context.session.close();
 
-    for attempt in 0..MAX_RECONNECT_ATTEMPTS {
+    let mut attempt = 0;
+    loop {
         if reconnect_cancelled(context.stop_signal) {
             return Ok(false);
         }
@@ -76,11 +79,10 @@ pub(super) fn try_reconnect(context: ReconnectContext<'_>) -> anyhow::Result<boo
                 if reconnect_cancelled(context.stop_signal) {
                     return Ok(false);
                 }
-                if !had_resumption && fatal_setup_error(&error) {
+                if (!had_resumption && !live_failure_is_transient(&error))
+                    || attempt + 1 >= MAX_RECONNECT_ATTEMPTS
+                {
                     return Err(error);
-                }
-                if attempt + 1 == MAX_RECONNECT_ATTEMPTS {
-                    break;
                 }
                 let wait = Duration::from_millis(LiveBackoffPolicy::default().delay_ms(attempt));
                 let deadline = Instant::now() + wait;
@@ -95,8 +97,8 @@ pub(super) fn try_reconnect(context: ReconnectContext<'_>) -> anyhow::Result<boo
                 }
             }
         }
+        attempt += 1;
     }
-    Err(anyhow::anyhow!("Live transcription could not reconnect"))
 }
 
 pub(super) fn retain_audio(buffer: &mut Vec<i16>, audio: &[i16], gap_notified: &mut bool) {
@@ -164,8 +166,8 @@ mod tests {
                 retryable: true,
             },
         };
-        assert!(fatal_setup_error(&fatal.into()));
-        assert!(!fatal_setup_error(&temporary.into()));
+        assert!(!live_failure_is_transient(&fatal.into()));
+        assert!(live_failure_is_transient(&temporary.into()));
     }
 
     #[test]

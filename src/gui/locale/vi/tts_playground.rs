@@ -30,5 +30,18 @@ pub(super) fn get() -> TtsPlaygroundLocaleText {
         tts_playground_stop: "Dừng",
         tts_playground_clear: "Xóa",
         tts_playground_instruction_hint: "Chỉ dẫn phong cách tùy chọn cho Gemini Live",
+        tts_playground_generated_fmt: "Đã tạo trong {ms} ms",
+        tts_playground_cancelled: "Đã hủy",
+        tts_playground_need_text: "Hãy nhập văn bản trước.",
+        tts_playground_need_source: "Hãy chọn hoặc ghi âm nguồn trước.",
+        tts_playground_draft_save_failed: "Không lưu được văn bản của TTS Playground",
+        tts_playground_saved_fmt: "Đã lưu {path}",
+        tts_playground_previewing_fmt: "Đang nghe thử {voice}",
+        tts_playground_mic_recording: "Đang ghi âm từ micro. Bấm Dừng khi xong.",
+        tts_playground_mic_saved_fmt: "Đã lưu đoạn ghi micro ({seconds} giây) làm âm thanh nguồn",
+        tts_playground_no_audio_captured: "Không ghi được âm thanh nào.",
+        tts_playground_mic_save_failed: "Không lưu được đoạn ghi micro",
+        tts_playground_save_failed: "Không lưu được tệp âm thanh",
+        tts_playground_clip_not_cached: "Đoạn âm thanh này không còn nữa. Hãy tạo lại.",
     }
 }

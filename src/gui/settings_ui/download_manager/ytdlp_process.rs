@@ -1,3 +1,4 @@
+use super::failure::DownloadError;
 use super::quality::{COMPLETED_QUALITY_PREFIX, common_quality, reported_quality};
 use super::types::DownloadState;
 use super::utils::log;
@@ -32,7 +33,7 @@ pub(super) fn run_ytdlp_download_attempt(
     logs: &Arc<Mutex<Vec<String>>>,
     cancel_flag: &Arc<AtomicBool>,
     attempt_label: &str,
-) -> Result<CompletedDownload, String> {
+) -> Result<CompletedDownload, DownloadError> {
     use std::process::Stdio;
     use std::time::Duration;
 
@@ -43,7 +44,8 @@ pub(super) fn run_ytdlp_download_attempt(
 
     // The kill-on-close job ties yt-dlp and its ffmpeg children to this
     // attempt: cancelling, closing the tab or exiting the app ends the tree.
-    let mut child = ContainedChild::spawn(&mut cmd).map_err(|e| e.to_string())?;
+    let mut child =
+        ContainedChild::spawn(&mut cmd).map_err(|e| DownloadError::YtDlp(e.to_string()))?;
     #[cfg(test)]
     {
         *LAST_LAUNCH.lock().unwrap() = Some((child.id(), child.control()));
@@ -54,7 +56,9 @@ pub(super) fn run_ytdlp_download_attempt(
     );
     let (Some(stdout), Some(stderr)) = (child.take_stdout(), child.take_stderr()) else {
         stop_contained(&mut child);
-        return Err("Failed to open yt-dlp output".to_string());
+        return Err(DownloadError::YtDlp(
+            "Failed to open yt-dlp output".to_string(),
+        ));
     };
 
     let logs_clone = logs.clone();
@@ -97,7 +101,7 @@ pub(super) fn run_ytdlp_download_attempt(
         stop_contained(&mut child);
         let _ = stdout_thread.join();
         let _ = stderr_thread.join();
-        return Err(error.to_string());
+        return Err(DownloadError::YtDlp(error.to_string()));
     }
 
     let status = loop {
@@ -107,7 +111,7 @@ pub(super) fn run_ytdlp_download_attempt(
             let _ = stdout_thread.join();
             let _ = stderr_thread.join();
             cleanup_cancelled_download(&final_filename, logs);
-            return Err("Cancelled".to_string());
+            return Err(DownloadError::Cancelled);
         }
 
         match child.try_wait() {
@@ -124,8 +128,11 @@ pub(super) fn run_ytdlp_download_attempt(
             path: final_filename.lock().unwrap().clone(),
             quality,
         }),
-        Ok(exit_status) => Err(exit_failure_message(exit_status, &stderr_tail)),
-        Err(e) => Err(e.to_string()),
+        Ok(exit_status) => Err(DownloadError::YtDlp(exit_failure_message(
+            exit_status,
+            &stderr_tail,
+        ))),
+        Err(e) => Err(DownloadError::YtDlp(e.to_string())),
     }
 }
 
@@ -354,8 +361,8 @@ fn is_subtitle_path(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        DownloadState, STDERR_LINE_CHARS, STDERR_TAIL_LINES, capture_final_path_from_line,
-        push_stderr_tail, update_progress_from_line,
+        DownloadError, DownloadState, STDERR_LINE_CHARS, STDERR_TAIL_LINES,
+        capture_final_path_from_line, push_stderr_tail, update_progress_from_line,
     };
     use std::collections::VecDeque;
     use std::path::PathBuf;
@@ -485,7 +492,7 @@ mod tests {
         unsafe { CloseHandle(process) }.unwrap();
         assert!(contained, "the download process ran outside its job");
         assert!(kill_on_close, "the download job outlives its owner");
-        assert!(matches!(result, Err(ref error) if error == "Cancelled"));
+        assert!(matches!(result, Err(DownloadError::Cancelled)));
         assert!(exited);
     }
 }

@@ -139,9 +139,11 @@ fn enqueue_text_command(text: String, nonpersistent: bool) -> TextCommandDisposi
     }
 }
 
-pub(crate) fn clear_startup_text_command() {
-    STARTUP_TEXT_COMMAND.lock().unwrap().take();
+/// Drop a startup command the session never took; true when one was waiting.
+pub(crate) fn clear_startup_text_command() -> bool {
+    let dropped = STARTUP_TEXT_COMMAND.lock().unwrap().take().is_some();
     TEXT_COMMAND_QUEUED.store(false, Ordering::SeqCst);
+    dropped
 }
 
 pub(super) fn mark_text_command_consumed() {
@@ -161,31 +163,23 @@ pub(crate) fn turn_idle() -> bool {
 }
 
 pub(crate) fn run(stop: Arc<AtomicBool>) {
-    match super::run_inner(&stop) {
+    let result = super::run_inner(&stop);
+    let command_dropped = clear_startup_text_command();
+    match result {
         Ok(()) => overlay::set_status("stopped"),
+        Err(error)
+            if super::session::failure_kind(&error)
+                == super::session::SessionFailureKind::Stopped =>
+        {
+            overlay::set_status("stopped")
+        }
         Err(error) => {
-            use super::session::SessionFailureKind;
-            match super::session::failure_kind(&error) {
-                SessionFailureKind::Stopped => overlay::set_status("stopped"),
-                SessionFailureKind::Credential => {
-                    overlay::show_startup_credential_error(&error);
-                    overlay::push_log("Gemini API key was rejected during startup".to_string());
-                    overlay::set_status("error");
-                }
-                SessionFailureKind::ResourceLimit => {
-                    overlay::push_log(format!(
-                        "Provider reported a resource limit. Check the provider's quota and retry guidance: {error}"
-                    ));
-                    overlay::set_status("provider resource limit");
-                }
-                SessionFailureKind::Other => {
-                    overlay::push_log(format!("[warn] session error: {error}"));
-                    overlay::set_status("error");
-                }
-            }
+            // Session cleanup has already set `stop`, so a launch during the
+            // failure caption reports the session as stopping.
+            overlay::push_log(format!("[warn] session error: {error:#}"));
+            overlay::show_session_failure(&error, command_dropped);
         }
     }
-    clear_startup_text_command();
     overlay::set_listening(false);
 }
 
@@ -275,7 +269,7 @@ mod tests {
         let error = result.unwrap_err();
         assert_eq!(
             super::super::session::failure_kind(&error),
-            super::super::session::SessionFailureKind::Other
+            super::super::session::SessionFailureKind::Transient
         );
         assert!(!called);
     }

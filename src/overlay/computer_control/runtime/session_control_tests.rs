@@ -116,6 +116,14 @@ fn transport_replacement_records_uncertainty_and_cancels_pending_work() {
     );
 }
 
+fn quota_close() -> anyhow::Error {
+    session::close_error(Some(&tungstenite::protocol::CloseFrame {
+        code: tungstenite::protocol::frame::coding::CloseCode::Error,
+        reason: "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits."
+            .into(),
+    }))
+}
+
 #[test]
 fn complete_catalog_retry_is_bounded_to_two_identical_attempts() {
     let mut attempts = 0;
@@ -123,17 +131,14 @@ fn complete_catalog_retry_is_bounded_to_two_identical_attempts() {
     let result = complete_catalog_with_one_retry(
         || {
             attempts += 1;
-            Err::<(), _>(format!("failure-{attempts}"))
+            Err::<(), _>(anyhow::anyhow!("connection reset {attempts}"))
         },
         |_| retry_notices += 1,
     );
 
     assert_eq!(attempts, 2);
     assert_eq!(retry_notices, 1);
-    assert_eq!(
-        result,
-        Err(("failure-1".to_string(), "failure-2".to_string()))
-    );
+    assert_eq!(result.unwrap_err().to_string(), "connection reset 2");
 }
 
 #[test]
@@ -142,13 +147,56 @@ fn complete_catalog_retry_recovers_without_a_third_attempt() {
     let result = complete_catalog_with_one_retry(
         || {
             attempts += 1;
-            if attempts == 1 { Err("first") } else { Ok(()) }
+            if attempts == 1 {
+                anyhow::bail!("connection reset")
+            }
+            Ok(())
         },
         |_| {},
     );
 
-    assert_eq!(result, Ok(()));
+    assert!(result.is_ok());
     assert_eq!(attempts, 2);
+}
+
+#[test]
+fn reconnect_does_not_retry_a_quota_close() {
+    let mut attempts = 0;
+    let result = complete_catalog_with_one_retry(
+        || {
+            attempts += 1;
+            Err::<(), _>(quota_close())
+        },
+        |_| panic!("a quota close cannot be retried"),
+    );
+    assert_eq!(attempts, 1);
+    assert_eq!(
+        crate::user_failure::UserFailure::from_error(&result.unwrap_err()).kind,
+        crate::user_failure::FailureKind::QuotaExhausted
+    );
+}
+
+#[test]
+fn startup_quota_close_ends_after_one_attempt_with_its_own_cause() {
+    let setup = serde_json::json!({"setup": {"tools": [{"googleSearch": {}}]}});
+    let stop = AtomicBool::new(false);
+    let mut attempts = 0;
+    let error = initial_setup_with_one_retry(&setup, &stop, |_| {
+        attempts += 1;
+        Err::<(), _>(quota_close())
+    })
+    .unwrap_err();
+    assert_eq!(attempts, 1);
+    assert_eq!(
+        session::failure_kind(&error),
+        session::SessionFailureKind::Final
+    );
+    let failure = crate::user_failure::UserFailure::from_error(&error);
+    assert_eq!(
+        failure.kind,
+        crate::user_failure::FailureKind::QuotaExhausted
+    );
+    assert_eq!(failure.text("en", None).0, "Gemini quota reached");
 }
 
 #[test]
@@ -160,7 +208,7 @@ fn startup_retry_preserves_the_exact_setup_and_recovers_once() {
     initial_setup_with_one_retry(&setup, &stop, |payload| {
         attempts.push(payload.clone());
         if attempts.len() == 1 {
-            anyhow::bail!("temporary setup failure");
+            anyhow::bail!("connection reset during setup");
         }
         Ok(())
     })
@@ -169,17 +217,17 @@ fn startup_retry_preserves_the_exact_setup_and_recovers_once() {
 }
 
 #[test]
-fn startup_retry_is_bounded_and_keeps_search_on_permanent_setup_errors() {
+fn startup_retry_is_bounded_and_keeps_search_on_transient_setup_errors() {
     let setup = serde_json::json!({"setup": {"tools": [{"googleSearch": {}}]}});
     let stop = AtomicBool::new(false);
     let mut attempts = 0;
     let result = initial_setup_with_one_retry(&setup, &stop, |payload| {
         assert_eq!(payload, &setup);
         attempts += 1;
-        Err::<(), _>(anyhow::anyhow!("provider rejected setup"))
+        Err::<(), _>(anyhow::anyhow!("connection reset {attempts}"))
     });
     assert_eq!(attempts, 2);
-    assert!(result.unwrap_err().to_string().contains("complete catalog"));
+    assert_eq!(result.unwrap_err().to_string(), "connection reset 2");
 }
 
 #[test]

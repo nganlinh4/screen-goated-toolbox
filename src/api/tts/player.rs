@@ -1,5 +1,6 @@
 pub(crate) mod audio_player;
 mod device_failure;
+mod failure_notice;
 mod render_state;
 
 use std::sync::{Arc, atomic::Ordering};
@@ -33,6 +34,7 @@ pub fn run_player_thread(manager: Arc<TtsManager>) {
         manager.playback_played_frames.clone(),
     ));
     *manager.playback_device.lock().unwrap() = Arc::downgrade(&audio_player);
+    let mut failure_notices = failure_notice::FailureNotices::default();
 
     loop {
         if manager.shutdown.load(Ordering::SeqCst) {
@@ -104,6 +106,7 @@ pub fn run_player_thread(manager: Arc<TtsManager>) {
                         chunks_received += 1;
                         if !loading_cleared {
                             loading_cleared = true;
+                            failure_notices.played();
                             if !is_realtime {
                                 eprintln!(
                                     "[TTS Player] First audio chunk received, clearing loading state"
@@ -123,14 +126,11 @@ pub fn run_player_thread(manager: Arc<TtsManager>) {
                             break;
                         }
                     }
-                    Ok(AudioEvent::Error(error)) => {
-                        crate::log_info!(
-                            "[TTS Playback] failed request={} error={}",
-                            req_id,
-                            error
-                        );
-                        if !is_realtime {
-                            eprintln!("[TTS Player] AudioEvent::Error: {error}");
+                    Ok(AudioEvent::Error(failure)) => {
+                        crate::log_info!("[TTS Playback] failed request={req_id}");
+                        // A request the user already stopped is not a failure to show.
+                        if !cancelled() {
+                            failure_notices.report(&anyhow::Error::new(failure));
                         }
                         cancel.store(true, Ordering::SeqCst);
                         audio_player.stop();

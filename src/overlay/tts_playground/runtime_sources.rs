@@ -5,7 +5,10 @@ use crate::api::tts::types::TtsRequestProfile;
 use crate::gui::locale::LocaleText;
 
 use super::file_dialogs;
-use super::runtime::{MIC_SESSION, MicSession, describe_voice, random_preview_text};
+use super::runtime::{
+    MIC_SESSION, MicSession, describe_voice, local_failure_line, playground_text,
+    random_preview_text,
+};
 use super::state;
 
 pub(super) fn pick_source_audio() -> Result<Option<String>, String> {
@@ -41,9 +44,16 @@ pub(super) fn start_mic_recording() {
     ) {
         Ok(stream) => stream,
         Err(err) => {
+            crate::log_info!("[TTS Playground] microphone unavailable: {err:#}");
+            // Any capture start failure leaves the user with no microphone.
+            let failure = crate::user_failure::UserFailure {
+                kind: crate::user_failure::FailureKind::MicrophoneUnavailable,
+                ..crate::user_failure::UserFailure::from_error(&err)
+            };
+            let message = failure.sentence(&super::current_ui_language(), None);
             state::with_state(|s| {
                 s.is_mic_recording = false;
-                s.error = Some(format!("Mic unavailable: {err}"));
+                s.error = Some(message);
                 s.status.clear();
             });
             state::sync_to_webview();
@@ -59,7 +69,7 @@ pub(super) fn start_mic_recording() {
     state::with_state(|s| {
         s.is_mic_recording = true;
         s.error = None;
-        s.status = "Recording mic… click stop when done".to_string();
+        s.status = playground_text().tts_playground_mic_recording.to_string();
     });
     state::sync_to_webview();
 }
@@ -81,7 +91,11 @@ pub(super) fn stop_mic_recording() {
     if samples.is_empty() {
         state::with_state(|s| {
             s.is_mic_recording = false;
-            s.error = Some("No audio captured".to_string());
+            s.error = Some(
+                playground_text()
+                    .tts_playground_no_audio_captured
+                    .to_string(),
+            );
             s.status.clear();
         });
         state::sync_to_webview();
@@ -90,9 +104,13 @@ pub(super) fn stop_mic_recording() {
     let path = match super::library::encode_managed_wav("mic", &samples, 16_000) {
         Ok(path) => path,
         Err(err) => {
+            let message = local_failure_line(
+                playground_text().tts_playground_mic_save_failed,
+                &format!("{err:#}"),
+            );
             state::with_state(|s| {
                 s.is_mic_recording = false;
-                s.error = Some(format!("Failed to save mic clip: {err}"));
+                s.error = Some(message);
             });
             state::sync_to_webview();
             return;
@@ -101,7 +119,10 @@ pub(super) fn stop_mic_recording() {
     if !path.exists() {
         state::with_state(|s| {
             s.is_mic_recording = false;
-            s.error = Some("Failed to save mic clip".to_string());
+            s.error = Some(local_failure_line(
+                playground_text().tts_playground_mic_save_failed,
+                "the saved clip is missing",
+            ));
         });
         state::sync_to_webview();
         return;
@@ -121,7 +142,9 @@ pub(super) fn stop_mic_recording() {
     state::with_state(|s| {
         s.is_mic_recording = false;
         s.error = None;
-        s.status = format!("Mic clip saved ({duration_sec:.1}s) as the source audio");
+        s.status = playground_text()
+            .tts_playground_mic_saved_fmt
+            .replace("{seconds}", &format!("{duration_sec:.1}"));
     });
     state::sync_to_webview();
 }
@@ -146,10 +169,16 @@ pub(super) fn preview_voice(speaker_name: &str) {
     };
     super::runtime_playback::preview_profile(&text, profile);
     state::with_state(|s| {
-        s.status = format!("Previewing {speaker}");
+        s.status = previewing_status(&speaker);
         s.error = None;
     });
     state::sync_to_webview();
+}
+
+fn previewing_status(voice: &str) -> String {
+    playground_text()
+        .tts_playground_previewing_fmt
+        .replace("{voice}", voice)
 }
 
 pub(super) fn reset_provider(provider: &str) {

@@ -1,4 +1,5 @@
 import { enEditor } from "./enEditor";
+import { enFailure } from "./enFailure";
 
 const en = {
   // Header
@@ -54,9 +55,7 @@ const en = {
   projectDeleteFailed: 'Could not delete the project.',
   projectClearFailed: 'Could not clear the projects.',
   projectSaveFailed: 'Could not save the current project.',
-  exportDiskFull: 'Export failed because the output drive is full. Free up disk space or choose another export folder, then export again.',
-  exportAlreadyRunning: 'An export is still finishing or cleaning up. Wait a moment, or restart the app if it stays stuck.',
-  exportUnknownFailure: 'Export failed for an unknown reason.',
+  exportUnknownFailure: 'Export stopped because of an unexpected problem. The details were written to the app log; try again, or restart the app if it keeps failing.',
   keystrokeDelay: 'Keystroke timing offset',
   trackDelay: 'track delay',
   uploadBackground: 'Upload background',
@@ -134,7 +133,7 @@ const en = {
   backgroundStyle: 'Background Style',
   backgroundDownloadingProgress: 'Downloading... {progress}%',
   backgroundPreparingExport: 'Preparing image for export...',
-  backgroundDownloadError: 'Error: {message}. Click to retry.',
+  backgroundDownloadError: '{message} Click to retry.',
   backgroundClickToDownload: 'Click to download',
   backgroundDeleteDownloadedFile: 'Delete downloaded file',
   backgroundRemoveUploaded: 'Remove uploaded background',
@@ -211,6 +210,7 @@ const en = {
   cursorLabErrorShort: 'Err',
 
   ...enEditor,
+  ...enFailure,
 };
 
 export type Translations = { [K in keyof typeof en]: string };

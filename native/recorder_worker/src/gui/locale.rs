@@ -9,7 +9,6 @@ pub struct AuxiliaryLocaleText {
 }
 
 pub struct BadgeLocaleText {
-    pub export_failed: &'static str,
     pub subtitles_saved: &'static str,
     pub feature_needs_webview2_fmt: &'static str,
     pub feature_window_selector: &'static str,
@@ -168,7 +167,6 @@ impl LocaleText {
 fn badge_for(language: &str) -> BadgeLocaleText {
     match language {
         "vi" => BadgeLocaleText {
-            export_failed: "Xuất file thất bại",
             subtitles_saved: "Đã lưu phụ đề",
             feature_needs_webview2_fmt: "{name} cần WebView2 Runtime",
             feature_window_selector: "Bộ chọn cửa sổ",
@@ -176,7 +174,6 @@ fn badge_for(language: &str) -> BadgeLocaleText {
             install_webview2_hint: "Mở Công cụ, cài Microsoft Edge WebView2 Runtime rồi thử lại.",
         },
         "ko" => BadgeLocaleText {
-            export_failed: "내보내기 실패",
             subtitles_saved: "자막 저장 완료",
             feature_needs_webview2_fmt: "{name}에 WebView2 Runtime이 필요합니다",
             feature_window_selector: "창 선택기",
@@ -184,7 +181,6 @@ fn badge_for(language: &str) -> BadgeLocaleText {
             install_webview2_hint: "다운로드한 도구를 열어 Microsoft Edge WebView2 Runtime을 설치한 후 다시 시도하세요.",
         },
         _ => BadgeLocaleText {
-            export_failed: "Export failed",
             subtitles_saved: "Subtitles saved",
             feature_needs_webview2_fmt: "{name} needs WebView2 Runtime",
             feature_window_selector: "Window selector",

@@ -29,7 +29,7 @@ pub use reasoning_policy::{
 pub use text::{
     RefineTextRequest, TranslateTextRequest, refine_text_streaming, translate_text_streaming,
 };
-pub use vision::{TranslateImageRequest, translate_image_streaming};
+pub use vision::{QrNotFound, TranslateImageRequest, translate_image_streaming};
 // realtime_audio types/functions are used directly where needed via crate::api::realtime_audio::
 
 /// Special prefix signal that tells callbacks to clear their accumulator before processing

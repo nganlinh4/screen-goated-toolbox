@@ -1,6 +1,9 @@
 import { useCallback, useRef, useState } from "react";
 import { importProjectLoadCurrent, importStartOwnerCurrent, type ImportProjectLoadResult, type ImportStartOwner } from './importProjectOwnership';
 import { DEFAULT_BACKGROUND_CONFIG } from "@/lib/appUtils";
+import { LocalizedError } from "@/lib/failureText";
+import { userFailureMessage } from "@/lib/userNotifications";
+import { useSettings } from "@/hooks/useSettings";
 import { projectManager } from "@/lib/projectManager";
 import { createAudioPlaceholderVideo } from "@/lib/mediaServer";
 import {
@@ -93,6 +96,7 @@ function buildSubtitlePlaceholderSegment(
 }
 
 export function useSubtitleImport(opts: UseSubtitleImportOpts) {
+  const { t } = useSettings();
   const [isImporting, setIsImporting] = useState(false);
   const isImportingRef = useRef(false);
 
@@ -164,7 +168,7 @@ export function useSubtitleImport(opts: UseSubtitleImportOpts) {
       const traceId = buildSubtitleImportTraceId();
       try {
         if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
-          throw new Error("The open project changed while subtitles were importing");
+          throw new LocalizedError("subtitleImportProjectChanged");
         }
         const currentSegment = opts.getCurrentSegment?.() ?? opts.segment;
         if (expectedProjectId && currentSegment) {
@@ -175,6 +179,7 @@ export function useSubtitleImport(opts: UseSubtitleImportOpts) {
           );
           if (subtitles.length === 0) {
             console.error(`[SubtitleImport:${traceId}] import failed: no valid subtitles found`);
+            opts.onError?.(t.subtitleImportEmpty);
             return;
           }
           opts.setSegment(segment);
@@ -187,25 +192,25 @@ export function useSubtitleImport(opts: UseSubtitleImportOpts) {
         const subtitles = parseSubtitleFile(payload, 0);
         if (subtitles.length === 0) {
           console.error(`[SubtitleImport:${traceId}] import failed: no valid subtitles found`);
+          opts.onError?.(t.subtitleImportEmpty);
           return;
         }
         const project = await createSubtitleProject(payload, subtitles);
         if (opts.getCurrentProjectId() !== expectedProjectId || !importStartOwnerCurrent(owner)) {
-          throw new Error("The open project changed while subtitles were importing");
+          throw new LocalizedError("subtitleImportProjectChanged");
         }
         if (!importProjectLoadCurrent(await opts.onCreateSubtitleProject(project, owner)) || opts.getCurrentProjectId() !== project.id) return;
         opts.setEditingSubtitleId(subtitles[0]?.id ?? null);
         opts.setActivePanel("subtitles");
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        console.error(`[SubtitleImport:${traceId}] import failed`, error);
-        opts.onError?.(`Subtitle import failed: ${String(error)}`);
+        opts.onError?.(userFailureMessage(t, `subtitle_import:${traceId}`, error, t.subtitleImportFailed));
       } finally {
         isImportingRef.current = false;
         setIsImporting(false);
       }
     },
-    [createSubtitleProject, opts],
+    [createSubtitleProject, opts, t],
   );
 
   const importSubtitlePayload = useCallback(

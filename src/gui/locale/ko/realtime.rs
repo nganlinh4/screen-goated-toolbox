@@ -3,6 +3,11 @@ use crate::gui::locale::RealtimeLocaleText;
 pub(super) fn get() -> RealtimeLocaleText {
     RealtimeLocaleText {
         realtime_audio_gap: "연결이 끊겨 일부 오디오가 누락되었을 수 있습니다.",
+        realtime_device_reconnecting: "오디오 장치에 다시 연결하는 중…",
+        realtime_selected_app_closed: "선택한 앱의 오디오가 끊겼습니다",
+        realtime_selected_app_closed_hint: "앱이 종료되었거나 재생을 멈췄습니다. 계속 들으려면 앱을 다시 선택하세요.",
+        realtime_no_app_selected: "선택된 앱이 없습니다",
+        realtime_no_app_selected_hint: "오디오를 캡처할 앱을 선택한 다음 다시 시작하세요.",
         listening: "듣고 있는 중...",
         device: "장치 오디오",
         waiting: "말하기 대기 중...",

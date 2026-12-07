@@ -7,6 +7,8 @@
 use base64::{Engine as _, engine::general_purpose};
 use serde_json::Value;
 
+use crate::user_failure::ProviderError;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveTextPart {
     pub text: String,
@@ -50,7 +52,10 @@ pub struct LiveServerFrame {
     pub interaction_status: Option<String>,
     pub interrupted: bool,
     pub error: Option<String>,
-    pub error_retryable: bool,
+    /// Structured `status` of the error, such as `RESOURCE_EXHAUSTED`.
+    pub error_status: Option<String>,
+    /// HTTP-equivalent `code` of the error.
+    pub error_code: Option<u16>,
     pub tool_calls: Vec<LiveFunctionCall>,
     pub tool_call_present: bool,
     pub tool_cancellation_ids: Option<Vec<String>>,
@@ -72,6 +77,18 @@ impl LiveServerFrame {
         } else {
             self.response_complete()
         }
+    }
+
+    /// The top-level error as Gemini reported it, with its code and status.
+    pub fn server_error(&self) -> Option<ProviderError> {
+        let message = self.error.clone()?;
+        Some(ProviderError {
+            provider: Some("google"),
+            http_status: self.error_code.filter(|code| (400..=599).contains(code)),
+            status: self.error_status.clone(),
+            message,
+            ..ProviderError::default()
+        })
     }
 
     /// Number of independently deliverable content observations in this frame.
@@ -123,7 +140,14 @@ pub fn parse_server_frame(message: &str) -> serde_json::Result<LiveServerFrame> 
 
     if let Some(error) = root.get("error") {
         frame.error = protocol_error_message(error);
-        frame.error_retryable = frame.error.is_some() && protocol_error_is_retryable(error);
+        frame.error_status = error
+            .get("status")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+        frame.error_code = error
+            .get("code")
+            .and_then(Value::as_u64)
+            .and_then(|code| u16::try_from(code).ok());
     }
 
     if let Some(server_content) = root.get("serverContent") {
@@ -245,18 +269,6 @@ fn protocol_error_message(error: &Value) -> Option<String> {
             .or_else(|| Some(error.to_string())),
         _ => Some(error.to_string()),
     }
-}
-
-fn protocol_error_is_retryable(error: &Value) -> bool {
-    let code = error.get("code").and_then(Value::as_i64);
-    let status = error.get("status").and_then(Value::as_str);
-    matches!(code, Some(408 | 429 | 500 | 502 | 503 | 504))
-        || matches!(
-            status,
-            Some(
-                "ABORTED" | "DEADLINE_EXCEEDED" | "INTERNAL" | "RESOURCE_EXHAUSTED" | "UNAVAILABLE"
-            )
-        )
 }
 
 #[cfg(all(test, not(feature = "recorder-worker")))]
@@ -398,22 +410,27 @@ mod tests {
     }
 
     #[test]
-    fn protocol_error_retryability_uses_structural_code_and_status() {
-        let unavailable = parse_server_frame(
-            r#"{"error":{"code":503,"status":"UNAVAILABLE","message":"retry"}}"#,
-        )
-        .unwrap();
-        let exhausted =
-            parse_server_frame(r#"{"error":{"status":"RESOURCE_EXHAUSTED","message":"later"}}"#)
-                .unwrap();
-        let invalid = parse_server_frame(
-            r#"{"error":{"code":400,"status":"INVALID_ARGUMENT","message":"bad"}}"#,
-        )
-        .unwrap();
-
-        assert!(unavailable.error_retryable);
-        assert!(exhausted.error_retryable);
-        assert!(!invalid.error_retryable);
+    fn protocol_error_keeps_its_code_and_status_for_the_classifier() {
+        let report = |frame: &str| parse_server_frame(frame).unwrap().server_error().unwrap();
+        let unavailable =
+            report(r#"{"error":{"code":503,"status":"UNAVAILABLE","message":"retry"}}"#);
+        assert_eq!(unavailable.http_status, Some(503));
+        assert_eq!(unavailable.status.as_deref(), Some("UNAVAILABLE"));
+        assert_eq!(
+            unavailable.to_string(),
+            "Gemini HTTP 503 UNAVAILABLE: retry"
+        );
+        let exhausted = report(r#"{"error":{"status":"RESOURCE_EXHAUSTED","message":"later"}}"#);
+        assert_eq!(
+            exhausted.kind(),
+            crate::user_failure::FailureKind::QuotaExhausted
+        );
+        assert!(
+            parse_server_frame(r#"{"error":null}"#)
+                .unwrap()
+                .server_error()
+                .is_none()
+        );
     }
 
     #[test]

@@ -3,10 +3,10 @@
 //! reconnects all run without a socket, credentials or real waiting.
 
 use super::*;
-use crate::api::gemini_live::ready_session::LiveServerError;
 use crate::api::gemini_live::server_frame::{LiveGoAway, LiveServerFrame, LiveSessionResumption};
 use crate::api::gemini_live::setup_failure::LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS;
 use crate::model_config::GEMINI_LIVE_API_MODEL_2_5;
+use crate::user_failure::ProviderError;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -371,9 +371,12 @@ fn non_retryable_server_error_ends_the_stream_with_that_error() {
         session.polls.extend(idle_polls(30));
         session
             .polls
-            .push_back(Ok(LivePoll::ServerError(LiveServerError {
+            .push_back(Ok(LivePoll::ServerError(ProviderError {
+                provider: Some("google"),
+                http_status: Some(429),
+                status: Some("RESOURCE_EXHAUSTED".into()),
                 message: "quota exhausted".into(),
-                retryable: false,
+                ..ProviderError::default()
             })));
         session
     });
@@ -385,6 +388,32 @@ fn non_retryable_server_error_ends_the_stream_with_that_error() {
     assert!(error.to_string().contains("quota exhausted"), "{error}");
     assert!(run.wire.borrow().reopen_handles.is_empty());
     assert!(run.elapsed < Duration::from_secs(1), "{:?}", run.elapsed);
+}
+
+#[test]
+fn a_quota_close_ends_the_stream_without_reconnecting() {
+    let mut scenario = Scenario::new(DEDICATED_MODEL, Duration::from_secs(60));
+    scenario.first = Box::new(|wire| {
+        let mut session = FakeSession::new(0, wire);
+        session.polls.extend(idle_polls(30));
+        session.polls.push_back(Ok(LivePoll::PeerClosed(Some(
+            crate::api::gemini_live::ready_session::LiveCloseInfo {
+                code: 1011,
+                reason: "You exceeded your current quota.".into(),
+            },
+        ))));
+        session
+    });
+    let run = scenario.run();
+
+    let error = run
+        .result
+        .expect("the stream must end with the close reason");
+    assert_eq!(
+        crate::user_failure::failure_kind(&error),
+        crate::user_failure::FailureKind::QuotaExhausted
+    );
+    assert!(run.wire.borrow().reopen_handles.is_empty());
 }
 
 #[test]

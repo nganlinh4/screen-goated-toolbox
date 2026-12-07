@@ -72,6 +72,7 @@ pub(super) fn await_startup_catalog(
             }),
         );
     }
+    super::super::failure_notice::integrations_failed(&report.failed_names);
     Ok(())
 }
 
@@ -105,12 +106,19 @@ pub(super) fn connect_initial_session(key: &str, stop: &Arc<AtomicBool>) -> anyh
             .get_mut()
             .set_write_timeout(Some(Duration::from_secs(2)))?;
         super::control::reconnect_effect(stop, || send(&mut socket, setup.clone()))?;
-        wait_for_setup(&mut socket, stop)?;
+        session::wait_for_setup(&mut socket, || {
+            if stop.load(Ordering::SeqCst) {
+                anyhow::bail!(session::SessionStopped);
+            }
+            Ok(())
+        })?;
         set_socket_nonblocking(&mut socket)?;
         Ok(socket)
     })
 }
 
+/// One retry, and only for a failure a retry can clear: a quota, key, model or
+/// access refusal comes back unchanged and ends startup with its own cause.
 fn initial_setup_with_one_retry<T>(
     setup: &Value,
     stop: &AtomicBool,
@@ -129,38 +137,41 @@ fn initial_setup_with_one_retry<T>(
     match attempt() {
         Err(error)
             if !stop.load(Ordering::SeqCst)
-                && !matches!(
-                    session::failure_kind(&error),
-                    session::SessionFailureKind::Stopped | session::SessionFailureKind::Credential
-                ) =>
+                && session::failure_kind(&error) == session::SessionFailureKind::Transient =>
         {
-            overlay::push_log(
-                "(setup failed; retrying once with the complete catalog)".to_string(),
-            );
+            overlay::push_log(format!(
+                "(setup failed: {error:#}; retrying once with the complete catalog)"
+            ));
             telemetry::event(
                 "session_setup_retry",
                 "runtime",
-                Privacy::Sensitive,
-                serde_json::json!({"catalog_policy": "complete", "search_enabled": true, "error": error.to_string()}),
+                Privacy::Safe,
+                serde_json::json!({
+                    "catalog_policy": "complete",
+                    "search_enabled": true,
+                    "failure_kind": telemetry::failure_kind_code(&error),
+                }),
             );
-            attempt().map_err(|error| {
-                error.context("initial setup failed twice with the complete catalog")
-            })
+            attempt()
         }
         result => result,
     }
 }
 
-fn complete_catalog_with_one_retry<T, E>(
-    mut connect: impl FnMut() -> Result<T, E>,
-    mut before_retry: impl FnMut(&E),
-) -> Result<T, (E, E)> {
+/// The replacement connection gets one more try only when its failure is
+/// transient; a final refusal is reported as is.
+fn complete_catalog_with_one_retry<T>(
+    mut connect: impl FnMut() -> anyhow::Result<T>,
+    mut before_retry: impl FnMut(&anyhow::Error),
+) -> anyhow::Result<T> {
     match connect() {
-        Ok(connected) => Ok(connected),
-        Err(first_error) => {
+        Err(first_error)
+            if session::failure_kind(&first_error) == session::SessionFailureKind::Transient =>
+        {
             before_retry(&first_error);
-            connect().map_err(|retry_error| (first_error, retry_error))
+            connect()
         }
+        result => result,
     }
 }
 
@@ -218,14 +229,26 @@ fn reconnect_session_once(
     *reconnects = reconnects.saturating_add(1);
     state.reconnect_total = state.reconnect_total.saturating_add(1);
     if *reconnects > MAX_RECONNECTS {
-        overlay::push_log(format!("giving up after {MAX_RECONNECTS} reconnects"));
+        // The connection kept dropping: report why it last dropped.
+        let cause = state
+            .last_connection_loss
+            .take()
+            .unwrap_or_else(|| anyhow::anyhow!("the connection kept dropping"));
+        overlay::push_log(format!(
+            "giving up after {MAX_RECONNECTS} reconnects; last cause: {cause:#}"
+        ));
         telemetry::typed_error(
             "ERR_SESSION_RECONNECT_LIMIT",
             "runtime",
             "session reconnect limit reached",
-            serde_json::json!({"max_reconnects": MAX_RECONNECTS}),
+            serde_json::json!({
+                "max_reconnects": MAX_RECONNECTS,
+                "failure_kind": telemetry::failure_kind_code(&cause),
+            }),
         );
-        anyhow::bail!("session reconnect limit reached after {MAX_RECONNECTS} attempts");
+        return Err(cause.context(format!(
+            "session reconnect limit reached after {MAX_RECONNECTS} attempts"
+        )));
     }
     overlay::set_status("reconnecting...");
     telemetry::event(
@@ -250,7 +273,7 @@ fn reconnect_session_once(
         || super::write_recovery::connect_replacement(key, &reconnect_context, stop),
         |first_error| {
             overlay::push_log(format!(
-                "reconnect failed: {first_error} - retrying once with the complete tool catalog"
+                "reconnect failed: {first_error:#} - retrying once with the complete tool catalog"
             ));
             telemetry::event(
                 "session_reconnect_retry",
@@ -261,31 +284,30 @@ fn reconnect_session_once(
                     "trigger": trigger,
                     "catalog_policy": "complete",
                     "retry_limit": 1,
+                    "failure_kind": telemetry::failure_kind_code(first_error),
                 }),
             );
         },
     ) {
         Ok(replacement) => replacement,
-        Err((first_error, retry_error)) => {
+        Err(error) => {
             if stop.load(Ordering::SeqCst) {
                 return Ok(false);
             }
-            overlay::push_log(format!("reconnect failed again: {retry_error}"));
+            overlay::push_log(format!("reconnect failed: {error:#}"));
             telemetry::typed_error(
                 "ERR_SESSION_RECONNECT_FAILED",
                 "runtime",
-                "session reconnect failed after one bounded retry with the complete tool catalog",
+                "session reconnect failed with the complete tool catalog",
                 serde_json::json!({
                     "attempt": *reconnects,
+                    "trigger": trigger,
                     "catalog_policy": "complete",
                     "retry_limit": 1,
-                    "first_error": first_error.to_string(),
-                    "retry_error": retry_error.to_string(),
+                    "failure_kind": telemetry::failure_kind_code(&error),
                 }),
             );
-            return Err(retry_error.context(
-                "session reconnect failed after one retry with the complete tool catalog",
-            ));
+            return Err(error);
         }
     };
     if stop.load(Ordering::SeqCst) {
@@ -455,31 +477,6 @@ fn cancel_pending_for_transport_replacement(state: &mut Reader) -> bool {
 #[cfg(test)]
 #[path = "response_cancellation_tests.rs"]
 mod response_cancellation_tests;
-
-pub(super) fn wait_for_setup(socket: &mut Sock, stop: &Arc<AtomicBool>) -> anyhow::Result<()> {
-    set_socket_short_timeout(socket)?;
-    let deadline = Instant::now() + Duration::from_secs(15);
-    while !stop.load(Ordering::SeqCst) {
-        if Instant::now() > deadline {
-            anyhow::bail!("timed out waiting for setupComplete");
-        }
-        let text = match socket.read() {
-            Ok(Message::Text(t)) => t.to_string(),
-            Ok(Message::Binary(b)) => match String::from_utf8(b.to_vec()) {
-                Ok(s) => s,
-                Err(_) => continue,
-            },
-            Ok(Message::Close(frame)) => anyhow::bail!("server closed during setup: {frame:?}"),
-            Ok(_) => continue,
-            Err(e) if is_transient_socket_read_error(&e) => continue,
-            Err(e) => anyhow::bail!("setup read error: {e}"),
-        };
-        if session::setup_frame_ready(&text)? {
-            return Ok(());
-        }
-    }
-    anyhow::bail!(session::SessionStopped)
-}
 
 #[cfg(test)]
 #[path = "session_control_tests.rs"]

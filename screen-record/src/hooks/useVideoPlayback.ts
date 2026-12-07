@@ -8,6 +8,7 @@ import {
 } from "react";
 import { videoRenderer } from "@/lib/videoRenderer";
 import { createVideoController } from "@/lib/videoController";
+import { notifyUserError } from "@/lib/userNotifications";
 import { PREVIEW_MEDIA_MOUNTED, type PreviewMediaElements } from "@/lib/previewMediaLifecycle";
 import { cloneBackgroundConfig } from "@/lib/backgroundConfig";
 import { normalizeSubtitleTrackState } from "@/lib/subtitleTracks";
@@ -127,7 +128,7 @@ export function useVideoPlayback({
         onBufferingChange: setIsBuffering,
         onVideoReady: setIsVideoReady,
         onDurationChange: setDuration,
-        onError: console.error,
+        onError: (detail) => notifyUserError("videoPlaybackFailed", detail),
         onMetadataLoaded: () => {
           // Segment updates flow through the editor history (useEditorHistory).
         },

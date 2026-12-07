@@ -52,6 +52,19 @@ pub(super) use super::runtime_sources::{
     pick_source_audio, preview_voice, reset_provider, start_mic_recording, stop_mic_recording,
 };
 
+pub(super) fn playground_text() -> crate::gui::locale::TtsPlaygroundLocaleText {
+    LocaleText::get(&super::current_ui_language()).tts_playground
+}
+
+/// "What failed. Cause" for a save on this computer: the disk, a file in
+/// use, or what to do; the raw error goes to the log.
+pub(super) fn local_failure_line(title: &str, error: &str) -> String {
+    crate::log_info!("[TTS Playground] {title}: {error}");
+    let hint = crate::user_failure::UserFailure::from_text(error)
+        .local_hint(&super::current_ui_language());
+    crate::user_failure::join_sentence(title, &hint)
+}
+
 pub(super) fn next_clip_id() -> Result<String, String> {
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|_| "Could not create a clip identity.".to_string())?;

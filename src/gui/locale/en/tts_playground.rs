@@ -30,5 +30,18 @@ pub(super) fn get() -> TtsPlaygroundLocaleText {
         tts_playground_stop: "Stop",
         tts_playground_clear: "Clear",
         tts_playground_instruction_hint: "Optional style instruction for Gemini Live",
+        tts_playground_generated_fmt: "Generated in {ms} ms",
+        tts_playground_cancelled: "Cancelled",
+        tts_playground_need_text: "Type some text first.",
+        tts_playground_need_source: "Pick or record source audio first.",
+        tts_playground_draft_save_failed: "Could not save the TTS Playground text",
+        tts_playground_saved_fmt: "Saved {path}",
+        tts_playground_previewing_fmt: "Previewing {voice}",
+        tts_playground_mic_recording: "Recording from the microphone. Click Stop when done.",
+        tts_playground_mic_saved_fmt: "Microphone clip saved ({seconds} s) as the source audio",
+        tts_playground_no_audio_captured: "No audio was captured.",
+        tts_playground_mic_save_failed: "Could not save the microphone clip",
+        tts_playground_save_failed: "Could not save the audio file",
+        tts_playground_clip_not_cached: "This clip is no longer available. Generate it again.",
     }
 }

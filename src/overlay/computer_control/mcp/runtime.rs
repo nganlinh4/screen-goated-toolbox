@@ -445,7 +445,10 @@ pub(in crate::overlay::computer_control) fn connect_all_installed(
                         StartupAttempt::Stopped
                     } else {
                         cc_diagnostic!("[mcp] connect '{id}' failed: {error}");
-                        StartupAttempt::Failed
+                        StartupAttempt::Failed(
+                            catalog::get(&id)
+                                .map_or_else(|| id.clone(), |entry| entry.display_name.to_string()),
+                        )
                     }
                 }
             };

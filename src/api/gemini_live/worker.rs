@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 mod owned_tests;
 mod policy;
 use super::manager::GeminiLiveManager;
-use super::ready_session::{ConnectedLiveSocket, LivePoll, OpenOptions, ReadyLiveSession};
+use super::ready_session::{
+    ConnectedLiveSocket, LivePoll, OpenOptions, ReadyLiveSession, peer_close_error,
+};
 use super::request::RequestControl;
 use super::server_frame::LiveServerFrame;
 use super::types::LiveEvent;
@@ -98,14 +100,14 @@ fn connect_and_setup(
 
 /// Stream one request over a ready socket: send the content, relay text chunks /
 /// thinking / completion as `LiveEvent`s. The socket is consumed (closed by the
-/// caller after). A stale transport before output permits one cold retry; the
-/// stale detail is reported if the retry is stale too.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// caller after). A stale transport before output permits one cold retry; its
+/// cause is reported if the retry is stale too.
+#[derive(Debug)]
 enum ServeOutcome {
     Completed,
     Retired,
     Failed,
-    Stale(String),
+    Stale(anyhow::Error),
 }
 
 /// How one `serve` attempt waits and when it may hand back a stale transport.
@@ -140,7 +142,7 @@ fn serve(
             request.control.retire();
             return ServeOutcome::Retired;
         }
-        return ServeOutcome::Stale(format!("send failed: {error}"));
+        return ServeOutcome::Stale(error);
     }
     let interaction_idle = crate::model_config::live_endpoint_profile(&request.req.model)
         .is_some_and(|profile| profile.require_interaction_idle);
@@ -184,8 +186,8 @@ fn serve(
                 }
                 complete = frame.finite_response_complete(interaction_idle);
             }
-            Ok(LivePoll::ServerError(error)) => {
-                request.publish(LiveEvent::Error(error.message));
+            Ok(LivePoll::ServerError(report)) => {
+                request.publish(LiveEvent::Error(anyhow::Error::new(report)));
                 return ServeOutcome::Failed;
             }
             Ok(LivePoll::PeerClosed(frame)) => {
@@ -197,9 +199,9 @@ fn serve(
             }
             Err(error) => {
                 if stale_before_output(&progress, now, frame_seen) {
-                    return ServeOutcome::Stale(format!("read error: {error}"));
+                    return ServeOutcome::Stale(error);
                 }
-                request.publish(LiveEvent::Error(format!("Read error: {error}")));
+                request.publish(LiveEvent::Error(error));
                 return ServeOutcome::Failed;
             }
         }
@@ -215,30 +217,27 @@ fn serve(
             }
             WaitOutcome::FirstOutputTimeout => {
                 if attempt.reused_warm && !frame_seen {
-                    return ServeOutcome::Stale(
-                        "warm session produced no server frame".to_string(),
-                    );
+                    return ServeOutcome::Stale(anyhow::anyhow!(
+                        "warm session produced no server frame"
+                    ));
                 }
-                request.publish(LiveEvent::Error("Response timeout".to_string()));
+                request.publish(LiveEvent::Error(anyhow::anyhow!(
+                    "Gemini Live response timed out"
+                )));
                 return ServeOutcome::Failed;
             }
             WaitOutcome::HardTimeout => {
-                request.publish(LiveEvent::Error(
-                    "Response did not reach interaction idle before deadline".to_string(),
-                ));
+                request.publish(LiveEvent::Error(anyhow::anyhow!(
+                    "Gemini Live response timed out before the interaction finished"
+                )));
                 return ServeOutcome::Failed;
             }
             WaitOutcome::Closed => {
-                let detail = closed
-                    .flatten()
-                    .map(|frame| format!("code {}: {}", frame.code, frame.reason))
-                    .unwrap_or_else(|| "no close details".to_string());
+                let error = peer_close_error(closed.flatten().as_ref());
                 if stale_before_output(&progress, now, frame_seen) {
-                    return ServeOutcome::Stale(format!("closed ({detail})"));
+                    return ServeOutcome::Stale(error);
                 }
-                request.publish(LiveEvent::Error(format!(
-                    "Connection closed before response completion ({detail})"
-                )));
+                request.publish(LiveEvent::Error(error));
                 return ServeOutcome::Failed;
             }
         }
@@ -249,12 +248,14 @@ fn serve(
 }
 
 /// The cold retry is the last attempt, so a stale transport after it is a
-/// final failure whose close/read detail must reach the caller.
-fn report_unrecovered_stale(request: &QueuedLiveRequest, outcome: &ServeOutcome) {
-    if let ServeOutcome::Stale(detail) = outcome {
-        request.publish(LiveEvent::Error(format!(
-            "Connection failed before response: {detail}"
-        )));
+/// final failure whose close/read cause must reach the caller.
+fn report_unrecovered_stale(request: &QueuedLiveRequest, outcome: ServeOutcome) -> ServeOutcome {
+    match outcome {
+        ServeOutcome::Stale(error) => {
+            request.publish(LiveEvent::Error(error));
+            ServeOutcome::Failed
+        }
+        outcome => outcome,
     }
 }
 
@@ -357,7 +358,7 @@ pub fn run_live_worker(manager: Arc<GeminiLiveManager>) {
             match connect_request() {
                 Ok(ready) => ready,
                 Err(error) => {
-                    request.publish(LiveEvent::Error(format!("Connection failed: {error}")));
+                    request.publish(LiveEvent::Error(error));
                     continue;
                 }
             }
@@ -371,17 +372,17 @@ pub fn run_live_worker(manager: Arc<GeminiLiveManager>) {
                     serve(&mut session, &request, ServeAttempt::new(false))
                 }
                 Err(error) => {
-                    request.publish(LiveEvent::Error(format!("Connection failed: {error}")));
+                    request.publish(LiveEvent::Error(error));
                     ServeOutcome::Failed
                 }
             };
         }
-        report_unrecovered_stale(&request, &outcome);
+        let outcome = report_unrecovered_stale(&request, outcome);
         let _ = session.close();
         drop(session);
         let show_thinking = request.req.show_thinking;
         let control = request.control.clone();
-        let prewarm = outcome == ServeOutcome::Completed
+        let prewarm = matches!(outcome, ServeOutcome::Completed)
             && control.generation_is_current()
             && !request.req.is_cancelled_or_expired()
             && instruction_option.is_none();

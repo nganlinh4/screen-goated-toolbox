@@ -41,7 +41,6 @@ fn cancelled_unary_transcription_never_starts_a_provider_request() {
             ui_language: "en",
             cancel_token: &cancelled,
             error_label: None,
-            map_auth_errors: true,
             request_timeout: None,
             response_schema: None,
             audio_transcription_config: Some(&config),

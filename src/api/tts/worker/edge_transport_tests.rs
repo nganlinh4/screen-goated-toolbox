@@ -56,7 +56,7 @@ fn shared_transport_cases_require_complete_nonempty_audio() {
         );
         let actual = match result {
             Ok(_) => "complete",
-            Err("cancelled") => "cancelled",
+            Err(EdgeError::Cancelled) => "cancelled",
             Err(_) => "failure",
         };
         assert_eq!(
@@ -97,9 +97,9 @@ fn nonblocking_socket_honors_cancellation_and_session_deadline() {
         assert_eq!(
             result.unwrap_err(),
             if cancelled_case {
-                "cancelled"
+                EdgeError::Cancelled
             } else {
-                "Edge synthesis timed out"
+                EdgeError::SessionTimedOut
             }
         );
         assert!(started.elapsed() < Duration::from_secs(1));
@@ -110,12 +110,20 @@ fn nonblocking_socket_honors_cancellation_and_session_deadline() {
 fn setup_wait_checks_cancellation_and_absolute_deadline() {
     assert_eq!(
         wait_for_io(Instant::now(), Duration::from_secs(1), &|| true),
-        Err("cancelled")
+        Err(EdgeError::Cancelled)
     );
     assert_eq!(
         wait_for_io(Instant::now(), Duration::ZERO, &|| false),
-        Err("Edge connection timed out")
+        Err(EdgeError::SetupTimedOut)
     );
+}
+
+#[test]
+fn edge_outcomes_name_what_the_user_can_act_on() {
+    assert_eq!(EdgeError::SessionTimedOut.kind(), FailureKind::Timeout);
+    assert_eq!(EdgeError::ReadFailed.kind(), FailureKind::Offline);
+    assert_eq!(EdgeError::ClosedEarly.kind(), FailureKind::ProviderOutage);
+    assert_eq!(EdgeError::NoAudio.kind(), FailureKind::BadResponse);
 }
 
 #[test]

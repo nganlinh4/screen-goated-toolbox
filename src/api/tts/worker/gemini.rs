@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::Ordering};
 use std::time::Duration;
 
 use super::super::manager::TtsManager;
-use super::super::types::{AudioEvent, TtsRequestProfile};
+use super::super::types::{AudioEvent, GEMINI_PROVIDER, TtsFailure, TtsRequestProfile};
 use super::super::utils::{get_language_instruction_for_code, get_language_instruction_for_text};
 use super::super::websocket::{build_tts_setup, build_tts_text, connect_tts_websocket};
 use super::open_weights::fail_request;
@@ -10,16 +10,19 @@ use super::{acquire_warm_socket, start_warm_up};
 
 use crate::APP;
 use crate::api::gemini_live::ready_session::{
-    ConnectedLiveSocket, LiveCloseInfo, LivePoll, LiveSetupServerError, OpenOptions,
+    ConnectedLiveSocket, LiveCloseInfo, LivePoll, OpenOptions, peer_close_error,
 };
-use crate::api::gemini_live::setup_failure::live_api_key_error_code;
+use crate::api::gemini_live::setup_failure::{NO_API_KEY, live_failure_is_transient};
 
 #[cfg(feature = "recorder-worker")]
 mod narration_wav;
 #[cfg(feature = "recorder-worker")]
 pub use narration_wav::synthesize_gemini_live_to_wav_cancel;
 
-const PROVIDER: &str = "Gemini";
+/// Reports a failed request as Gemini's; the player shows the cause.
+fn fail(tx: &std::sync::mpsc::Sender<AudioEvent>, error: anyhow::Error) {
+    fail_request(tx, TtsFailure::new(GEMINI_PROVIDER, error));
+}
 
 pub(super) fn handle_gemini_tts(
     manager: &Arc<TtsManager>,
@@ -31,11 +34,9 @@ pub(super) fn handle_gemini_tts(
         match APP.lock() {
             Ok(app) => app.config.gemini_api_key.clone(),
             Err(e) => {
-                fail_request(
-                    PROVIDER,
-                    request.req.hwnd,
+                fail(
                     &tx,
-                    format!("Failed to lock APP for API key: {e:?}"),
+                    anyhow::anyhow!("Failed to lock APP for API key: {e:?}"),
                 );
                 std::thread::sleep(Duration::from_secs(1));
                 return;
@@ -44,13 +45,7 @@ pub(super) fn handle_gemini_tts(
     };
 
     if api_key.trim().is_empty() {
-        eprintln!("[TTS Worker] ERROR: No Gemini API key configured - TTS will not work");
-        let lang = match APP.lock() {
-            Ok(app) => app.config.ui_language.clone(),
-            Err(_) => "en".to_string(),
-        };
-        crate::overlay::utils::show_api_key_error_notification("NO_API_KEY:gemini", &lang);
-        fail_request(PROVIDER, request.req.hwnd, &tx, "NO_API_KEY:gemini");
+        fail(&tx, anyhow::anyhow!(NO_API_KEY));
         std::thread::sleep(Duration::from_secs(5));
         return;
     }
@@ -67,12 +62,7 @@ pub(super) fn handle_gemini_tts(
                 (s, false)
             }
             Err(e) => {
-                fail_request(
-                    PROVIDER,
-                    request.req.hwnd,
-                    &tx,
-                    format!("Gemini TTS connection failed: {e}"),
-                );
+                fail(&tx, e.context("Gemini TTS connection failed"));
                 std::thread::sleep(Duration::from_secs(3));
                 return;
             }
@@ -118,7 +108,7 @@ pub(super) fn handle_gemini_tts(
     let first_activation = activate(socket);
     let session = if first_activation
         .as_ref()
-        .is_err_and(retryable_before_content)
+        .is_err_and(live_failure_is_transient)
         && used_warm_socket
         && !cancelled()
     {
@@ -132,18 +122,15 @@ pub(super) fn handle_gemini_tts(
         return;
     }
 
-    let mut session = match session.map_err(classify_setup_error) {
+    let mut session = match session {
         Ok(session) => session,
+        // An interrupted setup is not a failure to report.
+        Err(_) if cancelled() => {
+            let _ = tx.send(AudioEvent::End);
+            return;
+        }
         Err(error) => {
-            let message = error.to_string();
-            if live_api_key_error_code(&error).is_some() {
-                let lang = APP
-                    .lock()
-                    .map(|app| app.config.ui_language.clone())
-                    .unwrap_or_else(|_| "en".to_string());
-                crate::overlay::utils::show_api_key_error_notification(&message, &lang);
-            }
-            fail_request(PROVIDER, request.req.hwnd, &tx, message);
+            fail(&tx, error);
             return;
         }
     };
@@ -155,12 +142,7 @@ pub(super) fn handle_gemini_tts(
 
     // Send request text
     if let Err(e) = session.send_json(&build_tts_text(&request.req.text)) {
-        fail_request(
-            PROVIDER,
-            request.req.hwnd,
-            &tx,
-            format!("Gemini TTS failed to send text: {e}"),
-        );
+        fail(&tx, e.context("Gemini TTS failed to send text"));
         let _ = session.close();
         return;
     }
@@ -188,21 +170,11 @@ pub(super) fn handle_gemini_tts(
                 }
             }
             Ok(LivePoll::PeerClosed(close)) => {
-                fail_request(
-                    PROVIDER,
-                    request.req.hwnd,
-                    &tx,
-                    premature_close_message(close.as_ref()),
-                );
+                fail(&tx, premature_close_error(close.as_ref()));
                 break;
             }
-            Ok(LivePoll::ServerError(error)) => {
-                fail_request(
-                    PROVIDER,
-                    request.req.hwnd,
-                    &tx,
-                    format!("Gemini TTS error: {error}"),
-                );
+            Ok(LivePoll::ServerError(report)) => {
+                fail(&tx, server_error(report));
                 break;
             }
             Ok(LivePoll::Unparsed { .. }) => {}
@@ -210,12 +182,7 @@ pub(super) fn handle_gemini_tts(
                 std::thread::sleep(Duration::from_millis(5));
             }
             Err(e) => {
-                fail_request(
-                    PROVIDER,
-                    request.req.hwnd,
-                    &tx,
-                    format!("Gemini TTS read error: {e}"),
-                );
+                fail(&tx, e.context("Gemini TTS read error"));
                 break;
             }
         }
@@ -237,22 +204,22 @@ fn tts_open_options(setup_timeout: Duration) -> OpenOptions {
     }
 }
 
-/// Maps an explicit credential rejection during Live setup to the shared
-/// `INVALID_API_KEY:gemini` code; other setup failures keep their detail.
-fn classify_setup_error(error: anyhow::Error) -> anyhow::Error {
-    match live_api_key_error_code(&error) {
-        Some(code) => anyhow::anyhow!(code),
-        None => error,
-    }
-}
-
-/// A close before `turnComplete` truncates the clip, so it is a failure.
-fn premature_close_message(close: Option<&LiveCloseInfo>) -> String {
+/// A close before `turnComplete` truncates the clip, so it is a failure. The
+/// close itself stays the typed cause (quota, rejected key, outage).
+fn premature_close_error(close: Option<&LiveCloseInfo>) -> anyhow::Error {
     let detail = close.map_or_else(
         || "no close details".to_string(),
         |close| format!("code {}: {}", close.code, close.reason),
     );
-    format!("Gemini TTS connection closed before turn completion ({detail})")
+    peer_close_error(close).context(format!(
+        "Gemini TTS connection closed before turn completion ({detail})"
+    ))
+}
+
+/// A Gemini error frame, kept typed under the familiar one-line summary.
+fn server_error(report: crate::user_failure::ProviderError) -> anyhow::Error {
+    let summary = format!("Gemini TTS error: {report}");
+    report.into_error(summary)
 }
 
 /// Voice, speed and language instruction from the app settings. The
@@ -280,12 +247,6 @@ fn app_voice_settings(
     (voice, speed, instruction)
 }
 
-fn retryable_before_content(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<LiveSetupServerError>()
-        .is_none_or(|setup| setup.server.retryable)
-}
-
 fn playground_language_instruction(text: &str, profile: &TtsRequestProfile) -> Option<String> {
     let language_instruction = profile
         .language_code_override
@@ -308,54 +269,37 @@ fn playground_language_instruction(text: &str, profile: &TtsRequestProfile) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::gemini_live::ready_session::LiveServerError;
 
     #[test]
     fn warm_retry_rejects_fatal_server_setup_errors() {
-        let fatal = anyhow::Error::new(LiveSetupServerError {
-            server: LiveServerError {
-                message: "invalid".to_string(),
-                retryable: false,
-            },
-        });
-        let transient = anyhow::Error::new(LiveSetupServerError {
-            server: LiveServerError {
-                message: "unavailable".to_string(),
-                retryable: true,
-            },
-        });
-
-        assert!(!retryable_before_content(&fatal));
-        assert!(retryable_before_content(&transient));
-        assert!(retryable_before_content(&anyhow::anyhow!("stale socket")));
+        use crate::api::gemini_live::ready_session::{LiveServerError, LiveSetupServerError};
+        let setup = |retryable| {
+            anyhow::Error::new(LiveSetupServerError {
+                server: LiveServerError {
+                    message: "rejected".to_string(),
+                    retryable,
+                },
+            })
+        };
+        assert!(!live_failure_is_transient(&setup(false)));
+        assert!(live_failure_is_transient(&setup(true)));
+        assert!(live_failure_is_transient(&anyhow::anyhow!("stale socket")));
     }
 
     #[test]
-    fn setup_key_rejection_becomes_the_shared_invalid_key_code() {
-        let rejected = anyhow::anyhow!(
-            "Gemini Live peer closed during setup (code 1007: API key not valid. Please pass a valid API key.)"
-        );
-        assert_eq!(
-            classify_setup_error(rejected).to_string(),
-            "INVALID_API_KEY:gemini"
-        );
-        let quota = anyhow::anyhow!("Gemini Live setup error: RESOURCE_EXHAUSTED");
-        assert!(
-            classify_setup_error(quota)
-                .to_string()
-                .contains("RESOURCE_EXHAUSTED")
-        );
-    }
-
-    #[test]
-    fn premature_close_names_the_close_detail() {
+    fn premature_close_keeps_the_typed_cause_and_its_detail() {
         let close = LiveCloseInfo {
             code: 1011,
-            reason: "internal".to_string(),
+            reason: "You exceeded your current quota.".to_string(),
         };
+        let error = premature_close_error(Some(&close));
         assert_eq!(
-            premature_close_message(Some(&close)),
-            "Gemini TTS connection closed before turn completion (code 1011: internal)"
+            error.to_string(),
+            "Gemini TTS connection closed before turn completion (code 1011: You exceeded your current quota.)"
+        );
+        assert_eq!(
+            crate::user_failure::failure_kind(&error),
+            crate::user_failure::FailureKind::QuotaExhausted
         );
     }
 

@@ -28,7 +28,7 @@ pub(in super::super) fn start(session: Arc<Session>) {
                 display_change::stop(&session);
             } else {
                 super::super::stop_expected(Some(&session));
-                super::super::super::capture::notify_error(&error.to_string());
+                super::super::super::failure::notify(&error);
             }
         }
     });

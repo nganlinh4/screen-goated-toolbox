@@ -3,6 +3,11 @@ use crate::gui::locale::RealtimeLocaleText;
 pub(super) fn get() -> RealtimeLocaleText {
     RealtimeLocaleText {
         realtime_audio_gap: "Connection interrupted; some audio may be missing.",
+        realtime_device_reconnecting: "Reconnecting audio device…",
+        realtime_selected_app_closed: "Lost the selected app's audio",
+        realtime_selected_app_closed_hint: "The app was closed or stopped playing. Pick an app again to keep listening.",
+        realtime_no_app_selected: "No app was selected",
+        realtime_no_app_selected_hint: "Choose the app whose audio you want to capture, then start again.",
         listening: "Listening...",
         device: "Device",
         waiting: "Waiting for speech...",

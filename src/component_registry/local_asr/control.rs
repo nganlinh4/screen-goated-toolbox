@@ -85,10 +85,21 @@ pub(crate) fn start_install() -> bool {
             store_progress(done, total);
             badge.report(done, total);
         });
-        if let Err(error) = result {
+        if let Err(error) = result
+            && !cancelled.load(Ordering::Acquire)
+        {
+            let line = super::super::install_notice::install_failure_line(
+                &error,
+                &crate::user_failure::ui_language(),
+            );
             *RUNTIME_NOTICE
                 .lock()
-                .unwrap_or_else(|value| value.into_inner()) = Some(error.to_string());
+                .unwrap_or_else(|value| value.into_inner()) = Some(line);
+            super::super::install_notice::notify_install_failed(
+                &localized_name(),
+                &error,
+                &cancelled,
+            );
         }
         RUNTIME_PROGRESS.store(0, Ordering::Relaxed);
         INSTALLING_RUNTIME.store(false, Ordering::Release);

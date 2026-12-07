@@ -53,7 +53,7 @@ pub(super) enum S2sRaceEvent {
     },
     Error {
         attempt: usize,
-        message: String,
+        error: anyhow::Error,
     },
 }
 

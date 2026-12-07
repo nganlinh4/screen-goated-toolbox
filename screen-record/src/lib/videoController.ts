@@ -13,6 +13,7 @@ import {
   getMicAudioVolumeAtTime,
 } from "./micAudio";
 import { getSpeedAtTime } from "./speedCurve";
+import { mediaErrorDetail } from "./failureCause";
 import { DEFAULT_BUILT_IN_BACKGROUND_ID } from "@/lib/backgroundPresets";
 import {
   createSubtitleTrackStateFromSegments,
@@ -354,8 +355,8 @@ export class VideoController {
       (!srcAttr || srcAttr.length === 0) &&
       this.isChangingSource;
     if (isIntentionalResetError) return;
-    console.error("Video error:", mediaError?.message || "Unknown error", `(code: ${mediaError?.code})`);
-    this.options.onError?.(mediaError?.message || "Unknown video error");
+    const detail = mediaErrorDetail(mediaError);
+    if (detail) this.options.onError?.(detail);
   };
 
   // -------------------------------------------------------------------

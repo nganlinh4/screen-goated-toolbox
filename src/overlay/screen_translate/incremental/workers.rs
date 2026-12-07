@@ -38,7 +38,7 @@ pub(super) fn start<'scope, 'env>(
                     Arc::clone(&cancel),
                     |region| { let _ = sender.send(Message::Translated(lane, region)); },
                 );
-                if sender.send(Message::BatchDone(lane, result.map_err(|e| e.to_string()))).is_err() { break; }
+                if sender.send(Message::BatchDone(lane, result)).is_err() { break; }
             }
         });
         requests

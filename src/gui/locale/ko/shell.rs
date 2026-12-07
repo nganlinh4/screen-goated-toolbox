@@ -33,7 +33,6 @@ pub(super) fn get() -> ShellLocaleText {
         restart_launch_failed_body: "앱이 계속 열려 있습니다. 요청을 다시 시도하거나 취소하세요.",
         restart_launch_retry: "다시 시도",
         restart_launch_cancel: "취소",
-        cannot_type_no_caret: "자동 붙여넣기/쓰기가 활성화되었지만 텍스트 입력이 선택되지 않았습니다!",
         drop_overlay_text: "여기에 드롭하여 처리",
         drop_unsupported: "지원되는 이미지 또는 텍스트 파일이 아닙니다.",
         drop_too_large: "파일이 너무 커서 처리할 수 없습니다.",

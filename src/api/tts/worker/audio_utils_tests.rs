@@ -17,33 +17,29 @@ const SILENT_MP3: &str = concat!(
 );
 
 #[test]
-fn edge_decoder_accepts_complete_synthetic_audio() {
+fn decoder_accepts_complete_synthetic_audio() {
     let mp3 = base64::engine::general_purpose::STANDARD
         .decode(SILENT_MP3)
         .unwrap();
-    let (samples, sample_rate) = decode_edge_mp3_to_pcm(mp3, || false).unwrap().unwrap();
-    assert!(!samples.is_empty());
-    assert_eq!(sample_rate, 24_000);
-}
-
-#[test]
-fn edge_decoder_rejects_empty_invalid_and_incomplete_first_frame() {
-    for bytes in [vec![], b"not an mp3".to_vec(), vec![0xff, 0xf3, 0x64, 0xc4]] {
-        assert!(decode_edge_mp3_to_pcm(bytes, || false).is_err());
+    for strict in [true, false] {
+        let (samples, sample_rate) = decode_mp3_to_pcm(mp3.clone(), strict, || false)
+            .unwrap()
+            .unwrap();
+        assert!(!samples.is_empty());
+        assert_eq!(sample_rate, 24_000);
     }
 }
 
 #[test]
-fn edge_decoder_cancellation_returns_no_samples() {
-    assert!(decode_edge_mp3_to_pcm(vec![0], || true).unwrap().is_none());
+fn undecodable_audio_is_an_error_in_both_modes() {
+    for strict in [true, false] {
+        for bytes in [vec![], b"not an mp3".to_vec(), vec![0xff, 0xf3, 0x64, 0xc4]] {
+            assert!(decode_mp3_to_pcm(bytes, strict, || false).is_err());
+        }
+    }
 }
 
 #[test]
-fn legacy_decoder_keeps_empty_invalid_input_behavior() {
-    let mut samples = Vec::new();
-    let mut rate = 24_000;
-    assert!(decode_mp3_to_pcm(vec![0], &mut samples, &mut rate, || {
-        false
-    }));
-    assert!(samples.is_empty());
+fn decoder_cancellation_returns_no_samples() {
+    assert!(decode_mp3_to_pcm(vec![0], true, || true).unwrap().is_none());
 }

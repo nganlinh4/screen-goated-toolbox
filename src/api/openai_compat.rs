@@ -30,8 +30,11 @@ pub use completion::parse_chat_completion;
 /// * `ui_language` — locale for the "thinking" indicator string.
 /// * `cancel_token` — cooperative cancellation flag.
 /// * `error_label` — prefix used in non-auth error messages.
-/// * `credential_provider` — when set, HTTP 401/403 become
-///   `INVALID_API_KEY:<provider>` so the notice names the key to fix.
+/// * `credential_provider` — the provider key; when set, an HTTP 401 becomes
+///   `INVALID_API_KEY:<provider>` so the notice names the key to fix, and
+///   other failures carry a typed report naming the provider. A 403 is not
+///   a key verdict here: OpenRouter answers it for moderation and spending
+///   limits, NVIDIA for models outside the plan.
 /// * `on_headers` — invoked with the response headers right after the POST
 ///   succeeds (used to record rate-limit usage).
 /// * `on_chunk` — invoked with each content chunk / thinking indicator.
@@ -46,7 +49,7 @@ pub fn stream_openai_compat_payload<F, H>(
     cancel_token: &Option<Arc<AtomicBool>>,
     request_timeout: Option<crate::api::client::RequestTimeouts>,
     error_label: &str,
-    credential_provider: Option<&str>,
+    credential_provider: Option<&'static str>,
     on_headers: H,
     on_chunk: &mut F,
 ) -> Result<String>
@@ -87,11 +90,11 @@ where
             .into_reader()
             .take(MAX_PROVIDER_ERROR_BODY_BYTES)
             .read_to_string(&mut body);
-        return Err(anyhow::anyhow!(
-            "{} HTTP {}: {}",
+        return Err(provider_error(
+            credential_provider,
             error_label,
             status,
-            provider_error_message(status, &body)
+            &body,
         ));
     }
 
@@ -134,7 +137,35 @@ where
 
 fn credential_error(provider: Option<&str>, status: u16) -> Option<anyhow::Error> {
     let provider = provider?;
-    matches!(status, 401 | 403).then(|| anyhow::anyhow!("INVALID_API_KEY:{provider}"))
+    (status == 401).then(|| anyhow::anyhow!("INVALID_API_KEY:{provider}"))
+}
+
+/// The provider's reason and machine code (`insufficient_quota`,
+/// `context_length_exceeded`, ...) as a typed report under the one-line text.
+fn provider_error(
+    provider: Option<&'static str>,
+    label: &str,
+    status: u16,
+    body: &str,
+) -> anyhow::Error {
+    let message = provider_error_message(status, body);
+    let code = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|root| {
+            let code = root.pointer("/error/code")?;
+            code.as_str()
+                .map(str::to_owned)
+                .or_else(|| code.as_u64().map(|value| value.to_string()))
+        });
+    crate::user_failure::ProviderError {
+        provider,
+        http_status: Some(status),
+        status: None,
+        code,
+        close_code: None,
+        message: message.clone(),
+    }
+    .into_error(format!("{label} HTTP {status}: {message}"))
 }
 
 fn provider_error_message(status: u16, body: &str) -> String {
@@ -198,17 +229,48 @@ mod tests {
 
     #[test]
     fn credential_errors_name_the_provider_whose_key_failed() {
-        for status in [401, 403] {
-            let error = credential_error(Some("nvidia"), status)
-                .unwrap()
-                .to_string();
-            assert_eq!(error, "INVALID_API_KEY:nvidia");
-            let message = crate::credential_error::message(&error, "en").unwrap();
-            assert!(!message.contains("API API"), "{message}");
-            assert_ne!(crate::credential_error::provider_name(&error), "API");
-        }
+        let error = credential_error(Some("nvidia"), 401).unwrap().to_string();
+        assert_eq!(error, "INVALID_API_KEY:nvidia");
+        let message = crate::credential_error::message(&error, "en").unwrap();
+        assert!(!message.contains("API API"), "{message}");
+        assert_ne!(crate::credential_error::provider_name(&error), "API");
+        assert!(credential_error(Some("openrouter"), 403).is_none());
         assert!(credential_error(Some("openrouter"), 429).is_none());
         assert!(credential_error(None, 401).is_none());
+    }
+
+    #[test]
+    fn provider_failures_keep_their_code_and_meaning() {
+        use crate::user_failure::{FailureKind, UserFailure};
+        let classify = |status, body: &str| {
+            UserFailure::from_error(&super::provider_error(
+                Some("openrouter"),
+                "OpenRouter API Error",
+                status,
+                body,
+            ))
+        };
+        let quota = classify(
+            429,
+            r#"{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}"#,
+        );
+        assert_eq!(quota.kind, FailureKind::QuotaExhausted);
+        assert_eq!(quota.provider.as_deref(), Some("openrouter"));
+        let flagged = classify(
+            403,
+            r#"{"error":{"message":"Your input was flagged for "harassment"","code":403}}"#,
+        );
+        assert_eq!(flagged.kind, FailureKind::ContentBlocked);
+        let spending = classify(
+            403,
+            r#"{"error":{"message":"Key limit exceeded: spending limit reached","code":403}}"#,
+        );
+        assert_eq!(spending.kind, FailureKind::QuotaExhausted);
+        let context = classify(
+            400,
+            r#"{"error":{"message":"too long","code":"context_length_exceeded"}}"#,
+        );
+        assert_eq!(context.kind, FailureKind::InputTooLarge);
     }
 
     #[test]

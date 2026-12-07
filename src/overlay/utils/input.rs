@@ -1,6 +1,6 @@
 //! Input simulation: paste (Ctrl+V) and type text to target windows.
 
-use super::{is_text_input_focused, paste_diagnostics, warn_no_caret};
+use super::{is_text_input_focused, paste_diagnostics, paste_notice};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -68,15 +68,19 @@ pub fn force_focus_and_paste(
             false
         }
         });
-        if focused != Some(true) {
-            return;
+        match focused {
+            Some(true) => {}
+            // The window closed while the result was being prepared.
+            Some(false) => return paste_notice::window_closed(),
+            // Cancelled: the user stopped this paste.
+            None => return,
         }
 
         // 2. Wait for focus to settle
         std::thread::sleep(std::time::Duration::from_millis(350));
         paste_diagnostics::focus(diagnostic_id, "after_focus", Some(hwnd_target));
 
-        // 2.5 Warn if no writable area detected (but never block — detection can miss valid targets)
+        // 2.5 Hint if no writable area detected (but never block — detection can miss valid targets)
         let text_input_focused = is_text_input_focused();
         if paste_diagnostics::enabled() {
             crate::log_info!(
@@ -84,7 +88,7 @@ pub fn force_focus_and_paste(
             );
         }
         if !text_input_focused {
-            warn_no_caret();
+            paste_notice::no_text_box();
             // Don't return — proceed with paste anyway since detection can be wrong
         }
 
@@ -133,6 +137,11 @@ pub fn force_focus_and_paste(
             crate::log_info!(
                 "[AutoPasteBatch] id={diagnostic_id} stage=stale_before_keys expected_seq={clipboard_sequence} current_seq={current_sequence} still_published={still_published} target_is_foreground={target_is_foreground}"
             );
+            // A replaced clipboard means the user moved on; a window Windows
+            // kept in the background leaves the result unpasted.
+            if still_published && !target_is_foreground && !cancel_token.is_cancelled() {
+                paste_notice::window_not_in_front();
+            }
             return;
         }
 

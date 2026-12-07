@@ -16,6 +16,7 @@ pub(super) fn run_vad_loop(
     adaptive_vad: Arc<Mutex<AdaptiveS2sVadState>>,
     mode: S2sMode,
     backlog: Arc<super::backlog::S2sBacklogRun>,
+    failures: &S2sFailureGate,
 ) -> Result<()> {
     let mut pending = Vec::<i16>::new();
     let mut preroll = VecDeque::<i16>::new();
@@ -31,6 +32,9 @@ pub(super) fn run_vad_loop(
     while !stop_signal.load(Ordering::Relaxed)
         && crate::overlay::realtime_webview::state::engine_is_current(engine_revision)
     {
+        if let Some(error) = failures.take_fatal() {
+            return Err(error);
+        }
         let stale_session = is_stale_session(session_id);
         let audio_changed = AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst);
         let model_changed = TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst);

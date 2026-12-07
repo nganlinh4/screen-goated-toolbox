@@ -1,9 +1,12 @@
-//! Structural session failure evidence, independent of rendered error text.
+//! Session failure evidence: typed cancellation first, then the shared
+//! classifier for everything a provider or the network reported.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use anyhow::Result;
+
+use crate::api::gemini_live::setup_failure::{live_api_key_error_code, live_failure_is_transient};
 
 #[derive(Debug)]
 pub(in crate::overlay::computer_control) struct SessionStopped;
@@ -15,20 +18,6 @@ impl std::fmt::Display for SessionStopped {
 }
 
 impl std::error::Error for SessionStopped {}
-
-#[derive(Debug)]
-pub(in crate::overlay::computer_control) struct ProviderSetupFailure {
-    pub(in crate::overlay::computer_control) message: String,
-    pub(in crate::overlay::computer_control) resource_limited: bool,
-}
-
-impl std::fmt::Display for ProviderSetupFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "Live setup rejected: {}", self.message)
-    }
-}
-
-impl std::error::Error for ProviderSetupFailure {}
 
 pub(in crate::overlay::computer_control) fn check_connection_attempt(
     stop: &AtomicBool,
@@ -47,31 +36,34 @@ pub(in crate::overlay::computer_control) fn check_connection_attempt(
     Ok(())
 }
 
+/// What a session failure means for the next step. The words shown to the
+/// user come from [`crate::user_failure::UserFailure`] for the same error.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::overlay::computer_control) enum SessionFailureKind {
     Stopped,
+    /// A missing or rejected Gemini key: the shared credential notice applies.
     Credential,
-    ResourceLimit,
-    Other,
+    /// Retrying the same request soon can succeed (lost connection, outage,
+    /// timeout, short rate limit).
+    Transient,
+    /// Something the user has to change first (quota, model, access, region).
+    Final,
 }
 
+/// Cancellation keeps its typed identity; everything else goes through the
+/// shared classifier, which reads typed provider reports (close frames, error
+/// frames, HTTP upgrades) before any text.
 pub(in crate::overlay::computer_control) fn failure_kind(
     error: &anyhow::Error,
 ) -> SessionFailureKind {
     if error.is::<SessionStopped>() {
         SessionFailureKind::Stopped
-    } else if super::api_key_error_code(error).is_some() {
+    } else if live_api_key_error_code(error).is_some() {
         SessionFailureKind::Credential
-    } else if error.chain().any(|cause| {
-        cause
-            .downcast_ref::<ProviderSetupFailure>()
-            .is_some_and(|failure| failure.resource_limited)
-            || matches!(cause.downcast_ref::<tungstenite::Error>(),
-                Some(tungstenite::Error::Http(response)) if response.status().as_u16() == 429)
-    }) {
-        SessionFailureKind::ResourceLimit
+    } else if live_failure_is_transient(error) {
+        SessionFailureKind::Transient
     } else {
-        SessionFailureKind::Other
+        SessionFailureKind::Final
     }
 }
 

@@ -133,6 +133,6 @@ mod tests {
             elapsed < Duration::from_secs(3),
             "deadline took {elapsed:?}"
         );
-        assert_eq!(failure_kind(&error), SessionFailureKind::Other);
+        assert_eq!(failure_kind(&error), SessionFailureKind::Transient);
     }
 }

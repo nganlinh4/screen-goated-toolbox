@@ -1,5 +1,10 @@
 pub struct RealtimeLocaleText {
     pub realtime_audio_gap: &'static str,
+    pub realtime_device_reconnecting: &'static str,
+    pub realtime_selected_app_closed: &'static str,
+    pub realtime_selected_app_closed_hint: &'static str,
+    pub realtime_no_app_selected: &'static str,
+    pub realtime_no_app_selected_hint: &'static str,
     pub listening: &'static str,
     pub device: &'static str,
     pub waiting: &'static str,

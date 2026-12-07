@@ -12,6 +12,8 @@ mod directory;
 pub(crate) mod external_tools;
 mod file_lock;
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod install_notice;
+#[cfg(not(feature = "recorder-worker"))]
 mod interrupted_installs;
 mod lease;
 #[cfg(not(feature = "recorder-worker"))]

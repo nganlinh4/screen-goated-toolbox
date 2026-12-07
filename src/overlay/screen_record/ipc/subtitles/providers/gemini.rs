@@ -48,21 +48,13 @@ impl GeminiSubtitleBackend {
         if app.config.gemini_api_key.trim().is_empty() {
             return Err("NO_API_KEY:google".to_string());
         }
-        let model_id = gemini_subtitle_model_id(method);
+        let model_id = super::subtitle_model_id(method);
         let model =
-            get_model_by_id(model_id).ok_or_else(|| format!("{model_id} model config missing"))?;
+            get_model_by_id(model_id).ok_or_else(|| format!("Model config not found: {model_id}"))?;
         Ok(Self {
             api_key: app.config.gemini_api_key.clone(),
             model_name: model.full_name,
         })
-    }
-}
-
-pub fn gemini_subtitle_model_id(method: SubtitleGenerationMethod) -> &'static str {
-    match method {
-        SubtitleGenerationMethod::Gemini3_1FlashLite => "google-gemini-3-1-flash-lite-audio",
-        SubtitleGenerationMethod::Gemini3FlashPreview => "google-gemini-3-flash-audio",
-        _ => "google-gemini-3-1-flash-lite-audio",
     }
 }
 

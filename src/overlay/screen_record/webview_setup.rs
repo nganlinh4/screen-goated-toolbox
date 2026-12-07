@@ -45,10 +45,14 @@ impl Drop for IpcJobGuard {
     }
 }
 
-fn post_ipc_reply(target_hwnd_val: isize, id: String, result: Result<serde_json::Value, String>) {
+fn post_ipc_reply(
+    target_hwnd_val: isize,
+    id: String,
+    result: Result<serde_json::Value, super::failure_cause::IpcRejection>,
+) {
     let json_res = match result {
         Ok(res) => serde_json::json!({ "id": id, "result": res }),
-        Err(err) => serde_json::json!({ "id": id, "error": err }),
+        Err(err) => serde_json::json!({ "id": id, "error": err.to_json() }),
     };
     let script = format!(
         "window.dispatchEvent(new CustomEvent('ipc-reply', {{ detail: {} }}))",
@@ -477,7 +481,7 @@ fn handle_ipc_message(msg: wry::http::Request<String>, send_hwnd: SendHwnd) {
                 post_ipc_reply(
                     target_hwnd_val,
                     id,
-                    Err("Invalid IPC request id or command".to_string()),
+                    Err("Invalid IPC request id or command".into()),
                 );
                 return;
             }
@@ -487,7 +491,7 @@ fn handle_ipc_message(msg: wry::http::Request<String>, send_hwnd: SendHwnd) {
                 post_ipc_reply(
                     target_hwnd_val,
                     id,
-                    Err("Recorder is busy; wait for an active request to finish".to_string()),
+                    Err("Recorder is busy; wait for an active request to finish".into()),
                 );
                 return;
             }
@@ -512,7 +516,7 @@ fn handle_ipc_message(msg: wry::http::Request<String>, send_hwnd: SendHwnd) {
                 post_ipc_reply(
                     target_hwnd_val,
                     failure_id,
-                    Err(format!("Failed to start recorder request: {error}")),
+                    Err(format!("Failed to start recorder request: {error}").into()),
                 );
             }
         }

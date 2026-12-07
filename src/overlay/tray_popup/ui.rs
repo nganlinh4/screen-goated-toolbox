@@ -444,7 +444,14 @@ fn perform_action(action: Action, context: &egui::Context) {
             super::close_from_viewport(context, "restore-result");
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(60));
-                let _ = crate::overlay::result::restore_recent(batch_count);
+                if !crate::overlay::result::restore_recent(batch_count) {
+                    crate::log_info!(
+                        "[Tray] restoring {batch_count} closed result batch(es) failed"
+                    );
+                    crate::overlay::auto_copy_badge::show_error_notification(
+                        crate::overlay::auto_copy_badge::locale_text().restore_results_failed,
+                    );
+                }
             });
         }
         Action::Quit => {

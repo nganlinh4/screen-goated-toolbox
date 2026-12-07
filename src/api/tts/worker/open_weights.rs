@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::super::manager::TtsManager;
-use super::super::types::AudioEvent;
+use super::super::types::{AudioEvent, TtsFailure};
 
 /// Chunk a mono PCM16 LE buffer at `source_rate` Hz onto the AudioEvent
 /// channel as 24 kHz frames. Resampling is delegated to [`resample_audio`]
@@ -54,17 +54,11 @@ pub(super) fn send_pcm_samples(
     true
 }
 
-/// Short-circuit a request that hit a fatal error (model missing, runtime
-/// unavailable, etc.). Emits the reason before `AudioEvent::End` so artifact
-/// callers can show the actual failure instead of treating it as empty audio.
-pub(super) fn fail_request(
-    provider: &str,
-    _hwnd: isize,
-    tx: &std::sync::mpsc::Sender<AudioEvent>,
-    reason: impl AsRef<str>,
-) {
-    let reason = reason.as_ref().to_string();
-    eprintln!("[TTS {provider}] {reason}");
-    let _ = tx.send(AudioEvent::Error(reason));
+/// Short-circuit a request that hit a fatal error. Emits the cause before
+/// `AudioEvent::End` so the player and artifact callers can show it instead
+/// of treating it as empty audio.
+pub(super) fn fail_request(tx: &std::sync::mpsc::Sender<AudioEvent>, failure: TtsFailure) {
+    eprintln!("[TTS {}] {:#}", failure.provider, failure.error);
+    let _ = tx.send(AudioEvent::Error(failure));
     let _ = tx.send(AudioEvent::End);
 }

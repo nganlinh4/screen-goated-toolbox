@@ -35,7 +35,6 @@ where
             ui_language,
             cancel_token,
             error_label: Some("Gemini Refine Error"),
-            map_auth_errors: false,
             request_timeout: None,
             response_schema: None,
             audio_transcription_config: None,

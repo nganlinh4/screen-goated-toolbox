@@ -1,6 +1,6 @@
 import type { Translations } from "@/i18n";
 import { defaultSubtitleStyle } from "@/lib/subtitleDefaults";
-import { formatTemplate } from "@/lib/statusFormat";
+import { formatTemplate, localizeMessageKey } from "@/lib/statusFormat";
 import { audioSubtitleSourceToTimeline, type SubtitleGenerationPlan } from "@/lib/subtitleGenerationPlan";
 import { audioSegmentPlaybackRate } from "@/lib/audioSegmentTime";
 import { buildSequenceTimeline, clipSourceTimeToSequenceTime, getSequenceClipById } from '@/lib/sequenceTimeline';
@@ -367,7 +367,7 @@ export function localizeS2sStatus(
   if (status.state === "queued") return strings.queued;
   if (status.state === "completed") return strings.complete;
   if (status.state === "cancelled") return t.subtitleNarrationStatusCancelled;
-  if (status.state === "error") return status.error || status.message || strings.failed;
+  if (status.state === "error") return localizeMessageKey(t, status, strings.failed);
   if (status.vadNoSpeech) {
     return formatTemplate(strings.noSpeech, {
       clip: activeClip,

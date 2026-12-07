@@ -2,10 +2,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum StartupAttempt {
     Connected,
-    Failed,
+    /// The integration's display name, for the user notice.
+    Failed(String),
     Stopped,
 }
 
@@ -17,11 +18,13 @@ pub(in crate::overlay::computer_control) struct StartupCatalog {
     attempts: Receiver<StartupAttempt>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::overlay::computer_control) struct StartupCatalogReport {
     pub installed: usize,
     pub connected: usize,
     pub failed: usize,
+    /// Display names of the integrations whose attempt failed.
+    pub failed_names: Vec<String>,
     pub pending: usize,
     pub stopped: bool,
 }
@@ -55,7 +58,10 @@ impl StartupCatalog {
             let poll = remaining.min(Duration::from_millis(50));
             match self.attempts.recv_timeout(poll) {
                 Ok(StartupAttempt::Connected) => report.connected += 1,
-                Ok(StartupAttempt::Failed) => report.failed += 1,
+                Ok(StartupAttempt::Failed(name)) => {
+                    report.failed += 1;
+                    report.failed_names.push(name);
+                }
                 Ok(StartupAttempt::Stopped) => {
                     report.stopped = true;
                     break;
@@ -85,13 +91,14 @@ mod tests {
     fn reports_settled_attempts() {
         let (tx, attempts) = mpsc::channel();
         tx.send(StartupAttempt::Connected).unwrap();
-        tx.send(StartupAttempt::Failed).unwrap();
+        tx.send(StartupAttempt::Failed("Time".into())).unwrap();
         drop(tx);
         let report =
             StartupCatalog::new(2, attempts).wait(Duration::from_secs(1), &AtomicBool::new(false));
 
         assert_eq!(report.connected, 1);
         assert_eq!(report.failed, 1);
+        assert_eq!(report.failed_names, ["Time"]);
         assert_eq!(report.pending, 0);
         assert!(!report.stopped);
     }

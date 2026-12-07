@@ -234,7 +234,10 @@ fn flush_draft_or_notify() -> bool {
         crate::log_info!("[TTS Playground] Could not save draft: {error}");
         let language = current_ui_language();
         let text = crate::gui::locale::LocaleText::get(&language);
-        crate::overlay::auto_copy_badge::show_notification(text.shell.settings_save_failed_title);
+        crate::user_failure::notify_local(
+            text.tts_playground.tts_playground_draft_save_failed,
+            &error.into(),
+        );
         return false;
     }
     true

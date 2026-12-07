@@ -254,6 +254,16 @@
   is request-scoped (`PROVIDER_REQUEST_LIMIT`), not evidence of an unhealthy
   endpoint. It advances fallback without opening a model cooldown. Exhausted
   quota with a used balance remains rate-limited and honors the provider wait.
+  Windows decides every fallback from the shared failure kind
+  (`src/retry_model_chain/failure_policy.rs`): a safety/moderation block is
+  shown as blocked content, is not resent to another model and opens no
+  cooldown; an account balance (`insufficient_quota`, 402, credits, spending
+  limit) skips the provider's other models, while a per-model quota or a 403
+  on one model leaves its siblings eligible; a zero allowance (`limit: 0`)
+  benches the model for the billing window. A step that runs out of models
+  reports the chosen model's own cause (or, if that is unclassified, the most
+  actionable cause any attempt met), and a step without a window gets one
+  badge. Android has not adopted the content-block and per-model 403 rules yet.
 
 - Structured text callers explicitly choose provider-enforced schemas or
   locally validated streaming. The latter is permitted only when the caller

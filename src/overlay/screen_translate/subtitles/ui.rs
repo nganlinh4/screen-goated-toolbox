@@ -31,7 +31,7 @@ pub(super) fn launch(session: Arc<Session>) {
         let result = run(Arc::clone(&session));
         if let Err(error) = result {
             super::stop_expected(Some(&session));
-            super::super::capture::notify_error(&error.to_string());
+            super::super::failure::notify(&error);
         }
         unsafe {
             windows::Win32::System::Com::CoUninitialize();
@@ -177,7 +177,7 @@ fn paint_or_stop(hwnd: HWND) {
         if let Some((session, _)) = current() {
             super::stop_expected(Some(&session));
         }
-        super::super::capture::notify_error(&error.to_string());
+        super::super::failure::notify(&error);
     }
 }
 

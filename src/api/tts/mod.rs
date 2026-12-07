@@ -5,6 +5,8 @@
 //! for instant speech synthesis with minimal latency.
 
 pub mod edge_voices;
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod failure;
 pub mod instance;
 pub mod manager;
 #[cfg(not(feature = "recorder-worker"))]

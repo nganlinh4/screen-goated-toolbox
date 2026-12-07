@@ -20,7 +20,7 @@ pub(super) struct OpenRouterImportModel {
 #[derive(Default)]
 struct OpenRouterImportState {
     loading: bool,
-    error: Option<String>,
+    error: Option<crate::user_failure::UserFailure>,
     /// Shared so each frame borrows the list instead of copying every row.
     models: std::sync::Arc<[OpenRouterImportModel]>,
 }
@@ -50,8 +50,12 @@ pub(super) fn render_openrouter_import_results(
         });
         return;
     }
-    if let Some(error) = &state.error {
-        ui.colored_label(ui.visuals().error_fg_color, error);
+    if let Some(failure) = &state.error {
+        let message = failure.plain_sentence(
+            text.locale_code,
+            Some(text.model_catalog.custom_models_import_openrouter),
+        );
+        ui.colored_label(ui.visuals().error_fg_color, message);
     }
     if state.models.is_empty() {
         return;
@@ -174,25 +178,28 @@ pub(super) fn start_openrouter_import(api_key: String) {
                     state.error = None;
                 }
                 Err(error) => {
-                    state.error = Some(error);
+                    crate::log_info!("[OpenRouter] model scan failed: {error:#}");
+                    state.error = Some(
+                        crate::user_failure::UserFailure::from_error(&error).at("openrouter", None),
+                    );
                 }
             }
         }
     });
 }
 
-fn fetch_openrouter_models(api_key: &str) -> Result<Vec<OpenRouterImportModel>, String> {
+fn fetch_openrouter_models(api_key: &str) -> anyhow::Result<Vec<OpenRouterImportModel>> {
     let mut request = crate::api::client::UREQ_AGENT.get("https://openrouter.ai/api/v1/models");
     if !api_key.trim().is_empty() {
         request = request.header("Authorization", &format!("Bearer {}", api_key.trim()));
     }
-    let resp = request
-        .call()
-        .map_err(|error| format!("OpenRouter scan failed: {error}"))?;
-    let parsed: OpenRouterModelsResponse = resp
-        .into_body()
-        .read_json()
-        .map_err(|error| format!("OpenRouter scan parse failed: {error}"))?;
+    let resp = request.call()?;
+    let parsed: OpenRouterModelsResponse = resp.into_body().read_json().map_err(|error| {
+        crate::user_failure::local(
+            crate::user_failure::FailureKind::BadResponse,
+            format!("OpenRouter model list: {error}"),
+        )
+    })?;
 
     Ok(parse_openrouter_models(parsed.data))
 }

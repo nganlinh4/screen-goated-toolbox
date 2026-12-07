@@ -32,9 +32,9 @@ impl SettingsApp {
         let result = match receiver.try_recv() {
             Ok(value) => value,
             Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                Err(anyhow::anyhow!("region editor closed unexpectedly"))
-            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err(anyhow::Error::new(
+                crate::overlay::screen_translate::failure::Stage::EditorClosed,
+            )),
         };
         self.screen_translate_region_edit = None;
         match result {
@@ -44,7 +44,7 @@ impl SettingsApp {
                 self.save_and_sync();
             }
             Ok(None) => {}
-            Err(error) => crate::overlay::auto_copy_badge::show_notification(&error.to_string()),
+            Err(error) => crate::overlay::screen_translate::failure::notify(&error),
         }
         self.restore_window(ctx);
     }

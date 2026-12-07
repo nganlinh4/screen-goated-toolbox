@@ -1,6 +1,7 @@
 // --- CHAIN PIPELINE MODULE ---
 // Processing chain execution with graph-based block connections.
 
+mod attempt_log;
 mod audio_route;
 mod destination;
 mod execution;
@@ -10,6 +11,7 @@ mod step;
 mod templates;
 mod visibility;
 
+pub(crate) use attempt_log::{AttemptLog, model_label, most_actionable};
 pub(crate) use audio_route::{initial_audio_blocks, streaming_audio_result};
 pub use destination::AutoPasteDestination;
 pub use step::{ChainStepRequest, run_chain_step};

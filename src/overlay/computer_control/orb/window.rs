@@ -34,6 +34,7 @@ pub(super) fn create_orb_window() {
             None => {
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
                 CoUninitialize();
+                super::host_failed("the orb window could not be created");
                 return;
             }
         };
@@ -53,6 +54,7 @@ pub(super) fn create_orb_window() {
                 ORB_HWND.store(0, Ordering::SeqCst);
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
                 CoUninitialize();
+                super::host_failed(&format!("the orb host could not be built: {e:#}"));
                 return;
             }
         };
