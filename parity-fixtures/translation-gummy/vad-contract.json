@@ -10,7 +10,7 @@
     "activityPolicy": "../preset-system/microphone-activity.json",
     "speechRms": 0.015,
     "trailingAudioMs": 180,
-    "endSilenceMs": 420,
+    "endSilenceMs": 900,
     "prerollChunks": 2,
     "_prerollBasis": "Normal input is forwarded continuously on both platforms. Android retains two chunks only for its playback/barge-in suppression handoff; Windows normal input needs no preroll.",
     "_prerollSamplesWindows": 0,
@@ -20,7 +20,7 @@
     "startSensitivity": "START_SENSITIVITY_HIGH",
     "endSensitivity": "END_SENSITIVITY_HIGH",
     "prefixPaddingMs": 80,
-    "silenceDurationMs": 320,
+    "silenceDurationMs": 800,
     "thinkingByModel": {
       "gemini-2.5-flash-native-audio-preview-12-2025": { "thinkingBudget": 0 },
       "gemini-3.1-flash-live-preview": { "thinkingLevel": "minimal" }

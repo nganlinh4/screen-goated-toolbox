@@ -44,7 +44,7 @@ internal fun buildTranslationGummySetupPayload(
                                 put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
                                 put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
                                 put("prefixPaddingMs", 80)
-                                put("silenceDurationMs", 320)
+                                put("silenceDurationMs", 800)
                             },
                         )
                         put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")

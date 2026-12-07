@@ -46,7 +46,7 @@ fn build_setup_payload(
                     "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
                     "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
                     "prefixPaddingMs": 80,
-                    "silenceDurationMs": 320
+                    "silenceDurationMs": 800
                 },
                 "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
                 "turnCoverage": "TURN_INCLUDES_ONLY_ACTIVITY"

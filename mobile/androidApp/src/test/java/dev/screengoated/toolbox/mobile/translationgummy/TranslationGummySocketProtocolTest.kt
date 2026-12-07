@@ -91,7 +91,7 @@ class TranslationGummySocketProtocolTest {
         assertEquals("START_SENSITIVITY_HIGH", activityDetection.getValue("startOfSpeechSensitivity").jsonPrimitive.content)
         assertEquals("END_SENSITIVITY_HIGH", activityDetection.getValue("endOfSpeechSensitivity").jsonPrimitive.content)
         assertEquals(80, activityDetection.getValue("prefixPaddingMs").jsonPrimitive.int)
-        assertEquals(320, activityDetection.getValue("silenceDurationMs").jsonPrimitive.int)
+        assertEquals(800, activityDetection.getValue("silenceDurationMs").jsonPrimitive.int)
         assertEquals("START_OF_ACTIVITY_INTERRUPTS", realtime.getValue("activityHandling").jsonPrimitive.content)
         assertEquals("TURN_INCLUDES_ONLY_ACTIVITY", realtime.getValue("turnCoverage").jsonPrimitive.content)
         assertTrue(setup.containsKey("inputAudioTranscription"))

@@ -590,7 +590,7 @@ class TranslationGummyRuntime(
         // and parity-fixtures/translation-gummy/vad-contract.json.
         internal const val LOCAL_INPUT_SPEECH_RMS = 0.015f
         internal const val LOCAL_INPUT_TRAILING_AUDIO_MS = 180L
-        internal const val LOCAL_INPUT_END_SILENCE_MS = 420L
+        internal const val LOCAL_INPUT_END_SILENCE_MS = 900L
         internal const val LOCAL_INPUT_PREROLL_CHUNKS = 2
         private const val SPEAKER_BARGE_IN_CONFIRMATION_CHUNKS = 2
         private const val BARGE_IN_CONFIRMATION_WINDOW_MS = 220L

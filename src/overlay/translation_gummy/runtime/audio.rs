@@ -13,7 +13,7 @@ pub(super) const CHUNK_SAMPLES: usize = 1600;
 #[cfg(test)]
 pub(super) const LOCAL_INPUT_SPEECH_RMS: f32 = crate::api::audio::activity::MAX_SPEECH_RMS;
 pub(super) const LOCAL_INPUT_TRAILING_AUDIO_MS: u64 = 180;
-pub(super) const LOCAL_INPUT_END_SILENCE_MS: u64 = 420;
+pub(super) const LOCAL_INPUT_END_SILENCE_MS: u64 = 900;
 
 pub(super) struct LocalInputTurnState {
     activity: crate::api::audio::activity::SpeechActivity,
