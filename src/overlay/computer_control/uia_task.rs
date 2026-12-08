@@ -47,9 +47,9 @@ use anchors::*;
 pub(in crate::overlay::computer_control) use frame_identity::FrameSource;
 use perception::*;
 use postcondition::*;
-pub(crate) use prompt::build_normal_setup;
 #[cfg(test)]
 pub(crate) use prompt::build_setup;
+pub(crate) use prompt::{build_normal_setup, disable_live_search, live_search_enabled};
 use render::*;
 pub(super) use snapshot::{SnapshotFrame, snapshot};
 use vision::*;

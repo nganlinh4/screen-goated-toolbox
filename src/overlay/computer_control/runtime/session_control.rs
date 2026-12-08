@@ -97,6 +97,46 @@ pub(super) fn configured_target() -> anyhow::Result<Option<String>> {
 }
 
 pub(super) fn connect_initial_session(key: &str, stop: &Arc<AtomicBool>) -> anyhow::Result<Sock> {
+    without_search_after_quota_refusal(
+        uia_task::live_search_enabled,
+        uia_task::disable_live_search,
+        || connect_initial_session_once(key, stop),
+    )
+}
+
+/// Gemini closes any Live setup that carries Google Search once the account's
+/// search allowance is spent, with the same quota report as a spent Live
+/// allowance. Search is optional for control: drop it and try once more, so a
+/// spent Live allowance still ends startup with its own cause.
+fn without_search_after_quota_refusal<T>(
+    search_enabled: impl Fn() -> bool,
+    disable_search: impl FnOnce(),
+    mut connect: impl FnMut() -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let searched = search_enabled();
+    match connect() {
+        Err(error)
+            if searched
+                && crate::user_failure::failure_kind(&error)
+                    == crate::user_failure::FailureKind::QuotaExhausted =>
+        {
+            disable_search();
+            overlay::push_log(format!(
+                "(setup refused with Google Search: {error:#}; continuing without search)"
+            ));
+            telemetry::event(
+                "session_search_disabled",
+                "runtime",
+                Privacy::Safe,
+                serde_json::json!({"failure_kind": telemetry::failure_kind_code(&error)}),
+            );
+            connect()
+        }
+        result => result,
+    }
+}
+
+fn connect_initial_session_once(key: &str, stop: &Arc<AtomicBool>) -> anyhow::Result<Sock> {
     let setup = uia_task::build_normal_setup(None)?;
     telemetry::record_model_setup(&setup, "initial_complete");
     initial_setup_with_one_retry(&setup, stop, |setup| {
@@ -148,7 +188,7 @@ fn initial_setup_with_one_retry<T>(
                 Privacy::Safe,
                 serde_json::json!({
                     "catalog_policy": "complete",
-                    "search_enabled": true,
+                    "search_enabled": uia_task::live_search_enabled(),
                     "failure_kind": telemetry::failure_kind_code(&error),
                 }),
             );

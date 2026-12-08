@@ -37,20 +37,21 @@ fn normal_initial_and_reconnect_setup_keep_search_voice_and_integrations() {
         "parameters": {"type": "object", "properties": {}}});
     let mut tools = Vec::new();
     for context in [None, Some("User: earlier request")] {
-        let setup = super::normal_setup_with_plan(context, vec![declaration.clone()], |request| {
-            assert!(request.voice_mode && request.search_enabled);
-            assert_eq!(
-                request.integration_declarations.as_slice(),
-                std::slice::from_ref(&declaration)
-            );
-            Ok(test_plan(
-                request.privilege,
-                request.voice_mode,
-                request.search_enabled,
-                &request.integration_declarations,
-            ))
-        })
-        .unwrap();
+        let setup =
+            super::normal_setup_with_plan(context, true, vec![declaration.clone()], |request| {
+                assert!(request.voice_mode && request.search_enabled);
+                assert_eq!(
+                    request.integration_declarations.as_slice(),
+                    std::slice::from_ref(&declaration)
+                );
+                Ok(test_plan(
+                    request.privilege,
+                    request.voice_mode,
+                    request.search_enabled,
+                    &request.integration_declarations,
+                ))
+            })
+            .unwrap();
         assert_eq!(setup["setup"]["tools"][0], json!({"googleSearch": {}}));
         tools.push(setup["setup"]["tools"].clone());
     }
@@ -59,7 +60,7 @@ fn normal_initial_and_reconnect_setup_keep_search_voice_and_integrations() {
 
 #[test]
 fn normal_setup_rejects_an_engine_plan_that_drops_search() {
-    let result = super::normal_setup_with_plan(None, Vec::new(), |request| {
+    let result = super::normal_setup_with_plan(None, true, Vec::new(), |request| {
         Ok(test_plan(
             request.privilege,
             request.voice_mode,

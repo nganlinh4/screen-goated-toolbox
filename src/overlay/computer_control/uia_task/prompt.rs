@@ -3,6 +3,7 @@
 //! cognition lives in the downloadable engine; the host validates its hashes.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -29,9 +30,23 @@ pub(crate) fn build_setup(resume: Option<&str>, voice: bool, search: bool) -> Re
     build_setup_with_context(resume, voice, search, None)
 }
 
+/// Set once Gemini refuses a Live session for carrying Google Search (the
+/// account's search allowance is spent); control then runs without search for
+/// the rest of this process.
+static LIVE_SEARCH_REFUSED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn live_search_enabled() -> bool {
+    !LIVE_SEARCH_REFUSED.load(Ordering::Relaxed)
+}
+
+pub(crate) fn disable_live_search() {
+    LIVE_SEARCH_REFUSED.store(true, Ordering::Relaxed);
+}
+
 pub(crate) fn build_normal_setup(reconnect_context: Option<&str>) -> Result<Value> {
     normal_setup_with_plan(
         reconnect_context,
+        live_search_enabled(),
         super::super::mcp::active_tool_declarations()?,
         engine::build_setup,
     )
@@ -39,13 +54,14 @@ pub(crate) fn build_normal_setup(reconnect_context: Option<&str>) -> Result<Valu
 
 fn normal_setup_with_plan(
     reconnect_context: Option<&str>,
+    search: bool,
     integration_declarations: Vec<Value>,
     build_plan: impl FnOnce(SetupRequest) -> Result<SetupPlan>,
 ) -> Result<Value> {
     setup_with_plan(
         None,
         true,
-        true,
+        search,
         reconnect_context,
         integration_declarations,
         build_plan,
