@@ -16,7 +16,7 @@ WebSocket; Computer Control grounding used the Rust
 | --- | --- | --- | --- |
 | Live Translate, screen-record narration translation | `gemini-3.5-live-translate-preview` | Preview; replacement `gemini-4-live-translate` | Default to stable 4; keep 3.5 selectable |
 | TTS, Translation Gummy, S2S batch default | `gemini-3.1-flash-live-preview` | Legacy preview; replacement `gemini-4-live` | Default to stable `gemini-3.8-live` |
-| Computer Control, Phone Control | `gemini-3.1-flash-live-preview` | Legacy preview | Keep pending golden-suite acceptance; role constant and endpoint-aware thinking make the switch a catalog edit |
+| Computer Control, Phone Control | `gemini-3.1-flash-live-preview` | Legacy preview | Moved to stable `gemini-3.8-live` on 2026-12-09 (owner decision) ahead of golden-suite acceptance |
 | Help assistant fallback | `gemini-3.5-flash` | Deprecated; calls route to `gemini-3.6-flash` | Use the canonical 3.6 row |
 | Gemini 3.5 Flash preset rows | `gemini-3.5-flash` | Deprecated; calls route to `gemini-3.6-flash` | Endpoint marked deprecated; text, vision and audio rows disabled |
 | Live audio presets (unresolved model) | `gemini-2.5-flash-native-audio-preview-12-2025` fallback | Preview | Report `MODEL_UNAVAILABLE` instead of a silent default |
@@ -116,9 +116,10 @@ Neither replacement beats the current methods, so the mapping is unchanged.
 
 ## Open
 
-- Computer/Phone Control on 3.8 Live needs the golden suite
-  (`tests/COMPUTER_CONTROL_GOLDEN_SUITE.md`): long real-desktop runs, an
-  independent oracle, and security cases in a disposable VM. Grounding is
-  equal (9/10) and the first tool call is faster.
+- Computer/Phone Control moved to 3.8 Live on the owner's decision, on the
+  grounding evidence above (equal 9/10, faster first call). The 3.8 session
+  sends no `thinkingConfig`, so it has no silent thought parts. The golden
+  suite (`tests/COMPUTER_CONTROL_GOLDEN_SUITE.md`: long real-desktop runs, an
+  independent oracle, security cases in a disposable VM) has not run on it.
 
 All provider reviews here are agent analysis, not human sign-off.

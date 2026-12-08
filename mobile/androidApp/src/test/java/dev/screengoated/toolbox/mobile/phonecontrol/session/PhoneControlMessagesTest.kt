@@ -4,6 +4,7 @@ import dev.screengoated.toolbox.mobile.phonecontrol.GeneratedPhoneControlContrac
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -83,7 +84,7 @@ class PhoneControlMessagesTest {
         )
         assertEquals(
             fixture.getValue("thinking_config"),
-            setup.getValue("generationConfig").jsonObject.getValue("thinkingConfig"),
+            setup.getValue("generationConfig").jsonObject["thinkingConfig"] ?: JsonNull,
         )
         assertEquals(
             fixture.getValue("realtime_input_config"),

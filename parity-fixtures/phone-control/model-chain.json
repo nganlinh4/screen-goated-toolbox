@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "request_contract": {
     "candidate_chain": "effective_text_to_text",
     "signed_live_feed_interleaving": true,
@@ -11,11 +11,8 @@
     "grounding_chain_isolated": true
   },
   "live_session": {
-    "api_model": "gemini-3.1-flash-live-preview",
-    "thinking_config": {
-      "thinkingLevel": "LOW",
-      "includeThoughts": true
-    },
+    "api_model": "gemini-3.8-live",
+    "thinking_config": null,
     "realtime_input_config": {
       "automaticActivityDetection": {
         "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",

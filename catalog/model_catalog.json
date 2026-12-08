@@ -6,7 +6,7 @@
     "gemini_embedding_api_model": "gemini-embedding-2",
     "gemini_live_api_model_2_5": "gemini-2.5-flash-native-audio-preview-12-2025",
     "gemini_live_api_model_3_1": "gemini-3.1-flash-live-preview",
-    "control_live_api_model": "gemini-3.1-flash-live-preview",
+    "control_live_api_model": "gemini-3.8-live",
     "gemini_live_vision_model_id_2_5": "google-gemini-2-5-live-vision",
     "gemini_live_vision_model_id_3_1": "google-gemini-3-1-live-vision",
     "gemini_live_text_model_id_2_5": "google-gemini-2-5-live-text",

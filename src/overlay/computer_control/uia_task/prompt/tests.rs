@@ -485,7 +485,7 @@ fn search_fallback_keeps_the_complete_integration_catalog() {
 }
 
 #[test]
-fn setup_uses_low_thinking_and_high_media_resolution() {
+fn setup_uses_fixture_endpoint_thinking_and_high_media_resolution() {
     let s = build_setup(None, false, false);
     let fixture: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -500,8 +500,8 @@ fn setup_uses_low_thinking_and_high_media_resolution() {
     let gc = &s["setup"]["generationConfig"];
     assert_eq!(gc["mediaResolution"], "MEDIA_RESOLUTION_HIGH");
     assert_eq!(gc["maxOutputTokens"], 65536);
+    // Absent on endpoints without a thinking level; never the legacy budget knob.
     assert_eq!(gc["thinkingConfig"], live["thinking_config"]);
-    // The 3.1 trap: must NOT carry the legacy budget knob alongside the level.
     assert!(gc["thinkingConfig"].get("thinkingBudget").is_none());
     assert!(s["setup"]["tools"].is_array());
 }

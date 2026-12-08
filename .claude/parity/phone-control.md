@@ -179,9 +179,12 @@ General screenshot reading remains separate from target grounding and uses the
 effective shared Image-to-Text chain, including signed Live-feed interleaving.
 The dedicated grounding chain never inherits those general candidates.
 
-The live control session uses the fixture's exact Gemini Live endpoint and
-bounded `LOW` thinking configuration on both platforms. Silent thought parts
-feed control intent only and are never narrated or shown to the user.
+The live control session uses the fixture's exact Gemini Live endpoint on both
+platforms. Both request bounded `LOW` thinking with silent thoughts, and the
+shared Live setup builder sends it only to endpoints whose catalog profile takes
+a thinking level; the fixture records the resulting `thinkingConfig` (`null`
+when the endpoint has none). Silent thought parts feed control intent only and
+are never narrated or shown to the user.
 In the session's `AUDIO` response mode, raw model text is also control-plane
 material: only provider `outputTranscription` and PCM audio count as assistant
 content. Raw text parts cannot update the orb, transcript memory, emotion
