@@ -5,7 +5,6 @@ use super::{
 use crate::win_types::SendHwnd;
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, GetSystemMetrics, IsWindow, MSG, PostMessageW,
     SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN, SW_SHOWNA, ShowWindow, TranslateMessage, WM_CLOSE,
@@ -351,7 +350,9 @@ fn spawn_card(
 ) -> Option<(HWND, std::thread::JoinHandle<()>)> {
     let (sender, receiver) = std::sync::mpsc::channel();
     let thread = std::thread::spawn(move || {
-        let com = unsafe { CoInitialize(None) };
+        let _com = crate::com_scope::ComScope::enter(
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        );
         let host_x = if super::scene_compositor::acceptance_offscreen() {
             super::scene_compositor::compositor_host_x(
                 unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) },
@@ -393,15 +394,12 @@ fn spawn_card(
         let _ = sender.send(SendHwnd(hwnd));
         unsafe {
             let mut message = MSG::default();
-            while GetMessageW(&mut message, None, 0, 0).into() {
+            while GetMessageW(&mut message, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&message);
                 DispatchMessageW(&message);
                 if !IsWindow(Some(hwnd)).as_bool() {
                     break;
                 }
-            }
-            if com.is_ok() {
-                CoUninitialize();
             }
         }
     });

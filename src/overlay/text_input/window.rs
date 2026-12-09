@@ -12,7 +12,6 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -29,9 +28,10 @@ pub(super) fn editor_size(
 }
 
 pub fn internal_create_window_loop() {
+    let _com =
+        crate::com_scope::ComScope::enter(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     unsafe {
-        let coinit = CoInitialize(None); // Required for WebView
-        crate::log_info!("[TextInput] Loop Start - CoInit: {:?}", coinit);
+        crate::log_info!("[TextInput] Loop Start - CoInit: {:?}", _com.is_ok());
         let instance = GetModuleHandleW(None).unwrap();
         let class_name = w!("SGT_TextInputWry");
 
@@ -88,7 +88,6 @@ pub fn internal_create_window_loop() {
             crate::log_info!("[TextInput] Critical Error: Failed to create window.");
             IS_WARMED_UP.store(false, Ordering::SeqCst);
             IS_WARMING_UP.store(false, Ordering::SeqCst);
-            CoUninitialize();
             return;
         }
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
@@ -152,25 +151,39 @@ pub fn internal_create_window_loop() {
             IS_WARMED_UP.store(false, Ordering::SeqCst);
             IS_WARMING_UP.store(false, Ordering::SeqCst);
             let _ = DestroyWindow(hwnd);
-            CoUninitialize();
             return;
         }
 
-        if let Ok(hook) = SetWindowsHookExW(
+        struct InputHookScope {
+            _guard: crate::overlay::shell_policy::HookGuard,
+        }
+        impl Drop for InputHookScope {
+            fn drop(&mut self) {
+                *INPUT_HOOK
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = SendHhook::default();
+                passive::retire_hook_keys();
+            }
+        }
+        let hook_scope = crate::overlay::shell_policy::HookGuard::install(
             WH_KEYBOARD_LL,
             Some(passive::keyboard_hook_proc),
             Some(instance.into()),
-            0,
-        ) {
+        )
+        .ok()
+        .map(|guard| {
             passive::seed_hook_keys();
-            *INPUT_HOOK.lock().unwrap() = SendHhook(hook);
-        }
+            *INPUT_HOOK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = SendHhook(guard.raw());
+            InputHookScope { _guard: guard }
+        });
         IS_WARMED_UP.store(true, Ordering::SeqCst);
         IS_WARMING_UP.store(false, Ordering::SeqCst);
 
         // Message Loop
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             let _ = DispatchMessageW(&msg);
         }
@@ -180,15 +193,9 @@ pub fn internal_create_window_loop() {
             *wv.borrow_mut() = None;
         });
         INPUT_HWND.store(0, Ordering::SeqCst);
-        let hook = *INPUT_HOOK.lock().unwrap();
-        if !hook.0.is_invalid() {
-            let _ = UnhookWindowsHookEx(hook.0);
-            *INPUT_HOOK.lock().unwrap() = SendHhook::default();
-        }
-        passive::retire_hook_keys();
+        drop(hook_scope);
         IS_WARMED_UP.store(false, Ordering::SeqCst);
         IS_WARMING_UP.store(false, Ordering::SeqCst);
-        CoUninitialize();
     }
 }
 

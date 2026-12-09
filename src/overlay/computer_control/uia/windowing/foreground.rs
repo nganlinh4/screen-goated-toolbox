@@ -13,7 +13,6 @@ use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::Duration;
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, HWND_TOP, IsIconic, SW_RESTORE,
     SWP_ASYNCWINDOWPOS, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindowAsync,
@@ -111,7 +110,6 @@ fn unconfirmed() -> WindowError {
 /// the worker; focus inside the window is left to its own activation handling.
 unsafe fn force_foreground_hwnd(hwnd: HWND) -> bool {
     unsafe {
-        let this_tid = GetCurrentThreadId();
         for attempt in 0..3 {
             if GetForegroundWindow().0 == hwnd.0 {
                 return true;
@@ -122,10 +120,7 @@ unsafe fn force_foreground_hwnd(hwnd: HWND) -> bool {
                 let _ = ShowWindowAsync(hwnd, SW_RESTORE);
             }
             let fg_tid = GetWindowThreadProcessId(GetForegroundWindow(), None);
-            let attach = fg_tid != 0 && fg_tid != this_tid;
-            if attach {
-                let _ = AttachThreadInput(this_tid, fg_tid, true);
-            }
+            let attachment = crate::overlay::shell_policy::ThreadInputAttachment::attach(fg_tid);
             let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOP),
@@ -136,9 +131,7 @@ unsafe fn force_foreground_hwnd(hwnd: HWND) -> bool {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_ASYNCWINDOWPOS,
             );
             let _ = SetForegroundWindow(hwnd);
-            if attach {
-                let _ = AttachThreadInput(this_tid, fg_tid, false);
-            }
+            drop(attachment);
             if GetForegroundWindow().0 == hwnd.0 {
                 return true;
             }

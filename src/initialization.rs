@@ -182,8 +182,8 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
 /// Initialize COM and set DPI awareness.
 pub fn init_com_and_dpi() {
     unsafe {
-        use windows::Win32::System::Com::CoInitialize;
-        let _ = CoInitialize(None);
+        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
     set_process_dpi_awareness();
 }

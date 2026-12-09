@@ -3,12 +3,17 @@
 //! Overlay surfaces must never be classified by the Windows Shell as fullscreen
 //! ("rude") applications, regardless of their native virtual-screen bounds.
 
+use std::marker::PhantomData;
+
 use windows::Win32::Foundation::{ERROR_INVALID_STATE, HANDLE, HINSTANCE, HWND};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HRGN, SetWindowRgn};
+#[cfg(not(feature = "recorder-worker"))]
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, HMENU, IsWindowVisible, SetPropW, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, HHOOK, HMENU, HOOKPROC, IsWindowVisible, SetPropW,
+    SetWindowsHookExW, UnhookWindowsHookEx, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWS_HOOK_ID,
+    WS_VISIBLE,
 };
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -178,6 +183,91 @@ pub(crate) unsafe fn show_topmost_noactivate(
     }
 }
 
+/// Scoped Win32 `HHOOK` guard that uninstalls the hook on drop.
+pub(crate) struct HookGuard {
+    hook: HHOOK,
+    _thread: PhantomData<*const ()>,
+}
+
+impl HookGuard {
+    pub(crate) unsafe fn install(
+        kind: WINDOWS_HOOK_ID,
+        proc: HOOKPROC,
+        instance: Option<HINSTANCE>,
+    ) -> windows::core::Result<Self> {
+        let hook = unsafe { SetWindowsHookExW(kind, proc, instance, 0) }?;
+        Ok(Self {
+            hook,
+            _thread: PhantomData,
+        })
+    }
+
+    #[cfg(not(feature = "recorder-worker"))]
+    pub(crate) fn raw(&self) -> HHOOK {
+        self.hook
+    }
+}
+
+impl Drop for HookGuard {
+    fn drop(&mut self) {
+        if !self.hook.is_invalid() {
+            unsafe {
+                let _ = UnhookWindowsHookEx(self.hook);
+            }
+        }
+    }
+}
+
+/// Scoped cross-thread Win32 input-queue attachment. Detaches on drop (or
+/// explicit `detach`) strictly when `AttachThreadInput(..., true)` succeeded,
+/// avoiding spurious detach of an unrelated attachment or leak on unwind.
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) struct ThreadInputAttachment {
+    current: u32,
+    target: u32,
+    attached: bool,
+    _thread: PhantomData<*const ()>,
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl ThreadInputAttachment {
+    pub(crate) unsafe fn attach(target_thread: u32) -> Self {
+        let current = unsafe { GetCurrentThreadId() };
+        let attached = target_thread != 0
+            && target_thread != current
+            && unsafe { AttachThreadInput(current, target_thread, true) }.as_bool();
+        Self {
+            current,
+            target: target_thread,
+            attached,
+            _thread: PhantomData,
+        }
+    }
+
+    pub(crate) fn is_attached(&self) -> bool {
+        self.attached
+    }
+
+    pub(crate) fn detach(mut self) -> bool {
+        if !self.attached {
+            return false;
+        }
+        self.attached = false;
+        unsafe { AttachThreadInput(self.current, self.target, false) }.as_bool()
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl Drop for ThreadInputAttachment {
+    fn drop(&mut self) {
+        if self.attached {
+            unsafe {
+                let _ = AttachThreadInput(self.current, self.target, false);
+            }
+        }
+    }
+}
+
 #[cfg(all(test, not(feature = "recorder-worker")))]
 #[path = "shell_policy_contract_tests.rs"]
 mod contract_tests;
@@ -310,5 +400,19 @@ mod tests {
     #[test]
     fn invalid_window_cannot_silently_skip_shell_policy() {
         assert!(prepare(HWND::default()).is_err());
+    }
+
+    #[test]
+    #[cfg(not(feature = "recorder-worker"))]
+    fn thread_input_attachment_ignores_zero_and_self_threads() {
+        unsafe {
+            let zero = ThreadInputAttachment::attach(0);
+            assert!(!zero.is_attached());
+            assert!(!zero.detach());
+
+            let current = ThreadInputAttachment::attach(GetCurrentThreadId());
+            assert!(!current.is_attached());
+            assert!(!current.detach());
+        }
     }
 }

@@ -39,7 +39,9 @@ pub fn force_focus_and_paste(
             let target_thread = GetWindowThreadProcessId(hwnd_target, None);
 
             if cur_thread != target_thread {
-                let attached = AttachThreadInput(cur_thread, target_thread, true).as_bool();
+                let attachment =
+                    crate::overlay::shell_policy::ThreadInputAttachment::attach(target_thread);
+                let attached = attachment.is_attached();
                 let foreground_set = SetForegroundWindow(hwnd_target).as_bool();
                 // Important: Bring window to top so it receives input
                 let brought_to_top = BringWindowToTop(hwnd_target).is_ok();
@@ -48,7 +50,7 @@ pub fn force_focus_and_paste(
                 // Forcing focus onto the frame would take it off that field.
                 let previous_focus =
                     (!focus_is_within(hwnd_target)).then(|| SetFocus(Some(hwnd_target)));
-                let detached = AttachThreadInput(cur_thread, target_thread, false).as_bool();
+                let detached = attachment.detach();
                 if paste_diagnostics::enabled() {
                     crate::log_info!(
                         "[AutoPasteBatch] id={diagnostic_id} stage=focus_calls attached={attached} foreground_set={foreground_set} brought_to_top={brought_to_top} previous_focus={previous_focus:?} detached={detached}"

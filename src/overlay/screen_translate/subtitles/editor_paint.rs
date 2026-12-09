@@ -160,7 +160,7 @@ fn paint_checked(
         }
         inspect(pixels, width, height);
         let region = CreateRectRgn(0, 0, 0, 0);
-        let region_result = (|| -> Result<()> {
+        let mut region_result = (|| -> Result<()> {
             ensure!(
                 !region.is_invalid(),
                 "cannot create region editor input coverage"
@@ -179,14 +179,12 @@ fn paint_checked(
                     "cannot combine region editor input coverage"
                 );
             }
-            ensure!(
-                SetWindowRgn(hwnd, Some(region), false) != 0,
-                "cannot apply region editor input coverage"
-            );
             Ok(())
         })();
         if region_result.is_err() {
             let _ = DeleteObject(region.into());
+        } else if !crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(region), false) {
+            region_result = Err(anyhow::anyhow!("cannot apply region editor input coverage"));
         }
         region_result.and_then(|()| {
             UpdateLayeredWindow(

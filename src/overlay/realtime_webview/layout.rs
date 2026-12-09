@@ -3,11 +3,9 @@
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, SetWindowRgn,
-};
+use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, RGN_OR};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -132,15 +130,14 @@ fn rebuild_native_region(hwnd: HWND) {
     unsafe {
         let interacting = interaction_active();
         let combined = if interacting {
-            CreateRectRgn(
-                0,
-                0,
-                GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
-                GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
-            )
+            let (_, _, vw, vh) = crate::overlay::shell_policy::virtual_screen_rect();
+            CreateRectRgn(0, 0, vw, vh)
         } else {
             CreateRectRgn(0, 0, 0, 0)
         };
+        if combined.is_invalid() {
+            return;
+        }
         if !interacting {
             for card in [layout.transcription, layout.translation]
                 .into_iter()
@@ -151,11 +148,13 @@ fn rebuild_native_region(hwnd: HWND) {
                 // only constrain hit testing to the card's rectangular bounds.
                 let region =
                     CreateRectRgn(card.x, card.y, card.x + card.width, card.y + card.height);
-                let _ = CombineRgn(Some(combined), Some(combined), Some(region), RGN_OR);
-                let _ = DeleteObject(region.into());
+                if !region.is_invalid() {
+                    let _ = CombineRgn(Some(combined), Some(combined), Some(region), RGN_OR);
+                    let _ = DeleteObject(region.into());
+                }
             }
         }
-        let _ = SetWindowRgn(hwnd, Some(combined), false);
+        let _ = crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(combined), false);
     }
 }
 

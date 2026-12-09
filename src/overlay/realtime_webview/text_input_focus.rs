@@ -3,7 +3,6 @@
 use std::sync::Mutex;
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
     BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
 };
@@ -114,22 +113,6 @@ fn may_restore_foreground(hwnd: isize, foreground: isize, previous: isize) -> bo
     foreground == hwnd && previous != 0 && previous != hwnd
 }
 
-struct InputAttachment {
-    current: u32,
-    foreground: u32,
-    attached: bool,
-}
-
-impl Drop for InputAttachment {
-    fn drop(&mut self) {
-        if self.attached {
-            unsafe {
-                let _ = AttachThreadInput(self.current, self.foreground, false);
-            }
-        }
-    }
-}
-
 pub(super) fn begin(hwnd: HWND, role: CardRole, session_id: u64) {
     if !super::ipc::is_current_session(session_id) {
         return;
@@ -153,15 +136,9 @@ pub(super) fn begin(hwnd: HWND, role: CardRole, session_id: u64) {
         }
 
         let foreground = GetForegroundWindow();
-        let current_thread = GetCurrentThreadId();
         let foreground_thread = GetWindowThreadProcessId(foreground, None);
-        let attachment = InputAttachment {
-            current: current_thread,
-            foreground: foreground_thread,
-            attached: foreground_thread != 0
-                && foreground_thread != current_thread
-                && AttachThreadInput(current_thread, foreground_thread, true).as_bool(),
-        };
+        let attachment =
+            crate::overlay::shell_policy::ThreadInputAttachment::attach(foreground_thread);
         if !still_current(hwnd, owner) {
             return;
         }

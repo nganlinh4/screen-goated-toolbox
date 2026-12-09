@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, DispatchMessageW, GetMessageW, IDC_ARROW, LoadCursorW, MSG, RegisterClassW,
@@ -26,14 +26,12 @@ use super::{
 
 /// Thread entry: bring up the orb window + WebView2 host and run its message loop.
 pub(super) fn create_orb_window() {
+    let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-
         let hwnd = match create_window() {
             Some(h) => h,
             None => {
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
-                CoUninitialize();
                 super::host_failed("the orb window could not be created");
                 return;
             }
@@ -53,7 +51,6 @@ pub(super) fn create_orb_window() {
                 let _ = DestroyWindow(hwnd);
                 ORB_HWND.store(0, Ordering::SeqCst);
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
-                CoUninitialize();
                 super::host_failed(&format!("the orb host could not be built: {e:#}"));
                 return;
             }
@@ -69,7 +66,7 @@ pub(super) fn create_orb_window() {
         // `orbReady`), so the first reveal paints the transparent canvas, never a white flash.
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -83,7 +80,6 @@ pub(super) fn create_orb_window() {
         super::ipc::reset_text_mode_state();
         ORB_WEBVIEW.with(|c| *c.borrow_mut() = None);
         ORB_COMP.with(|c| *c.borrow_mut() = None);
-        CoUninitialize();
         if ORB_SHOW_REQUESTED.load(Ordering::SeqCst) {
             super::ensure_started();
         }

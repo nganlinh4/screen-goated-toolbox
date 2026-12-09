@@ -10,7 +10,6 @@ use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
 use windows::core::w;
 
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
@@ -84,8 +83,9 @@ pub fn trigger_blink_animation() {
 }
 
 fn create_bubble_window() {
+    let _com =
+        crate::com_scope::ComScope::enter(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     unsafe {
-        let _ = CoInitialize(None); // Required for WebView warmup
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let class_name = w!("SGTFavoriteBubble");
 
@@ -148,7 +148,6 @@ fn create_bubble_window() {
 
         if hwnd.is_invalid() {
             lifecycle::update(lifecycle::Lifecycle::creation_failed);
-            CoUninitialize();
             return;
         }
 
@@ -168,7 +167,7 @@ fn create_bubble_window() {
 
         // Message loop
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).into() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -176,7 +175,6 @@ fn create_bubble_window() {
         // Cleanup
         destroy_panel();
         BUBBLE_HWND.store(0, Ordering::SeqCst);
-        CoUninitialize();
     }
     // A show that arrived after the close was committed reopens the bubble.
     run_lifecycle(lifecycle::Lifecycle::closed);

@@ -60,16 +60,11 @@ pub(crate) fn show_image_capture_overlay(
 }
 
 struct OverlayLifetimeGuard {
-    hook: HHOOK,
+    _hook: Option<crate::overlay::shell_policy::HookGuard>,
 }
 
 impl Drop for OverlayLifetimeGuard {
     fn drop(&mut self) {
-        if !self.hook.is_invalid() {
-            unsafe {
-                let _ = UnhookWindowsHookEx(self.hook);
-            }
-        }
         SELECTION_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
         set_selection_hwnd(HWND::default());
     }
@@ -82,9 +77,7 @@ fn show_overlay(hotkey_id: i32) -> bool {
             region_editor::rectangle(),
         ));
         SELECTION_OVERLAY_ACTIVE.store(true, Ordering::SeqCst);
-        let mut guard = OverlayLifetimeGuard {
-            hook: HHOOK::default(),
-        };
+        let mut guard = OverlayLifetimeGuard { _hook: None };
 
         // Only reset session flags if NOT already in continuous mode
         if !crate::overlay::continuous_mode::is_active() {
@@ -148,14 +141,13 @@ fn show_overlay(hotkey_id: i32) -> bool {
         set_selection_hwnd(hwnd);
 
         // Install Hook (released automatically when `guard` drops)
-        let hook = SetWindowsHookExW(
+        let hook = crate::overlay::shell_policy::HookGuard::install(
             WH_KEYBOARD_LL,
             Some(selection_hook_proc),
             Some(GetModuleHandleW(None).unwrap().into()),
-            0,
         );
         if let Ok(h) = hook {
-            guard.hook = h;
+            guard._hook = Some(h);
         } else if region_editor::active() || draw_region::active() {
             let _ = DestroyWindow(hwnd);
             return false;

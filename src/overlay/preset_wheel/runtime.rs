@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -47,10 +47,9 @@ impl Drop for WheelThreadLifecycle {
 }
 
 pub(crate) fn internal_create_window_loop() {
+    let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
     let _lifecycle = WheelThreadLifecycle;
     unsafe {
-        let _ = CoInitialize(None);
-
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let (screen_x, screen_y, screen_w, screen_h) =
             crate::overlay::shell_policy::virtual_screen_rect();
@@ -244,7 +243,6 @@ pub(crate) fn internal_create_window_loop() {
             WHEEL_WEB_CONTEXT.with(|cell| {
                 *cell.borrow_mut() = None;
             });
-            CoUninitialize();
             return;
         }
 
@@ -268,7 +266,6 @@ pub(crate) fn internal_create_window_loop() {
         if IsWindow(Some(overlay_hwnd)).as_bool() {
             let _ = DestroyWindow(overlay_hwnd);
         }
-        CoUninitialize();
     }
 }
 

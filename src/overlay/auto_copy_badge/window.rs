@@ -4,7 +4,6 @@ use crate::win_types::HwndWrapper;
 use std::sync::atomic::Ordering;
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::core::*;
@@ -24,10 +23,9 @@ pub fn warmup() {
 }
 
 fn internal_create_window_loop() {
+    let _com =
+        crate::com_scope::ComScope::enter(windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
     unsafe {
-        // Initialize COM for the thread (Critical for WebView2/Wry)
-        let _ = CoInitialize(None);
-
         let instance = GetModuleHandleW(None).unwrap_or_default();
         let class_name = w!("SGT_AutoCopyBadgeWebView");
 
@@ -65,7 +63,6 @@ fn internal_create_window_loop() {
             crate::log_info!("[Badge] Window creation failed, HWND is invalid.");
             IS_WARMING_UP.store(false, Ordering::SeqCst);
             BADGE_HWND.store(0, Ordering::SeqCst);
-            CoUninitialize();
             return;
         }
 
@@ -163,12 +160,11 @@ fn internal_create_window_loop() {
             let _ = DestroyWindow(hwnd);
             IS_WARMING_UP.store(false, Ordering::SeqCst);
             BADGE_HWND.store(0, Ordering::SeqCst);
-            CoUninitialize();
             return;
         }
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).into() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -180,6 +176,5 @@ fn internal_create_window_loop() {
         BADGE_HWND.store(0, Ordering::SeqCst);
         IS_WARMING_UP.store(false, Ordering::SeqCst);
         IS_WARMED_UP.store(false, Ordering::SeqCst);
-        CoUninitialize();
     }
 }

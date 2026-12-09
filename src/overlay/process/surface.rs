@@ -124,6 +124,10 @@ impl LayerSurface {
         }
         .ok()?;
         let screen_dc = unsafe { GetDC(None) };
+        if screen_dc.is_invalid() {
+            let _ = unsafe { DestroyWindow(hwnd) };
+            return None;
+        }
         let memory_dc = unsafe { CreateCompatibleDC(Some(screen_dc)) };
         let mut raw_bits = std::ptr::null_mut();
         let bitmap_info = BITMAPINFO {

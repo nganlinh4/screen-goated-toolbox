@@ -81,6 +81,9 @@ pub(super) fn capture_virtual() -> Result<Capture> {
 
     let lines = unsafe {
         let hdc = GetDC(None);
+        if hdc.is_invalid() {
+            anyhow::bail!("GetDC(None) failed");
+        }
         let mut bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,

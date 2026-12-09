@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, SetWindowRgn,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -200,7 +200,7 @@ unsafe fn set_bounds(window: HWND, x: i32, y: i32, size: [i32; 2], flags: SET_WI
     unsafe {
         // Clear any stale binary region from an older popup generation. Each
         // card is its own HWND, so DWM can antialias the complete boundary.
-        let _ = SetWindowRgn(window, None, false);
+        let _ = crate::overlay::shell_policy::replace_window_rgn(window, None, false);
         let _ = SetWindowPos(window, Some(HWND_TOPMOST), x, y, size[0], size[1], flags);
     }
 }

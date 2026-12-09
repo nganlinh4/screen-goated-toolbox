@@ -11,7 +11,6 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetMessageW, GetWindowRect, IsWindow, MSG, SW_SHOWNA, ShowWindow,
     TranslateMessage,
@@ -211,7 +210,9 @@ fn spawn_restored_source_group(
 ) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let coinit = unsafe { CoInitialize(None) };
+        let _com = crate::com_scope::ComScope::enter(
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        );
         let Some(first) = snapshot.cards.first() else {
             let _ = tx.send(false);
             return;
@@ -243,9 +244,6 @@ fn spawn_restored_source_group(
         );
         if controller.is_invalid() {
             let _ = tx.send(false);
-            if coinit.is_ok() {
-                unsafe { CoUninitialize() };
-            }
             return;
         }
         configure_deferred_text_only_result_window(
@@ -281,7 +279,7 @@ fn spawn_restored_source_group(
         let _ = tx.send(true);
         unsafe {
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).into() {
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
                 if !IsWindow(Some(controller)).as_bool() {
@@ -290,9 +288,6 @@ fn spawn_restored_source_group(
             }
         }
         super::scene_compositor::remove_source_group(group);
-        if coinit.is_ok() {
-            unsafe { CoUninitialize() };
-        }
     });
     rx.recv().unwrap_or(false)
 }
@@ -301,7 +296,9 @@ fn spawn_restored_window(window: RestorableWindowSnapshot) -> Option<HWND> {
     let (tx, rx) = std::sync::mpsc::channel();
 
     std::thread::spawn(move || {
-        let coinit = unsafe { CoInitialize(None) };
+        let _com = crate::com_scope::ComScope::enter(
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        );
 
         let params = ResultWindowParams {
             target_rect: window.rect,
@@ -321,11 +318,6 @@ fn spawn_restored_window(window: RestorableWindowSnapshot) -> Option<HWND> {
         let hwnd = create_result_window_shell(params);
         if hwnd.is_invalid() {
             let _ = tx.send(None);
-            if coinit.is_ok() {
-                unsafe {
-                    CoUninitialize();
-                }
-            }
             return;
         }
         if window.presentation == ResultPresentation::TextOnly {
@@ -383,16 +375,12 @@ fn spawn_restored_window(window: RestorableWindowSnapshot) -> Option<HWND> {
 
         unsafe {
             let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).into() {
+            while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
                 if !IsWindow(Some(hwnd)).as_bool() {
                     break;
                 }
-            }
-
-            if coinit.is_ok() {
-                CoUninitialize();
             }
         }
     });

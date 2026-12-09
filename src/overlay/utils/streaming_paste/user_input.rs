@@ -86,9 +86,14 @@ fn run_hooks(hotkeys: Vec<(u32, u32)>, ready: mpsc::Sender<Result<u32, String>>)
         let mut message = MSG::default();
         // Create the queue before publishing the id PostThreadMessage targets.
         let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-        let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_proc), None, 0);
-        let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), None, 0);
-        let (keyboard, mouse) = match (keyboard, mouse) {
+        let keyboard = crate::overlay::shell_policy::HookGuard::install(
+            WH_KEYBOARD_LL,
+            Some(keyboard_proc),
+            None,
+        );
+        let mouse =
+            crate::overlay::shell_policy::HookGuard::install(WH_MOUSE_LL, Some(mouse_proc), None);
+        let (_keyboard, _mouse) = match (keyboard, mouse) {
             (Ok(keyboard), Ok(mouse)) => (keyboard, mouse),
             (keyboard, mouse) => {
                 let detail = format!(
@@ -96,17 +101,12 @@ fn run_hooks(hotkeys: Vec<(u32, u32)>, ready: mpsc::Sender<Result<u32, String>>)
                     keyboard.is_ok(),
                     mouse.is_ok()
                 );
-                for hook in [keyboard, mouse].into_iter().flatten() {
-                    let _ = UnhookWindowsHookEx(hook);
-                }
                 let _ = ready.send(Err(detail));
                 return;
             }
         };
         let _ = ready.send(Ok(GetCurrentThreadId()));
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {}
-        let _ = UnhookWindowsHookEx(keyboard);
-        let _ = UnhookWindowsHookEx(mouse);
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {}
     }
 }
 

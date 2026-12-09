@@ -3,12 +3,12 @@ use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12 as d3d12;
 
-use super::ComScope;
+use super::enter_mta;
 use super::shared_slots::{PendingSurface, SubmissionGuard, receive_or_end, recycle_completed};
 use super::types::{DecodeOutput, RenderOutput, RenderThreadContext};
 
 pub(super) fn run_render_thread(context: RenderThreadContext<'_>) -> Result<(), String> {
-    let _com_scope = ComScope::initialize_mta()?;
+    let _com_scope = enter_mta()?;
     let RenderThreadContext {
         config,
         compositor,

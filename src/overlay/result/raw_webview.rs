@@ -6,7 +6,6 @@ use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::SetWindowRgn;
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetWindowLongPtrW, HWND_TOPMOST, IsWindowVisible, LWA_ALPHA,
     PostMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
@@ -515,7 +514,7 @@ fn set_host_mode(hwnd: HWND, raw: bool) {
             style & !WS_CLIPCHILDREN.0
         };
         let _ = SetWindowLongPtrW(hwnd, GWL_STYLE, style as isize);
-        let _ = SetWindowRgn(hwnd, None, true);
+        let _ = crate::overlay::shell_policy::replace_window_rgn(hwnd, None, true);
         let corner_preference = if raw { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
         let _ = DwmSetWindowAttribute(
             hwnd,

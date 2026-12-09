@@ -374,41 +374,63 @@ pub fn run_hotkey_listener() {
             *guard = SendHwnd(hwnd);
         }
 
-        // Install Mouse Hook
-        if let Ok(hhook) =
-            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), Some(instance.into()), 0)
-        {
-            println!("DEBUG: Mouse hook installed successfully");
-            if let Ok(mut hook_guard) = MOUSE_HOOK.lock() {
-                *hook_guard = SendHhook(hhook);
-            }
-        } else {
-            eprintln!("Warning: Failed to install low-level mouse hook");
+        struct ListenerGuard {
+            _mouse_hook: Option<crate::overlay::shell_policy::HookGuard>,
         }
+        impl Drop for ListenerGuard {
+            fn drop(&mut self) {
+                if let Ok(mut hook_guard) = MOUSE_HOOK.lock() {
+                    *hook_guard = SendHhook::default();
+                }
+                if let Ok(mut hwnd_guard) = LISTENER_HWND.lock() {
+                    *hwnd_guard = SendHwnd::default();
+                }
+            }
+        }
+
+        // Install Mouse Hook (released automatically if the message loop exits)
+        let mouse_hook = match crate::overlay::shell_policy::HookGuard::install(
+            WH_MOUSE_LL,
+            Some(mouse_hook_proc),
+            Some(instance.into()),
+        ) {
+            Ok(guard) => {
+                println!("DEBUG: Mouse hook installed successfully");
+                if let Ok(mut hook_guard) = MOUSE_HOOK.lock() {
+                    *hook_guard = SendHhook(guard.raw());
+                }
+                Some(guard)
+            }
+            Err(_) => {
+                eprintln!("Warning: Failed to install low-level mouse hook");
+                None
+            }
+        };
+        let _listener_guard = ListenerGuard {
+            _mouse_hook: mouse_hook,
+        };
 
         // Unregister first to clear any stale registrations from previous crash
         unregister_all_hotkeys(hwnd);
         register_all_hotkeys(hwnd);
 
         let mut msg = MSG::default();
-        loop {
-            if GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                if msg.message == WM_RELOAD_HOTKEYS {
-                    unregister_all_hotkeys(hwnd);
-                    register_all_hotkeys(hwnd);
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            if msg.message == WM_RELOAD_HOTKEYS {
+                unregister_all_hotkeys(hwnd);
+                register_all_hotkeys(hwnd);
 
-                    if let Ok(mut app) = APP.lock() {
-                        app.hotkeys_updated = false;
-                    }
-                } else if msg.message == WM_UNREGISTER_HOTKEYS {
-                    unregister_all_hotkeys(hwnd);
-                } else if msg.message == WM_REGISTER_HOTKEYS {
-                    unregister_all_hotkeys(hwnd);
-                    register_all_hotkeys(hwnd);
-                } else {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
+                if let Ok(mut app) = APP.lock() {
+                    app.hotkeys_updated = false;
                 }
+            } else if msg.message == WM_UNREGISTER_HOTKEYS {
+                unregister_all_hotkeys(hwnd);
+            } else if msg.message == WM_REGISTER_HOTKEYS {
+                unregister_all_hotkeys(hwnd);
+                register_all_hotkeys(hwnd);
+            } else {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
         }
     }

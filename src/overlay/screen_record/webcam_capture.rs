@@ -13,32 +13,11 @@ use windows::Media::Capture::{
 };
 use windows::Media::MediaProperties::{MediaEncodingProfile, VideoEncodingQuality};
 use windows::Storage::StorageFile;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::core::HSTRING;
 
 const WEBCAM_POLL_SLEEP_MS: u64 = 20;
 static HAS_VIDEO_CAPTURE_DEVICE: OnceLock<bool> = OnceLock::new();
-
-struct ComScope(bool);
-
-impl ComScope {
-    fn initialize_mta() -> Result<Self, String> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .map_err(|e| format!("CoInitializeEx webcam thread: {e}"))?;
-        Ok(Self(true))
-    }
-}
-
-impl Drop for ComScope {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-}
 
 fn build_profile(quality: VideoEncodingQuality) -> Result<MediaEncodingProfile, String> {
     let profile =
@@ -173,7 +152,8 @@ pub(crate) fn record_webcam_video_sidecar(
 
     thread::spawn(move || {
         let thread_result = (|| -> Result<(), String> {
-            let _com_scope = ComScope::initialize_mta()?;
+            let _com_scope = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED)
+                .map_err(|e| format!("CoInitializeEx webcam thread: {e}"))?;
             if !has_video_capture_device() {
                 eprintln!("[WebcamCapture] skipped: no video capture devices");
                 return Ok(());

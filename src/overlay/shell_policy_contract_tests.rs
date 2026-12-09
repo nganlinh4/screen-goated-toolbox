@@ -222,6 +222,56 @@ fn production_rust_contains_no_static_mut_globals() {
     );
 }
 
+#[test]
+fn production_code_uses_centralized_win32_raii_helpers() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    for dir in ["src", "native"] {
+        collect_rs_files(&root.join(dir), &mut files);
+    }
+
+    let forbidden = [
+        (
+            "SetWindowRgn",
+            "use crate::overlay::shell_policy::replace_window_rgn or clear_visible_region",
+        ),
+        (
+            "AttachThreadInput",
+            "use crate::overlay::shell_policy::ThreadInputAttachment",
+        ),
+        (
+            "CoInitialize",
+            "use crate::com_scope::ComScope (or CoInitializeEx at process startup)",
+        ),
+    ];
+
+    let mut violations = Vec::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(&root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_skipped_file(&rel) {
+            continue;
+        }
+        let raw = fs::read_to_string(&path).expect("read rust source");
+        let prod = strip_cfg_test_items(&strip_comments_and_strings(&raw));
+        for (callee, guidance) in forbidden {
+            for (open_idx, _, _) in find_calls(&prod, callee) {
+                let line = 1 + raw[..open_idx].bytes().filter(|&b| b == b'\n').count();
+                violations.push(format!("{rel}:{line}: raw `{callee}` call; {guidance}"));
+            }
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "Centralized Win32 helper violations:\n{}",
+        violations.join("\n")
+    );
+}
+
 fn is_skipped_file(rel: &str) -> bool {
     rel == "src/overlay/shell_policy.rs"
         || rel == "src/overlay/shell_policy_contract_tests.rs"

@@ -55,7 +55,10 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
             SetCapture(hwnd);
             if let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None::<HINSTANCE>, 0)
             {
-                *HOOK.lock().unwrap() = hook.0 as isize;
+                let previous = std::mem::replace(&mut *HOOK.lock().unwrap(), hook.0 as isize);
+                if previous != 0 {
+                    let _ = UnhookWindowsHookEx(HHOOK(previous as *mut _));
+                }
             }
         }
         return false;

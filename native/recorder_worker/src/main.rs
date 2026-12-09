@@ -6,6 +6,8 @@ mod api;
 mod atomic_json;
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
+#[path = "../../../src/com_scope.rs"]
+mod com_scope;
 mod config;
 // The worker shows no credential badges; the shared parity test still runs here.
 #[cfg(test)]

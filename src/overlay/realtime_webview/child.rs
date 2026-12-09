@@ -7,7 +7,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
 use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -41,8 +41,8 @@ impl Drop for DrainGuard {
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
+    let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
     unsafe {
-        let _ = CoInitialize(None);
         let instance = GetModuleHandleW(None)?;
         let class_name = w!("SGTRealtimeCompositorHost");
         REGISTER_CLASS.call_once(|| {
@@ -92,14 +92,13 @@ pub(super) fn run() -> anyhow::Result<()> {
         )?;
 
         let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).into() {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
         HOST_HWND.store(0, Ordering::SeqCst);
         RENDERER_READY.store(false, Ordering::SeqCst);
         super::webview::destroy_realtime_webview(hwnd);
-        CoUninitialize();
     }
     Ok(())
 }

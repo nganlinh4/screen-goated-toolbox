@@ -44,7 +44,7 @@ use std::time::Instant;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Direct3D12 as d3d12;
 use windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::core::Interface;
 
 use super::d3d_interop::{SharedVramBuffer, create_d3d11_device, create_d3d11_device_on_adapter};
@@ -63,25 +63,9 @@ use types::{
 };
 use webcam::prepare_webcam_decode_setup;
 
-pub(super) struct ComScope(bool);
-
-impl ComScope {
-    pub(super) fn initialize_mta() -> Result<Self, String> {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
-            .ok()
-            .map_err(|e| format!("CoInitializeEx render thread: {e}"))?;
-        Ok(Self(true))
-    }
-}
-
-impl Drop for ComScope {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
+pub(super) fn enter_mta() -> Result<crate::com_scope::ComScope, String> {
+    crate::com_scope::ComScope::enter(COINIT_MULTITHREADED)
+        .map_err(|e| format!("CoInitializeEx render thread: {e}"))
 }
 
 /// Run the threaded GPU export pipeline.

@@ -8,7 +8,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, EqualRgn, GetWindowRgn, HBRUSH, HRGN, RGN_OR,
-    ScreenToClient, SetWindowRgn,
+    ScreenToClient,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -242,8 +242,7 @@ pub(super) fn update_input_regions(
     #[cfg(test)]
     if INJECT_REGION_FAILURE.load(Ordering::SeqCst) {
         unsafe {
-            let empty = CreateRectRgn(0, 0, 0, 0);
-            let _ = SetWindowRgn(hwnd, Some(empty), false);
+            let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
             let _ = ShowWindow(hwnd, SW_HIDE);
         }
         return AppliedInputState::hidden();
@@ -342,8 +341,7 @@ pub(super) fn update_input_regions(
 
         if !region_valid || input_region_count == 0 {
             let _ = DeleteObject(combined.into());
-            let empty = CreateRectRgn(0, 0, 0, 0);
-            let _ = SetWindowRgn(hwnd, Some(empty), false);
+            let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
             let _ = ShowWindow(hwnd, SW_HIDE);
             AppliedInputState::hidden()
         } else {
@@ -356,14 +354,13 @@ pub(super) fn update_input_regions(
             if !current.is_invalid() {
                 let _ = DeleteObject(current.into());
             }
-            let set_res = if unchanged {
+            let applied = if unchanged {
                 let _ = DeleteObject(combined.into());
-                1
+                true
             } else {
-                SetWindowRgn(hwnd, Some(combined), true)
+                crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(combined), true)
             };
-            if set_res == 0 {
-                let _ = DeleteObject(combined.into());
+            if !applied {
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 return AppliedInputState::hidden();
             }

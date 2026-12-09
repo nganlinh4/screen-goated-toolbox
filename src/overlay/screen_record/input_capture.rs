@@ -15,9 +15,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT,
-    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, WH_KEYBOARD_LL, WH_MOUSE_LL,
-    WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    TranslateMessage, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use crate::hotkey::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, names};
@@ -115,23 +115,24 @@ pub fn start_capture() -> anyhow::Result<()> {
         }
 
         let h_instance = GetModuleHandleW(None).ok().map(Into::into);
-        let keyboard_hook =
-            SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), h_instance, 0);
-        let mouse_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook_proc), h_instance, 0);
+        let keyboard_hook = crate::overlay::shell_policy::HookGuard::install(
+            WH_KEYBOARD_LL,
+            Some(keyboard_hook_proc),
+            h_instance,
+        );
+        let mouse_hook = crate::overlay::shell_policy::HookGuard::install(
+            WH_MOUSE_LL,
+            Some(mouse_hook_proc),
+            h_instance,
+        );
 
-        let (kb_hook, mouse_hook) = match (keyboard_hook.ok(), mouse_hook.ok()) {
+        let (_kb_hook, _mouse_hook) = match (keyboard_hook.ok(), mouse_hook.ok()) {
             (Some(kb), Some(ms)) => {
                 KEYBOARD_HOOKED.store(true, Ordering::Release);
                 let _ = ready_tx.send(Ok(()));
                 (kb, ms)
             }
-            (kb, ms) => {
-                if let Some(h) = kb {
-                    let _ = UnhookWindowsHookEx(h);
-                }
-                if let Some(h) = ms {
-                    let _ = UnhookWindowsHookEx(h);
-                }
+            _ => {
                 {
                     let mut state = CAPTURE_STATE.lock();
                     state.hook_thread_id = 0;
@@ -145,7 +146,7 @@ pub fn start_capture() -> anyhow::Result<()> {
         };
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
             if msg.message == WM_QUIT {
@@ -153,8 +154,6 @@ pub fn start_capture() -> anyhow::Result<()> {
             }
         }
 
-        let _ = UnhookWindowsHookEx(kb_hook);
-        let _ = UnhookWindowsHookEx(mouse_hook);
         KEYBOARD_HOOKED.store(false, Ordering::Release);
     });
 
