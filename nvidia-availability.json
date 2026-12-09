@@ -3,9 +3,17 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-08T18:40:10Z",
+ "generatedAt": "2026-12-09T04:50:15Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
+  {
+   "id": "poolside/laguna-xs-2.1",
+   "control": "plain",
+   "modality": "text",
+   "p50_ms": 251,
+   "success_rate": 0.958,
+   "runs": 24
+  },
   {
    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
    "control": "effort-none",
@@ -15,18 +23,10 @@
    "runs": 24
   },
   {
-   "id": "poolside/laguna-xs-2.1",
-   "control": "plain",
-   "modality": "text",
-   "p50_ms": 265,
-   "success_rate": 0.958,
-   "runs": 24
-  },
-  {
    "id": "nvidia/nemotron-3.5-bolt-e4b",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 359,
+   "p50_ms": 355,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -42,7 +42,7 @@
    "id": "nvidia/nemotron-3-ultra-550b-a55b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 720,
+   "p50_ms": 712,
    "success_rate": 0.958,
    "runs": 24
   },
@@ -50,9 +50,9 @@
    "id": "thinkingmachines/inkling-2-small",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 1012,
-   "success_rate": 0.923,
-   "runs": 13
+   "p50_ms": 1031,
+   "success_rate": 0.929,
+   "runs": 14
   }
  ]
 }
