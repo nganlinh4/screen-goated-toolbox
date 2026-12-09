@@ -19,7 +19,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use capture::{PasteStop, report_failure, report_unavailable};
@@ -111,8 +111,7 @@ impl StreamingAutoPaste {
             .spawn(move || {
                 let _ticket = ticket;
                 let _completion = Completion(worker_shared.clone());
-                let initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-                if initialized {
+                if let Ok(_com) = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED) {
                     run_worker(
                         &worker_shared,
                         generation,
@@ -121,9 +120,6 @@ impl StreamingAutoPaste {
                         &_ticket,
                         capture_deadline,
                     );
-                    unsafe {
-                        CoUninitialize();
-                    }
                 } else {
                     report_failure(&worker_shared, PasteStop::Interrupted);
                 }

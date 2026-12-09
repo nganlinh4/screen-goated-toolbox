@@ -1,15 +1,12 @@
 //! Native filesystem dialogs with thread-scoped COM and shell allocation ownership.
 use std::ffi::{OsStr, OsString};
-use std::marker::PhantomData;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use anyhow::{Result, ensure};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
+    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
@@ -58,19 +55,6 @@ pub(crate) struct Options<'a> {
     pub maximum_selections: usize,
 }
 
-struct Apartment(PhantomData<Rc<()>>);
-impl Apartment {
-    fn enter(model: COINIT) -> Result<Self> {
-        unsafe { CoInitializeEx(None, model).ok()? };
-        Ok(Self(PhantomData))
-    }
-}
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        unsafe { CoUninitialize() };
-    }
-}
-
 struct ShellString(PWSTR);
 impl Drop for ShellString {
     fn drop(&mut self) {
@@ -96,7 +80,7 @@ fn wide(value: &OsStr) -> Result<Vec<u16>> {
 }
 
 fn with_apartment<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
-    let _apartment = Apartment::enter(COINIT_APARTMENTTHREADED)?;
+    let _apartment = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED)?;
     run()
 }
 

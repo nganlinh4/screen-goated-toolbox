@@ -143,8 +143,7 @@ fn commit_choice(
 fn pick_folder(initial: Option<PathBuf>) -> PickResult {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-        CoUninitialize,
+        CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
     };
     use windows::Win32::UI::Shell::{
         FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
@@ -152,12 +151,6 @@ fn pick_folder(initial: Option<PathBuf>) -> PickResult {
     };
     use windows::core::{HRESULT, PCWSTR, PWSTR};
 
-    struct Apartment;
-    impl Drop for Apartment {
-        fn drop(&mut self) {
-            unsafe { CoUninitialize() }
-        }
-    }
     struct OwnedPath(PWSTR);
     impl Drop for OwnedPath {
         fn drop(&mut self) {
@@ -166,10 +159,8 @@ fn pick_folder(initial: Option<PathBuf>) -> PickResult {
     }
 
     unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
-            .ok()
+        let _apartment = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED)
             .map_err(|e| e.to_string())?;
-        let _apartment = Apartment;
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
         dialog

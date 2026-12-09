@@ -15,8 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GetForegroundWindow, HCURSOR, IsWindow, KillTimer, MA_ACTIVATE,
     MA_NOACTIVATE, PostQuitMessage, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
     SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONDOWN,
-    WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
+    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
 };
 use windows::core::{HSTRING, Interface, PCWSTR};
 
@@ -107,7 +107,7 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
                 MA_NOACTIVATE
             } as isize),
 
-            WM_DISPLAYCHANGE => {
+            WM_DISPLAYCHANGE | WM_DPICHANGED => {
                 handle_display_change(hwnd);
                 LRESULT(0)
             }
@@ -150,7 +150,7 @@ unsafe fn handle_show(hwnd: HWND) {
         let (vx, vy, vw, vh) = super::virtual_screen();
 
         let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
-        sync_webview_bounds(vw, vh);
+        sync_webview_bounds(hwnd, vw, vh);
         let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
         let _ = crate::overlay::shell_policy::show_topmost_noactivate(hwnd, vx, vy, vw, vh);
 
@@ -174,18 +174,18 @@ unsafe fn handle_display_change(hwnd: HWND) {
     unsafe {
         let (vx, vy, vw, vh) = super::virtual_screen();
         let _ = SetWindowPos(hwnd, None, vx, vy, vw, vh, SWP_NOZORDER | SWP_NOACTIVATE);
-        sync_webview_bounds(vw, vh);
+        sync_webview_bounds(hwnd, vw, vh);
     }
 }
 
-unsafe fn sync_webview_bounds(vw: i32, vh: i32) {
+unsafe fn sync_webview_bounds(hwnd: HWND, vw: i32, vh: i32) {
     unsafe {
         ORB_COMP.with(|c| {
             if let Some(comp) = c.borrow().as_ref()
                 && let Ok(controller) = comp.cast::<ICoreWebView2Controller>()
             {
                 if let Ok(c3) = controller.cast::<ICoreWebView2Controller3>() {
-                    let _ = c3.SetRasterizationScale(super::get_dpi_scale());
+                    let _ = c3.SetRasterizationScale(super::get_dpi_scale(hwnd));
                 }
                 let _ = controller.SetBounds(RECT {
                     left: 0,

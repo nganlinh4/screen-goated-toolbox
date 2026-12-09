@@ -423,21 +423,13 @@ fn handle_text_select_mode(preset_idx: usize, hotkey_name: &str, just_activated_
 
 /// Handle text preset in type mode.
 fn handle_text_type_mode(preset_idx: usize, hotkey_name: &str) {
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-
     if overlay::text_input::is_active() {
         overlay::text_input::cancel_input();
     } else if let Ok(app) = APP.lock() {
         let config = app.config.clone();
         let preset = config.presets[preset_idx].clone();
-        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-        let center_rect = RECT {
-            left: (screen_w - 700) / 2,
-            top: (screen_h - 300) / 2,
-            right: (screen_w + 700) / 2,
-            bottom: (screen_h + 300) / 2,
-        };
+        let (_, area) = overlay::display_placement::cursor_work_area();
+        let center_rect = area.centered(700, 300);
 
         let localized_name =
             crate::gui::settings_ui::get_localized_preset_name(&preset.id, &config.ui_language);

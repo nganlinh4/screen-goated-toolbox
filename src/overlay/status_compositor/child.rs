@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex, Once};
 use webview2_com::ExecuteScriptCompletedHandler;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
@@ -30,9 +30,7 @@ thread_local! {
 }
 
 pub(super) fn run() -> anyhow::Result<()> {
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-    }
+    let _com = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED)?;
     let hwnd = create_window()?;
     HOST_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
     let input_hwnd = create_input_window()?;
@@ -43,7 +41,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 
     unsafe {
         let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -54,7 +52,6 @@ pub(super) fn run() -> anyhow::Result<()> {
     }
     INPUT_HWND.store(0, Ordering::SeqCst);
     HOST_HWND.store(0, Ordering::SeqCst);
-    unsafe { CoUninitialize() };
     Ok(())
 }
 

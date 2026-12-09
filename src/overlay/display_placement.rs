@@ -35,6 +35,14 @@ impl WorkArea {
         }
     }
 
+    #[cfg(not(feature = "recorder-worker"))]
+    pub fn center(self) -> POINT {
+        POINT {
+            x: self.x + self.width / 2,
+            y: self.y + self.height / 2,
+        }
+    }
+
     pub fn centered(self, desired_width: i32, desired_height: i32) -> RECT {
         let width = desired_width.clamp(1, self.width);
         let height = desired_height.clamp(1, self.height);

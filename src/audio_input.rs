@@ -41,27 +41,20 @@ fn prefer_communications<T>(
 fn input_endpoint_id(role: windows::Win32::Media::Audio::ERole) -> Option<String> {
     use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture};
     use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-        CoUninitialize,
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree,
     };
 
     unsafe {
         // An existing apartment can also service endpoint discovery. Only balance
         // initialization when this call acquired a COM initialization reference.
-        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let result = (|| {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let endpoint = enumerator.GetDefaultAudioEndpoint(eCapture, role).ok()?;
-            let pointer = endpoint.GetId().ok()?;
-            let id = pointer.to_string().ok();
-            CoTaskMemFree(Some(pointer.0.cast()));
-            id
-        })();
-        if initialized {
-            CoUninitialize();
-        }
-        result
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let endpoint = enumerator.GetDefaultAudioEndpoint(eCapture, role).ok()?;
+        let pointer = endpoint.GetId().ok()?;
+        let id = pointer.to_string().ok();
+        CoTaskMemFree(Some(pointer.0.cast()));
+        id
     }
 }
 

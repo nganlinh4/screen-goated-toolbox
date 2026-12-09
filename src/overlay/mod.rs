@@ -1,3 +1,4 @@
+pub(crate) mod app_window_host;
 pub mod auto_copy_badge; // Auto-copy notification badge
 pub(crate) mod cached_dib;
 pub(crate) mod component_removal;

@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::CreateSolidBrush;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -74,35 +74,22 @@ fn post_ipc_reply(
     }
 }
 
-struct ComApartmentGuard {
-    initialized: bool,
-}
-
-impl Drop for ComApartmentGuard {
-    fn drop(&mut self) {
-        if self.initialized {
-            unsafe {
-                CoUninitialize();
-            }
-        }
-    }
-}
-
 pub(super) unsafe fn internal_create_sr_loop() {
     unsafe {
         crate::log_info!("[ScreenRecord] WebView thread started");
-        let coinit_result = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let _com_guard = ComApartmentGuard {
-            initialized: coinit_result.is_ok(),
+        let _com_guard = match crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED) {
+            Ok(guard) => {
+                crate::log_info!("[ScreenRecord] COM initialized as STA");
+                Some(guard)
+            }
+            Err(error) => {
+                crate::log_info!(
+                    "[ScreenRecord] COM STA init failed: HRESULT 0x{:08X}",
+                    error.code().0 as u32
+                );
+                None
+            }
         };
-        if coinit_result.is_ok() {
-            crate::log_info!("[ScreenRecord] COM initialized as STA");
-        } else {
-            crate::log_info!(
-                "[ScreenRecord] COM STA init failed: HRESULT 0x{:08X}",
-                coinit_result.0 as u32
-            );
-        }
 
         let instance = GetModuleHandleW(None).unwrap();
         let class_name = windows::core::w!("ScreenRecord_Class");
@@ -295,7 +282,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
         SERVER_PORT.store(port, std::sync::atomic::Ordering::SeqCst);
 
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             let _ = DispatchMessageW(&msg);
         }

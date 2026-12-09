@@ -27,14 +27,14 @@ thread_local! { static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(No
 
 pub(super) fn launch(session: Arc<Session>) {
     std::thread::spawn(move || {
-        crate::initialization::init_com_and_dpi();
+        let _com = crate::com_scope::ComScope::enter(
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        );
+        crate::initialization::set_process_dpi_awareness();
         let result = run(Arc::clone(&session));
         if let Err(error) = result {
             super::stop_expected(Some(&session));
             super::super::failure::notify(&error);
-        }
-        unsafe {
-            windows::Win32::System::Com::CoUninitialize();
         }
     });
 }

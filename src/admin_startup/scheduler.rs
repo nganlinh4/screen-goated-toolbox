@@ -2,15 +2,13 @@
 
 use anyhow::{Context, Result, ensure};
 use std::ffi::OsString;
-use std::marker::PhantomData;
 use std::mem::size_of;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree, RPC_E_CHANGED_MODE,
-    VARIANT_FALSE, VARIANT_TRUE,
+    ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree, VARIANT_FALSE,
+    VARIANT_TRUE,
 };
 use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
 use windows::Win32::Security::{
@@ -18,9 +16,7 @@ use windows::Win32::Security::{
     LookupAccountNameW, OWNER_SECURITY_INFORMATION, PSID, SECURITY_MAX_SID_SIZE, SID_NAME_USE,
     TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::System::TaskScheduler::{
     IExecAction, ILogonTrigger, IRegisteredTask, ITaskDefinition, ITaskFolder, ITaskService,
     TASK_ACTION_EXEC, TASK_CREATE, TASK_DONT_ADD_PRINCIPAL_ACE, TASK_INSTANCES_IGNORE_NEW,
@@ -51,43 +47,17 @@ pub(super) struct TaskSnapshot {
     pub(super) security_descriptor: String,
 }
 
-struct Apartment {
-    acquired: bool,
-    _thread: PhantomData<Rc<()>>,
-}
-
-impl Apartment {
-    fn enter() -> Result<Self> {
-        let status = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        ensure!(
-            status.is_ok() || status == RPC_E_CHANGED_MODE,
-            "Initialize startup scheduler COM apartment: {status}"
-        );
-        Ok(Self {
-            acquired: status.is_ok(),
-            _thread: PhantomData,
-        })
-    }
-}
-
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        if self.acquired {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
 struct Scheduler {
     folder: ITaskFolder,
     service: ITaskService,
     // Interfaces must be released before the apartment is uninitialized.
-    _apartment: Apartment,
+    _apartment: crate::com_scope::ComScope,
 }
 
 impl Scheduler {
     fn open() -> Result<Self> {
-        let apartment = Apartment::enter()?;
+        let apartment = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED)
+            .context("Initialize startup scheduler COM apartment")?;
         unsafe {
             let service: ITaskService =
                 CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)

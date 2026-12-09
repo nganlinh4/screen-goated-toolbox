@@ -176,7 +176,7 @@ pub fn create_streaming_overlay(preset: &Preset) -> Option<HWND> {
         // Message Loop
         unsafe {
             let mut m = MSG::default();
-            while GetMessageW(&mut m, None, 0, 0).into() {
+            while GetMessageW(&mut m, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
                 if !IsWindow(Some(hwnd)).as_bool() {
@@ -204,46 +204,31 @@ impl Drop for WindowGuard {
     }
 }
 
-/// Calculate window rectangles for result display
+/// Calculate window rectangles centered within the cursor's monitor work area.
 pub fn calculate_result_rects(preset: &Preset) -> (RECT, Option<RECT>) {
-    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    let (_, area) = crate::overlay::display_placement::cursor_work_area();
 
     if preset.blocks.len() > 1 {
-        let w = 600;
-        let h = 300;
         let gap = 20;
-        let total = w * 2 + gap;
-        let x = (screen_w - total) / 2;
-        let y = (screen_h - h) / 2;
+        let w = 600.min(((area.width - gap) / 2).max(1));
+        let h = 300.min(area.height);
+        let group = area.centered(w * 2 + gap, h);
         (
             RECT {
-                left: x,
-                top: y,
-                right: x + w,
-                bottom: y + h,
+                left: group.left,
+                top: group.top,
+                right: group.left + w,
+                bottom: group.bottom,
             },
             Some(RECT {
-                left: x + w + gap,
-                top: y,
-                right: x + w + gap + w,
-                bottom: y + h,
+                left: group.left + w + gap,
+                top: group.top,
+                right: group.left + w + gap + w,
+                bottom: group.bottom,
             }),
         )
     } else {
-        let w = 700;
-        let h = 300;
-        let x = (screen_w - w) / 2;
-        let y = (screen_h - h) / 2;
-        (
-            RECT {
-                left: x,
-                top: y,
-                right: x + w,
-                bottom: y + h,
-            },
-            None,
-        )
+        (area.centered(700, 300), None)
     }
 }
 

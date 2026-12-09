@@ -41,8 +41,8 @@ fn qualified_observation(
 fn default_endpoint(role: ERole) -> CommunicationsEndpoint {
     use windows::Win32::Foundation::ERROR_NOT_FOUND;
     unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let result = (|| {
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
+        (|| {
             let enumerator: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
             match enumerator.GetDefaultAudioEndpoint(eCapture, role) {
@@ -56,11 +56,7 @@ fn default_endpoint(role: ERole) -> CommunicationsEndpoint {
                 Err(_) => Some(CommunicationsEndpoint::Unknown),
             }
         })()
-        .unwrap_or(CommunicationsEndpoint::Unknown);
-        if com.is_ok() {
-            CoUninitialize();
-        }
-        result
+        .unwrap_or(CommunicationsEndpoint::Unknown)
     }
 }
 

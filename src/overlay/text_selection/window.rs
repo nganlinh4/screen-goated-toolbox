@@ -114,7 +114,7 @@ pub fn internal_create_tag_thread() {
                         IS_HOTKEY_HELD.store(false, Ordering::SeqCst);
                     }
                 }
-            } else if GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            } else if GetMessageW(&mut msg, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             } else {

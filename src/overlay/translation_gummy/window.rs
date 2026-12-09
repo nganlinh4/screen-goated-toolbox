@@ -1,16 +1,9 @@
+use crate::overlay::app_window_host;
 use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
-    DwmSetWindowAttribute,
-};
-use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::MARGINS;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
-use wry::{Rect, WebViewBuilder};
+use windows::core::w;
+use wry::WebViewBuilder;
 
 pub(super) fn show() {
     if let Some(hwnd) = super::WINDOW.ready_hwnd() {
@@ -55,6 +48,13 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
+        if let Some(result) =
+            app_window_host::handle_frame_message(hwnd, msg, wparam, lparam, || {
+                resize_webview(hwnd);
+            })
+        {
+            return result;
+        }
         match msg {
             super::WM_APP_SHOW => {
                 super::state::with_state(|state| {
@@ -66,10 +66,7 @@ unsafe extern "system" fn window_proc(
                 });
                 refresh_window_chrome(hwnd);
                 super::state::sync_to_webview();
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(hwnd);
-                let _ = SetFocus(Some(hwnd));
+                app_window_host::present_window(hwnd);
                 super::auto_start_if_possible();
                 LRESULT(0)
             }
@@ -93,22 +90,6 @@ unsafe extern "system" fn window_proc(
                     None,
                 );
                 let _ = DestroyWindow(hwnd);
-                LRESULT(0)
-            }
-            WM_NCCALCSIZE => {
-                if wparam.0 != 0 {
-                    LRESULT(0)
-                } else {
-                    DefWindowProcW(hwnd, msg, wparam, lparam)
-                }
-            }
-            WM_ERASEBKGND => LRESULT(1),
-            WM_SIZE => {
-                resize_webview(hwnd);
-                LRESULT(0)
-            }
-            WM_DPICHANGED => {
-                crate::overlay::display_placement::apply_suggested_dpi_rect(hwnd, lparam);
                 LRESULT(0)
             }
             WM_DESTROY => {
@@ -135,45 +116,20 @@ fn initial_size(area: crate::overlay::display_placement::WorkArea, scale: f64) -
 }
 
 unsafe fn internal_create_loop(generation: u64) {
-    let instance = unsafe { GetModuleHandleW(None).unwrap() };
-    let class_name = w!("TranslationGummyWindowClass");
-
-    super::REGISTER_CLASS.call_once(|| unsafe {
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: instance.into(),
-            lpszClassName: class_name,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
-            hbrBackground: HBRUSH(std::ptr::null_mut()),
-            ..Default::default()
-        };
-        let _ = RegisterClassW(&wc);
-    });
-
     let area = crate::overlay::display_placement::primary_work_area();
     let (width, height) = initial_size(area, crate::overlay::display_placement::primary_scale());
     let rect = area.centered(width, height);
-
-    let title = HSTRING::from(
-        crate::gui::locale::LocaleText::get(&super::current_ui_language())
-            .translation_gummy
-            .translation_gummy_title,
-    );
+    let title = crate::gui::locale::LocaleText::get(&super::current_ui_language())
+        .translation_gummy
+        .translation_gummy_title;
 
     let hwnd = unsafe {
-        CreateWindowExW(
-            WS_EX_APPWINDOW,
-            class_name,
-            PCWSTR(title.as_ptr()),
-            WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_SYSMENU,
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            None,
-            None,
-            Some(instance.into()),
-            None,
+        app_window_host::create_borderless_window(
+            &super::REGISTER_CLASS,
+            w!("TranslationGummyWindowClass"),
+            title,
+            rect,
+            Some(window_proc),
         )
         .unwrap_or_default()
     };
@@ -190,22 +146,7 @@ unsafe fn internal_create_loop(generation: u64) {
     }
     super::state::meter::bind(hwnd);
 
-    let corner_pref = DWMWCP_ROUND;
-    let _ = unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner_pref as *const _ as *const std::ffi::c_void,
-            std::mem::size_of_val(&corner_pref) as u32,
-        )
-    };
-    let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
-    };
-    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    unsafe { app_window_host::apply_rounded_chrome(hwnd, true) };
     refresh_window_chrome(hwnd);
 
     let wrapper = HwndWrapper(hwnd);
@@ -299,11 +240,7 @@ unsafe fn internal_create_loop(generation: u64) {
     super::state::sync_to_webview();
 
     unsafe {
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+        app_window_host::pump_message_loop();
 
         super::WEBVIEW.with(|webview| {
             *webview.borrow_mut() = None;
@@ -316,32 +253,16 @@ unsafe fn internal_create_loop(generation: u64) {
 }
 
 fn refresh_window_chrome(hwnd: HWND) {
-    let is_dark = crate::overlay::is_dark_mode();
-    crate::gui::utils::set_window_icon(hwnd, is_dark);
-    let title = HSTRING::from(
-        crate::gui::locale::LocaleText::get(&super::current_ui_language())
-            .translation_gummy
-            .translation_gummy_title,
-    );
-    unsafe {
-        let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
-    }
+    let title = crate::gui::locale::LocaleText::get(&super::current_ui_language())
+        .translation_gummy
+        .translation_gummy_title;
+    app_window_host::refresh_icon_and_title(hwnd, title);
 }
 
 fn resize_webview(hwnd: HWND) {
     super::WEBVIEW.with(|webview| {
         if let Some(webview) = webview.borrow().as_ref() {
-            unsafe {
-                let mut rect = RECT::default();
-                let _ = GetClientRect(hwnd, &mut rect);
-                let _ = webview.set_bounds(Rect {
-                    position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(0, 0)),
-                    size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(
-                        (rect.right - rect.left) as u32,
-                        (rect.bottom - rect.top) as u32,
-                    )),
-                });
-            }
+            app_window_host::resize_webview(hwnd, webview);
         }
     });
 }

@@ -516,7 +516,7 @@ fn create_block_window(
             }
 
             let mut m = MSG::default();
-            while GetMessageW(&mut m, None, 0, 0).into() {
+            while GetMessageW(&mut m, None, 0, 0).0 > 0 {
                 let _ = TranslateMessage(&m);
                 DispatchMessageW(&m);
                 if !IsWindow(Some(hwnd)).as_bool() {

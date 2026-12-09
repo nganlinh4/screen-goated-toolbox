@@ -146,7 +146,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
         if let Ok(c3) = controller.cast::<ICoreWebView2Controller3>() {
             let _ = c3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS);
             let _ = c3.SetShouldDetectMonitorScaleChanges(false);
-            let _ = c3.SetRasterizationScale(super::get_dpi_scale());
+            let _ = c3.SetRasterizationScale(super::get_dpi_scale(hwnd));
         }
         let (_, _, vw, vh) = super::virtual_screen();
         controller.SetBounds(RECT {

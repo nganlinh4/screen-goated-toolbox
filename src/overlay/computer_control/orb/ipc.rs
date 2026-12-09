@@ -31,7 +31,7 @@ pub(super) fn handle_orb_ipc(hwnd: HWND, body: &str) {
     match json.get("type").and_then(|v| v.as_str()).unwrap_or("") {
         // JS reports logical (CSS) px; the window region is physical px.
         "orbRegion" => {
-            let s = get_dpi_scale();
+            let s = get_dpi_scale(hwnd);
             let x = g("x").unwrap_or(0.0);
             let y = g("y").unwrap_or(0.0);
             let w = g("w").unwrap_or(0.0);

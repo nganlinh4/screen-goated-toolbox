@@ -192,17 +192,10 @@ fn run_help_request(gemini_key: String, ui_language: String, question: String) {
         .global_settings
         .help_assistant_finding_answer;
 
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-    if unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_err() {
+    use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
+    let Ok(_com) = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED) else {
         return;
-    }
-    struct ComGuard;
-    impl Drop for ComGuard {
-        fn drop(&mut self) {
-            unsafe { CoUninitialize() };
-        }
-    }
-    let _com = ComGuard;
+    };
 
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyWindow, IsWindow, SW_SHOW, SetForegroundWindow, ShowWindow,

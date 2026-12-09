@@ -220,7 +220,10 @@ fn select_region(hotkey: String) {
 
 fn launch_selector(hotkey: String, #[cfg(debug_assertions)] selector: u64) {
     std::thread::spawn(move || {
-        crate::initialization::init_com_and_dpi();
+        let _com = crate::com_scope::ComScope::enter(
+            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+        );
+        crate::initialization::set_process_dpi_awareness();
         let result = (|| -> anyhow::Result<Option<RECT>> {
             let capture = crate::screen_capture::capture_screen_fast()
                 .map_err(|error| error.context(super::failure::Stage::Capture))?;
@@ -249,9 +252,6 @@ fn launch_selector(hotkey: String, #[cfg(debug_assertions)] selector: u64) {
         #[cfg(not(debug_assertions))]
         finish(true);
         crate::overlay::set_is_busy(false);
-        unsafe {
-            windows::Win32::System::Com::CoUninitialize();
-        }
     });
 }
 

@@ -9,21 +9,21 @@ fn thread(test: impl FnOnce() + Send + 'static) {
 #[test]
 fn nested_success_balances_each_initialization_reference() {
     thread(|| {
-        let outer = Apartment::enter(COINIT_APARTMENTTHREADED).unwrap();
-        let nested = Apartment::enter(COINIT_APARTMENTTHREADED).unwrap();
+        let outer = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED).unwrap();
+        let nested = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED).unwrap();
         drop(nested);
-        assert!(Apartment::enter(COINIT_MULTITHREADED).is_err());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_err());
         drop(outer);
-        let mta = Apartment::enter(COINIT_MULTITHREADED).unwrap();
+        let mta = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).unwrap();
         drop(mta);
-        assert!(Apartment::enter(COINIT_APARTMENTTHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED).is_ok());
     });
 }
 
 #[test]
 fn failed_initialization_preserves_the_caller_and_skips_the_operation() {
     thread(|| {
-        let outer = Apartment::enter(COINIT_MULTITHREADED).unwrap();
+        let outer = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).unwrap();
         let ran = std::cell::Cell::new(false);
         let failure = with_apartment(|| {
             ran.set(true);
@@ -31,11 +31,11 @@ fn failed_initialization_preserves_the_caller_and_skips_the_operation() {
         });
         assert!(failure.is_err());
         assert!(!ran.get());
-        let nested = Apartment::enter(COINIT_MULTITHREADED).unwrap();
+        let nested = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).unwrap();
         drop(nested);
-        assert!(Apartment::enter(COINIT_APARTMENTTHREADED).is_err());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED).is_err());
         drop(outer);
-        assert!(Apartment::enter(COINIT_APARTMENTTHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED).is_ok());
     });
 }
 
@@ -45,7 +45,7 @@ fn early_errors_drop_operation_resources_before_the_apartment() {
         struct Resource(std::rc::Rc<std::cell::Cell<bool>>);
         impl Drop for Resource {
             fn drop(&mut self) {
-                assert!(Apartment::enter(COINIT_MULTITHREADED).is_err());
+                assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_err());
                 self.0.set(true);
             }
         }
@@ -56,7 +56,7 @@ fn early_errors_drop_operation_resources_before_the_apartment() {
         });
         assert!(failure.is_err());
         assert!(released.get());
-        assert!(Apartment::enter(COINIT_MULTITHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_ok());
     });
 }
 
@@ -92,14 +92,14 @@ fn native_dialog_configuration_releases_interfaces_on_success_and_error() {
             Ok(())
         })
         .unwrap();
-        assert!(Apartment::enter(COINIT_MULTITHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_ok());
         let failed: Result<()> = with_apartment(|| {
             let configured = configured_dialog(&directory)?;
             ensure!(unsafe { configured.dialog.GetOptions()? }.contains(FOS_PICKFOLDERS));
             anyhow::bail!("The selection could not be read.");
         });
         assert!(failed.is_err());
-        assert!(Apartment::enter(COINIT_MULTITHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_ok());
         #[cfg(not(feature = "recorder-worker"))]
         with_apartment(|| {
             let save = Options {
@@ -118,7 +118,7 @@ fn native_dialog_configuration_releases_interfaces_on_success_and_error() {
             Ok(())
         })
         .unwrap();
-        assert!(Apartment::enter(COINIT_MULTITHREADED).is_ok());
+        assert!(crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).is_ok());
     });
 }
 

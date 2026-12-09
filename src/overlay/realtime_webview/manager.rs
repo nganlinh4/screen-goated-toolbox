@@ -139,7 +139,7 @@ fn run_relay_loop() {
         post_pending_start();
 
         let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).into() {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }

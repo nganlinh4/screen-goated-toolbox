@@ -28,7 +28,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2CompositionController,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::HiDpi::GetDpiForSystem;
+use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_APP};
 
 use window::create_orb_window;
@@ -90,8 +90,20 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-fn get_dpi_scale() -> f64 {
-    unsafe { GetDpiForSystem() as f64 / 96.0 }
+fn get_dpi_scale(hwnd: HWND) -> f64 {
+    let dpi = unsafe {
+        if !hwnd.is_invalid() {
+            let window_dpi = GetDpiForWindow(hwnd);
+            if window_dpi != 0 {
+                window_dpi
+            } else {
+                GetDpiForSystem()
+            }
+        } else {
+            GetDpiForSystem()
+        }
+    };
+    dpi.max(96) as f64 / 96.0
 }
 
 /// The bounding box of the whole virtual desktop `(x, y, w, h)` in physical px.

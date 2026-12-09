@@ -1,16 +1,9 @@
-use crate::win_types::HwndWrapper;
+use crate::overlay::app_window_host;
+use crate::win_types::{HwndWrapper, SendHwnd};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
-};
-use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::*;
-use wry::{Rect, WebViewBuilder};
-
-use crate::win_types::SendHwnd;
+use windows::core::w;
+use wry::WebViewBuilder;
 
 use super::{
     PDJ_ASSET_PACK, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS, WM_APP_SHOW,
@@ -47,6 +40,13 @@ unsafe extern "system" fn pdj_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
+        if let Some(result) =
+            app_window_host::handle_frame_message(hwnd, msg, wparam, lparam, || {
+                with_pdj_webview(|webview| app_window_host::resize_webview(hwnd, webview));
+            })
+        {
+            return result;
+        }
         match msg {
             WM_APP_SHOW => {
                 let show = lifecycle::STATE
@@ -66,9 +66,7 @@ unsafe extern "system" fn pdj_wnd_proc(
                     return LRESULT(0);
                 }
 
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(hwnd);
-                let _ = SetFocus(Some(hwnd));
+                app_window_host::present_window(hwnd);
                 lifecycle::STATE
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
@@ -104,32 +102,6 @@ unsafe extern "system" fn pdj_wnd_proc(
                 PostQuitMessage(0);
                 LRESULT(0)
             }
-            WM_ERASEBKGND => LRESULT(1),
-            WM_NCCALCSIZE => {
-                if wparam.0 != 0 {
-                    LRESULT(0)
-                } else {
-                    DefWindowProcW(hwnd, msg, wparam, lparam)
-                }
-            }
-            WM_SIZE => {
-                with_pdj_webview(|webview| {
-                    let mut r = RECT::default();
-                    let _ = GetClientRect(hwnd, &mut r);
-                    let width = r.right - r.left;
-                    let height = r.bottom - r.top;
-                    let _ = webview.set_bounds(Rect {
-                        position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(
-                            0, 0,
-                        )),
-                        size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(
-                            width as u32,
-                            height as u32,
-                        )),
-                    });
-                });
-                LRESULT(0)
-            }
             _ => DefWindowProcW(hwnd, msg, wparam, lparam),
         }
     }
@@ -138,21 +110,7 @@ unsafe extern "system" fn pdj_wnd_proc(
 pub(super) unsafe fn internal_create_pdj_loop() {
     unsafe {
         // 1. Create Window
-        let instance = GetModuleHandleW(None).unwrap();
         let class_name = w!("PromptDJ_Class_Persistent");
-
-        REGISTER_PDJ_CLASS.call_once(|| {
-            let wc = WNDCLASSW {
-                lpfnWndProc: Some(pdj_wnd_proc),
-                hInstance: instance.into(),
-                lpszClassName: class_name,
-                hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
-                hbrBackground: HBRUSH(std::ptr::null_mut()),
-                ..Default::default()
-            };
-            let _ = RegisterClassW(&wc);
-        });
-
         let area = crate::overlay::display_placement::primary_work_area();
         let screen_w = area.width;
         let screen_h = area.height;
@@ -179,21 +137,12 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             )
         };
 
-        let title_wide = windows::core::HSTRING::from("SGT DJ");
-
-        let hwnd = CreateWindowExW(
-            WS_EX_APPWINDOW,
+        let hwnd = app_window_host::create_borderless_window(
+            &REGISTER_PDJ_CLASS,
             class_name,
-            PCWSTR(title_wide.as_ptr()),
-            WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_SYSMENU, // Start hidden (no WS_VISIBLE)
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            None,
-            None,
-            Some(instance.into()),
-            None,
+            "SGT DJ",
+            rect,
+            Some(pdj_wnd_proc),
         )
         .unwrap();
 
@@ -206,13 +155,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             .hwnd = SendHwnd(hwnd);
 
         // Enable rounded corners
-        let corner_pref = DWMWCP_ROUND;
-        let _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner_pref as *const _ as *const std::ffi::c_void,
-            std::mem::size_of_val(&corner_pref) as u32,
-        );
+        app_window_host::apply_rounded_chrome(hwnd, false);
 
         // Set Window Icon
         let is_dark = theme_mode.is_dark();
@@ -310,15 +253,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             &webview,
         );
         // Initial Resize
-        let mut r = RECT::default();
-        let _ = GetClientRect(hwnd, &mut r);
-        let _ = webview.set_bounds(Rect {
-            position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(0, 0)),
-            size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(
-                (r.right - r.left) as u32,
-                (r.bottom - r.top) as u32,
-            )),
-        });
+        app_window_host::resize_webview(hwnd, &webview);
 
         let stored_webview = PDJ_WEBVIEW.with(|wv| match wv.try_borrow_mut() {
             Ok(mut slot) => {
@@ -364,11 +299,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
         }
 
         // 3. Message Loop
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            let _ = DispatchMessageW(&msg);
-        }
+        app_window_host::pump_message_loop();
 
         clear_pdj_webview("message loop exit");
         PDJ_ASSET_PACK.with(|slot| *slot.borrow_mut() = None);

@@ -55,20 +55,17 @@ pub fn internal_create_recording_window() {
         RECORDING_STATE.store(1, Ordering::SeqCst);
         crate::log_info!("[Recording] native controller ready");
 
-        let hook = SetWindowsHookExW(
+        let _hook = crate::overlay::shell_policy::HookGuard::install(
             WH_KEYBOARD_LL,
             Some(super::messages::recording_hook_proc),
             Some(instance.into()),
-            0,
         );
         let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        if let Ok(hook) = hook {
-            let _ = UnhookWindowsHookEx(hook);
-        }
+        drop(_hook);
 
         RECORDING_HWND_VAL.store(0, Ordering::SeqCst);
         RECORDING_STATE.store(0, Ordering::SeqCst);

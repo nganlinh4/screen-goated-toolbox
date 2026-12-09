@@ -135,7 +135,7 @@ pub fn execute_chain_pipeline(
     // 3. Keep the Processing Window alive on this thread
     unsafe {
         let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).into() {
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
             if !IsWindow(Some(processing_hwnd)).as_bool() {

@@ -13,7 +13,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
-use windows::Win32::System::Com::CoUninitialize;
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -48,7 +48,8 @@ thread_local! {
 }
 
 pub fn run() -> anyhow::Result<()> {
-    crate::initialization::init_com_and_dpi();
+    let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
+    crate::initialization::set_process_dpi_awareness();
     let visual_hwnd = create_host_window()?;
     let mut initial_rect = windows::Win32::Foundation::RECT::default();
     unsafe { GetWindowRect(visual_hwnd, &mut initial_rect)? };
@@ -97,7 +98,7 @@ pub fn run() -> anyhow::Result<()> {
 
     unsafe {
         let mut message = MSG::default();
-        while GetMessageW(&mut message, None, 0, 0).into() {
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
         }
@@ -107,7 +108,6 @@ pub fn run() -> anyhow::Result<()> {
             let _ = DestroyWindow(HWND(input_val as *mut std::ffi::c_void));
         }
         HOST_HWND.store(0, Ordering::SeqCst);
-        CoUninitialize();
     }
     Ok(())
 }

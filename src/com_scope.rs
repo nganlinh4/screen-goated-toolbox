@@ -31,6 +31,17 @@ impl ComScope {
             _thread: PhantomData,
         })
     }
+
+    /// Enter the requested COM apartment strictly, returning an error
+    /// (including `RPC_E_CHANGED_MODE`) if the thread is already bound to a
+    /// conflicting concurrency model.
+    pub(crate) fn enter_strict(model: COINIT) -> windows::core::Result<Self> {
+        unsafe { CoInitializeEx(None, model).ok()? };
+        Ok(Self {
+            acquired: true,
+            _thread: PhantomData,
+        })
+    }
 }
 
 impl Drop for ComScope {
@@ -55,6 +66,8 @@ mod tests {
             assert!(mta.acquired);
             let nested = ComScope::enter(COINIT_APARTMENTTHREADED).unwrap();
             assert!(!nested.acquired, "a foreign apartment must not be released");
+            let conflict = ComScope::enter_strict(COINIT_APARTMENTTHREADED);
+            assert_eq!(conflict.err().map(|e| e.code()), Some(RPC_E_CHANGED_MODE));
         })
         .join()
         .unwrap();

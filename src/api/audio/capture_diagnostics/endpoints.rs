@@ -7,8 +7,7 @@ use windows::Win32::Media::Audio::{
     IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
-    CoUninitialize,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree,
 };
 use windows::core::PCWSTR;
 
@@ -16,11 +15,8 @@ pub(super) fn snapshot(selected: Option<&str>, inventory: bool) -> String {
     unsafe {
         // A pre-existing apartment can enumerate endpoints too. Only release
         // the initialization reference acquired by this call.
-        let initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let result = snapshot_inner(selected, inventory);
-        if initialized {
-            CoUninitialize();
-        }
         result
             .unwrap_or_else(|error| json!({"error": format!("{error:#}")}))
             .to_string()

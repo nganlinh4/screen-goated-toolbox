@@ -332,17 +332,11 @@ fn current_default_endpoint_id(flow: EDataFlow) -> Option<String> {
         // CPAL's WASAPI backend uses the multithreaded apartment. Keep endpoint
         // discovery in the same apartment so a later CPAL call on this thread
         // cannot fail with RPC_E_CHANGED_MODE.
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let result = (|| {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let device = enumerator.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
-            crate::api::audio::endpoint_id::read(&device).ok().flatten()
-        })();
-        if com.is_ok() {
-            CoUninitialize();
-        }
-        result
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(flow, eConsole).ok()?;
+        crate::api::audio::endpoint_id::read(&device).ok().flatten()
     }
 }
 

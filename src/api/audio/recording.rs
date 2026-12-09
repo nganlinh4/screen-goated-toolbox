@@ -9,33 +9,15 @@ use std::sync::{
 
 use cpal::traits::StreamTrait;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::utils::calculate_result_rects;
 use crate::config::Preset;
 
-struct AudioComApartment;
-
-impl AudioComApartment {
-    fn initialize_mta() -> anyhow::Result<Self> {
-        unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED)
-                .ok()
-                .map_err(|error| {
-                    anyhow::anyhow!("Failed to initialize audio COM apartment: {error}")
-                })?;
-        }
-        Ok(Self)
-    }
-}
-
-impl Drop for AudioComApartment {
-    fn drop(&mut self) {
-        unsafe {
-            CoUninitialize();
-        }
-    }
+fn initialize_audio_com_mta() -> anyhow::Result<crate::com_scope::ComScope> {
+    crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED)
+        .map_err(|error| anyhow::anyhow!("Failed to initialize audio COM apartment: {error}"))
 }
 
 /// Record audio and transcribe using configured API provider
@@ -62,7 +44,7 @@ pub fn record_audio_and_transcribe(
         super::failure_notice::report_audio_failure(&recording_token, &error);
         crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);
     };
-    let _com_apartment = match AudioComApartment::initialize_mta() {
+    let _com_apartment = match initialize_audio_com_mta() {
         Ok(apartment) => apartment,
         Err(error) => {
             fail(super::capture_device::failure(
@@ -269,12 +251,8 @@ pub fn record_audio_and_transcribe(
 
     // For MASTER presets, show the wheel BEFORE transcription
     let working_preset = if preset.is_master {
-        let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
-        let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
-        let cursor_pos = POINT {
-            x: screen_w / 2,
-            y: screen_h / 2,
-        };
+        let (_, area) = crate::overlay::display_placement::cursor_work_area();
+        let cursor_pos = area.center();
 
         let audio_mode = Some(preset.audio_source.as_str());
         let selected =

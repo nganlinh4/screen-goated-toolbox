@@ -1,17 +1,10 @@
+use crate::overlay::app_window_host;
 use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-    DwmExtendFrameIntoClientArea, DwmGetWindowAttribute, DwmSetWindowAttribute,
-};
-use windows::Win32::Graphics::Gdi::HBRUSH;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::MARGINS;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, w};
+use windows::core::w;
 use wry::WebViewBuilderExtWindows;
-use wry::{DragDropEvent, Rect, WebViewBuilder};
+use wry::{DragDropEvent, WebViewBuilder};
 
 fn is_supported_image(path: &std::path::Path) -> bool {
     crate::overlay::creation_file_dialogs::is_supported_image_path(path)
@@ -88,13 +81,17 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
+        if let Some(result) =
+            app_window_host::handle_frame_message(hwnd, msg, wparam, lparam, || {
+                resize_webview(hwnd);
+            })
+        {
+            return result;
+        }
         match msg {
             super::WM_APP_SHOW => {
                 refresh_window_chrome(hwnd);
-                let _ = ShowWindow(hwnd, SW_RESTORE);
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(hwnd);
-                let _ = SetFocus(Some(hwnd));
+                app_window_host::present_window(hwnd);
                 LRESULT(0)
             }
             super::WM_APP_SYNC => {
@@ -116,14 +113,9 @@ unsafe extern "system" fn window_proc(
                 super::ipc::flush_replies(hwnd);
                 LRESULT(0)
             }
-            WM_NCCALCSIZE => {
-                if wparam.0 != 0 {
-                    LRESULT(0)
-                } else {
-                    DefWindowProcW(hwnd, msg, wparam, lparam)
-                }
+            WM_NCHITTEST => {
+                app_window_host::resize_hit_test(hwnd, lparam, super::window_geometry::border(hwnd))
             }
-            WM_NCHITTEST => resize_hit_test(hwnd, lparam),
             WM_GETMINMAXINFO => {
                 let info = &mut *(lparam.0 as *mut MINMAXINFO);
                 let area = crate::overlay::display_placement::window_work_area(hwnd);
@@ -143,15 +135,6 @@ unsafe extern "system" fn window_proc(
             }
             WM_EXITSIZEMOVE => {
                 super::window_geometry::finish_user_resize(hwnd);
-                LRESULT(0)
-            }
-            WM_DPICHANGED => {
-                crate::overlay::display_placement::apply_suggested_dpi_rect(hwnd, lparam);
-                LRESULT(0)
-            }
-            WM_ERASEBKGND => LRESULT(1),
-            WM_SIZE => {
-                resize_webview(hwnd);
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -201,47 +184,24 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn internal_create_loop(generation: u64) {
-    let instance = unsafe { GetModuleHandleW(None).unwrap() };
     let class_name = w!("ThreeDGeneratorWindowClass");
-
-    super::REGISTER_CLASS.call_once(|| unsafe {
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(window_proc),
-            hInstance: instance.into(),
-            lpszClassName: class_name,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap(),
-            hbrBackground: HBRUSH(std::ptr::null_mut()),
-            ..Default::default()
-        };
-        let _ = RegisterClassW(&wc);
-    });
-
     let area = crate::overlay::display_placement::primary_work_area();
     let screen_w = area.width;
     let screen_h = area.height;
     // Establish an HWND first so its monitor DPI can be queried reliably.
     let rect = area.centered(screen_w.min(920), screen_h.min(600));
 
-    let title = HSTRING::from(
-        crate::gui::locale::LocaleText::get(&super::current_ui_language())
-            .shell
-            .three_d_generator_title,
-    );
+    let title = crate::gui::locale::LocaleText::get(&super::current_ui_language())
+        .shell
+        .three_d_generator_title;
 
     let hwnd = unsafe {
-        CreateWindowExW(
-            WS_EX_APPWINDOW,
+        app_window_host::create_borderless_window(
+            &super::REGISTER_CLASS,
             class_name,
-            PCWSTR(title.as_ptr()),
-            WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_SYSMENU,
-            rect.left,
-            rect.top,
-            rect.right - rect.left,
-            rect.bottom - rect.top,
-            None,
-            None,
-            Some(instance.into()),
-            None,
+            title,
+            rect,
+            Some(window_proc),
         )
         .unwrap_or_default()
     };
@@ -273,22 +233,7 @@ unsafe fn internal_create_loop(generation: u64) {
     crate::overlay::creation_preview::register_async_target(hwnd);
     super::ipc_worker::register(hwnd);
 
-    let corner_pref = DWMWCP_ROUND;
-    let _ = unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &corner_pref as *const _ as *const std::ffi::c_void,
-            std::mem::size_of_val(&corner_pref) as u32,
-        )
-    };
-    let margins = MARGINS {
-        cxLeftWidth: -1,
-        cxRightWidth: -1,
-        cyTopHeight: -1,
-        cyBottomHeight: -1,
-    };
-    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+    unsafe { app_window_host::apply_rounded_chrome(hwnd, true) };
     refresh_window_chrome(hwnd);
 
     let wrapper = HwndWrapper(hwnd);
@@ -421,11 +366,7 @@ unsafe fn internal_create_loop(generation: u64) {
     }
 
     unsafe {
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
+        app_window_host::pump_message_loop();
         super::WEBVIEW.with(|webview| {
             *webview.borrow_mut() = None;
         });
@@ -455,19 +396,14 @@ fn is_allowed_page(expected: &str, requested: &str) -> bool {
 }
 
 fn refresh_window_chrome(hwnd: HWND) {
-    let is_dark = crate::overlay::is_dark_mode();
-    crate::gui::utils::set_window_icon(hwnd, is_dark);
-    let title = HSTRING::from(
-        crate::gui::locale::LocaleText::get(&super::current_ui_language())
-            .shell
-            .three_d_generator_title,
-    );
-    unsafe {
-        let _ = SetWindowTextW(hwnd, PCWSTR(title.as_ptr()));
-    }
+    let language = super::current_ui_language();
+    let title = crate::gui::locale::LocaleText::get(&language)
+        .shell
+        .three_d_generator_title;
+    let is_dark = app_window_host::refresh_icon_and_title(hwnd, title);
     let context = serde_json::json!({
         "theme": if is_dark { "dark" } else { "light" },
-        "language": super::current_ui_language(),
+        "language": language,
     });
     super::WEBVIEW.with(|slot| {
         if let Some(webview) = slot.borrow().as_ref() {
@@ -476,65 +412,10 @@ fn refresh_window_chrome(hwnd: HWND) {
     });
 }
 
-unsafe fn resize_hit_test(hwnd: HWND, lparam: LPARAM) -> LRESULT {
-    unsafe {
-        let x = lparam.0 as i16 as i32;
-        let y = (lparam.0 >> 16) as i16 as i32;
-        let mut frame = RECT::default();
-        let _ = GetWindowRect(hwnd, &mut frame);
-        let _ = DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            &mut frame as *mut _ as *mut std::ffi::c_void,
-            std::mem::size_of::<RECT>() as u32,
-        );
-        let border = super::window_geometry::border(hwnd);
-        let left = frame.left + border;
-        let right = frame.right - border;
-        let top = frame.top + border;
-        let bottom = frame.bottom - border;
-        if y < top {
-            return LRESULT(if x < left {
-                HTTOPLEFT
-            } else if x > right {
-                HTTOPRIGHT
-            } else {
-                HTTOP
-            } as isize);
-        }
-        if y > bottom {
-            return LRESULT(if x < left {
-                HTBOTTOMLEFT
-            } else if x > right {
-                HTBOTTOMRIGHT
-            } else {
-                HTBOTTOM
-            } as isize);
-        }
-        if x < left {
-            return LRESULT(HTLEFT as isize);
-        }
-        if x > right {
-            return LRESULT(HTRIGHT as isize);
-        }
-        LRESULT(HTCLIENT as isize)
-    }
-}
-
 fn resize_webview(hwnd: HWND) {
     super::WEBVIEW.with(|webview| {
         if let Some(webview) = webview.borrow().as_ref() {
-            unsafe {
-                let mut rect = RECT::default();
-                let _ = GetClientRect(hwnd, &mut rect);
-                let _ = webview.set_bounds(Rect {
-                    position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(0, 0)),
-                    size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(
-                        (rect.right - rect.left) as u32,
-                        (rect.bottom - rect.top) as u32,
-                    )),
-                });
-            }
+            app_window_host::resize_webview(hwnd, webview);
         }
     });
 }

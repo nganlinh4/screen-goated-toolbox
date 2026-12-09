@@ -14,7 +14,7 @@ use windows::{
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect},
         },
         System::{
-            Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize},
+            Com::COINIT_MULTITHREADED,
             WinRT::{
                 Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess},
                 Graphics::Capture::IGraphicsCaptureItemInterop,
@@ -33,23 +33,13 @@ pub(super) struct Capture {
     size: (u32, u32),
     bounds: RECT,
     monitor: windows::Win32::Graphics::Gdi::HMONITOR,
-    _apartment: Apartment,
-}
-
-struct Apartment;
-impl Drop for Apartment {
-    fn drop(&mut self) {
-        unsafe {
-            CoUninitialize();
-        }
-    }
+    _apartment: crate::com_scope::ComScope,
 }
 
 impl Capture {
     pub(super) fn new(rect: RECT) -> Result<Self> {
         unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-            let apartment = Apartment;
+            let apartment = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED)?;
             let monitor = MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO {
                 cbSize: std::mem::size_of::<MONITORINFO>() as u32,

@@ -8,12 +8,8 @@ use std::path::{Path, PathBuf};
 /// Standard top-level windows with `WS_EX_APPWINDOW` that are intentionally
 /// managed by the Shell as normal applications rather than overlays.
 const APP_WINDOWS: &[&str] = &[
-    "src/overlay/image_to_svg/window.rs",
-    "src/overlay/prompt_dj/window.rs",
+    "src/overlay/app_window_host.rs",
     "src/overlay/screen_record/webview_setup.rs",
-    "src/overlay/three_d_generator/window.rs",
-    "src/overlay/translation_gummy/window.rs",
-    "src/overlay/tts_playground/window.rs",
 ];
 
 /// Hidden, non-topmost message/controller/probe windows never revealed over
@@ -263,6 +259,23 @@ fn production_code_uses_centralized_win32_raii_helpers() {
                 violations.push(format!("{rel}:{line}: raw `{callee}` call; {guidance}"));
             }
         }
+        if rel != "src/com_scope.rs" {
+            for (open_idx, _, _) in find_calls(&prod, "CoUninitialize") {
+                let line = 1 + raw[..open_idx].bytes().filter(|&b| b == b'\n').count();
+                violations.push(format!(
+                    "{rel}:{line}: raw `CoUninitialize` call; manage COM lifetime via crate::com_scope::ComScope"
+                ));
+            }
+        }
+        for (open_idx, close_idx, _) in find_calls(&prod, "GetMessageW") {
+            let trailing = prod[close_idx + 1..].trim_start();
+            if trailing.starts_with(".as_bool()") || trailing.starts_with(".into()") {
+                let line = 1 + raw[..open_idx].bytes().filter(|&b| b == b'\n').count();
+                violations.push(format!(
+                    "{rel}:{line}: `GetMessageW` treats -1 as truthy with `.as_bool()`/`.into()`; check `.0 > 0`"
+                ));
+            }
+        }
     }
 
     assert!(
@@ -388,16 +401,36 @@ fn strip_comments_and_strings(src: &str) -> String {
     String::from_utf8(out).expect("ascii-masked utf8")
 }
 
-/// Blank out `#[cfg(test)]` items (braced blocks or semicolon-terminated items)
-/// while keeping byte offsets and newlines intact.
+/// Blank out `#[cfg(test)]` and `#[cfg(all(test, ...))]` items (braced blocks
+/// or semicolon-terminated items) while keeping byte offsets and newlines intact.
 fn strip_cfg_test_items(src: &str) -> String {
     let mut out = src.as_bytes().to_vec();
-    let marker = "#[cfg(test)]";
+    let bytes = src.as_bytes();
     let mut search = 0;
-    while let Some(rel_pos) = src[search..].find(marker) {
+    while let Some(rel_pos) = src[search..].find("#[cfg(") {
         let start = search + rel_pos;
-        let mut i = start + marker.len();
-        let bytes = src.as_bytes();
+        let expr_start = start + "#[cfg(".len();
+        let mut attr_depth = 1usize;
+        let mut i = expr_start;
+        while i < bytes.len() && attr_depth > 0 {
+            match bytes[i] {
+                b'(' => attr_depth += 1,
+                b')' => attr_depth -= 1,
+                _ => {}
+            }
+            i += 1;
+        }
+        if attr_depth != 0 {
+            break;
+        }
+        let expr = &src[expr_start..i - 1];
+        if !is_test_only_cfg(expr) {
+            search = i;
+            continue;
+        }
+        if i < bytes.len() && bytes[i] == b']' {
+            i += 1;
+        }
         let mut depth = 0usize;
         let mut saw_brace = false;
         while i < bytes.len() {
@@ -429,6 +462,35 @@ fn strip_cfg_test_items(src: &str) -> String {
         search = i;
     }
     String::from_utf8(out).expect("utf8 preserved")
+}
+
+fn is_test_only_cfg(expr: &str) -> bool {
+    let trimmed = expr.trim();
+    if trimmed == "test" {
+        return true;
+    }
+    let Some(inner) = trimmed
+        .strip_prefix("all(")
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let mut depth = 0usize;
+    let mut part_start = 0;
+    for (idx, b) in inner.bytes().enumerate() {
+        match b {
+            b'(' => depth += 1,
+            b')' => depth = depth.saturating_sub(1),
+            b',' if depth == 0 => {
+                if inner[part_start..idx].trim() == "test" {
+                    return true;
+                }
+                part_start = idx + 1;
+            }
+            _ => {}
+        }
+    }
+    inner[part_start..].trim() == "test"
 }
 
 fn find_calls<'a>(src: &'a str, callee: &str) -> Vec<(usize, usize, Vec<&'a str>)> {
