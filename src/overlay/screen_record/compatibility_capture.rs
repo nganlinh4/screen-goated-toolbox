@@ -254,6 +254,7 @@ fn start_inner(args: &Value) -> Result<Value> {
         "[CaptureBackend] selected=desktop-duplication-process reason=fullscreen_presentation_window"
     );
     start_claim.commit();
+    super::capture_border::show_display_border(monitor.x, monitor.y, monitor.width, monitor.height);
     Ok(Value::Null)
 }
 
@@ -266,6 +267,7 @@ fn stop_inner() -> Result<Value> {
         .lock()
         .take()
         .context("No compatibility capture job is active")?;
+    super::capture_border::hide_capture_border();
     eprintln!(
         "[CompatibilityCapture][Stop] requested elapsed_ms={}",
         session.started.elapsed().as_millis()
@@ -321,6 +323,7 @@ pub(super) fn abort() {
         return;
     };
     eprintln!("[CompatibilityCapture] aborting active process capture");
+    super::capture_border::hide_capture_border();
     session.device_sidecar_state.stop_now(session.started);
     engine::SHOULD_STOP.store(true, Ordering::SeqCst);
     engine::SHOULD_STOP_AUDIO.store(true, Ordering::SeqCst);

@@ -1,8 +1,12 @@
 // --- CAPTURE BORDER OVERLAY ---
 // Draws a colored border around the target window during window capture recording.
 // Uses a WS_EX_LAYERED window with LWA_COLORKEY so only the border is visible.
-// Display capture uses the system yellow border (DrawBorderSettings::Default).
-// Window capture uses this custom blue overlay for a distinct visual indicator.
+// Display capture through Graphics Capture uses the system yellow border
+// (DrawBorderSettings::Default); desktop duplication draws none, so `display`
+// shows a matching yellow outline. Window capture uses this custom blue
+// overlay for a distinct visual indicator.
+
+mod display;
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
@@ -20,7 +24,7 @@ const BORDER_COLOR: COLORREF = COLORREF(0x00_FA_A5_60);
 // Key color used as the transparent interior. Near-black but not pure black.
 // RGB(2, 3, 4) → Windows BGR: 0x00_04_03_02
 const KEY_COLOR: COLORREF = COLORREF(0x00_04_03_02);
-const BORDER_PX: i32 = 3;
+pub(super) const BORDER_PX: i32 = 3;
 
 const WM_APP_MOVE_BORDER: u32 = WM_USER + 201;
 const WM_APP_SET_BORDER_VISIBLE: u32 = WM_USER + 202;
@@ -301,8 +305,20 @@ pub fn show_capture_border(target_hwnd: HWND) {
     });
 }
 
-/// Remove the capture border overlay (no-op if not shown).
+/// Show the yellow outline around a display recorded through desktop
+/// duplication, which has no system border of its own.
+pub fn show_display_border(left: i32, top: i32, width: u32, height: u32) {
+    display::show(
+        left,
+        top,
+        i32::try_from(width).unwrap_or(0),
+        i32::try_from(height).unwrap_or(0),
+    );
+}
+
+/// Remove every capture outline (no-op if none is shown).
 pub fn hide_capture_border() {
+    display::hide();
     BORDER_SESSION.fetch_add(1, Ordering::SeqCst);
     let val = BORDER_HWND.load(Ordering::SeqCst);
     if val != 0 {
