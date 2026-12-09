@@ -124,6 +124,25 @@ unsafe fn create_window() -> Option<HWND> {
             Some(instance.into()),
             None,
         )
+        // Covering every monitor while topmost, the host would otherwise count
+        // as a fullscreen app and change the taskbar over a fullscreen game.
+        .and_then(crate::overlay::shell_policy::prepare)
         .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyWindow, GetPropW};
+    use windows::core::w;
+
+    #[test]
+    fn orb_host_is_never_a_fullscreen_app() {
+        unsafe {
+            let hwnd = super::create_window().expect("orb host window");
+            let marked = GetPropW(hwnd, w!("NonRudeHWND")).0 as usize;
+            let _ = DestroyWindow(hwnd);
+            assert_eq!(marked, 1);
+        }
     }
 }
