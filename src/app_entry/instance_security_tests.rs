@@ -28,7 +28,7 @@ fn sddl_text(descriptor: PSECURITY_DESCRIPTOR, information: OBJECT_SECURITY_INFO
         )
         .unwrap();
         let applied = String::from_utf16(text.as_wide()).unwrap();
-        LocalFree(Some(HLOCAL(text.0.cast())));
+        drop(crate::win_raii::LocalMemGuard::new(text.0.cast()));
         applied
     }
 }
@@ -116,11 +116,14 @@ fn singleton_grants_only_the_token_user_and_labels_medium_no_write_up() {
     assert_eq!(status, ERROR_SUCCESS);
     let applied = sddl_text(descriptor, information);
     unsafe {
-        LocalFree(Some(HLOCAL(descriptor.0)));
+        drop(crate::win_raii::LocalMemGuard::new(descriptor.0));
         let _ = CloseHandle(reader);
     }
     // The kernel reports the label's SACL as auto-inherited; its ACE is unchanged.
     let expected =
         ObjectSecurity::from_sddl(&format!("D:P(A;;0x100001;;;{sid})S:AI(ML;;NW;;;ME)")).unwrap();
-    assert_eq!(applied, sddl_text(expected.0, information));
+    assert_eq!(
+        applied,
+        sddl_text(PSECURITY_DESCRIPTOR(expected.0.as_mut_ptr()), information)
+    );
 }

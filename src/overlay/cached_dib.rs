@@ -6,8 +6,7 @@
 use std::sync::Mutex;
 
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, GetDC,
-    HBITMAP, ReleaseDC,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
 };
 
 pub(crate) struct CachedDib {
@@ -56,19 +55,22 @@ impl CachedDib {
             ..Default::default()
         };
         unsafe {
-            let screen = GetDC(None);
-            if screen.is_invalid() {
-                return None;
-            }
+            let screen = crate::win_gdi::WindowDc::get(None)?;
             let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-            let created = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0);
-            let _ = ReleaseDC(None, screen);
-            let bitmap = created.ok().filter(|bitmap| !bitmap.is_invalid())?;
-            if bits.is_null() {
-                let _ = DeleteObject(bitmap.into());
-                return None;
-            }
-            self.bitmap = bitmap;
+            let created = CreateDIBSection(
+                Some(screen.raw()),
+                &info,
+                DIB_RGB_COLORS,
+                &mut bits,
+                None,
+                0,
+            );
+            drop(screen);
+            let bitmap = created
+                .ok()
+                .and_then(|bmp| crate::win_gdi::OwnedGdiObject::from_raw(bmp.into()))
+                .filter(|_| !bits.is_null())?;
+            self.bitmap = HBITMAP(bitmap.into_raw().0);
             self.bits = bits.cast();
         }
         self.width = width;

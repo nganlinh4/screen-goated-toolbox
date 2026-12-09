@@ -375,15 +375,8 @@ pub fn post_script(script: String) -> bool {
         return false;
     }
     unsafe {
-        let raw_script = Box::into_raw(Box::new(script));
-        if let Err(error) = PostMessageW(
-            Some(hwnd),
-            WM_APP_RUN_SCRIPT,
-            WPARAM(0),
-            LPARAM(raw_script as isize),
-        ) {
+        if let Err(error) = crate::win_raii::post_boxed(hwnd, WM_APP_RUN_SCRIPT, script) {
             println!("[ScreenRecord] script dispatch failed: {error:?}");
-            let _ = Box::from_raw(raw_script);
             return false;
         }
         true

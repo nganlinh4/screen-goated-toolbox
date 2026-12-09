@@ -9,27 +9,26 @@ const MAX_ZOOM: f32 = 4.0;
 
 pub(super) unsafe fn handle_color_pick(pt: POINT) {
     unsafe {
-        let capture_guard = GESTURE_CAPTURE.lock().unwrap();
+        let capture_guard = crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE);
         if let Some(capture) = capture_guard.as_ref() {
-            let hdc_screen = GetDC(None);
-            if hdc_screen.is_invalid() {
+            let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
                 return;
-            }
-            let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-            if hdc_mem.is_invalid() {
-                let _ = ReleaseDC(None, hdc_screen);
+            };
+            let Some(hdc_mem) = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+            else {
                 return;
-            }
-            let old_bmp = SelectObject(hdc_mem, capture.image.hbitmap.into());
+            };
+            let Some(selected) =
+                crate::win_gdi::SelectedObject::select(hdc_mem.raw(), capture.image.hbitmap.into())
+            else {
+                return;
+            };
 
             let sx = GetSystemMetrics(SM_XVIRTUALSCREEN);
             let sy = GetSystemMetrics(SM_YVIRTUALSCREEN);
 
-            let color = GetPixel(hdc_mem, pt.x - sx, pt.y - sy);
-
-            SelectObject(hdc_mem, old_bmp);
-            let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(None, hdc_screen);
+            let color = GetPixel(hdc_mem.raw(), pt.x - sx, pt.y - sy);
+            drop((selected, hdc_mem, hdc_screen));
 
             let r = (color.0 & 0xFF) as u8;
             let g = ((color.0 >> 8) & 0xFF) as u8;

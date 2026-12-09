@@ -7,8 +7,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{
-    ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, HANDLE, HLOCAL, LocalFree, VARIANT_FALSE,
-    VARIANT_TRUE,
+    ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, HANDLE, VARIANT_FALSE, VARIANT_TRUE,
 };
 use windows::Win32::Security::Authorization::{ConvertSidToStringSidW, ConvertStringSidToSidW};
 use windows::Win32::Security::{
@@ -382,14 +381,6 @@ pub(super) fn delete() -> Result<()> {
         .context("Delete the startup task")
 }
 
-struct LocalAllocation(*mut std::ffi::c_void);
-
-impl Drop for LocalAllocation {
-    fn drop(&mut self) {
-        unsafe { LocalFree(Some(HLOCAL(self.0))) };
-    }
-}
-
 fn sid_text(sid: PSID) -> Result<String> {
     ensure!(
         unsafe { IsValidSid(sid) }.as_bool(),
@@ -397,7 +388,7 @@ fn sid_text(sid: PSID) -> Result<String> {
     );
     let mut value = PWSTR::null();
     unsafe { ConvertSidToStringSidW(sid, &mut value) }?;
-    let _allocation = LocalAllocation(value.0.cast());
+    let _allocation = unsafe { crate::win_raii::LocalMemGuard::new(value.0.cast()) };
     String::from_utf16(unsafe { value.as_wide() }).context("Startup principal SID is not UTF-16")
 }
 
@@ -419,7 +410,7 @@ fn parse_sid(value: &str) -> Result<String> {
     let wide = wide_text(value)?;
     let mut sid = PSID::default();
     unsafe { ConvertStringSidToSidW(PCWSTR(wide.as_ptr()), &mut sid) }?;
-    let _allocation = LocalAllocation(sid.0);
+    let _allocation = unsafe { crate::win_raii::LocalMemGuard::new(sid.0) };
     sid_text(sid)
 }
 

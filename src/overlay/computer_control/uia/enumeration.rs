@@ -156,7 +156,7 @@ fn report_unavailable(
 
 pub(super) fn enumerate_inner(hwnd: usize, detail: Detail) -> Result<Vec<UiElement>> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
         let selected_hwnd = HWND(hwnd as *mut _);
         let root = uia.ElementFromHandle(selected_hwnd)?;

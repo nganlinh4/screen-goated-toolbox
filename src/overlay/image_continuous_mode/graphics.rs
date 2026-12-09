@@ -183,50 +183,51 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
             .flatten();
 
         // 2. Render into the cached DIB
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
+        let Some(hdc_screen_guard) = crate::win_gdi::WindowDc::get(None) else {
             return;
-        }
-        let mem_dc = CreateCompatibleDC(Some(hdc_screen));
-        if mem_dc.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
+        };
+        let Some(mem_dc_guard) =
+            crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen_guard.raw()))
+        else {
             return;
-        }
-        let old_bmp = SelectObject(mem_dc, dib.bitmap().into());
+        };
+        let hdc_screen = hdc_screen_guard.raw();
+        let mem_dc = mem_dc_guard.raw();
+        let Some(_selected_bmp) =
+            crate::win_gdi::SelectedObject::select(mem_dc, dib.bitmap().into())
+        else {
+            return;
+        };
 
         let len = (w * h) as usize;
         let pixels_u32 = std::slice::from_raw_parts_mut(dib.bits().cast::<u32>(), len);
 
         // Restore either the damaged selection region or the whole frozen frame.
         let has_frozen = {
-            let guard = GESTURE_CAPTURE.lock().unwrap();
-            if let Some(cap) = guard.as_ref() {
-                let hdc_src = CreateCompatibleDC(Some(mem_dc));
-                if hdc_src.is_invalid() {
-                    false
-                } else {
-                    let old = SelectObject(hdc_src, cap.image.hbitmap.into());
-                    let copy = dirty.unwrap_or(RECT {
-                        left: 0,
-                        top: 0,
-                        right: w,
-                        bottom: h,
-                    });
-                    let _ = BitBlt(
-                        mem_dc,
-                        copy.left,
-                        copy.top,
-                        copy.right - copy.left,
-                        copy.bottom - copy.top,
-                        Some(hdc_src),
-                        copy.left,
-                        copy.top,
-                        SRCCOPY,
-                    );
-                    SelectObject(hdc_src, old);
-                    let _ = DeleteDC(hdc_src);
-                    true
-                }
+            let guard = crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE);
+            if let Some(cap) = guard.as_ref()
+                && let Some(hdc_src) = crate::win_gdi::MemoryDc::create_compatible(Some(mem_dc))
+                && let Some(_selected_src) =
+                    crate::win_gdi::SelectedObject::select(hdc_src.raw(), cap.image.hbitmap.into())
+            {
+                let copy = dirty.unwrap_or(RECT {
+                    left: 0,
+                    top: 0,
+                    right: w,
+                    bottom: h,
+                });
+                let _ = BitBlt(
+                    mem_dc,
+                    copy.left,
+                    copy.top,
+                    copy.right - copy.left,
+                    copy.bottom - copy.top,
+                    Some(hdc_src.raw()),
+                    copy.left,
+                    copy.top,
+                    SRCCOPY,
+                );
+                true
             } else {
                 false
             }
@@ -312,11 +313,6 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
             last.selection = current_selection;
             last.dim_alpha = dim_alpha;
         }
-
-        // Cleanup DC only (bitmap is cached and reused)
-        SelectObject(mem_dc, old_bmp);
-        let _ = DeleteDC(mem_dc);
-        let _ = ReleaseDC(None, hdc_screen);
     }
 }
 
@@ -401,6 +397,18 @@ pub(super) unsafe extern "system" fn rect_overlay_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { rect_overlay_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn rect_overlay_wnd_proc_inner(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     unsafe {
         if hooks::handle_deferred(msg, wparam, lparam) {
             return LRESULT(0);
@@ -450,7 +458,7 @@ pub(super) unsafe extern "system" fn rect_overlay_wnd_proc(
                                     style | WS_EX_TRANSPARENT.0 as i32,
                                 );
                             }
-                            *GESTURE_CAPTURE.lock().unwrap() = None;
+                            *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = None;
                         }
                     }
                 }

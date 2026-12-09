@@ -226,18 +226,63 @@ fn production_code_uses_centralized_win32_raii_helpers() {
         collect_rs_files(&root.join(dir), &mut files);
     }
 
-    let forbidden = [
+    let forbidden: &[(&str, &[&str], &str)] = &[
         (
             "SetWindowRgn",
-            "use crate::overlay::shell_policy::replace_window_rgn or clear_visible_region",
+            &[],
+            "use shell_policy::replace_window_rgn or clear_visible_region",
         ),
         (
             "AttachThreadInput",
-            "use crate::overlay::shell_policy::ThreadInputAttachment",
+            &[],
+            "use shell_policy::ThreadInputAttachment",
+        ),
+        ("SetWindowsHookExW", &[], "use shell_policy::HookGuard"),
+        (
+            "SetWinEventHook",
+            &[],
+            "use shell_policy::WinEventHookGuard",
+        ),
+        ("CoInitialize", &[], "use crate::com_scope::ComScope"),
+        (
+            "CoInitializeEx",
+            &[
+                "src/com_scope.rs",
+                "src/initialization.rs",
+                "native/recorder_worker/src/initialization.rs",
+            ],
+            "use crate::com_scope::ComScope",
         ),
         (
-            "CoInitialize",
-            "use crate::com_scope::ComScope (or CoInitializeEx at process startup)",
+            "CoUninitialize",
+            &["src/com_scope.rs"],
+            "use crate::com_scope::ComScope",
+        ),
+        (
+            "OpenClipboard",
+            &["src/win_raii.rs"],
+            "use crate::win_raii::ClipboardGuard",
+        ),
+        (
+            "GlobalLock",
+            &["src/win_raii.rs"],
+            "use crate::win_raii::GlobalLockGuard",
+        ),
+        (
+            "CoTaskMemFree",
+            &["src/win_raii.rs"],
+            "use crate::win_raii::CoTaskMemGuard",
+        ),
+        (
+            "LocalFree",
+            &["src/win_raii.rs"],
+            "use crate::win_raii::LocalMemGuard",
+        ),
+        ("GetDC", &["src/win_gdi.rs"], "use crate::win_gdi::WindowDc"),
+        (
+            "CreateCompatibleDC",
+            &["src/win_gdi.rs"],
+            "use crate::win_gdi::MemoryDc",
         ),
     ];
 
@@ -253,18 +298,13 @@ fn production_code_uses_centralized_win32_raii_helpers() {
         }
         let raw = fs::read_to_string(&path).expect("read rust source");
         let prod = strip_cfg_test_items(&strip_comments_and_strings(&raw));
-        for (callee, guidance) in forbidden {
+        for &(callee, allowed, guidance) in forbidden {
+            if allowed.contains(&rel.as_str()) {
+                continue;
+            }
             for (open_idx, _, _) in find_calls(&prod, callee) {
                 let line = 1 + raw[..open_idx].bytes().filter(|&b| b == b'\n').count();
                 violations.push(format!("{rel}:{line}: raw `{callee}` call; {guidance}"));
-            }
-        }
-        if rel != "src/com_scope.rs" {
-            for (open_idx, _, _) in find_calls(&prod, "CoUninitialize") {
-                let line = 1 + raw[..open_idx].bytes().filter(|&b| b == b'\n').count();
-                violations.push(format!(
-                    "{rel}:{line}: raw `CoUninitialize` call; manage COM lifetime via crate::com_scope::ComScope"
-                ));
             }
         }
         for (open_idx, close_idx, _) in find_calls(&prod, "GetMessageW") {

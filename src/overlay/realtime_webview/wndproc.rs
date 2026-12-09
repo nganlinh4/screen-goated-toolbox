@@ -19,6 +19,18 @@ pub unsafe extern "system" fn realtime_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        || unsafe { realtime_wnd_proc_inner(hwnd, message, wparam, lparam) },
+    )
+}
+
+unsafe fn realtime_wnd_proc_inner(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     unsafe {
         match message {
             WM_REALTIME_UPDATE => {

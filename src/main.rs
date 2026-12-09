@@ -53,6 +53,9 @@ mod usage_stats;
 mod user_failure;
 mod verbatim_path;
 mod verified_scratch;
+mod webview_bridge;
+mod win_gdi;
+mod win_raii;
 pub mod win_types;
 
 pub use app_activation::RESTORE_EVENT;

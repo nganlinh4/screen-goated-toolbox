@@ -146,8 +146,7 @@ fn occluders_above(hwnd: HWND, origin_x: i32, origin_y: i32, bounds: Area) -> Ve
 /// failed; pure hardware-overlay WebGL may still be black (that needs WGC).
 pub(super) fn patch_foreground_gpu(rgb: &mut image::RgbImage, origin_x: i32, origin_y: i32) {
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC,
-        DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, DIB_RGB_COLORS, GetDIBits,
     };
     use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowRect};
@@ -186,41 +185,41 @@ pub(super) fn patch_foreground_gpu(rgb: &mut image::RgbImage, origin_x: i32, ori
     };
     let occluders = occluders_above(hwnd, origin_x, origin_y, visible);
     let mut bgra = vec![0u8; width as usize * height as usize * 4];
-    let rendered = unsafe {
-        let hdc_screen = GetDC(None);
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        let hbm = CreateCompatibleBitmap(hdc_screen, width, height);
-        let old = SelectObject(hdc_mem, hbm.into());
-        let mut rendered = PrintWindow(hwnd, hdc_mem, PW_RENDERFULLCONTENT).as_bool();
-        if rendered {
-            let mut bmi = BITMAPINFO {
-                bmiHeader: BITMAPINFOHEADER {
-                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                    biWidth: width,
-                    biHeight: -height, // top-down
-                    biPlanes: 1,
-                    biBitCount: 32,
-                    biCompression: BI_RGB.0,
-                    ..Default::default()
-                },
+    let rendered = (|| unsafe {
+        let hdc_screen = crate::win_gdi::WindowDc::get(None)?;
+        let hdc_mem = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))?;
+        let raw_hbm = CreateCompatibleBitmap(hdc_screen.raw(), width, height);
+        let hbm = crate::win_gdi::OwnedGdiObject::from_raw(raw_hbm.into())?;
+        let selected = crate::win_gdi::SelectedObject::select(hdc_mem.raw(), hbm.raw())?;
+        if !PrintWindow(hwnd, hdc_mem.raw(), PW_RENDERFULLCONTENT).as_bool() {
+            return Some(false);
+        }
+        drop(selected);
+        let mut bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
                 ..Default::default()
-            };
-            rendered = GetDIBits(
-                hdc_mem,
-                hbm,
+            },
+            ..Default::default()
+        };
+        Some(
+            GetDIBits(
+                hdc_mem.raw(),
+                raw_hbm,
                 0,
                 height as u32,
                 Some(bgra.as_mut_ptr().cast()),
                 &mut bmi,
                 DIB_RGB_COLORS,
-            ) == height;
-        }
-        let _ = SelectObject(hdc_mem, old);
-        let _ = DeleteObject(hbm.into());
-        let _ = DeleteDC(hdc_mem);
-        let _ = ReleaseDC(None, hdc_screen);
-        rendered
-    };
+            ) == height,
+        )
+    })()
+    .unwrap_or(false);
     if rendered {
         apply_patch(rgb, &bgra, width, window, visible, &occluders);
     }

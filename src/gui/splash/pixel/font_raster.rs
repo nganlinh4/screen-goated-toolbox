@@ -9,10 +9,9 @@ use super::font::TextBitmap;
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateCompatibleDC,
-    CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS, DeleteDC, DeleteObject,
-    FF_DONTCARE, FW_NORMAL, GetTextExtentPoint32W, HGDIOBJ, NONANTIALIASED_QUALITY, OUT_TT_PRECIS,
-    SelectObject, SetBkColor, SetTextColor, TextOutW,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CLIP_DEFAULT_PRECIS, CreateDIBSection, CreateFontW,
+    DEFAULT_CHARSET, DIB_RGB_COLORS, FF_DONTCARE, FW_NORMAL, GetTextExtentPoint32W,
+    NONANTIALIASED_QUALITY, OUT_TT_PRECIS, SetBkColor, SetTextColor, TextOutW,
 };
 use windows::core::w;
 
@@ -30,38 +29,34 @@ pub(crate) fn rasterize(s: &str) -> Option<TextBitmap> {
     // SAFETY: every GDI object created here is selected out and released before
     // returning; `bits` points into the DIB section, which outlives its reads.
     unsafe {
-        let dc = CreateCompatibleDC(None);
-        if dc.is_invalid() {
-            return None;
-        }
-        let font = CreateFontW(
-            -CHARACTER_HEIGHT,
-            0,
-            0,
-            0,
-            FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_TT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            NONANTIALIASED_QUALITY,
-            FF_DONTCARE.0 as u32,
-            w!("Malgun Gothic"),
-        );
-        let previous_font = SelectObject(dc, font.into());
+        let dc = crate::win_gdi::MemoryDc::create_compatible(None)?;
+        let font = crate::win_gdi::OwnedGdiObject::from_raw(
+            CreateFontW(
+                -CHARACTER_HEIGHT,
+                0,
+                0,
+                0,
+                FW_NORMAL.0 as i32,
+                0,
+                0,
+                0,
+                DEFAULT_CHARSET,
+                OUT_TT_PRECIS,
+                CLIP_DEFAULT_PRECIS,
+                NONANTIALIASED_QUALITY,
+                FF_DONTCARE.0 as u32,
+                w!("Malgun Gothic"),
+            )
+            .into(),
+        )?;
+        let _selected_font = crate::win_gdi::SelectedObject::select(dc.raw(), font.raw())?;
         let mut extent = SIZE::default();
-        let measured = GetTextExtentPoint32W(dc, &text, &mut extent).as_bool();
-        let result = if measured && extent.cx > 0 && extent.cy > 0 {
-            draw(dc, &text, extent)
+        let measured = GetTextExtentPoint32W(dc.raw(), &text, &mut extent).as_bool();
+        if measured && extent.cx > 0 && extent.cy > 0 {
+            draw(dc.raw(), &text, extent)
         } else {
             None
-        };
-        SelectObject(dc, previous_font);
-        let _ = DeleteObject(font.into());
-        let _ = DeleteDC(dc);
-        result
+        }
     }
 }
 
@@ -85,22 +80,23 @@ unsafe fn draw(
         ..Default::default()
     };
     let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-    // SAFETY: the caller owns `dc`; the section is released below.
-    let bitmap =
+    // SAFETY: the caller owns `dc`; guards restore selection before releasing the bitmap.
+    let raw_bitmap =
         unsafe { CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) }.ok()?;
-    let previous: HGDIOBJ = unsafe { SelectObject(dc, bitmap.into()) };
-    let ink = unsafe {
+    let bitmap = unsafe { crate::win_gdi::OwnedGdiObject::from_raw(raw_bitmap.into()) }?;
+    if bits.is_null() {
+        return None;
+    }
+    let _selected = unsafe { crate::win_gdi::SelectedObject::select(dc, bitmap.raw()) }?;
+    unsafe {
         SetBkColor(dc, COLORREF(0));
         SetTextColor(dc, COLORREF(0x00FF_FFFF));
         let drawn = TextOutW(dc, 0, 0, text).as_bool();
         let pixels = std::slice::from_raw_parts(bits as *const u32, (width * height) as usize);
-        drawn.then(|| crop(pixels, width as usize, height as usize))
-    };
-    unsafe {
-        SelectObject(dc, previous);
-        let _ = DeleteObject(bitmap.into());
+        drawn
+            .then(|| crop(pixels, width as usize, height as usize))
+            .flatten()
     }
-    ink.flatten()
 }
 
 /// Crops a white-on-black render to its inked rectangle.

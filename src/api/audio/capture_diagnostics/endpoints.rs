@@ -6,9 +6,7 @@ use windows::Win32::Media::Audio::{
     Endpoints::{IAudioEndpointVolume, IAudioMeterInformation},
     IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eCommunications, eConsole, eMultimedia,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::core::PCWSTR;
 
 pub(super) fn snapshot(selected: Option<&str>, inventory: bool) -> String {
@@ -36,8 +34,8 @@ unsafe fn snapshot_inner(selected: Option<&str>, inventory: bool) -> anyhow::Res
             let value = match enumerator.GetDefaultAudioEndpoint(eCapture, role) {
                 Ok(device) => {
                     let pointer = device.GetId()?;
+                    let _guard = crate::win_raii::CoTaskMemGuard::new(pointer.0.cast());
                     let id = pointer.to_string();
-                    CoTaskMemFree(Some(pointer.0.cast()));
                     json!({"id": id.ok()})
                 }
                 Err(error) => json!({"error": format!("{error:?}")}),

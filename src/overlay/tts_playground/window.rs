@@ -156,7 +156,7 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn internal_create_loop() {
-    let area = crate::overlay::display_placement::primary_work_area();
+    let area = crate::overlay::display_placement::cursor_work_area().1;
     let screen_w = area.width;
     let screen_h = area.height;
     let width = ((screen_w as f64 * 0.50) as i32).clamp(820, 1100);
@@ -204,29 +204,12 @@ unsafe fn internal_create_loop() {
         (246, 247, 251, 255)
     };
     let theme_name = if is_dark { "dark" } else { "light" };
-    let init_script = format!(
-        r#"
-        (function() {{
-            const originalPostMessage = window.ipc.postMessage;
-            window.isWry = true;
-            window.__TTS_INITIAL_STATE__ = {initial_payload};
-            window.invoke = async (cmd, args = {{}}) => {{
-                return new Promise((resolve, reject) => {{
-                    const id = Math.random().toString(36).slice(2);
-                    const handler = (event) => {{
-                        if (event.detail && event.detail.id === id) {{
-                            window.removeEventListener('ipc-reply', handler);
-                            if (event.detail.error) reject(event.detail.error);
-                            else resolve(event.detail.result);
-                        }}
-                    }};
-                    window.addEventListener('ipc-reply', handler);
-                    originalPostMessage(JSON.stringify({{ id, cmd, args }}));
-                }});
-            }};
-            if (document.documentElement) document.documentElement.dataset.theme = '{theme_name}';
-        }})();
-        "#
+    let init_script = crate::webview_bridge::build_invoke_init_script(
+        false,
+        &format!("window.__TTS_INITIAL_STATE__ = {initial_payload};"),
+        &format!(
+            "if (document.documentElement) document.documentElement.dataset.theme = '{theme_name}';"
+        ),
     );
 
     let (inlined_html, web_asset_pack) = match super::assets::build_inlined_html() {

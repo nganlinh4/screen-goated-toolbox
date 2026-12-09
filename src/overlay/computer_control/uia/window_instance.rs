@@ -17,7 +17,6 @@ use windows::Win32::Foundation::{
 use windows::Win32::System::Threading::{
     GetCurrentThreadId, OpenThread, THREAD_SYNCHRONIZE, WaitForSingleObject,
 };
-use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, EVENT_OBJECT_CREATE, EVENT_OBJECT_DESTROY, GetMessageW,
     GetWindowThreadProcessId, IsWindow, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
@@ -181,21 +180,16 @@ fn start_tracker() -> Result<mpsc::Receiver<Option<Prepared<NativeThread>>>> {
             let thread_id = GetCurrentThreadId();
             let mut message = MSG::default();
             let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
-            let hook = SetWinEventHook(
+            let Some(hook) = crate::overlay::shell_policy::WinEventHookGuard::install(
                 EVENT_OBJECT_CREATE,
                 EVENT_OBJECT_DESTROY,
-                None,
                 Some(window_event),
-                0,
-                0,
                 WINEVENT_OUTOFCONTEXT,
-            );
-            if hook.0.is_null() {
+            ) else {
                 let _ = ready_tx.send(None);
                 return;
-            }
+            };
             let Ok(thread) = OpenThread(THREAD_SYNCHRONIZE, false, thread_id) else {
-                let _ = UnhookWinEvent(hook);
                 let _ = ready_tx.send(None);
                 return;
             };
@@ -203,13 +197,12 @@ fn start_tracker() -> Result<mpsc::Receiver<Option<Prepared<NativeThread>>>> {
             let ready = Prepared {
                 thread: NativeThread(thread.0 as usize),
                 thread_id,
-                hook: hook.0 as usize,
+                hook: hook.raw().0 as usize,
                 activate,
             };
             if ready_tx.send(Some(ready)).is_err()
                 || activation.recv_timeout(Duration::from_secs(2)).is_err()
             {
-                let _ = UnhookWinEvent(hook);
                 return;
             }
             while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -220,7 +213,6 @@ fn start_tracker() -> Result<mpsc::Receiver<Option<Prepared<NativeThread>>>> {
                     DispatchMessageW(&message);
                 }
             }
-            let _ = UnhookWinEvent(hook);
         })?;
     Ok(ready_rx)
 }
@@ -283,6 +275,31 @@ fn signal_waiter(token: u64) {
 }
 
 unsafe extern "system" fn window_event(
+    hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    object_id: i32,
+    child_id: i32,
+    event_thread: u32,
+    event_time: u32,
+) {
+    crate::win_raii::ffi_guard(
+        || (),
+        || {
+            window_event_inner(
+                hook,
+                event,
+                hwnd,
+                object_id,
+                child_id,
+                event_thread,
+                event_time,
+            )
+        },
+    );
+}
+
+fn window_event_inner(
     hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     event: u32,
     hwnd: HWND,

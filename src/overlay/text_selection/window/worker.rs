@@ -3,7 +3,6 @@ use super::super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::DataExchange::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -27,10 +26,7 @@ unsafe fn worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generatio
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
 
-        if OpenClipboard(Some(HWND::default())).is_ok() {
-            let _ = EmptyClipboard();
-            let _ = CloseClipboard();
-        }
+        crate::win_raii::ClipboardGuard::empty_once(Some(HWND::default()));
 
         let send_input_event = |vk: u16, flags: KEYBD_EVENT_FLAGS| {
             let input = INPUT {

@@ -69,7 +69,7 @@ pub(super) struct Capture {
 /// Capture the whole virtual desktop into an RGB image (GDI BitBlt + GetDIBits).
 pub(super) fn capture_virtual() -> Result<Capture> {
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, GetDIBits, ReleaseDC,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDIBits,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
@@ -80,10 +80,8 @@ pub(super) fn capture_virtual() -> Result<Capture> {
     let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
 
     let lines = unsafe {
-        let hdc = GetDC(None);
-        if hdc.is_invalid() {
-            anyhow::bail!("GetDC(None) failed");
-        }
+        let hdc = crate::win_gdi::WindowDc::get(None)
+            .ok_or_else(|| anyhow::anyhow!("GetDC(None) failed"))?;
         let mut bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -96,17 +94,15 @@ pub(super) fn capture_virtual() -> Result<Capture> {
             },
             ..Default::default()
         };
-        let lines = GetDIBits(
-            hdc,
+        GetDIBits(
+            hdc.raw(),
             capture.hbitmap,
             0,
             h as u32,
             Some(bgra.as_mut_ptr().cast()),
             &mut bmi,
             DIB_RGB_COLORS,
-        );
-        let _ = ReleaseDC(None, hdc);
-        lines
+        )
     };
     if lines == 0 {
         anyhow::bail!("GetDIBits returned 0 lines");

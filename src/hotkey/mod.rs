@@ -167,6 +167,13 @@ pub fn unregister_all_hotkeys(hwnd: HWND) {
 
 /// Low-Level Mouse Hook Procedure.
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { mouse_hook_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn mouse_hook_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if capture::active() || !REGISTRATION_ENABLED.load(Ordering::SeqCst) {
         return unsafe { CallNextHookEx(None, code, wparam, lparam) };
     }

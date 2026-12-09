@@ -9,9 +9,7 @@ use windows::Win32::Media::Audio::{
     ISimpleAudioVolume, MMDeviceEnumerator, eMultimedia, eRender,
 };
 #[cfg(windows)]
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance};
 #[cfg(windows)]
 use windows_core::Interface;
 
@@ -190,11 +188,8 @@ fn pwstr_to_string_and_free(value: windows::core::PWSTR) -> Option<String> {
     if value.is_null() {
         return None;
     }
-    let string = unsafe { value.to_string().ok().filter(|text| !text.is_empty()) };
-    unsafe {
-        CoTaskMemFree(Some(value.as_ptr() as *const std::ffi::c_void));
-    }
-    string
+    let _guard = unsafe { crate::win_raii::CoTaskMemGuard::new(value.as_ptr().cast()) };
+    unsafe { value.to_string().ok().filter(|text| !text.is_empty()) }
 }
 
 #[cfg(windows)]

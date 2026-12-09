@@ -169,7 +169,7 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn internal_create_loop(generation: u64) {
-    let area = crate::overlay::display_placement::primary_work_area();
+    let area = crate::overlay::display_placement::cursor_work_area().1;
     let screen_w = area.width;
     let screen_h = area.height;
     let default_width = ((screen_w as f64 * 0.56) as i32).clamp(900, 1200);
@@ -221,32 +221,12 @@ unsafe fn internal_create_loop(generation: u64) {
     let theme_name = if is_dark { "dark" } else { "light" };
     let language = super::current_ui_language();
     let host_context = serde_json::json!({ "theme": theme_name, "language": language });
-    let init_script = format!(
-        r#"
-        (function() {{
-            const originalPostMessage = window.ipc.postMessage;
-            window.isWry = true;
-            window.invoke = async (cmd, args = {{}}) => {{
-                return new Promise((resolve, reject) => {{
-                    const id = Math.random().toString(36).slice(2);
-                    const handler = (event) => {{
-                        if (event.detail && event.detail.id === id) {{
-                            window.removeEventListener('ipc-reply', handler);
-                            if (event.detail.error) reject(new Error(event.detail.error));
-                            else resolve(event.detail.result);
-                        }}
-                    }};
-                    window.addEventListener('ipc-reply', handler);
-                    originalPostMessage(JSON.stringify({{ id, cmd, args }}));
-                }});
-            }};
-            window.__SGT_CONTEXT__ = {host_context};
-            if (document.documentElement) {{
-                document.documentElement.dataset.theme = window.__SGT_CONTEXT__.theme;
-                document.documentElement.lang = window.__SGT_CONTEXT__.language;
-            }}
-        }})();
-        "#
+    let init_script = crate::webview_bridge::build_invoke_init_script(
+        true,
+        "",
+        &format!(
+            "window.__SGT_CONTEXT__ = {host_context};\n    if (document.documentElement) {{\n        document.documentElement.dataset.theme = window.__SGT_CONTEXT__.theme;\n        document.documentElement.lang = window.__SGT_CONTEXT__.language;\n    }}"
+        ),
     );
 
     let inlined_html = super::assets::build_inlined_html();

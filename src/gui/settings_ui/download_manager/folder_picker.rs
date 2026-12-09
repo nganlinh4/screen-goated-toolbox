@@ -142,9 +142,7 @@ fn commit_choice(
 
 fn pick_folder(initial: Option<PathBuf>) -> PickResult {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
-    use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
-    };
+    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance};
     use windows::Win32::UI::Shell::{
         FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
         IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
@@ -154,7 +152,7 @@ fn pick_folder(initial: Option<PathBuf>) -> PickResult {
     struct OwnedPath(PWSTR);
     impl Drop for OwnedPath {
         fn drop(&mut self) {
-            unsafe { CoTaskMemFree(Some(self.0.0.cast())) }
+            unsafe { drop(crate::win_raii::CoTaskMemGuard::new(self.0.0.cast())) }
         }
     }
 

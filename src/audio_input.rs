@@ -40,9 +40,7 @@ fn prefer_communications<T>(
 #[cfg(target_os = "windows")]
 fn input_endpoint_id(role: windows::Win32::Media::Audio::ERole) -> Option<String> {
     use windows::Win32::Media::Audio::{IMMDeviceEnumerator, MMDeviceEnumerator, eCapture};
-    use windows::Win32::System::Com::{
-        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoTaskMemFree,
-    };
+    use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance};
 
     unsafe {
         // An existing apartment can also service endpoint discovery. Only balance
@@ -52,9 +50,8 @@ fn input_endpoint_id(role: windows::Win32::Media::Audio::ERole) -> Option<String
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
         let endpoint = enumerator.GetDefaultAudioEndpoint(eCapture, role).ok()?;
         let pointer = endpoint.GetId().ok()?;
-        let id = pointer.to_string().ok();
-        CoTaskMemFree(Some(pointer.0.cast()));
-        id
+        let _guard = crate::win_raii::CoTaskMemGuard::new(pointer.0.cast());
+        pointer.to_string().ok()
     }
 }
 

@@ -76,7 +76,7 @@ pub(super) unsafe extern "system" fn tag_wnd_proc(
             }
             WM_TIMER if wparam.0 == 1 => {
                 let _ = KillTimer(Some(hwnd), 1);
-                let initial = INITIAL_TEXT_GLOBAL.lock().unwrap().clone();
+                let initial = crate::win_raii::lock_unpoisoned(&INITIAL_TEXT_GLOBAL).clone();
                 reset_ui_state(&initial);
                 hide_controller_if_idle(hwnd);
                 LRESULT(0)

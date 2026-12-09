@@ -56,13 +56,17 @@ fn set_global_clipboard_data(format: u32, data: &[u8]) -> bool {
         let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else {
             return false;
         };
-        let pointer = GlobalLock(memory) as *mut u8;
-        if pointer.is_null() {
-            let _ = GlobalFree(Some(memory));
-            return false;
+        {
+            let Some(lock) = crate::win_raii::GlobalLockGuard::lock(memory) else {
+                let _ = GlobalFree(Some(memory));
+                return false;
+            };
+            std::ptr::copy_nonoverlapping(
+                data.as_ptr(),
+                lock.as_mut_ptr().cast::<u8>(),
+                data.len(),
+            );
         }
-        std::ptr::copy_nonoverlapping(data.as_ptr(), pointer, data.len());
-        let _ = GlobalUnlock(memory);
         if SetClipboardData(format, Some(HANDLE(memory.0))).is_ok() {
             true
         } else {
@@ -129,26 +133,22 @@ fn publish_text(text: &str, hwnd: HWND, retention: Retention) -> Option<u32> {
     let bytes = unsafe {
         std::slice::from_raw_parts(utf16.as_ptr().cast::<u8>(), std::mem::size_of_val(&*utf16))
     };
-    unsafe {
-        // Retry loop to handle temporary clipboard locks
-        for attempt in 0..5 {
-            if OpenClipboard(Some(owner.hwnd)).is_ok() {
-                let emptied = EmptyClipboard().is_ok();
-                let text_published = emptied && set_global_clipboard_data(CF_UNICODETEXT, bytes);
-                let retention_marked = text_published && mark_retention(retention);
-                let closed = CloseClipboard().is_ok();
-                return settled_sequence(text_published && retention_marked && closed, owner);
-            }
-
-            // If failed and not last attempt, wait before retrying
-            if attempt < 4 {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            } else {
-                eprintln!("Failed to copy to clipboard after 5 attempts");
-            }
-        }
-    }
-    None
+    let Some(clipboard) = crate::win_raii::ClipboardGuard::open_with_retry(
+        Some(owner.hwnd),
+        5,
+        std::time::Duration::from_millis(10),
+    ) else {
+        eprintln!("Failed to copy to clipboard after 5 attempts");
+        return None;
+    };
+    let (text_published, retention_marked) = unsafe {
+        let emptied = EmptyClipboard().is_ok();
+        let text_published = emptied && set_global_clipboard_data(CF_UNICODETEXT, bytes);
+        let retention_marked = text_published && mark_retention(retention);
+        (text_published, retention_marked)
+    };
+    let closed = clipboard.close();
+    settled_sequence(text_published && retention_marked && closed, owner)
 }
 
 /// Publish a decoded image with an acknowledged clipboard write.
@@ -169,103 +169,75 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
         "invalid clipboard bitmap"
     );
     let owner = ClipboardOwner::new(hwnd)?;
-    unsafe {
-        for attempt in 0..5 {
-            if OpenClipboard(Some(owner.hwnd)).is_ok() {
-                let result = (|| -> anyhow::Result<()> {
-                    EmptyClipboard().context("clipboard could not be cleared")?;
-                    ensure!(
-                        set_global_clipboard_data(8, &bmp[14..]),
-                        "clipboard bitmap publication failed"
-                    );
-                    if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                        let png_format = RegisterClipboardFormatW(w!("PNG"));
-                        if png_format != 0 {
-                            set_global_clipboard_data(png_format, image_bytes);
-                        }
-                    }
-                    mark_retention(Retention::History);
-                    Ok(())
-                })();
-                let close_result = CloseClipboard().context("clipboard could not be closed");
-                result?;
-                close_result?;
-                return settled_sequence(true, owner).context("clipboard sequence unavailable");
+    let Some(clipboard) = crate::win_raii::ClipboardGuard::open_with_retry(
+        Some(owner.hwnd),
+        5,
+        std::time::Duration::from_millis(10),
+    ) else {
+        anyhow::bail!("clipboard remained locked");
+    };
+    let result = unsafe {
+        (|| -> anyhow::Result<()> {
+            EmptyClipboard().context("clipboard could not be cleared")?;
+            ensure!(
+                set_global_clipboard_data(8, &bmp[14..]),
+                "clipboard bitmap publication failed"
+            );
+            if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                let png_format = RegisterClipboardFormatW(w!("PNG"));
+                if png_format != 0 {
+                    set_global_clipboard_data(png_format, image_bytes);
+                }
             }
-            if attempt < 4 {
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        }
-    }
-    anyhow::bail!("clipboard remained locked")
+            mark_retention(Retention::History);
+            Ok(())
+        })()
+    };
+    let closed = clipboard.close();
+    result?;
+    ensure!(closed, "clipboard could not be closed");
+    settled_sequence(true, owner).context("clipboard sequence unavailable")
 }
 
 /// The clipboard's current Unicode text, if it holds any.
 pub(crate) fn clipboard_text() -> Option<String> {
-    unsafe {
-        for _attempt in 0..5 {
-            if OpenClipboard(None).is_ok() {
-                let text = (|| {
-                    let memory = HGLOBAL(GetClipboardData(CF_UNICODETEXT).ok()?.0);
-                    let ptr = GlobalLock(memory).cast::<u16>();
-                    if ptr.is_null() {
-                        return None;
-                    }
-                    let len = GlobalSize(memory) / 2;
-                    let units = std::slice::from_raw_parts(ptr, len);
-                    let end = units.iter().position(|unit| *unit == 0).unwrap_or(len);
-                    let text = String::from_utf16_lossy(&units[..end]);
-                    let _ = GlobalUnlock(memory);
-                    Some(text)
-                })();
-                let _ = CloseClipboard();
-                return text;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        None
-    }
+    crate::win_raii::ClipboardGuard::open_with_retry(None, 5, std::time::Duration::from_millis(10))?
+        .read_unicode_text()
 }
 
 /// Read image bytes from clipboard (returns PNG-encoded bytes)
 /// Returns None if no image is available in clipboard
 pub fn get_clipboard_image_bytes() -> Option<Vec<u8>> {
-    unsafe {
-        for _attempt in 0..5 {
-            if OpenClipboard(None).is_ok() {
-                let png_format = RegisterClipboardFormatW(w!("PNG"));
-                let image = dib::decode_preferred(png_format, |format, is_png| {
-                    if IsClipboardFormatAvailable(format).is_err() {
-                        return None;
-                    }
-                    let handle = HGLOBAL(GetClipboardData(format).ok()?.0);
-                    let size = GlobalSize(handle);
-                    if size == 0 || size > crate::image_decode::MAX_ENCODED_BYTES {
-                        return None;
-                    }
-                    let pointer = GlobalLock(handle).cast::<u8>();
-                    if pointer.is_null() {
-                        return None;
-                    }
-                    let bytes = std::slice::from_raw_parts(pointer, size);
-                    let result = if is_png {
-                        dib::decode_png(bytes)
-                    } else {
-                        dib::decode(bytes)
-                    };
-                    let _ = GlobalUnlock(handle);
-                    result
-                });
-                let _ = CloseClipboard();
-                let image = image?;
-                let mut png = std::io::Cursor::new(Vec::new());
-                image.write_to(&mut png, image::ImageFormat::Png).ok()?;
-                return Some(png.into_inner());
+    let clipboard = crate::win_raii::ClipboardGuard::open_with_retry(
+        None,
+        5,
+        std::time::Duration::from_millis(10),
+    )?;
+    let image = unsafe {
+        let png_format = RegisterClipboardFormatW(w!("PNG"));
+        dib::decode_preferred(png_format, |format, is_png| {
+            if IsClipboardFormatAvailable(format).is_err() {
+                return None;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        None
-    }
+            let handle = HGLOBAL(GetClipboardData(format).ok()?.0);
+            let lock = crate::win_raii::GlobalLockGuard::lock(handle)?;
+            let size = lock.len();
+            if size == 0 || size > crate::image_decode::MAX_ENCODED_BYTES {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(lock.as_ptr().cast::<u8>(), size);
+            if is_png {
+                dib::decode_png(bytes)
+            } else {
+                dib::decode(bytes)
+            }
+        })
+    };
+    drop(clipboard);
+    let image = image?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(png.into_inner())
 }
 
 #[cfg(test)]

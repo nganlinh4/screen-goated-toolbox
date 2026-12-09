@@ -43,18 +43,20 @@ unsafe fn extract_crop_from_hbitmap_internal(
             .unwrap()
         };
 
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
+        let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
             return empty_image();
-        }
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_mem.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
+        };
+        let Some(hdc_mem) = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+        else {
             return empty_image();
-        }
+        };
 
         // Select the big screenshot into DC
-        let old_obj = SelectObject(hdc_mem, capture.hbitmap.into());
+        let Some(_selected_src) =
+            crate::win_gdi::SelectedObject::select(hdc_mem.raw(), capture.hbitmap.into())
+        else {
+            return empty_image();
+        };
 
         // Create a BMI for just the cropped area
         let mut bmi = BITMAPINFO {
@@ -73,22 +75,19 @@ unsafe fn extract_crop_from_hbitmap_internal(
         let mut buffer: Vec<u8> = vec![0; (w * h * 4) as usize];
 
         // Create small temp bitmap, blit crop to it, read bits
-        let hdc_temp = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_temp.is_invalid() {
-            SelectObject(hdc_mem, old_obj);
-            let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(None, hdc_screen);
+        let Some(hdc_temp) = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+        else {
             return empty_image();
-        }
-        let hbm_temp = CreateCompatibleBitmap(hdc_screen, w, h);
-        if hbm_temp.is_invalid() {
-            let _ = DeleteDC(hdc_temp);
-            SelectObject(hdc_mem, old_obj);
-            let _ = DeleteDC(hdc_mem);
-            let _ = ReleaseDC(None, hdc_screen);
+        };
+        let hbm_temp_raw = CreateCompatibleBitmap(hdc_screen.raw(), w, h);
+        let Some(hbm_temp) = crate::win_gdi::OwnedGdiObject::from_raw(hbm_temp_raw.into()) else {
             return empty_image();
-        }
-        let old_temp_obj = SelectObject(hdc_temp, hbm_temp.into());
+        };
+        let Some(selected_temp) =
+            crate::win_gdi::SelectedObject::select(hdc_temp.raw(), hbm_temp.raw())
+        else {
+            return empty_image();
+        };
 
         // Copy only the crop region from the huge screenshot
         // IMPORTANT: virtual screen coordinates calculation
@@ -99,15 +98,26 @@ unsafe fn extract_crop_from_hbitmap_internal(
         let src_x = crop_rect.left - v_x;
         let src_y = crop_rect.top - v_y;
 
-        let _ = BitBlt(hdc_temp, 0, 0, w, h, Some(hdc_mem), src_x, src_y, SRCCOPY).ok();
+        let _ = BitBlt(
+            hdc_temp.raw(),
+            0,
+            0,
+            w,
+            h,
+            Some(hdc_mem.raw()),
+            src_x,
+            src_y,
+            SRCCOPY,
+        )
+        .ok();
 
         // GetDIBits requires the bitmap to be deselected, as does DeleteObject.
-        SelectObject(hdc_temp, old_temp_obj);
+        drop(selected_temp);
 
         // Now read pixels from small bitmap
         GetDIBits(
-            hdc_temp,
-            hbm_temp,
+            hdc_temp.raw(),
+            hbm_temp_raw,
             0,
             h as u32,
             Some(buffer.as_mut_ptr() as *mut _),
@@ -120,14 +130,6 @@ unsafe fn extract_crop_from_hbitmap_internal(
             chunk.swap(0, 2);
             chunk[3] = 255;
         }
-
-        let _ = DeleteObject(hbm_temp.into());
-        let _ = DeleteDC(hdc_temp);
-
-        // Cleanup main DC
-        SelectObject(hdc_mem, old_obj);
-        let _ = DeleteDC(hdc_mem);
-        ReleaseDC(None, hdc_screen);
 
         image::ImageBuffer::from_raw(w as u32, h as u32, buffer).unwrap()
     }
@@ -201,16 +203,21 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
         }
 
         // 2. Draw using GDI to the DIB
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
+        let Some(hdc_screen_guard) = crate::win_gdi::WindowDc::get(None) else {
             return;
-        }
-        let mem_dc = CreateCompatibleDC(Some(hdc_screen));
-        if mem_dc.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
+        };
+        let Some(mem_dc_guard) =
+            crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen_guard.raw()))
+        else {
             return;
-        }
-        let old_bmp = SelectObject(mem_dc, dib.bitmap().into());
+        };
+        let hdc_screen = hdc_screen_guard.raw();
+        let mem_dc = mem_dc_guard.raw();
+        let Some(_selected_bmp) =
+            crate::win_gdi::SelectedObject::select(mem_dc, dib.bitmap().into())
+        else {
+            return;
+        };
 
         let state = session();
         let effective_alpha = state
@@ -232,21 +239,24 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
             }
         };
 
-        let has_frozen = if let Some(hbm) = frozen_hbitmap {
-            if effective_alpha > 0 {
-                let hdc_src = CreateCompatibleDC(Some(mem_dc));
-                if hdc_src.is_invalid() {
-                    false
-                } else {
-                    let old = SelectObject(hdc_src, hbm.into());
-                    let _ = BitBlt(mem_dc, 0, 0, width, height, Some(hdc_src), 0, 0, SRCCOPY);
-                    SelectObject(hdc_src, old);
-                    let _ = DeleteDC(hdc_src);
-                    true
-                }
-            } else {
-                false
-            }
+        let has_frozen = if let Some(hbm) = frozen_hbitmap
+            && effective_alpha > 0
+            && let Some(hdc_src) = crate::win_gdi::MemoryDc::create_compatible(Some(mem_dc))
+            && let Some(_selected_src) =
+                crate::win_gdi::SelectedObject::select(hdc_src.raw(), hbm.into())
+        {
+            let _ = BitBlt(
+                mem_dc,
+                0,
+                0,
+                width,
+                height,
+                Some(hdc_src.raw()),
+                0,
+                0,
+                SRCCOPY,
+            );
+            true
         } else {
             false
         };
@@ -350,11 +360,6 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
             Some(&blend),
             ULW_ALPHA,
         );
-
-        // Cleanup DC
-        SelectObject(mem_dc, old_bmp);
-        let _ = DeleteDC(mem_dc);
-        let _ = ReleaseDC(None, hdc_screen);
     }
 }
 

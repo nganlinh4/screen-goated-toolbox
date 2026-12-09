@@ -1,7 +1,6 @@
 //! Ownership of endpoint identifiers allocated by IMMDevice::GetId.
 
 use windows::Win32::Media::Audio::IMMDevice;
-use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::PWSTR;
 
 struct OwnedId<F: FnOnce(PWSTR)> {
@@ -24,7 +23,11 @@ pub(crate) unsafe fn read(device: &IMMDevice) -> windows::core::Result<Option<St
 }
 
 unsafe fn copy_owned(pointer: PWSTR) -> Option<String> {
-    unsafe { copy_owned_with(pointer, |pointer| CoTaskMemFree(Some(pointer.0.cast()))) }
+    unsafe {
+        copy_owned_with(pointer, |pointer| {
+            drop(crate::win_raii::CoTaskMemGuard::new(pointer.0.cast()));
+        })
+    }
 }
 
 unsafe fn copy_owned_with(pointer: PWSTR, free: impl FnOnce(PWSTR)) -> Option<String> {
@@ -58,7 +61,7 @@ mod tests {
             let copy = |units: &[u16]| {
                 copy_owned_with(allocated(units), |pointer| {
                     frees.set(frees.get() + 1);
-                    CoTaskMemFree(Some(pointer.0.cast()));
+                    drop(crate::win_raii::CoTaskMemGuard::new(pointer.0.cast()));
                 })
             };
             assert_eq!(copy(&[65, 0xd83d, 0xde00, 0]), Some("A😀".into()));

@@ -264,7 +264,7 @@ fn initial_layout(
     has_translation: bool,
 ) -> layout::CompositorLayout {
     {
-        let area = crate::overlay::display_placement::primary_work_area();
+        let area = crate::overlay::display_placement::cursor_work_area().1;
         let gap = GAP.min((area.width / 20).max(0));
         let transcription_width = transcription_size.0.clamp(1, area.width);
         let translation_width = translation_size.0.clamp(1, area.width);

@@ -20,6 +20,7 @@ pub(super) use bounded_thumbnail::capture_window_thumbnail_with_timeout;
 pub(super) fn get_process_exe_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _handle_guard = crate::win_raii::own_handle(handle)?;
         let mut buffer = [0u16; 1024];
         let mut size = buffer.len() as u32;
         let result = QueryFullProcessImageNameW(
@@ -28,7 +29,6 @@ pub(super) fn get_process_exe_path(pid: u32) -> Option<String> {
             windows::core::PWSTR(buffer.as_mut_ptr()),
             &mut size,
         );
-        let _ = CloseHandle(handle);
 
         if result.is_ok() && size > 0 {
             Some(String::from_utf16_lossy(&buffer[..size as usize]))
@@ -82,21 +82,17 @@ pub(super) fn extract_icon_data_url_from_exe(exe_path: &str) -> Option<String> {
             return None;
         }
 
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
-            let _ = DeleteObject(icon_info.hbmMask.into());
-            let _ = DeleteObject(icon_info.hbmColor.into());
-            let _ = DestroyIcon(large_icon);
-            return None;
+        let _mask = crate::win_gdi::OwnedGdiObject::from_raw(icon_info.hbmMask.into());
+        let _color = crate::win_gdi::OwnedGdiObject::from_raw(icon_info.hbmColor.into());
+        struct IconGuard(HICON);
+        impl Drop for IconGuard {
+            fn drop(&mut self) {
+                let _ = unsafe { DestroyIcon(self.0) };
+            }
         }
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_mem.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
-            let _ = DeleteObject(icon_info.hbmMask.into());
-            let _ = DeleteObject(icon_info.hbmColor.into());
-            let _ = DestroyIcon(large_icon);
-            return None;
-        }
+        let _icon = IconGuard(large_icon);
+        let hdc_screen = crate::win_gdi::WindowDc::get(None)?;
+        let hdc_mem = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))?;
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -111,7 +107,7 @@ pub(super) fn extract_icon_data_url_from_exe(exe_path: &str) -> Option<String> {
         };
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let lines = GetDIBits(
-            hdc_mem,
+            hdc_mem.raw(),
             icon_info.hbmColor,
             0,
             height,
@@ -119,12 +115,7 @@ pub(super) fn extract_icon_data_url_from_exe(exe_path: &str) -> Option<String> {
             &bmi as *const _ as *mut _,
             DIB_RGB_COLORS,
         );
-
-        let _ = DeleteDC(hdc_mem);
-        let _ = ReleaseDC(None, hdc_screen);
-        let _ = DeleteObject(icon_info.hbmMask.into());
-        let _ = DeleteObject(icon_info.hbmColor.into());
-        let _ = DestroyIcon(large_icon);
+        drop((hdc_mem, hdc_screen, _icon, _color, _mask));
 
         if lines == 0 {
             return None;
@@ -168,30 +159,19 @@ pub(super) fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32)
         let t_w = ((width as f32 * scale).round() as i32).max(1);
         let t_h = ((height as f32 * scale).round() as i32).max(1);
 
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
-            return None;
-        }
-        let hdc_thumb = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_thumb.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
-            return None;
-        }
-        let hbitmap = CreateCompatibleBitmap(hdc_screen, t_w, t_h);
-        if hbitmap.0.is_null() {
-            let _ = DeleteDC(hdc_thumb);
-            let _ = ReleaseDC(None, hdc_screen);
-            return None;
-        }
-        let old = SelectObject(hdc_thumb, hbitmap.into());
-        let _ = SetStretchBltMode(hdc_thumb, HALFTONE);
+        let hdc_screen = crate::win_gdi::WindowDc::get(None)?;
+        let hdc_thumb = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))?;
+        let hbitmap_raw = CreateCompatibleBitmap(hdc_screen.raw(), t_w, t_h);
+        let hbitmap = crate::win_gdi::OwnedGdiObject::from_raw(hbitmap_raw.into())?;
+        let selected = crate::win_gdi::SelectedObject::select(hdc_thumb.raw(), hbitmap.raw())?;
+        let _ = SetStretchBltMode(hdc_thumb.raw(), HALFTONE);
         let _ = StretchBlt(
-            hdc_thumb,
+            hdc_thumb.raw(),
             0,
             0,
             t_w,
             t_h,
-            Some(hdc_screen),
+            Some(hdc_screen.raw()),
             x,
             y,
             width,
@@ -211,20 +191,18 @@ pub(super) fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32)
             },
             ..Default::default()
         };
+        drop(selected);
         let mut pixels = vec![0u8; (t_w * t_h * 4) as usize];
         let lines = GetDIBits(
-            hdc_thumb,
-            hbitmap,
+            hdc_thumb.raw(),
+            hbitmap_raw,
             0,
             t_h as u32,
             Some(pixels.as_mut_ptr() as *mut _),
             &mut bmi,
             DIB_RGB_COLORS,
         );
-        let _ = SelectObject(hdc_thumb, old);
-        let _ = DeleteObject(hbitmap.into());
-        let _ = DeleteDC(hdc_thumb);
-        let _ = ReleaseDC(None, hdc_screen);
+        drop((hbitmap, hdc_thumb, hdc_screen));
 
         if lines == 0 {
             return None;
@@ -297,13 +275,9 @@ pub(super) fn gather_window_metadata() -> Result<Vec<serde_json::Value>, String>
             .and_then(|path| extract_icon_data_url_from_exe(&path));
         let mut is_admin = false;
         if let Ok(pid) = window.process_id() {
-            let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
-            if handle.is_err() {
-                is_admin = true;
-            } else if let Ok(h) = handle {
-                unsafe {
-                    let _ = CloseHandle(h);
-                }
+            match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+                Ok(h) => drop(unsafe { crate::win_raii::own_handle(h) }),
+                Err(_) => is_admin = true,
             }
         }
         infos.push(serde_json::json!({

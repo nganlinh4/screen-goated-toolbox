@@ -201,7 +201,9 @@ fn run_help_request(gemini_key: String, ui_language: String, question: String) {
         DestroyWindow, IsWindow, SW_SHOW, SetForegroundWindow, ShowWindow,
     };
 
-    let center_rect = crate::overlay::display_placement::primary_work_area().centered(600, 400);
+    let center_rect = crate::overlay::display_placement::cursor_work_area()
+        .1
+        .centered(600, 400);
 
     let result_hwnd =
         crate::overlay::result::create_result_window(crate::overlay::result::ResultWindowParams {

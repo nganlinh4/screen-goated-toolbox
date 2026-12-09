@@ -32,12 +32,17 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { orb_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_APP_RUN_ORB_SCRIPT => {
-                let p = lparam.0 as *mut String;
-                if !p.is_null() {
-                    let script = Box::from_raw(p);
+                if let Some(script) = crate::win_raii::take_boxed::<String>(lparam) {
                     exec_script(&script);
                 }
                 LRESULT(0)

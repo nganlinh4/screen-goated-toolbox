@@ -5,32 +5,14 @@ use super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::DataExchange::*;
-use windows::Win32::System::Memory::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Get text from clipboard
 pub unsafe fn get_clipboard_text() -> String {
-    unsafe {
-        let mut result = String::new();
-        if OpenClipboard(Some(HWND::default())).is_ok() {
-            if let Ok(h_data) = GetClipboardData(13u32) {
-                let h_global = HGLOBAL(h_data.0);
-                let ptr = GlobalLock(h_global);
-                if !ptr.is_null() {
-                    let size = GlobalSize(h_global);
-                    let wide_slice = std::slice::from_raw_parts(ptr as *const u16, size / 2);
-                    if let Some(end) = wide_slice.iter().position(|&c| c == 0) {
-                        result = String::from_utf16_lossy(&wide_slice[..end]);
-                    }
-                    let _ = GlobalUnlock(h_global);
-                }
-            }
-            let _ = CloseClipboard();
-        }
-        result
-    }
+    crate::win_raii::ClipboardGuard::open(Some(HWND::default()))
+        .and_then(|clipboard| clipboard.read_unicode_text())
+        .unwrap_or_default()
 }
 
 /// Process selected text with the given preset
@@ -89,7 +71,9 @@ pub fn process_selected_text(
 
         preset.text_input_mode = "select".to_string();
 
-        let center_rect = crate::overlay::display_placement::primary_work_area().centered(700, 300);
+        let center_rect = crate::overlay::display_placement::cursor_work_area()
+            .1
+            .centered(700, 300);
         let localized_name =
             crate::gui::settings_ui::get_localized_preset_name(&preset.id, &config.ui_language);
         let cancel_hotkey = preset
@@ -141,10 +125,7 @@ pub fn try_instant_process(preset_idx: usize) -> bool {
         let original_clipboard = get_clipboard_text();
 
         // Step 2: Clear & Copy
-        if OpenClipboard(Some(HWND::default())).is_ok() {
-            let _ = EmptyClipboard();
-            let _ = CloseClipboard();
-        }
+        crate::win_raii::ClipboardGuard::empty_once(Some(HWND::default()));
         std::thread::sleep(std::time::Duration::from_millis(30));
 
         let send_input_event = |vk: u16, flags: KEYBD_EVENT_FLAGS| {
@@ -259,6 +240,13 @@ pub unsafe extern "system" fn keyboard_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { keyboard_hook_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn keyboard_hook_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code == HC_ACTION as i32 {
             let kbd_struct = &*(lparam.0 as *const KBDLLHOOKSTRUCT);

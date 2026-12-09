@@ -16,41 +16,56 @@ pub unsafe extern "system" fn selection_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe {
-        if code == HC_ACTION as i32 {
-            let kbd = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            if wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize {
-                if kbd.vkCode == VK_ESCAPE.0 as u32 {
-                    crate::overlay::continuous_mode::deactivate();
-                    SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
-                    let hwnd = selection_hwnd();
-                    if !hwnd.is_invalid() {
-                        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe {
+            if code == HC_ACTION as i32 {
+                let kbd = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+                if wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize {
+                    if kbd.vkCode == VK_ESCAPE.0 as u32 {
+                        crate::overlay::continuous_mode::deactivate();
+                        SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
+                        let hwnd = selection_hwnd();
+                        if !hwnd.is_invalid() {
+                            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+                        }
+                        return LRESULT(1);
                     }
-                    return LRESULT(1);
-                }
-                if kbd.vkCode == TRIGGER_VK_CODE.load(Ordering::SeqCst)
-                    && !IS_HOTKEY_HELD.load(Ordering::SeqCst)
+                    if kbd.vkCode == TRIGGER_VK_CODE.load(Ordering::SeqCst)
+                        && !IS_HOTKEY_HELD.load(Ordering::SeqCst)
+                    {
+                        crate::overlay::continuous_mode::deactivate();
+                        SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
+                        let hwnd = selection_hwnd();
+                        if !hwnd.is_invalid() {
+                            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+                        }
+                        return LRESULT(1);
+                    }
+                } else if (wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize)
+                    && kbd.vkCode == TRIGGER_VK_CODE.load(Ordering::SeqCst)
                 {
-                    crate::overlay::continuous_mode::deactivate();
-                    SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
-                    let hwnd = selection_hwnd();
-                    if !hwnd.is_invalid() {
-                        let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-                    }
-                    return LRESULT(1);
+                    IS_HOTKEY_HELD.store(false, Ordering::SeqCst);
                 }
-            } else if (wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize)
-                && kbd.vkCode == TRIGGER_VK_CODE.load(Ordering::SeqCst)
-            {
-                IS_HOTKEY_HELD.store(false, Ordering::SeqCst);
             }
-        }
-        CallNextHookEx(None, code, wparam, lparam)
-    }
+            CallNextHookEx(None, code, wparam, lparam)
+        },
+    )
 }
 
 pub unsafe extern "system" fn selection_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { selection_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn selection_wnd_proc_inner(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
@@ -246,29 +261,29 @@ unsafe fn handle_color_picker(hwnd: HWND) {
         let _ = GetCursorPos(&mut pt);
 
         let hex_color = {
-            let guard = APP.lock().unwrap();
+            let guard = crate::win_raii::lock_unpoisoned(&APP);
             if let Some(capture) = &guard.screenshot_handle {
-                let hdc_screen = GetDC(None);
-                if hdc_screen.is_invalid() {
+                let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
                     return;
-                }
-                let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-                if hdc_mem.is_invalid() {
-                    let _ = ReleaseDC(None, hdc_screen);
+                };
+                let Some(hdc_mem) =
+                    crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+                else {
                     return;
-                }
-                let old_bmp = SelectObject(hdc_mem, capture.hbitmap.into());
+                };
+                let Some(selected) =
+                    crate::win_gdi::SelectedObject::select(hdc_mem.raw(), capture.hbitmap.into())
+                else {
+                    return;
+                };
 
                 let sx = GetSystemMetrics(SM_XVIRTUALSCREEN);
                 let sy = GetSystemMetrics(SM_YVIRTUALSCREEN);
                 let local_x = pt.x - sx;
                 let local_y = pt.y - sy;
 
-                let color = GetPixel(hdc_mem, local_x, local_y);
-
-                SelectObject(hdc_mem, old_bmp);
-                let _ = DeleteDC(hdc_mem);
-                let _ = ReleaseDC(None, hdc_screen);
+                let color = GetPixel(hdc_mem.raw(), local_x, local_y);
+                drop((selected, hdc_mem, hdc_screen));
 
                 let r = (color.0 & 0x000000FF) as u8;
                 let g = ((color.0 & 0x0000FF00) >> 8) as u8;

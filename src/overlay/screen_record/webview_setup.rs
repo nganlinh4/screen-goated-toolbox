@@ -57,21 +57,13 @@ fn post_ipc_reply(
         "window.dispatchEvent(new CustomEvent('ipc-reply', {{ detail: {} }}))",
         json_res
     );
-    let script_ptr = Box::into_raw(Box::new(script));
-    if unsafe {
-        PostMessageW(
-            Some(HWND(target_hwnd_val as *mut std::ffi::c_void)),
+    let _ = unsafe {
+        crate::win_raii::post_boxed(
+            HWND(target_hwnd_val as *mut std::ffi::c_void),
             super::WM_APP_RUN_SCRIPT,
-            WPARAM(0),
-            LPARAM(script_ptr as isize),
+            script,
         )
-    }
-    .is_err()
-    {
-        unsafe {
-            drop(Box::from_raw(script_ptr));
-        }
-    }
+    };
 }
 
 pub(super) unsafe fn internal_create_sr_loop() {
@@ -106,7 +98,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
             let _ = RegisterClassW(&wc);
         });
 
-        let area = crate::overlay::display_placement::primary_work_area();
+        let area = crate::overlay::display_placement::cursor_work_area().1;
         let (width, height) = {
             let app = crate::APP.lock().unwrap();
             let (w, h) = app.config.screen_record_window_size;
@@ -206,42 +198,23 @@ pub(super) unsafe fn internal_create_sr_loop() {
         } else {
             ""
         };
-        let init_script = format!(
-            r#"
-        (function() {{
-            const originalPostMessage = window.ipc.postMessage;
-            window.isWry = true;
-            window.invoke = async (cmd, args = {{}}) => {{
-                return new Promise((resolve, reject) => {{
-                    const id = Math.random().toString(36).substring(7);
-                    const handler = (e) => {{
-                        if (e.detail && e.detail.id === id) {{
-                            window.removeEventListener('ipc-reply', handler);
-                            if (e.detail.error) reject(e.detail.error);
-                            else resolve(e.detail.result);
-                        }}
-                    }};
-                    window.addEventListener('ipc-reply', handler);
-                    originalPostMessage(JSON.stringify({{ id, cmd, args }}));
-                }});
-            }};
-            // Set initial settings synchronously so React can read on mount
-            window.__SR_INITIAL_THEME__ = '{init_theme}';
-            window.__SR_INITIAL_LANG__ = '{init_lang}';
-            window.__SR_INITIAL_PROJECT_LIMIT__ = {init_project_limit};
-            window.__SR_INITIAL_UPLOAD_LIMIT__ = {init_upload_limit};
-            {test_harness_init}
-            document.title = 'SGT Record';
-            if (document.documentElement) {{
-                if ('{init_theme}' === 'dark') {{
-                    document.documentElement.classList.add('dark');
-                }} else {{
-                    document.documentElement.classList.remove('dark');
-                }}
-            }}
-        }})();
-    "#
+        let epilogue = format!(
+            r#"// Set initial settings synchronously so React can read on mount
+    window.__SR_INITIAL_THEME__ = '{init_theme}';
+    window.__SR_INITIAL_LANG__ = '{init_lang}';
+    window.__SR_INITIAL_PROJECT_LIMIT__ = {init_project_limit};
+    window.__SR_INITIAL_UPLOAD_LIMIT__ = {init_upload_limit};
+    {test_harness_init}
+    document.title = 'SGT Record';
+    if (document.documentElement) {{
+        if ('{init_theme}' === 'dark') {{
+            document.documentElement.classList.add('dark');
+        }} else {{
+            document.documentElement.classList.remove('dark');
+        }}
+    }}"#
         );
+        let init_script = crate::webview_bridge::build_invoke_init_script(false, "", &epilogue);
 
         let webview_result = build_webview(
             hwnd,

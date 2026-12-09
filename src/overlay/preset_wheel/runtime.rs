@@ -32,7 +32,7 @@ struct WheelThreadLifecycle;
 
 impl Drop for WheelThreadLifecycle {
     fn drop(&mut self) {
-        let _protocol = WHEEL_PROTOCOL_LOCK.lock().unwrap();
+        let _protocol = crate::win_raii::lock_unpoisoned(&WHEEL_PROTOCOL_LOCK);
         IS_WARMING_UP.store(true, Ordering::SeqCst);
         IS_WARMED_UP.store(false, Ordering::SeqCst);
         WHEEL_HWND.store(0, Ordering::SeqCst);
@@ -188,7 +188,8 @@ pub(crate) fn internal_create_window_loop() {
                         match event {
                             WheelEvent::Ready => {
                                 {
-                                    let _protocol = WHEEL_PROTOCOL_LOCK.lock().unwrap();
+                                    let _protocol =
+                                        crate::win_raii::lock_unpoisoned(&WHEEL_PROTOCOL_LOCK);
                                     if !request_is_active(id) {
                                         return;
                                     }
@@ -206,7 +207,8 @@ pub(crate) fn internal_create_window_loop() {
                                 }
                             }
                             WheelEvent::Heartbeat => {
-                                let _protocol = WHEEL_PROTOCOL_LOCK.lock().unwrap();
+                                let _protocol =
+                                    crate::win_raii::lock_unpoisoned(&WHEEL_PROTOCOL_LOCK);
                                 if request_is_active(id) {
                                     WHEEL_LIVENESS.lock().unwrap().refresh(id, Instant::now());
                                 }
@@ -307,7 +309,7 @@ fn parse_wheel_message(body: &str) -> Option<(u64, WheelEvent)> {
 
 unsafe fn hide_wheel_with_result(id: u64, result: i32) {
     {
-        let _protocol = WHEEL_PROTOCOL_LOCK.lock().unwrap();
+        let _protocol = crate::win_raii::lock_unpoisoned(&WHEEL_PROTOCOL_LOCK);
         if !request_is_active(id)
             || WHEEL_RESULT
                 .compare_exchange(-1, result, Ordering::SeqCst, Ordering::SeqCst)
@@ -336,6 +338,13 @@ unsafe extern "system" fn overlay_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { overlay_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn overlay_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
@@ -355,16 +364,24 @@ unsafe extern "system" fn wheel_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { wheel_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn wheel_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_APP_SHOW => {
                 if !request_is_active(wparam.0 as u64) {
                     return LRESULT(0);
                 }
-                let items_html = PENDING_ITEMS_HTML.lock().unwrap().clone();
-                let (wheel_width, wheel_height) = *PENDING_SIZE.lock().unwrap();
-                let dismiss_label = PENDING_DISMISS_LABEL.lock().unwrap().clone();
-                let themed_css = PENDING_CSS.lock().unwrap().clone();
+                let items_html = crate::win_raii::lock_unpoisoned(&PENDING_ITEMS_HTML).clone();
+                let (wheel_width, wheel_height) = *crate::win_raii::lock_unpoisoned(&PENDING_SIZE);
+                let dismiss_label =
+                    crate::win_raii::lock_unpoisoned(&PENDING_DISMISS_LABEL).clone();
+                let themed_css = crate::win_raii::lock_unpoisoned(&PENDING_CSS).clone();
 
                 let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
                 let _ = SetWindowPos(
@@ -427,8 +444,8 @@ unsafe extern "system" fn wheel_wnd_proc(
                     return LRESULT(0);
                 }
                 let _ = KillTimer(Some(hwnd), 99);
-                let (target_x, target_y) = *PENDING_POS.lock().unwrap();
-                let (wheel_width, wheel_height) = *PENDING_SIZE.lock().unwrap();
+                let (target_x, target_y) = *crate::win_raii::lock_unpoisoned(&PENDING_POS);
+                let (wheel_width, wheel_height) = *crate::win_raii::lock_unpoisoned(&PENDING_SIZE);
 
                 let overlay_val = OVERLAY_HWND.load(Ordering::SeqCst);
                 let overlay = HWND(overlay_val as *mut _);
@@ -472,7 +489,7 @@ unsafe extern "system" fn wheel_wnd_proc(
 
             WM_APP_HIDE => {
                 {
-                    let _protocol = WHEEL_PROTOCOL_LOCK.lock().unwrap();
+                    let _protocol = crate::win_raii::lock_unpoisoned(&WHEEL_PROTOCOL_LOCK);
                     if WHEEL_REQUEST_ID.load(Ordering::SeqCst) != wparam.0 as u64 {
                         return LRESULT(0);
                     }

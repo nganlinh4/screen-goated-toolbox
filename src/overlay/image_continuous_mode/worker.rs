@@ -3,20 +3,16 @@ use super::*;
 
 #[derive(Default)]
 struct Resources {
+    mouse: Option<crate::overlay::shell_policy::HookGuard>,
+    keyboard: Option<crate::overlay::shell_policy::HookGuard>,
     hwnd: Option<HWND>,
-    mouse: Option<HHOOK>,
-    keyboard: Option<HHOOK>,
 }
 
 impl Drop for Resources {
     fn drop(&mut self) {
+        self.mouse = None;
+        self.keyboard = None;
         unsafe {
-            if let Some(hook) = self.mouse {
-                let _ = UnhookWindowsHookEx(hook);
-            }
-            if let Some(hook) = self.keyboard {
-                let _ = UnhookWindowsHookEx(hook);
-            }
             if let Some(hwnd) = self.hwnd {
                 let _ = DestroyWindow(hwnd);
             }
@@ -106,11 +102,10 @@ pub(super) fn run(id: u64, request: lifecycle::Request) -> Result<(), &'static s
             return Ok(());
         }
         resources.mouse = Some(
-            SetWindowsHookExW(
+            crate::overlay::shell_policy::HookGuard::install(
                 WH_MOUSE_LL,
                 Some(hooks::mouse_hook_proc),
                 Some(instance.into()),
-                0,
             )
             .map_err(|_| "mouse hook")?,
         );
@@ -118,11 +113,10 @@ pub(super) fn run(id: u64, request: lifecycle::Request) -> Result<(), &'static s
             return Ok(());
         }
         resources.keyboard = Some(
-            SetWindowsHookExW(
+            crate::overlay::shell_policy::HookGuard::install(
                 WH_KEYBOARD_LL,
                 Some(hooks::keyboard_hook_proc),
                 Some(instance.into()),
-                0,
             )
             .map_err(|_| "keyboard hook")?,
         );

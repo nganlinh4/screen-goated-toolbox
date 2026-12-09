@@ -5,9 +5,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, ensure};
 use windows::Win32::Foundation::{ERROR_CANCELLED, HWND};
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoTaskMemFree,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
     FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog,
@@ -58,7 +56,7 @@ pub(crate) struct Options<'a> {
 struct ShellString(PWSTR);
 impl Drop for ShellString {
     fn drop(&mut self) {
-        unsafe { CoTaskMemFree(Some(self.0.0.cast())) };
+        unsafe { drop(crate::win_raii::CoTaskMemGuard::new(self.0.0.cast())) };
     }
 }
 impl ShellString {

@@ -347,8 +347,7 @@ fn build_single_image_cur(
 fn render_cursor_rgba(path: &Path, target_size: u32) -> Result<Vec<u8>, String> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-        DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DI_NORMAL, DestroyCursor, DrawIconEx, IMAGE_CURSOR, LR_LOADFROMFILE, LoadCursorFromFileW,
@@ -377,18 +376,17 @@ fn render_cursor_rgba(path: &Path, target_size: u32) -> Result<Vec<u8>, String> 
                 .map_err(|e| format!("Failed loading cursor {:?}: {}", path, e))?,
         };
 
-        let screen_dc = GetDC(None);
-        if screen_dc.is_invalid() {
-            let _ = DestroyCursor(cursor);
-            return Err("Failed acquiring screen device context.".to_string());
+        struct CursorGuard(windows::Win32::UI::WindowsAndMessaging::HCURSOR);
+        impl Drop for CursorGuard {
+            fn drop(&mut self) {
+                let _ = unsafe { DestroyCursor(self.0) };
+            }
         }
-
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.is_invalid() {
-            let _ = ReleaseDC(None, screen_dc);
-            let _ = DestroyCursor(cursor);
-            return Err("Failed creating compatible device context.".to_string());
-        }
+        let _cursor = CursorGuard(cursor);
+        let screen_dc = crate::win_gdi::WindowDc::get(None)
+            .ok_or_else(|| "Failed acquiring screen device context.".to_string())?;
+        let mem_dc = crate::win_gdi::MemoryDc::create_compatible(Some(screen_dc.raw()))
+            .ok_or_else(|| "Failed creating compatible device context.".to_string())?;
 
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -404,23 +402,20 @@ fn render_cursor_rgba(path: &Path, target_size: u32) -> Result<Vec<u8>, String> 
         };
 
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let dib = match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
-            Ok(dib) => dib,
-            Err(e) => {
-                let _ = DeleteDC(mem_dc);
-                let _ = ReleaseDC(None, screen_dc);
-                let _ = DestroyCursor(cursor);
-                return Err(format!("Failed creating bitmap buffer: {}", e));
-            }
-        };
-        let old_bm = SelectObject(mem_dc, dib.into());
+        let raw_dib =
+            CreateDIBSection(Some(mem_dc.raw()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+                .map_err(|e| format!("Failed creating bitmap buffer: {}", e))?;
+        let dib = crate::win_gdi::OwnedGdiObject::from_raw(raw_dib.into())
+            .filter(|_| !bits.is_null())
+            .ok_or_else(|| "Failed allocating bitmap pixel buffer.".to_string())?;
+        let _selected = crate::win_gdi::SelectedObject::select(mem_dc.raw(), dib.raw())
+            .ok_or_else(|| "Failed selecting bitmap buffer.".to_string())?;
 
-        if !bits.is_null() {
-            std::ptr::write_bytes(bits, 0, (size_i32 * size_i32 * 4) as usize);
-        }
+        let byte_len = (size_i32 * size_i32 * 4) as usize;
+        std::ptr::write_bytes(bits, 0, byte_len);
 
         let _ = DrawIconEx(
-            mem_dc,
+            mem_dc.raw(),
             0,
             0,
             cursor.into(),
@@ -431,8 +426,7 @@ fn render_cursor_rgba(path: &Path, target_size: u32) -> Result<Vec<u8>, String> 
             DI_NORMAL,
         );
 
-        let bytes =
-            std::slice::from_raw_parts(bits as *const u8, (size_i32 * size_i32 * 4) as usize);
+        let bytes = std::slice::from_raw_parts(bits as *const u8, byte_len);
         let mut rgba = Vec::with_capacity(bytes.len());
         for px in bytes.as_chunks::<4>().0 {
             rgba.push(px[2]);
@@ -440,12 +434,6 @@ fn render_cursor_rgba(path: &Path, target_size: u32) -> Result<Vec<u8>, String> 
             rgba.push(px[0]);
             rgba.push(px[3]);
         }
-
-        let _ = SelectObject(mem_dc, old_bm);
-        let _ = DeleteObject(dib.into());
-        let _ = DeleteDC(mem_dc);
-        let _ = ReleaseDC(None, screen_dc);
-        let _ = DestroyCursor(cursor);
 
         Ok(rgba)
     }

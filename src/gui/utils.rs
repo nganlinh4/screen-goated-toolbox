@@ -18,7 +18,6 @@ pub fn copy_to_clipboard_text(text: &str) {
 
 #[cfg(target_os = "windows")]
 pub fn is_running_as_admin() -> bool {
-    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Security::{
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
@@ -28,6 +27,7 @@ pub fn is_running_as_admin() -> bool {
         let mut h_token = HANDLE::default();
 
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h_token).is_ok() {
+            let _token_guard = crate::win_raii::own_handle(h_token);
             let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
             let mut return_length: u32 = 0;
             let size = std::mem::size_of::<TOKEN_ELEVATION>() as u32;
@@ -40,7 +40,6 @@ pub fn is_running_as_admin() -> bool {
                 &mut return_length,
             )
             .is_ok();
-            let _ = CloseHandle(h_token);
             return ok && elevation.TokenIsElevated != 0;
         }
         false

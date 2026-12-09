@@ -13,7 +13,7 @@ use super::{
 fn push_settings(hwnd: HWND) {
     // Update lang and theme
     let (api_key, lang, theme_mode) = {
-        let app = crate::APP.lock().unwrap();
+        let app = crate::win_raii::lock_unpoisoned(&crate::APP);
         (
             app.config.gemini_api_key.clone(),
             app.config.ui_language.clone(),
@@ -111,7 +111,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
     unsafe {
         // 1. Create Window
         let class_name = w!("PromptDJ_Class_Persistent");
-        let area = crate::overlay::display_placement::primary_work_area();
+        let area = crate::overlay::display_placement::cursor_work_area().1;
         let screen_w = area.width;
         let screen_h = area.height;
 
@@ -129,7 +129,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
         let rect = area.centered(width, height);
 
         let (api_key, lang, theme_mode) = {
-            let app = crate::APP.lock().unwrap();
+            let app = crate::win_raii::lock_unpoisoned(&crate::APP);
             (
                 app.config.gemini_api_key.clone(),
                 app.config.ui_language.clone(),

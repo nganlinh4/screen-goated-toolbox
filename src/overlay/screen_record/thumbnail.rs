@@ -31,50 +31,29 @@ pub(crate) fn capture_window_thumbnail(hwnd: HWND) -> Option<String> {
         let target_width = ((width as f32 * scale).round() as i32).max(1);
         let target_height = ((height as f32 * scale).round() as i32).max(1);
 
-        let screen = GetDC(None);
-        if screen.is_invalid() {
-            return None;
-        }
-        let source_dc = CreateCompatibleDC(Some(screen));
-        if source_dc.is_invalid() {
-            let _ = ReleaseDC(None, screen);
-            return None;
-        }
-        let source_bitmap = CreateCompatibleBitmap(screen, width, height);
-        if source_bitmap.0.is_null() {
-            let _ = DeleteDC(source_dc);
-            let _ = ReleaseDC(None, screen);
-            return None;
-        }
-        let old_source = SelectObject(source_dc, source_bitmap.into());
-        if !PrintWindow(hwnd, source_dc, PRINT_WINDOW_FLAGS(2)).as_bool() {
-            cleanup_bitmap_dc(source_dc, source_bitmap, old_source);
-            let _ = ReleaseDC(None, screen);
+        let screen = crate::win_gdi::WindowDc::get(None)?;
+        let source_dc = crate::win_gdi::MemoryDc::create_compatible(Some(screen.raw()))?;
+        let source_raw = CreateCompatibleBitmap(screen.raw(), width, height);
+        let source_bitmap = crate::win_gdi::OwnedGdiObject::from_raw(source_raw.into())?;
+        let selected_source =
+            crate::win_gdi::SelectedObject::select(source_dc.raw(), source_bitmap.raw())?;
+        if !PrintWindow(hwnd, source_dc.raw(), PRINT_WINDOW_FLAGS(2)).as_bool() {
             return None;
         }
 
-        let target_dc = CreateCompatibleDC(Some(screen));
-        let target_bitmap = CreateCompatibleBitmap(screen, target_width, target_height);
-        if target_dc.is_invalid() || target_bitmap.0.is_null() {
-            if !target_dc.is_invalid() {
-                let _ = DeleteDC(target_dc);
-            }
-            if !target_bitmap.0.is_null() {
-                let _ = DeleteObject(target_bitmap.into());
-            }
-            cleanup_bitmap_dc(source_dc, source_bitmap, old_source);
-            let _ = ReleaseDC(None, screen);
-            return None;
-        }
-        let old_target = SelectObject(target_dc, target_bitmap.into());
-        let _ = SetStretchBltMode(target_dc, HALFTONE);
+        let target_dc = crate::win_gdi::MemoryDc::create_compatible(Some(screen.raw()))?;
+        let target_raw = CreateCompatibleBitmap(screen.raw(), target_width, target_height);
+        let target_bitmap = crate::win_gdi::OwnedGdiObject::from_raw(target_raw.into())?;
+        let selected_target =
+            crate::win_gdi::SelectedObject::select(target_dc.raw(), target_bitmap.raw())?;
+        let _ = SetStretchBltMode(target_dc.raw(), HALFTONE);
         let _ = StretchBlt(
-            target_dc,
+            target_dc.raw(),
             0,
             0,
             target_width,
             target_height,
-            Some(source_dc),
+            Some(source_dc.raw()),
             0,
             0,
             width,
@@ -94,19 +73,25 @@ pub(crate) fn capture_window_thumbnail(hwnd: HWND) -> Option<String> {
             },
             ..Default::default()
         };
+        drop(selected_target);
         let mut pixels = vec![0_u8; (target_width * target_height * 4) as usize];
         let lines = GetDIBits(
-            target_dc,
-            target_bitmap,
+            target_dc.raw(),
+            target_raw,
             0,
             target_height as u32,
             Some(pixels.as_mut_ptr().cast()),
             &mut info,
             DIB_RGB_COLORS,
         );
-        cleanup_bitmap_dc(target_dc, target_bitmap, old_target);
-        cleanup_bitmap_dc(source_dc, source_bitmap, old_source);
-        let _ = ReleaseDC(None, screen);
+        drop((
+            target_bitmap,
+            target_dc,
+            selected_source,
+            source_bitmap,
+            source_dc,
+            screen,
+        ));
         if lines == 0 {
             return None;
         }
@@ -123,13 +108,5 @@ pub(crate) fn capture_window_thumbnail(hwnd: HWND) -> Option<String> {
             "data:image/jpeg;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(jpeg)
         ))
-    }
-}
-
-unsafe fn cleanup_bitmap_dc(dc: HDC, bitmap: HBITMAP, previous: HGDIOBJ) {
-    unsafe {
-        let _ = SelectObject(dc, previous);
-        let _ = DeleteObject(bitmap.into());
-        let _ = DeleteDC(dc);
     }
 }

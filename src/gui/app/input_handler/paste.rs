@@ -25,48 +25,22 @@ fn decode_pasted_image(bytes: &[u8]) -> anyhow::Result<image::RgbaImage> {
 
 /// Get text from Windows clipboard.
 fn get_clipboard_text() -> Option<String> {
+    use crate::win_raii::{ClipboardGuard, GlobalLockGuard};
     use windows::Win32::Foundation::HGLOBAL;
-    use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
-    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    use windows::Win32::System::DataExchange::GetClipboardData;
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
 
-    struct ClipboardGuard;
-    impl Drop for ClipboardGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = CloseClipboard();
-            }
-        }
-    }
-
-    struct GlobalLockGuard(HGLOBAL);
-    impl Drop for GlobalLockGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = GlobalUnlock(self.0);
-            }
-        }
-    }
-
+    let _clipboard =
+        ClipboardGuard::open_with_retry(None, 5, std::time::Duration::from_millis(10))?;
     unsafe {
-        for _attempt in 0..5 {
-            if OpenClipboard(None).is_ok() {
-                let _clipboard = ClipboardGuard;
-                let handle = HGLOBAL(GetClipboardData(13).ok()?.0);
-                let size = GlobalSize(handle);
-                if size == 0 || size > MAX_CLIPBOARD_TEXT_BYTES {
-                    return None;
-                }
-                let ptr = GlobalLock(handle).cast::<u8>();
-                if ptr.is_null() {
-                    return None;
-                }
-                let _lock = GlobalLockGuard(handle);
-                let bytes = std::slice::from_raw_parts(ptr, size);
-                return decode_clipboard_text(bytes).filter(|text| !text.is_empty());
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        let handle = HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0);
+        let lock = GlobalLockGuard::lock(handle)?;
+        let size = lock.len();
+        if size == 0 || size > MAX_CLIPBOARD_TEXT_BYTES {
+            return None;
         }
-        None
+        let bytes = std::slice::from_raw_parts(lock.as_ptr().cast::<u8>(), size);
+        decode_clipboard_text(bytes).filter(|text| !text.is_empty())
     }
 }
 

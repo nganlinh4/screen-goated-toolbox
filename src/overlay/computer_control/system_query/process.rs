@@ -3,7 +3,6 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 #[cfg(windows)]
-use windows::Win32::Foundation::CloseHandle;
 #[cfg(windows)]
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -68,6 +67,7 @@ pub(super) fn process_name_from_path(path: &str) -> Option<String> {
 pub(super) fn exe_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _handle_guard = crate::win_raii::own_handle(handle)?;
         let mut buffer = [0u16; 1024];
         let mut size = buffer.len() as u32;
         let result = QueryFullProcessImageNameW(
@@ -76,7 +76,6 @@ pub(super) fn exe_path(pid: u32) -> Option<String> {
             windows::core::PWSTR(buffer.as_mut_ptr()),
             &mut size,
         );
-        let _ = CloseHandle(handle);
 
         if result.is_ok() && size > 0 {
             Some(String::from_utf16_lossy(&buffer[..size as usize]))
@@ -98,6 +97,7 @@ fn enumerate_processes(
 ) -> windows::core::Result<(Vec<Value>, Vec<String>)> {
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)?;
+        let _snapshot_guard = crate::win_raii::own_handle(snapshot);
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
@@ -133,7 +133,6 @@ fn enumerate_processes(
             }
         }
 
-        let _ = CloseHandle(snapshot);
         Ok((items, warnings))
     }
 }

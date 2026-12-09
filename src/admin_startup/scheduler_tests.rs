@@ -168,7 +168,7 @@ fn local_principal_names_resolve_to_the_same_sid_as_sid_strings() {
     let wide = wide_text("S-1-5-18").unwrap();
     let mut sid = PSID::default();
     unsafe { ConvertStringSidToSidW(PCWSTR(wide.as_ptr()), &mut sid) }.unwrap();
-    let _allocation = LocalAllocation(sid.0);
+    let _allocation = unsafe { crate::win_raii::LocalMemGuard::new(sid.0) };
     let mut name = [0_u16; 256];
     let mut domain = [0_u16; 256];
     let mut name_length = name.len() as u32;
@@ -207,7 +207,7 @@ fn task_descriptor_has_protected_dacl_and_only_read_execute_for_current_user() {
             None,
         )
         .unwrap();
-        let _allocation = LocalAllocation(security.0);
+        let _allocation = crate::win_raii::LocalMemGuard::new(security.0);
         let mut owner = PSID::default();
         let mut defaulted = windows::core::BOOL::default();
         GetSecurityDescriptorOwner(security, &mut owner, &mut defaulted).unwrap();

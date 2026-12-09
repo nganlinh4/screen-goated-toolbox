@@ -182,6 +182,13 @@ fn paint_or_stop(hwnd: HWND) {
 }
 
 unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, w, l) },
+        || unsafe { window_proc_inner(hwnd, msg, w, l) },
+    )
+}
+
+unsafe fn window_proc_inner(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             REFRESH => {
@@ -235,7 +242,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
                 let Some((session, scale)) = current() else {
                     return DefWindowProcW(hwnd, msg, w, l);
                 };
-                let view = session.view.lock().unwrap().clone();
+                let view = crate::win_raii::lock_unpoisoned(&session.view).clone();
                 if !view.editing || session.stop.load(Ordering::Acquire) {
                     return LRESULT(0);
                 }

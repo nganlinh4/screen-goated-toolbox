@@ -8,9 +8,7 @@
 
 use anyhow::{Result, anyhow};
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern,
     UIA_ValuePatternId,
@@ -123,7 +121,7 @@ fn read_value_at_inner(
     protected: bool,
 ) -> Option<ReadValue> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let uia: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let hit = uia.ElementFromPoint(POINT { x, y }).ok()?;
@@ -231,7 +229,7 @@ pub(super) fn target_window_rect(target: Option<&str>) -> Option<(i32, i32, i32,
 
 fn target_window_rect_inner(target: Option<&str>) -> Option<(i32, i32, i32, i32)> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let uia: IUIAutomation =
             CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
         let (win, _) = pick_window(&uia, target).ok()?;

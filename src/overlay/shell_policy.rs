@@ -10,6 +10,10 @@ use windows::Win32::Foundation::{ERROR_INVALID_STATE, HANDLE, HINSTANCE, HWND};
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HRGN, SetWindowRgn};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+#[cfg(not(feature = "recorder-worker"))]
+use windows::Win32::UI::Accessibility::{
+    HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, HHOOK, HMENU, HOOKPROC, IsWindowVisible, SetPropW,
     SetWindowsHookExW, UnhookWindowsHookEx, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWS_HOOK_ID,
@@ -206,6 +210,13 @@ impl HookGuard {
     pub(crate) fn raw(&self) -> HHOOK {
         self.hook
     }
+
+    #[cfg(not(feature = "recorder-worker"))]
+    pub(crate) fn into_raw(mut self) -> HHOOK {
+        let hook = self.hook;
+        self.hook = HHOOK::default();
+        hook
+    }
 }
 
 impl Drop for HookGuard {
@@ -214,6 +225,45 @@ impl Drop for HookGuard {
             unsafe {
                 let _ = UnhookWindowsHookEx(self.hook);
             }
+        }
+    }
+}
+
+/// Scoped Win32 `HWINEVENTHOOK` guard that calls `UnhookWinEvent` on drop.
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) struct WinEventHookGuard {
+    hook: HWINEVENTHOOK,
+    _thread: PhantomData<*const ()>,
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl WinEventHookGuard {
+    pub(crate) unsafe fn install(
+        event_min: u32,
+        event_max: u32,
+        callback: WINEVENTPROC,
+        flags: u32,
+    ) -> Option<Self> {
+        let hook = unsafe { SetWinEventHook(event_min, event_max, None, callback, 0, 0, flags) };
+        if hook.0.is_null() {
+            return None;
+        }
+        Some(Self {
+            hook,
+            _thread: PhantomData,
+        })
+    }
+
+    pub(crate) fn raw(&self) -> HWINEVENTHOOK {
+        self.hook
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl Drop for WinEventHookGuard {
+    fn drop(&mut self) {
+        if !self.hook.0.is_null() {
+            let _ = unsafe { UnhookWinEvent(self.hook) };
         }
     }
 }

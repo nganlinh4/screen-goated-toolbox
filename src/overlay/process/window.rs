@@ -147,7 +147,7 @@ pub unsafe fn create_processing_window(rect: RECT) -> HWND {
             return HWND::default();
         };
         let state = ProcessingState::new(surfaces);
-        STATES.lock().unwrap().insert(controller.0 as isize, state);
+        crate::win_raii::lock_unpoisoned(&STATES).insert(controller.0 as isize, state);
         super::stacking::register(controller);
         SetTimer(Some(controller), 1, APPEAR_INTERVAL_MS, None);
         controller
@@ -160,11 +160,24 @@ unsafe extern "system" fn controller_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        || unsafe { controller_wnd_proc_inner(hwnd, message, wparam, lparam) },
+    )
+}
+
+unsafe fn controller_wnd_proc_inner(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     unsafe {
         match message {
             super::stacking::WM_RECONCILE_STACK => {
                 if super::stacking::take(hwnd)
-                    && let Some(state) = STATES.lock().unwrap().get(&(hwnd.0 as isize))
+                    && let Some(state) =
+                        crate::win_raii::lock_unpoisoned(&STATES).get(&(hwnd.0 as isize))
                 {
                     state.surfaces.raise_visible();
                 }
@@ -186,7 +199,7 @@ unsafe extern "system" fn controller_wnd_proc(
             }
             WM_DESTROY => {
                 super::stacking::unregister(hwnd);
-                STATES.lock().unwrap().remove(&(hwnd.0 as isize));
+                crate::win_raii::lock_unpoisoned(&STATES).remove(&(hwnd.0 as isize));
                 LRESULT(0)
             }
             _ => DefWindowProcW(hwnd, message, wparam, lparam),
@@ -199,7 +212,7 @@ pub(crate) fn request_stack_reconciliation() {
 }
 
 unsafe fn begin_fade(hwnd: HWND) {
-    let mut states = STATES.lock().unwrap();
+    let mut states = crate::win_raii::lock_unpoisoned(&STATES);
     let Some(state) = states.get_mut(&(hwnd.0 as isize)) else {
         drop(states);
         unsafe {
@@ -220,7 +233,7 @@ unsafe fn render_timer(hwnd: HWND, timer_id: usize) {
     let mut destroy = false;
     let mut next_interval = None;
     {
-        let mut states = STATES.lock().unwrap();
+        let mut states = crate::win_raii::lock_unpoisoned(&STATES);
         let Some(state) = states.get_mut(&(hwnd.0 as isize)) else {
             return;
         };
@@ -342,7 +355,7 @@ mod tests {
                 let _ = DestroyWindow(hwnd);
             }
             assert!(!unsafe { IsWindow(Some(hwnd)).as_bool() });
-            assert!(!STATES.lock().unwrap().contains_key(&(hwnd.0 as isize)));
+            assert!(!crate::win_raii::lock_unpoisoned(&STATES).contains_key(&(hwnd.0 as isize)));
         }
     }
 }

@@ -10,15 +10,13 @@ pub fn update_bubble_visual(hwnd: HWND) {
     record_bubble_theme(is_dark);
 
     unsafe {
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
+        let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
             return;
-        }
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_mem.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
+        };
+        let Some(hdc_mem) = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+        else {
             return;
-        }
+        };
 
         let bubble_size = BUBBLE_SIZE.load(Ordering::SeqCst);
 
@@ -37,15 +35,23 @@ pub fn update_bubble_visual(hwnd: HWND) {
         };
 
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let hbm = match CreateDIBSection(Some(hdc_mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) {
-            Ok(hbm) => hbm,
-            Err(_) => {
-                let _ = DeleteDC(hdc_mem);
-                let _ = ReleaseDC(None, hdc_screen);
-                return;
-            }
+        let Ok(raw_hbm) = CreateDIBSection(
+            Some(hdc_mem.raw()),
+            &bmi,
+            DIB_RGB_COLORS,
+            &mut bits,
+            None,
+            0,
+        ) else {
+            return;
         };
-        let old_bm = SelectObject(hdc_mem, hbm.into());
+        let Some(hbm) = crate::win_gdi::OwnedGdiObject::from_raw(raw_hbm.into()) else {
+            return;
+        };
+        let Some(_selected) = crate::win_gdi::SelectedObject::select(hdc_mem.raw(), hbm.raw())
+        else {
+            return;
+        };
 
         if !bits.is_null() {
             // Draw directly to pixel buffer with anti-aliasing
@@ -81,20 +87,15 @@ pub fn update_bubble_visual(hwnd: HWND) {
 
         let _ = UpdateLayeredWindow(
             hwnd,
-            Some(hdc_screen),
+            Some(hdc_screen.raw()),
             Some(&pt_dst),
             Some(&size),
-            Some(hdc_mem),
+            Some(hdc_mem.raw()),
             Some(&pt_src),
             COLORREF(0),
             Some(&blend),
             ULW_ALPHA,
         );
-
-        let _ = SelectObject(hdc_mem, old_bm);
-        let _ = DeleteObject(hbm.into());
-        let _ = DeleteDC(hdc_mem);
-        let _ = ReleaseDC(None, hdc_screen);
     }
 }
 

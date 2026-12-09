@@ -4,8 +4,8 @@ use std::mem::zeroed;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
-    DeleteObject, GetDC, GetDIBits, GetObjectW, HBITMAP, ReleaseDC,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDIBits,
+    GetObjectW, HBITMAP,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
@@ -271,15 +271,8 @@ fn hash_bitmap_bits(hbitmap: HBITMAP, bitmap: &BITMAP) -> Option<String> {
     let width = bitmap.bmWidth.max(1);
     let height = bitmap.bmHeight.unsigned_abs().max(1);
     unsafe {
-        let screen_dc = GetDC(None);
-        if screen_dc.0.is_null() {
-            return None;
-        }
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.0.is_null() {
-            let _ = ReleaseDC(None, screen_dc);
-            return None;
-        }
+        let screen_dc = crate::win_gdi::WindowDc::get(None)?;
+        let mem_dc = crate::win_gdi::MemoryDc::create_compatible(Some(screen_dc.raw()))?;
 
         let mut bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -295,7 +288,7 @@ fn hash_bitmap_bits(hbitmap: HBITMAP, bitmap: &BITMAP) -> Option<String> {
         };
         let mut pixels = vec![0u8; width as usize * height as usize * 4];
         let lines = GetDIBits(
-            mem_dc,
+            mem_dc.raw(),
             hbitmap,
             0,
             height,
@@ -303,8 +296,7 @@ fn hash_bitmap_bits(hbitmap: HBITMAP, bitmap: &BITMAP) -> Option<String> {
             &mut bmi,
             DIB_RGB_COLORS,
         );
-        let _ = DeleteDC(mem_dc);
-        let _ = ReleaseDC(None, screen_dc);
+        drop((mem_dc, screen_dc));
         if lines == 0 {
             return None;
         }

@@ -27,7 +27,6 @@ fn probe_mf_h264_hardware() -> bool {
         MFT_ENUM_FLAG_SORTANDFILTER, MFT_REGISTER_TYPE_INFO, MFTEnumEx, MFVideoFormat_H264,
         MFVideoFormat_NV12,
     };
-    use windows::Win32::System::Com::CoTaskMemFree;
 
     let input_info = MFT_REGISTER_TYPE_INFO {
         guidMajorType: MFMediaType_Video,
@@ -52,10 +51,10 @@ fn probe_mf_h264_hardware() -> bool {
     };
     // Release the returned IMFActivate array (CoTaskMemAlloc'd by MF).
     if !activates.is_null() {
+        let _guard = unsafe { crate::win_raii::CoTaskMemGuard::new(activates.cast()) };
         for i in 0..count as usize {
             unsafe { (*activates.add(i)).take() };
         }
-        unsafe { CoTaskMemFree(Some(activates as *const _)) };
     }
     ok && count > 0
 }

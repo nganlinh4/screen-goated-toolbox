@@ -128,14 +128,13 @@ pub fn internal_create_tag_thread() {
                 let mut state = SELECTION_STATE.lock().unwrap();
                 if visible {
                     if state.hook_handle.is_invalid() {
-                        let hook = SetWindowsHookExW(
+                        let hook = crate::overlay::shell_policy::HookGuard::install(
                             WH_KEYBOARD_LL,
                             Some(keyboard_hook_proc),
                             Some(GetModuleHandleW(None).unwrap().into()),
-                            0,
                         );
                         if let Ok(h) = hook {
-                            state.hook_handle = h;
+                            state.hook_handle = h.into_raw();
                         }
                     }
 

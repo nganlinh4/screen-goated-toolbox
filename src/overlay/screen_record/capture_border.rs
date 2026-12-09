@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, HBRUSH, InvalidateRect,
+    BeginPaint, CreateSolidBrush, EndPaint, FillRect, HBRUSH, InvalidateRect,
     PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -112,41 +112,46 @@ unsafe extern "system" fn border_wnd_proc(
                 let h = rc.bottom - rc.top;
 
                 // Fill interior with key color (transparent via LWA_COLORKEY).
-                let key_brush = CreateSolidBrush(KEY_COLOR);
-                FillRect(hdc, &rc, key_brush);
-                let _ = DeleteObject(key_brush.into());
+                if let Some(key_brush) =
+                    crate::win_gdi::OwnedGdiObject::from_raw(CreateSolidBrush(KEY_COLOR).into())
+                {
+                    FillRect(hdc, &rc, HBRUSH(key_brush.raw().0));
+                }
 
                 // Paint four border edges in the brand blue color.
-                let border_brush = CreateSolidBrush(BORDER_COLOR);
-                let top = RECT {
-                    left: 0,
-                    top: 0,
-                    right: w,
-                    bottom: BORDER_PX,
-                };
-                let bottom = RECT {
-                    left: 0,
-                    top: h - BORDER_PX,
-                    right: w,
-                    bottom: h,
-                };
-                let left = RECT {
-                    left: 0,
-                    top: 0,
-                    right: BORDER_PX,
-                    bottom: h,
-                };
-                let right = RECT {
-                    left: w - BORDER_PX,
-                    top: 0,
-                    right: w,
-                    bottom: h,
-                };
-                FillRect(hdc, &top, border_brush);
-                FillRect(hdc, &bottom, border_brush);
-                FillRect(hdc, &left, border_brush);
-                FillRect(hdc, &right, border_brush);
-                let _ = DeleteObject(border_brush.into());
+                if let Some(border_brush) =
+                    crate::win_gdi::OwnedGdiObject::from_raw(CreateSolidBrush(BORDER_COLOR).into())
+                {
+                    let brush = HBRUSH(border_brush.raw().0);
+                    let top = RECT {
+                        left: 0,
+                        top: 0,
+                        right: w,
+                        bottom: BORDER_PX,
+                    };
+                    let bottom = RECT {
+                        left: 0,
+                        top: h - BORDER_PX,
+                        right: w,
+                        bottom: h,
+                    };
+                    let left = RECT {
+                        left: 0,
+                        top: 0,
+                        right: BORDER_PX,
+                        bottom: h,
+                    };
+                    let right = RECT {
+                        left: w - BORDER_PX,
+                        top: 0,
+                        right: w,
+                        bottom: h,
+                    };
+                    FillRect(hdc, &top, brush);
+                    FillRect(hdc, &bottom, brush);
+                    FillRect(hdc, &left, brush);
+                    FillRect(hdc, &right, brush);
+                }
 
                 let _ = EndPaint(hwnd, &ps);
                 LRESULT(0)

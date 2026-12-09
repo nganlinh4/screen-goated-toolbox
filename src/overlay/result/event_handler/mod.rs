@@ -12,6 +12,13 @@ pub unsafe extern "system" fn result_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { result_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn result_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_ERASEBKGND => LRESULT(1),

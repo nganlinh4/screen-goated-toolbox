@@ -51,6 +51,12 @@ mod usage_stats;
 mod user_failure;
 #[path = "../../../src/verified_scratch.rs"]
 mod verified_scratch;
+#[path = "../../../src/webview_bridge.rs"]
+mod webview_bridge;
+#[path = "../../../src/win_gdi.rs"]
+mod win_gdi;
+#[path = "../../../src/win_raii.rs"]
+mod win_raii;
 mod win_types;
 
 mod hotkey;

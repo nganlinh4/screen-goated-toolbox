@@ -12,7 +12,7 @@ use std::os::windows::io::{FromRawHandle, OwnedHandle};
 
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE, HLOCAL, LocalFree,
+    ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, GetLastError, HANDLE,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -85,14 +85,13 @@ pub(super) fn current_user_sid() -> Result<String> {
         ensure!(IsValidSid(sid).as_bool(), "Current user SID is invalid");
         let mut text = PWSTR::null();
         ConvertSidToStringSidW(sid, &mut text)?;
-        let value = String::from_utf16(text.as_wide());
-        LocalFree(Some(HLOCAL(text.0.cast())));
-        value.context("Current user SID is not UTF-16")
+        let _guard = crate::win_raii::LocalMemGuard::new(text.0.cast());
+        String::from_utf16(text.as_wide()).context("Current user SID is not UTF-16")
     }
 }
 
 /// A self-relative security descriptor owned by this process.
-pub(super) struct ObjectSecurity(PSECURITY_DESCRIPTOR);
+pub(super) struct ObjectSecurity(crate::win_raii::LocalMemGuard);
 
 impl ObjectSecurity {
     pub(super) fn for_mutex(sid: &str) -> Result<Self> {
@@ -117,23 +116,17 @@ impl ObjectSecurity {
             )
         }
         .context("Build singleton security descriptor")?;
-        Ok(Self(descriptor))
+        Ok(Self(unsafe {
+            crate::win_raii::LocalMemGuard::new(descriptor.0)
+        }))
     }
 
     /// The returned value borrows the descriptor; keep `self` alive across use.
     pub(super) fn attributes(&self) -> SECURITY_ATTRIBUTES {
         SECURITY_ATTRIBUTES {
             nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: self.0.0,
+            lpSecurityDescriptor: self.0.as_mut_ptr(),
             bInheritHandle: false.into(),
-        }
-    }
-}
-
-impl Drop for ObjectSecurity {
-    fn drop(&mut self) {
-        unsafe {
-            LocalFree(Some(HLOCAL(self.0.0)));
         }
     }
 }

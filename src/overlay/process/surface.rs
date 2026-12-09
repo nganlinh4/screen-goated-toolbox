@@ -5,8 +5,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BeginPaint,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, GetDC,
-    HBITMAP, HDC, HGDIOBJ, PAINTSTRUCT, ReleaseDC, SelectObject,
+    CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, EndPaint, HBITMAP, HDC, HGDIOBJ,
+    PAINTSTRUCT, SelectObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HTTRANSPARENT, HWND_TOPMOST, RegisterClassW,
@@ -123,12 +123,18 @@ impl LayerSurface {
             .and_then(crate::overlay::shell_policy::prepare)
         }
         .ok()?;
-        let screen_dc = unsafe { GetDC(None) };
-        if screen_dc.is_invalid() {
-            let _ = unsafe { DestroyWindow(hwnd) };
+        let destroy_on_err = || unsafe {
+            let _ = DestroyWindow(hwnd);
+        };
+        let Some(screen_dc) = crate::win_gdi::WindowDc::get(None) else {
+            destroy_on_err();
             return None;
-        }
-        let memory_dc = unsafe { CreateCompatibleDC(Some(screen_dc)) };
+        };
+        let Some(memory_dc) = crate::win_gdi::MemoryDc::create_compatible(Some(screen_dc.raw()))
+        else {
+            destroy_on_err();
+            return None;
+        };
         let mut raw_bits = std::ptr::null_mut();
         let bitmap_info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -144,7 +150,7 @@ impl LayerSurface {
         };
         let bitmap = unsafe {
             CreateDIBSection(
-                Some(screen_dc),
+                Some(screen_dc.raw()),
                 &bitmap_info,
                 DIB_RGB_COLORS,
                 &mut raw_bits,
@@ -152,28 +158,22 @@ impl LayerSurface {
                 0,
             )
         }
-        .ok();
-        unsafe { ReleaseDC(None, screen_dc) };
-        let Some(bitmap) = bitmap.filter(|bitmap| !bitmap.is_invalid()) else {
-            unsafe {
-                let _ = DeleteDC(memory_dc);
-                let _ = DestroyWindow(hwnd);
-            }
+        .ok()
+        .and_then(|bmp| unsafe { crate::win_gdi::OwnedGdiObject::from_raw(bmp.into()) });
+        drop(screen_dc);
+        let Some(bitmap) = bitmap.filter(|_| !raw_bits.is_null()) else {
+            destroy_on_err();
             return None;
         };
-        if raw_bits.is_null() {
-            unsafe {
-                let _ = DeleteObject(bitmap.into());
-                let _ = DeleteDC(memory_dc);
-                let _ = DestroyWindow(hwnd);
-            }
+        let previous_bitmap = unsafe { SelectObject(memory_dc.raw(), bitmap.raw()) };
+        if previous_bitmap.0.is_null() || previous_bitmap.0 as isize == -1 {
+            destroy_on_err();
             return None;
         }
-        let previous_bitmap = unsafe { SelectObject(memory_dc, bitmap.into()) };
         Some(Self {
             hwnd,
-            bitmap,
-            memory_dc,
+            bitmap: HBITMAP(bitmap.into_raw().0),
+            memory_dc: memory_dc.into_raw(),
             previous_bitmap,
             bits: raw_bits.cast(),
             screen_origin,

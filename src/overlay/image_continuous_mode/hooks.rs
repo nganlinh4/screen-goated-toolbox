@@ -9,37 +9,40 @@ pub(super) unsafe extern "system" fn keyboard_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe {
-        if code < 0 || !RUNNING.load(Ordering::SeqCst) {
-            return CallNextHookEx(None, code, wparam, lparam);
-        }
-
-        let kbd = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        let vk = kbd.vkCode;
-        let flags = kbd.flags;
-
-        // Check if this is an injected event (from SendInput)
-        let is_injected = (flags.0 & 0x10) != 0; // LLKHF_INJECTED = 0x10
-
-        if wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize {
-            if vk == VK_ESCAPE.0 as u32 {
-                // Only handle REAL user-pressed ESC, not injected events
-                if is_injected {
-                    return CallNextHookEx(None, code, wparam, lparam);
-                }
-                // exit() handles both cases: cancel drag if dragging, or full exit.
-                // Other hooks may also call exit() for the same keystroke; the
-                // cancelled gesture remains pending until the button is released.
-                exit();
-                return LRESULT(1);
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe {
+            if code < 0 || !RUNNING.load(Ordering::SeqCst) {
+                return CallNextHookEx(None, code, wparam, lparam);
             }
-        } else if (wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize)
-            && vk == TRIGGER_VK.load(Ordering::SeqCst)
-        {
-            HAS_RELEASED_SINCE_ACTIVATION.store(true, Ordering::SeqCst);
-        }
-        CallNextHookEx(None, code, wparam, lparam)
-    }
+
+            let kbd = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            let vk = kbd.vkCode;
+            let flags = kbd.flags;
+
+            // Check if this is an injected event (from SendInput)
+            let is_injected = (flags.0 & 0x10) != 0; // LLKHF_INJECTED = 0x10
+
+            if wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize {
+                if vk == VK_ESCAPE.0 as u32 {
+                    // Only handle REAL user-pressed ESC, not injected events
+                    if is_injected {
+                        return CallNextHookEx(None, code, wparam, lparam);
+                    }
+                    // exit() handles both cases: cancel drag if dragging, or full exit.
+                    // Other hooks may also call exit() for the same keystroke; the
+                    // cancelled gesture remains pending until the button is released.
+                    exit();
+                    return LRESULT(1);
+                }
+            } else if (wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize)
+                && vk == TRIGGER_VK.load(Ordering::SeqCst)
+            {
+                HAS_RELEASED_SINCE_ACTIVATION.store(true, Ordering::SeqCst);
+            }
+            CallNextHookEx(None, code, wparam, lparam)
+        },
+    )
 }
 
 pub(super) unsafe extern "system" fn mouse_hook_proc(
@@ -47,6 +50,13 @@ pub(super) unsafe extern "system" fn mouse_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { mouse_hook_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn mouse_hook_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code < 0 || !RUNNING.load(Ordering::SeqCst) {
             return CallNextHookEx(None, code, wparam, lparam);
@@ -72,7 +82,7 @@ pub(super) unsafe extern "system" fn mouse_hook_proc(
                 // swallowed, stop first cancels the gesture and leaves its
                 // owner alive to consume the matching release.
                 {
-                    let state = LIFECYCLE.lock().unwrap();
+                    let state = crate::win_raii::lock_unpoisoned(&LIFECYCLE);
                     match state.begin_gesture(&GESTURE) {
                         None => return CallNextHookEx(None, code, wparam, lparam),
                         Some(false) => return LRESULT(1),
@@ -203,14 +213,14 @@ unsafe fn begin_gesture_capture(_: WPARAM, _: LPARAM) {
         // A new gesture must not inherit magnification from a cancelled one.
         let destination =
             crate::overlay::process::chain::AutoPasteDestination::capture_foreground();
-        *GESTURE_CAPTURE.lock().unwrap() = None;
+        *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = None;
         logic::reset_magnification();
 
         // Hide all badges BEFORE capture so they never appear in the screenshot.
         crate::overlay::text_selection::hide_all_badges_for_capture();
         match graphics::capture_screen_now() {
             Ok(capture) => {
-                *GESTURE_CAPTURE.lock().unwrap() = Some(CapturedGesture {
+                *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = Some(CapturedGesture {
                     image: capture,
                     destination,
                 });
@@ -263,7 +273,7 @@ unsafe fn finish_gesture(wparam: WPARAM, lparam: LPARAM) {
         }
 
         // Clean up capture (fade-out uses transparent overlay)
-        *GESTURE_CAPTURE.lock().unwrap() = None;
+        *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = None;
     }
 }
 
@@ -283,7 +293,7 @@ pub(super) unsafe fn restore_cancelled_gesture() {
     }
     unsafe {
         logic::reset_magnification();
-        *GESTURE_CAPTURE.lock().unwrap() = None;
+        *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = None;
         let hwnd_value = RECT_OVERLAY_HWND.load(Ordering::SeqCst);
         if hwnd_value != 0 {
             let hwnd = HWND(hwnd_value as *mut _);

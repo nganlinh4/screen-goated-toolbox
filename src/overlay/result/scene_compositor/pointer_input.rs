@@ -42,7 +42,7 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
     };
     if let Some(button) = button {
         cancel();
-        *PRESS.lock().unwrap() = Some(Press {
+        *crate::win_raii::lock_unpoisoned(&PRESS) = Some(Press {
             hwnd: hwnd.0 as isize,
             button,
             origin: point,
@@ -53,9 +53,15 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
         });
         unsafe {
             SetCapture(hwnd);
-            if let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None::<HINSTANCE>, 0)
-            {
-                let previous = std::mem::replace(&mut *HOOK.lock().unwrap(), hook.0 as isize);
+            if let Ok(hook) = crate::overlay::shell_policy::HookGuard::install(
+                WH_MOUSE_LL,
+                Some(mouse_hook),
+                None::<HINSTANCE>,
+            ) {
+                let previous = std::mem::replace(
+                    &mut *crate::win_raii::lock_unpoisoned(&HOOK),
+                    hook.into_raw().0 as isize,
+                );
                 if previous != 0 {
                     let _ = UnhookWindowsHookEx(HHOOK(previous as *mut _));
                 }
@@ -63,7 +69,7 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
         }
         return false;
     }
-    let press = *PRESS.lock().unwrap();
+    let press = *crate::win_raii::lock_unpoisoned(&PRESS);
     let Some(press) = press else { return false };
     if message != WM_MOUSEMOVE && message != up_message(press.button) {
         return false;
@@ -71,18 +77,23 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
     if press.released {
         return message == up_message(press.button);
     }
-    if *HOOK.lock().unwrap() == 0 {
+    if *crate::win_raii::lock_unpoisoned(&HOOK) == 0 {
         observe(message, point);
     }
     true
 }
 
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        let event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        observe(wparam.0 as u32, event.pt);
-    }
-    unsafe { CallNextHookEx(None::<HHOOK>, code, wparam, lparam) }
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None::<HHOOK>, code, wparam, lparam) },
+        || {
+            if code == HC_ACTION as i32 {
+                let event = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+                observe(wparam.0 as u32, event.pt);
+            }
+            unsafe { CallNextHookEx(None::<HHOOK>, code, wparam, lparam) }
+        },
+    )
 }
 
 fn observe(message: u32, point: POINT) {
@@ -110,7 +121,7 @@ fn observe(message: u32, point: POINT) {
 
 pub(super) fn dispatch() {
     let press = {
-        let mut state = PRESS.lock().unwrap();
+        let mut state = crate::win_raii::lock_unpoisoned(&PRESS);
         let Some(press) = state.as_mut().filter(|press| press.pending) else {
             return;
         };
@@ -132,7 +143,7 @@ pub(super) fn claim(button: u32, hwnd: HWND, mut origin: POINT) -> Option<POINT>
     if !unsafe { ClientToScreen(hwnd, &mut origin) }.as_bool() {
         return None;
     }
-    let mut state = PRESS.lock().unwrap();
+    let mut state = crate::win_raii::lock_unpoisoned(&PRESS);
     let press = state.as_mut()?;
     if press.claimed
         || press.button != button
@@ -147,7 +158,7 @@ pub(super) fn claim(button: u32, hwnd: HWND, mut origin: POINT) -> Option<POINT>
 }
 
 pub(super) fn replay() {
-    let press = *PRESS.lock().unwrap();
+    let press = *crate::win_raii::lock_unpoisoned(&PRESS);
     if let Some(press) = press.filter(|press| press.claimed) {
         super::gesture::observe_mouse_event(
             if press.released {
@@ -161,7 +172,7 @@ pub(super) fn replay() {
 }
 
 fn release(hwnd: isize) {
-    let hook = std::mem::take(&mut *HOOK.lock().unwrap());
+    let hook = std::mem::take(&mut *crate::win_raii::lock_unpoisoned(&HOOK));
     unsafe {
         if hook != 0 {
             let _ = UnhookWindowsHookEx(HHOOK(hook as *mut _));
@@ -173,7 +184,7 @@ fn release(hwnd: isize) {
 }
 
 pub(super) fn cancel() {
-    let press = PRESS.lock().unwrap().take();
+    let press = crate::win_raii::lock_unpoisoned(&PRESS).take();
     release(press.map_or(0, |press| press.hwnd));
     if press.is_some() {
         super::gesture::on_capture_lost();
@@ -193,9 +204,11 @@ pub(super) fn capture_lost() {
 
 pub(super) fn reconcile() {
     dispatch();
-    let missed_release = PRESS.lock().unwrap().as_ref().is_some_and(|press| {
-        !press.released && unsafe { GetAsyncKeyState(press.button as i32) } >= 0
-    });
+    let missed_release = crate::win_raii::lock_unpoisoned(&PRESS)
+        .as_ref()
+        .is_some_and(|press| {
+            !press.released && unsafe { GetAsyncKeyState(press.button as i32) } >= 0
+        });
     if missed_release {
         cancel();
     }

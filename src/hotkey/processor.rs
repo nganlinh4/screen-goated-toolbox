@@ -34,6 +34,13 @@ pub unsafe extern "system" fn hotkey_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { hotkey_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn hotkey_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_HOTKEY => {

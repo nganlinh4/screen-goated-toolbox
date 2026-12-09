@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{E_NOINTERFACE, E_POINTER, HWND, POINT};
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
-};
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, ExpandCollapseState, ExpandCollapseState_Collapsed,
     ExpandCollapseState_Expanded, ExpandCollapseState_PartiallyExpanded, IUIAutomation,
@@ -286,8 +284,7 @@ fn activate_at_inner(
     dispatch_state: &AtomicU8,
 ) -> Result<ActivationReceipt, ActivationError> {
     unsafe {
-        CoInitializeEx(None, COINIT_MULTITHREADED)
-            .ok()
+        let _com = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED)
             .map_err(|error| stage_error(FailureKind::Setup, "initialize COM", error))?;
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
             .map_err(|error| {

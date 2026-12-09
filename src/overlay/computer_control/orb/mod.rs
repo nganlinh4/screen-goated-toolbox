@@ -239,18 +239,8 @@ pub(super) fn post_orb_script(script: String) {
     let Some(hwnd) = valid_orb_hwnd() else {
         return;
     };
-    let boxed = Box::into_raw(Box::new(script));
     unsafe {
-        if PostMessageW(
-            Some(hwnd),
-            WM_APP_RUN_ORB_SCRIPT,
-            WPARAM(0),
-            LPARAM(boxed as isize),
-        )
-        .is_err()
-        {
-            drop(Box::from_raw(boxed));
-        }
+        let _ = crate::win_raii::post_boxed(hwnd, WM_APP_RUN_ORB_SCRIPT, script);
     }
 }
 

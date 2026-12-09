@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, POINT};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    EmptyClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
-    GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
+    GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc,
 };
 use windows::Win32::UI::Shell::DROPFILES;
 use windows::core::{BOOL, PCWSTR};
@@ -228,27 +228,28 @@ fn set_clipboard_file_drop(path: &str) -> Result<(), String> {
     unsafe {
         let h_drop =
             GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, total_size).map_err(|e| e.to_string())?;
-        let drop_ptr = GlobalLock(h_drop) as *mut u8;
-        if drop_ptr.is_null() {
-            return Err("Failed to lock clipboard memory for file drop".to_string());
+        {
+            let Some(lock) = crate::win_raii::GlobalLockGuard::lock(h_drop) else {
+                let _ = windows::Win32::Foundation::GlobalFree(Some(h_drop));
+                return Err("Failed to lock clipboard memory for file drop".to_string());
+            };
+            let drop_ptr = lock.as_mut_ptr().cast::<u8>();
+            let dropfiles = DROPFILES {
+                pFiles: dropfiles_size as u32,
+                pt: POINT { x: 0, y: 0 },
+                fNC: BOOL(0),
+                fWide: BOOL(1),
+            };
+            std::ptr::write(drop_ptr as *mut DROPFILES, dropfiles);
+            std::ptr::copy_nonoverlapping(
+                file_list.as_ptr() as *const u8,
+                drop_ptr.add(dropfiles_size),
+                list_size,
+            );
         }
 
-        let dropfiles = DROPFILES {
-            pFiles: dropfiles_size as u32,
-            pt: POINT { x: 0, y: 0 },
-            fNC: BOOL(0),
-            fWide: BOOL(1),
-        };
-        std::ptr::write(drop_ptr as *mut DROPFILES, dropfiles);
-        std::ptr::copy_nonoverlapping(
-            file_list.as_ptr() as *const u8,
-            drop_ptr.add(dropfiles_size),
-            list_size,
-        );
-
-        let _ = GlobalUnlock(h_drop);
-
         if SetClipboardData(CLIPBOARD_FORMAT_CF_HDROP, Some(HANDLE(h_drop.0 as *mut _))).is_err() {
+            let _ = windows::Win32::Foundation::GlobalFree(Some(h_drop));
             return Err("Failed to set CF_HDROP clipboard data".to_string());
         }
 
@@ -259,11 +260,18 @@ fn set_clipboard_file_drop(path: &str) -> Result<(), String> {
             && let Ok(h_effect) =
                 GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, std::mem::size_of::<u32>())
         {
-            let effect_ptr = GlobalLock(h_effect) as *mut u32;
-            if !effect_ptr.is_null() {
-                *effect_ptr = DROPEFFECT_COPY;
-                let _ = GlobalUnlock(h_effect);
-                let _ = SetClipboardData(preferred_format, Some(HANDLE(h_effect.0 as *mut _)));
+            let locked = {
+                if let Some(lock) = crate::win_raii::GlobalLockGuard::lock(h_effect) {
+                    *lock.as_mut_ptr().cast::<u32>() = DROPEFFECT_COPY;
+                    true
+                } else {
+                    false
+                }
+            };
+            if !locked
+                || SetClipboardData(preferred_format, Some(HANDLE(h_effect.0 as *mut _))).is_err()
+            {
+                let _ = windows::Win32::Foundation::GlobalFree(Some(h_effect));
             }
         }
     }
@@ -276,23 +284,20 @@ pub fn copy_video_file_to_clipboard(file_path: &str) -> Result<(), String> {
     let absolute = source.canonicalize().unwrap_or(source);
     let path_string = absolute.to_string_lossy().to_string();
 
-    for attempt in 0..CLIPBOARD_RETRY_COUNT {
-        if unsafe { OpenClipboard(None) }.is_ok() {
-            let _ = unsafe { EmptyClipboard() };
-            let result = set_clipboard_file_drop(&path_string);
-            let _ = unsafe { CloseClipboard() };
-            if result.is_ok() {
-                crate::overlay::auto_copy_badge::show_auto_copy_badge_media_file(&path_string);
-            }
-            return result;
-        }
-
-        if attempt + 1 < CLIPBOARD_RETRY_COUNT {
-            std::thread::sleep(Duration::from_millis(CLIPBOARD_RETRY_DELAY_MS));
-        }
+    let Some(clipboard) = crate::win_raii::ClipboardGuard::open_with_retry(
+        None,
+        CLIPBOARD_RETRY_COUNT,
+        Duration::from_millis(CLIPBOARD_RETRY_DELAY_MS),
+    ) else {
+        return Err("Failed to open clipboard".to_string());
+    };
+    let _ = unsafe { EmptyClipboard() };
+    let result = set_clipboard_file_drop(&path_string);
+    drop(clipboard);
+    if result.is_ok() {
+        crate::overlay::auto_copy_badge::show_auto_copy_badge_media_file(&path_string);
     }
-
-    Err("Failed to open clipboard".to_string())
+    result
 }
 
 #[cfg(test)]

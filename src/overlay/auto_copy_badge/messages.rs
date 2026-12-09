@@ -62,10 +62,17 @@ pub(super) unsafe extern "system" fn badge_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { badge_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn badge_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_APP_PROCESS_QUEUE => {
-                let app = APP.lock().unwrap();
+                let app = crate::win_raii::lock_unpoisoned(&APP);
                 let is_dark = app.config.theme_mode.is_dark();
                 drop(app);
 
@@ -74,7 +81,7 @@ pub(super) unsafe extern "system" fn badge_wnd_proc(
                 // Fetch generic queue items
                 let mut items = Vec::new();
                 {
-                    let mut q = PENDING_QUEUE.lock().unwrap();
+                    let mut q = crate::win_raii::lock_unpoisoned(&PENDING_QUEUE);
                     while let Some(item) = q.pop_front() {
                         items.push(item);
                     }

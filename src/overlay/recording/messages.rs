@@ -19,6 +19,18 @@ pub unsafe extern "system" fn recording_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+        || unsafe { recording_wnd_proc_inner(hwnd, message, wparam, lparam) },
+    )
+}
+
+unsafe fn recording_wnd_proc_inner(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
     unsafe {
         match message {
             WM_APP_SHOW => {
@@ -204,8 +216,9 @@ fn handle_close(hwnd: HWND) {
 }
 
 fn recording_rect() -> crate::overlay::status_compositor::protocol::PhysicalRect {
-    let (width, height) = get_ui_dimensions();
-    let area = crate::overlay::display_placement::primary_work_area();
+    let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+    let scale = crate::overlay::display_placement::scale_at_point(cursor);
+    let (width, height) = ui_dimensions_for(area, scale);
     let centered = area.centered(width, height);
     let rect = area.fit(
         centered.left,
@@ -226,17 +239,20 @@ pub unsafe extern "system" fn recording_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe {
-        if code == HC_ACTION as i32 {
-            let keyboard = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            if (wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize)
-                && keyboard.vkCode == VK_ESCAPE.0 as u32
-                && super::is_recording_overlay_active()
-            {
-                super::stop_recording_and_submit();
-                return LRESULT(1);
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe {
+            if code == HC_ACTION as i32 {
+                let keyboard = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+                if (wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize)
+                    && keyboard.vkCode == VK_ESCAPE.0 as u32
+                    && super::is_recording_overlay_active()
+                {
+                    super::stop_recording_and_submit();
+                    return LRESULT(1);
+                }
             }
-        }
-        CallNextHookEx(None, code, wparam, lparam)
-    }
+            CallNextHookEx(None, code, wparam, lparam)
+        },
+    )
 }

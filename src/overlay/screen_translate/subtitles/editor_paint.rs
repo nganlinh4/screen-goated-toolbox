@@ -3,49 +3,10 @@ use super::{View, editor_layout::Layout};
 use anyhow::{Result, ensure};
 use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
+use crate::win_gdi::{MemoryDc, OwnedGdiObject, SelectedObject};
+
 pub(super) fn paint(hwnd: HWND, view: &View, scale: f32) -> Result<()> {
     paint_checked(hwnd, view, scale, super::editor_font::create, |_, _, _| {})
-}
-
-/// Releases a GDI object on every exit path.
-struct OwnedObject(HGDIOBJ);
-impl Drop for OwnedObject {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DeleteObject(self.0);
-        }
-    }
-}
-
-/// Deletes a memory drawing context on every exit path.
-struct MemoryDc(HDC);
-impl Drop for MemoryDc {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DeleteDC(self.0);
-        }
-    }
-}
-
-/// Restores the object a drawing context held before a selection.
-struct Selection {
-    dc: HDC,
-    previous: HGDIOBJ,
-}
-impl Selection {
-    unsafe fn select(dc: HDC, object: HGDIOBJ) -> Self {
-        Self {
-            dc,
-            previous: unsafe { SelectObject(dc, object) },
-        }
-    }
-}
-impl Drop for Selection {
-    fn drop(&mut self) {
-        unsafe {
-            SelectObject(self.dc, self.previous);
-        }
-    }
 }
 
 fn paint_checked(
@@ -61,14 +22,12 @@ fn paint_checked(
     let height = bounds.bottom - bounds.top;
     // Guards drop in reverse declaration order: selections are restored before
     // the bitmap, drawing context and font they reference are released.
-    let font = OwnedObject(create_font(scale)?.into());
+    let font = unsafe { OwnedGdiObject::from_raw(create_font(scale)?.into()) }
+        .ok_or_else(|| anyhow::anyhow!("cannot create region editor font"))?;
     unsafe {
-        let dc = CreateCompatibleDC(None);
-        ensure!(
-            !dc.is_invalid(),
-            "cannot create region editor drawing context"
-        );
-        let _dc_guard = MemoryDc(dc);
+        let dc_guard = MemoryDc::create_compatible(None)
+            .ok_or_else(|| anyhow::anyhow!("cannot create region editor drawing context"))?;
+        let dc = dc_guard.raw();
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -82,10 +41,12 @@ fn paint_checked(
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();
-        let bitmap = OwnedObject(
-            CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?.into(),
-        );
-        let _bitmap_selection = Selection::select(dc, bitmap.0);
+        let raw_bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+        let bitmap = OwnedGdiObject::from_raw(raw_bitmap.into())
+            .filter(|_| !bits.is_null())
+            .ok_or_else(|| anyhow::anyhow!("cannot allocate region editor surface"))?;
+        let _bitmap_selection = SelectedObject::select(dc, bitmap.raw())
+            .ok_or_else(|| anyhow::anyhow!("cannot select region editor bitmap"))?;
         let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (width * height) as usize);
         pixels.fill(0);
         let local = |r: RECT| RECT {
@@ -97,7 +58,8 @@ fn paint_checked(
         super::editor_surface::draw(pixels, width, &layout, scale);
         let footer = local(layout.footer);
         let quit = local(layout.quit);
-        let font_selection = Selection::select(dc, font.0);
+        let font_selection = SelectedObject::select(dc, font.raw())
+            .ok_or_else(|| anyhow::anyhow!("cannot select region editor font"))?;
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, COLORREF(0x00ffffff));
         let labels = crate::gui::locale::LocaleText::get(&view.language).screen_translate;

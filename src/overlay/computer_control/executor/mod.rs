@@ -54,7 +54,7 @@ pub(super) fn with_job_admission<T>(
 /// Whether THIS process is running elevated (full administrator). The agent is told its privilege
 /// level each session so it knows what it can do directly vs. when to relaunch a command via UAC.
 pub(super) fn is_elevated() -> bool {
-    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Security::{
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
@@ -64,6 +64,9 @@ pub(super) fn is_elevated() -> bool {
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
             return false;
         }
+        let Some(_token_guard) = crate::win_raii::own_handle(token) else {
+            return false;
+        };
         let mut elevation = TOKEN_ELEVATION::default();
         let mut ret = 0u32;
         let ok = GetTokenInformation(
@@ -74,7 +77,6 @@ pub(super) fn is_elevated() -> bool {
             &mut ret,
         )
         .is_ok();
-        let _ = CloseHandle(token);
         ok && elevation.TokenIsElevated != 0
     }
 }

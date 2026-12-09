@@ -13,7 +13,6 @@
 use crate::config::Config;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
 };
@@ -138,9 +137,8 @@ fn take_output(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     // SAFETY: on success DPAPI returns `cbData` readable bytes at `pbData`,
     // allocated with LocalAlloc; they are copied before being freed once.
     unsafe {
-        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        let _ = LocalFree(Some(HLOCAL(out.pbData.cast())));
-        bytes
+        let _guard = crate::win_raii::LocalMemGuard::new(out.pbData.cast());
+        std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec()
     }
 }
 

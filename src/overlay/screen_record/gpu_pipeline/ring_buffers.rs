@@ -179,13 +179,12 @@ pub(super) fn try_create_decode_input_ring(
             }
         };
 
+    let _fence_guard = unsafe { crate::win_raii::own_handle(fence_handle)? };
+
     let d3d11_device5: ID3D11Device5 = match dec_device.cast() {
         Ok(d) => d,
         Err(e) => {
             eprintln!("[Export] Cast to ID3D11Device5 failed: {e}");
-            unsafe {
-                let _ = windows::Win32::Foundation::CloseHandle(fence_handle);
-            }
             return None;
         }
     };
@@ -194,16 +193,11 @@ pub(super) fn try_create_decode_input_ring(
         let mut f: Option<ID3D11Fence> = None;
         if let Err(e) = unsafe { d3d11_device5.OpenSharedFence(fence_handle, &mut f) } {
             eprintln!("[Export] OpenSharedFence failed: {e}");
-            unsafe {
-                let _ = windows::Win32::Foundation::CloseHandle(fence_handle);
-            }
             return None;
         }
-        unsafe {
-            let _ = windows::Win32::Foundation::CloseHandle(fence_handle);
-        }
-        f.unwrap()
+        f?
     };
+    drop(_fence_guard);
 
     eprintln!("[Export] Cross-API shared fence created (D3D12->D3D11)");
 

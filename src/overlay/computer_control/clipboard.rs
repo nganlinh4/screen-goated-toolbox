@@ -1,11 +1,11 @@
 //! Clipboard get/set for explicit Computer Control operations.
 
+use crate::win_raii::{ClipboardGuard, GlobalLockGuard};
 use windows::Win32::Foundation::{HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
-    RegisterClipboardFormatW,
+    GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
 };
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Memory::GlobalSize;
 use windows::core::w;
 
 /// CF_UNICODETEXT clipboard format.
@@ -56,27 +56,8 @@ fn decode_query(units: &[u16], has_more: bool) -> Result<String, QueryError> {
 
 /// Read model-facing clipboard text with a bounded scan and allocation.
 pub(super) fn get_text_for_query() -> Result<String, QueryError> {
-    struct ClipboardGuard;
-    impl Drop for ClipboardGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = CloseClipboard();
-            }
-        }
-    }
-    struct GlobalGuard(HGLOBAL);
-    impl Drop for GlobalGuard {
-        fn drop(&mut self) {
-            unsafe {
-                let _ = GlobalUnlock(self.0);
-            }
-        }
-    }
+    let _clipboard = ClipboardGuard::open(Some(HWND::default())).ok_or(QueryError::Unavailable)?;
     unsafe {
-        if OpenClipboard(Some(HWND::default())).is_err() {
-            return Err(QueryError::Unavailable);
-        }
-        let _clipboard = ClipboardGuard;
         if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() {
             return Ok(String::new());
         }
@@ -89,14 +70,10 @@ pub(super) fn get_text_for_query() -> Result<String, QueryError> {
         if size < 2 {
             return Err(QueryError::Unterminated);
         }
-        let ptr = GlobalLock(handle).cast::<u16>();
-        if ptr.is_null() {
-            return Err(QueryError::Unavailable);
-        }
-        let _locked = GlobalGuard(handle);
+        let locked = GlobalLockGuard::lock(handle).ok_or(QueryError::Unavailable)?;
         let available_units = size / 2;
         let examined = available_units.min(MAX_QUERY_UNITS + 1);
-        let units = std::slice::from_raw_parts(ptr, examined);
+        let units = std::slice::from_raw_parts(locked.as_ptr().cast::<u16>(), examined);
         decode_query(units, available_units > examined)
     }
 }

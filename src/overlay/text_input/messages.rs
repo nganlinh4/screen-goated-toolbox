@@ -23,14 +23,31 @@ pub unsafe extern "system" fn input_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { input_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn input_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_APP_SHOW => {
                 let session = if wparam.0 == 0 {
-                    let Some(show) = PENDING_SHOW.lock().unwrap().take() else {
+                    let Some(show) = PENDING_SHOW
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take()
+                    else {
                         return LRESULT(0);
                     };
-                    if show.passive && INPUT_HOOK.lock().unwrap().0.is_invalid() {
+                    if show.passive
+                        && INPUT_HOOK
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .0
+                            .is_invalid()
+                    {
                         let text = crate::gui::locale::LocaleText::get(&show.language).shell;
                         crate::overlay::auto_copy_badge::show_error_notification(
                             text.text_input_unavailable,
@@ -42,17 +59,17 @@ pub unsafe extern "system" fn input_wnd_proc(
                     let session = EDITOR_SESSIONS.current().unwrap();
                     EDITOR_READY.store(0, std::sync::atomic::Ordering::SeqCst);
                     CALLBACK_OWNER.store(session, std::sync::atomic::Ordering::SeqCst);
-                    *CFG_TITLE.lock().unwrap() = show.title;
-                    *CFG_LANG.lock().unwrap() = show.language;
-                    *CFG_CANCEL.lock().unwrap() = show.cancel_hotkey;
-                    *CFG_CONTINUOUS.lock().unwrap() = show.continuous;
-                    *CFG_CALLBACK.lock().unwrap() = Some(show.callback);
+                    *CFG_TITLE.lock().unwrap_or_else(|e| e.into_inner()) = show.title;
+                    *CFG_LANG.lock().unwrap_or_else(|e| e.into_inner()) = show.language;
+                    *CFG_CANCEL.lock().unwrap_or_else(|e| e.into_inner()) = show.cancel_hotkey;
+                    *CFG_CONTINUOUS.lock().unwrap_or_else(|e| e.into_inner()) = show.continuous;
+                    *CFG_CALLBACK.lock().unwrap_or_else(|e| e.into_inner()) = Some(show.callback);
                     PASSIVE_CAPTURE_ENABLED
                         .store(show.passive, std::sync::atomic::Ordering::SeqCst);
                     passive::reset_state();
-                    *SUBMITTED_TEXT.lock().unwrap() = None;
-                    *SHOULD_CLOSE.lock().unwrap() = false;
-                    *SHOULD_CLEAR_ONLY.lock().unwrap() = false;
+                    *SUBMITTED_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    *SHOULD_CLOSE.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                    *SHOULD_CLEAR_ONLY.lock().unwrap_or_else(|e| e.into_inner()) = false;
                     HIDE_PENDING.with(|pending| pending.set(false));
                     let _ = KillTimer(Some(hwnd), 4);
                     let _ = ShowWindow(hwnd, SW_HIDE);
@@ -139,17 +156,17 @@ pub unsafe extern "system" fn input_wnd_proc(
 
                 // Re-fetch locales to ensure they are current
                 let (title, submit, newline, cancel, cancel_hint, placeholder) = {
-                    let lang = CFG_LANG.lock().unwrap().clone();
+                    let lang = CFG_LANG.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let locale = crate::gui::locale::LocaleText::get(&lang);
-                    let t = CFG_TITLE.lock().unwrap().clone();
+                    let t = CFG_TITLE.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     let title = if t.is_empty() {
-                        let lang = CFG_LANG.lock().unwrap().clone();
+                        let lang = CFG_LANG.lock().unwrap_or_else(|e| e.into_inner()).clone();
                         let locale = crate::gui::locale::LocaleText::get(&lang);
                         locale.preset_editor.text_input_placeholder.to_string()
                     } else {
                         t
                     };
-                    let hotkey = CFG_CANCEL.lock().unwrap();
+                    let hotkey = CFG_CANCEL.lock().unwrap_or_else(|e| e.into_inner());
                     let ch = crate::hotkey::names::with_escape(&hotkey);
                     (
                         title,
@@ -338,7 +355,10 @@ pub unsafe extern "system" fn input_wnd_proc(
                 super::focus::cancel(hwnd);
                 EDITOR_READY.store(0, std::sync::atomic::Ordering::SeqCst);
                 EDITOR_SESSIONS.end();
-                let nonce = DOCUMENT_NONCE.lock().unwrap().take();
+                let nonce = DOCUMENT_NONCE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
                 if let Some(nonce) = nonce {
                     super::delivery::abandon_document(&nonce);
                 }
@@ -374,10 +394,13 @@ pub unsafe extern "system" fn input_wnd_proc(
 
                 if wparam.0 == 2 && !SUBMISSION_IN_PROGRESS.with(|active| active.get()) {
                     // IPC messages
-                    let should_close = *SHOULD_CLOSE.lock().unwrap();
+                    let should_close = *SHOULD_CLOSE.lock().unwrap_or_else(|e| e.into_inner());
                     if should_close {
-                        *SHOULD_CLOSE.lock().unwrap() = false;
-                        let submitted = SUBMITTED_TEXT.lock().unwrap().take();
+                        *SHOULD_CLOSE.lock().unwrap_or_else(|e| e.into_inner()) = false;
+                        let submitted = SUBMITTED_TEXT
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .take();
                         if let Some(SubmittedText {
                             text,
                             revision,
@@ -385,7 +408,8 @@ pub unsafe extern "system" fn input_wnd_proc(
                             snapshot,
                         }) = submitted
                         {
-                            let continuous = *CFG_CONTINUOUS.lock().unwrap();
+                            let continuous =
+                                *CFG_CONTINUOUS.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(session) = EDITOR_SESSIONS.current() else {
                                 return LRESULT(0);
                             };
@@ -461,7 +485,7 @@ pub unsafe extern "system" fn input_wnd_proc(
                     EDITOR_SESSIONS.end();
                     let _ = ShowWindow(hwnd, SW_HIDE);
 
-                    *SHOULD_CLOSE.lock().unwrap() = false;
+                    *SHOULD_CLOSE.lock().unwrap_or_else(|e| e.into_inner()) = false;
                 }
                 LRESULT(0)
             }

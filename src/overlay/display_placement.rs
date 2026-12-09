@@ -4,18 +4,20 @@
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(not(feature = "recorder-worker"))]
+use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTOPRIMARY;
+#[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Graphics::Gdi::MonitorFromRect;
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITOR_FROM_FLAGS,
-    MONITORINFO, MonitorFromPoint, MonitorFromWindow,
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_FROM_FLAGS, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow,
 };
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-#[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
 };
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+#[cfg(not(feature = "recorder-worker"))]
+use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct WorkArea {
@@ -102,6 +104,7 @@ impl WorkArea {
     }
 }
 
+#[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn primary_work_area() -> WorkArea {
     monitor_work_area(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
 }
@@ -122,7 +125,6 @@ pub(crate) fn fit_rect_to_work_area(rect: RECT) -> RECT {
     )
 }
 
-#[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn cursor_work_area() -> (POINT, WorkArea) {
     let mut point = POINT::default();
     unsafe {

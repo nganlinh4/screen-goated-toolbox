@@ -397,8 +397,7 @@ fn decode_preview_frames(_path: &Path) -> Vec<egui::ColorImage> {
 fn cursor_file_to_color_image(path: &Path, ani_step: u32, size: i32) -> Option<egui::ColorImage> {
     use std::os::windows::ffi::OsStrExt;
     use windows::Win32::Graphics::Gdi::{
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-        DeleteDC, DeleteObject, GetDC, ReleaseDC, SelectObject,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         DI_NORMAL, DestroyCursor, DrawIconEx, LoadCursorFromFileW,
@@ -412,20 +411,16 @@ fn cursor_file_to_color_image(path: &Path, ani_step: u32, size: i32) -> Option<e
         .collect();
 
     unsafe {
+        struct CursorGuard(windows::Win32::UI::WindowsAndMessaging::HCURSOR);
+        impl Drop for CursorGuard {
+            fn drop(&mut self) {
+                let _ = unsafe { DestroyCursor(self.0) };
+            }
+        }
         let cursor = LoadCursorFromFileW(PCWSTR(wide.as_ptr())).ok()?;
-
-        let screen_dc = GetDC(None);
-        if screen_dc.is_invalid() {
-            let _ = DestroyCursor(cursor);
-            return None;
-        }
-
-        let mem_dc = CreateCompatibleDC(Some(screen_dc));
-        if mem_dc.is_invalid() {
-            let _ = ReleaseDC(None, screen_dc);
-            let _ = DestroyCursor(cursor);
-            return None;
-        }
+        let _cursor = CursorGuard(cursor);
+        let screen_dc = crate::win_gdi::WindowDc::get(None)?;
+        let mem_dc = crate::win_gdi::MemoryDc::create_compatible(Some(screen_dc.raw()))?;
 
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -441,24 +436,17 @@ fn cursor_file_to_color_image(path: &Path, ani_step: u32, size: i32) -> Option<e
         };
 
         let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        let raw_dib =
+            CreateDIBSection(Some(mem_dc.raw()), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
         let dib =
-            match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).ok() {
-                Some(dib) => dib,
-                None => {
-                    let _ = DeleteDC(mem_dc);
-                    let _ = ReleaseDC(None, screen_dc);
-                    let _ = DestroyCursor(cursor);
-                    return None;
-                }
-            };
-        let old_bm = SelectObject(mem_dc, dib.into());
+            crate::win_gdi::OwnedGdiObject::from_raw(raw_dib.into()).filter(|_| !bits.is_null())?;
+        let _selected = crate::win_gdi::SelectedObject::select(mem_dc.raw(), dib.raw())?;
 
-        if !bits.is_null() {
-            std::ptr::write_bytes(bits, 0, (size * size * 4) as usize);
-        }
+        let byte_len = (size * size * 4) as usize;
+        std::ptr::write_bytes(bits, 0, byte_len);
 
         let _ = DrawIconEx(
-            mem_dc,
+            mem_dc.raw(),
             0,
             0,
             cursor.into(),
@@ -469,7 +457,7 @@ fn cursor_file_to_color_image(path: &Path, ani_step: u32, size: i32) -> Option<e
             DI_NORMAL,
         );
 
-        let bytes = std::slice::from_raw_parts(bits as *const u8, (size * size * 4) as usize);
+        let bytes = std::slice::from_raw_parts(bits as *const u8, byte_len);
         let mut rgba = Vec::with_capacity(bytes.len());
         for px in bytes.as_chunks::<4>().0 {
             rgba.push(px[2]);
@@ -477,12 +465,6 @@ fn cursor_file_to_color_image(path: &Path, ani_step: u32, size: i32) -> Option<e
             rgba.push(px[0]);
             rgba.push(px[3]);
         }
-
-        let _ = SelectObject(mem_dc, old_bm);
-        let _ = DeleteObject(dib.into());
-        let _ = DeleteDC(mem_dc);
-        let _ = ReleaseDC(None, screen_dc);
-        let _ = DestroyCursor(cursor);
 
         Some(egui::ColorImage::from_rgba_unmultiplied(
             [size as usize, size as usize],

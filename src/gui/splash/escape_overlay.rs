@@ -86,17 +86,17 @@ impl EscapeOverlay {
             )
             .ok()?;
 
-            let hdc_screen = GetDC(None);
-            if hdc_screen.is_invalid() {
+            let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
                 let _ = DestroyWindow(hwnd);
                 return None;
-            }
-            let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-            let _ = ReleaseDC(None, hdc_screen);
-            if hdc_mem.is_invalid() {
+            };
+            let Some(hdc_mem) = crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
+            else {
                 let _ = DestroyWindow(hwnd);
                 return None;
-            }
+            };
+            drop(hdc_screen);
+            let hdc_mem = hdc_mem.into_raw();
 
             let bmi = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {

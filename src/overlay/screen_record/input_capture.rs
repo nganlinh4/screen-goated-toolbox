@@ -235,6 +235,13 @@ pub fn drain_captured_events() -> Vec<RawInputEvent> {
 }
 
 unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { keyboard_hook_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn keyboard_hook_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code != HC_ACTION as i32 {
             return CallNextHookEx(None, code, wparam, lparam);
@@ -281,6 +288,13 @@ unsafe extern "system" fn keyboard_hook_proc(code: i32, wparam: WPARAM, lparam: 
 }
 
 unsafe extern "system" fn mouse_hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { mouse_hook_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn mouse_hook_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code != HC_ACTION as i32 {
             return CallNextHookEx(None, code, wparam, lparam);

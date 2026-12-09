@@ -111,6 +111,13 @@ fn run_hooks(hotkeys: Vec<(u32, u32)>, ready: mpsc::Sender<Result<u32, String>>)
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { keyboard_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn keyboard_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code >= 0 && matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
             let event = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
@@ -123,6 +130,13 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe { mouse_proc_inner(code, wparam, lparam) },
+    )
+}
+
+unsafe fn mouse_proc_inner(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         if code >= 0 {
             let event = &*(lparam.0 as *const MSLLHOOKSTRUCT);

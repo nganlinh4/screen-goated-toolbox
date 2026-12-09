@@ -513,7 +513,6 @@ impl<R: RendererRole> RendererSupervisor<R> {
     /// Terminate only the renderer host; its job owner retires the browser
     /// tree once the process is replaced.
     fn terminate_generation(&self, generation: u64) {
-        use windows::Win32::Foundation::CloseHandle;
         use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
         let pid = self.live_pid.load(Ordering::SeqCst);
         if pid == 0 || !self.is_current_generation(generation) {
@@ -523,11 +522,11 @@ impl<R: RendererRole> RendererSupervisor<R> {
             let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
                 return;
             };
+            let _handle_guard = crate::win_raii::own_handle(handle);
             if self.is_current_generation(generation) && self.live_pid.load(Ordering::SeqCst) == pid
             {
                 let _ = TerminateProcess(handle, R::TERMINATION_CODE);
             }
-            let _ = CloseHandle(handle);
         }
     }
 

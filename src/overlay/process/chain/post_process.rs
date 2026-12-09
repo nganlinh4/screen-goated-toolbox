@@ -7,7 +7,7 @@ use crate::overlay::text_input;
 use crate::win_types::SendHwnd;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
 use super::step::run_chain_step;
 
@@ -437,9 +437,7 @@ pub fn continue_chain(request: ContinueChainRequest<'_>) {
         let delay_ms = (branch_index as u64 + 1) * 300;
 
         std::thread::spawn(move || {
-            unsafe {
-                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            }
+            let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
 
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));
 

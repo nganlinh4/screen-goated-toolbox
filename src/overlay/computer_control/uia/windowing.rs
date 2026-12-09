@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::atomic::AtomicBool;
 
 use unicode_normalization::UnicodeNormalization;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -195,6 +195,7 @@ fn process_exe_name(pid: u32) -> String {
         let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
             return String::new();
         };
+        let _handle_guard = crate::win_raii::own_handle(h);
         let mut buf = [0u16; 520];
         let mut size = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(
@@ -204,7 +205,6 @@ fn process_exe_name(pid: u32) -> String {
             &mut size,
         )
         .is_ok();
-        let _ = CloseHandle(h);
         if !ok || size == 0 {
             return String::new();
         }

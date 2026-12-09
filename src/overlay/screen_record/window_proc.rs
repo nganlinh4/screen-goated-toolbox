@@ -26,6 +26,13 @@ pub(super) unsafe extern "system" fn sr_wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    crate::win_raii::ffi_guard(
+        || unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        || unsafe { sr_wnd_proc_inner(hwnd, msg, wparam, lparam) },
+    )
+}
+
+unsafe fn sr_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_APP_SHOW => {
@@ -221,9 +228,7 @@ pub(super) unsafe extern "system" fn sr_wnd_proc(
                 LRESULT(0)
             }
             WM_APP_RUN_SCRIPT => {
-                let script_ptr = lparam.0 as *mut String;
-                if !script_ptr.is_null() {
-                    let script = Box::from_raw(script_ptr);
+                if let Some(script) = crate::win_raii::take_boxed::<String>(lparam) {
                     SR_WEBVIEW.with(|wv| {
                         if let Some(webview) = wv.borrow().as_ref() {
                             let _ = webview.evaluate_script(&script);

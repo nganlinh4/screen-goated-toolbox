@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use std::fs::File;
 use std::os::windows::io::AsRawHandle as _;
-use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
+use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
     SE_FILE_OBJECT,
@@ -48,7 +48,7 @@ struct Descriptor(PSECURITY_DESCRIPTOR);
 
 impl Drop for Descriptor {
     fn drop(&mut self) {
-        let _ = unsafe { LocalFree(Some(HLOCAL(self.0.0))) };
+        unsafe { drop(crate::win_raii::LocalMemGuard::new(self.0.0)) };
     }
 }
 

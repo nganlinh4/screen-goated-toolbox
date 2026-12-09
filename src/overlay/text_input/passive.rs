@@ -7,8 +7,7 @@ use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::DataExchange::GetClipboardData;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, GetKeyboardLayout, MAPVK_VK_TO_VSC, MapVirtualKeyW, ToUnicodeEx,
     VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME, VK_LEFT, VK_RETURN, VK_RIGHT,
@@ -194,35 +193,41 @@ pub unsafe extern "system" fn keyboard_hook_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe {
-        if code != HC_ACTION as i32 {
-            return CallNextHookEx(None, code, wparam, lparam);
-        }
+    crate::win_raii::ffi_guard(
+        || unsafe { CallNextHookEx(None, code, wparam, lparam) },
+        || unsafe {
+            if code != HC_ACTION as i32 {
+                return CallNextHookEx(None, code, wparam, lparam);
+            }
 
-        let event = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-        let message = wparam.0 as u32;
+            let event = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            let message = wparam.0 as u32;
 
-        let down = match message {
-            WM_KEYDOWN | WM_SYSKEYDOWN => true,
-            WM_KEYUP | WM_SYSKEYUP => false,
-            _ => return CallNextHookEx(None, code, wparam, lparam),
-        };
-        let session = passive_capture_is_active()
-            .then(|| EDITOR_SESSIONS.current())
-            .flatten();
-        let decision = KEY_OWNERSHIP
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .event(event.vkCode, event.scanCode, event.flags.0, down, session);
-        if decision.deliver {
-            defer_key(event.vkCode, decision.modifiers);
-        }
-        if decision.consume {
-            LRESULT(1)
-        } else {
-            CallNextHookEx(None, code, wparam, lparam)
-        }
-    }
+            let down = match message {
+                WM_KEYDOWN | WM_SYSKEYDOWN => true,
+                WM_KEYUP | WM_SYSKEYUP => false,
+                _ => return CallNextHookEx(None, code, wparam, lparam),
+            };
+            let session = passive_capture_is_active()
+                .then(|| EDITOR_SESSIONS.current())
+                .flatten();
+            let decision = crate::win_raii::lock_unpoisoned(&KEY_OWNERSHIP).event(
+                event.vkCode,
+                event.scanCode,
+                event.flags.0,
+                down,
+                session,
+            );
+            if decision.deliver {
+                defer_key(event.vkCode, decision.modifiers);
+            }
+            if decision.consume {
+                LRESULT(1)
+            } else {
+                CallNextHookEx(None, code, wparam, lparam)
+            }
+        },
+    )
 }
 
 fn passive_capture_is_active() -> bool {
@@ -427,27 +432,23 @@ fn translate_vk(vk_code: u32, modifiers: Modifiers) -> Option<String> {
 }
 
 fn get_clipboard_text() -> Option<String> {
-    if unsafe { OpenClipboard(Some(HWND::default())) }.is_err() {
-        return None;
-    }
+    use crate::win_raii::{ClipboardGuard, GlobalLockGuard};
+    use windows::Win32::System::Ole::CF_UNICODETEXT;
 
-    let mut result = None;
-    if let Ok(h_data) = unsafe { GetClipboardData(13u32) } {
-        let h_global = HGLOBAL(h_data.0);
-        let ptr = unsafe { GlobalLock(h_global) };
-        if !ptr.is_null() {
-            let size = unsafe { GlobalSize(h_global) };
-            if size > 0 && size <= 2 * super::state::MAX_PENDING_TEXT_BYTES {
-                let wide_slice = unsafe { std::slice::from_raw_parts(ptr as *const u16, size / 2) };
-                result = decode_clipboard_wide(wide_slice);
-            } else if size > 2 * super::state::MAX_PENDING_TEXT_BYTES {
-                report_input_limit(EDITOR_SESSIONS.current());
-            }
-            let _ = unsafe { GlobalUnlock(h_global) };
+    let _clipboard = ClipboardGuard::open(Some(HWND::default()))?;
+    let h_data = unsafe { GetClipboardData(CF_UNICODETEXT.0 as u32) }.ok()?;
+    let lock = unsafe { GlobalLockGuard::lock(HGLOBAL(h_data.0)) }?;
+    let size = lock.len();
+    if size > 0 && size <= 2 * super::state::MAX_PENDING_TEXT_BYTES {
+        let wide_slice =
+            unsafe { std::slice::from_raw_parts(lock.as_ptr().cast::<u16>(), size / 2) };
+        decode_clipboard_wide(wide_slice)
+    } else {
+        if size > 2 * super::state::MAX_PENDING_TEXT_BYTES {
+            report_input_limit(EDITOR_SESSIONS.current());
         }
+        None
     }
-    let _ = unsafe { CloseClipboard() };
-    result
 }
 
 fn decode_clipboard_wide(wide: &[u16]) -> Option<String> {

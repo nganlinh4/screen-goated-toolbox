@@ -9,9 +9,7 @@ use windows::Win32::Media::Audio::{
     AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
     MMDeviceEnumerator, eMultimedia, eRender,
 };
-use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-};
+use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
@@ -47,6 +45,7 @@ struct AudioSessionCandidate {
 fn get_process_exe_path(pid: u32) -> Option<String> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _handle_guard = crate::win_raii::own_handle(handle)?;
         let mut buffer = [0u16; 1024];
         let mut size = buffer.len() as u32;
         let result = QueryFullProcessImageNameW(
@@ -55,7 +54,6 @@ fn get_process_exe_path(pid: u32) -> Option<String> {
             windows::core::PWSTR(buffer.as_mut_ptr()),
             &mut size,
         );
-        let _ = CloseHandle(handle);
 
         if result.is_ok() && size > 0 {
             Some(String::from_utf16_lossy(&buffer[..size as usize]))
@@ -88,7 +86,7 @@ fn get_window_size(hwnd: HWND) -> (u32, u32) {
 
 fn active_audio_session_candidates() -> Vec<AudioSessionCandidate> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
         let device_enumerator: IMMDeviceEnumerator =
             match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
                 Ok(enumerator) => enumerator,
@@ -177,6 +175,7 @@ fn process_parent_map() -> HashMap<u32, u32> {
         let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
             return parents;
         };
+        let _snapshot_guard = crate::win_raii::own_handle(snapshot);
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
@@ -189,7 +188,6 @@ fn process_parent_map() -> HashMap<u32, u32> {
                 }
             }
         }
-        let _ = CloseHandle(snapshot);
     }
     parents
 }

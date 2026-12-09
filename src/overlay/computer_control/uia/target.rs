@@ -5,7 +5,7 @@ pub(super) use super::control_types::{
 };
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, SAFEARRAY,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, SAFEARRAY,
 };
 use windows::Win32::System::Ole::{
     SafeArrayDestroy, SafeArrayGetDim, SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound,
@@ -134,7 +134,7 @@ pub(in crate::overlay::computer_control) fn focused_editable_guard(
         3,
         Err(anyhow!("focused editor observation timed out")),
         move || unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
             let focused = uia.GetFocusedElement()?;
             ensure_editable(&focused)?;
@@ -170,7 +170,7 @@ pub(in crate::overlay::computer_control) fn validate_focused_editable(
         3,
         Err(anyhow!("focused editor validation timed out")),
         move || unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
             let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
             let focused = uia.GetFocusedElement()?;
             let actual = provider_identity(&focused)
@@ -269,7 +269,7 @@ fn validate_native_provider_state(browser_semantic_active: bool) -> Result<()> {
 
 fn validate_native_element_at_inner(x: i32, y: i32, expected: &ProviderIdentity) -> Result<()> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
         let hit = uia.ElementFromPoint(POINT { x, y })?;
         matching_expected_ancestor(&uia, hit, expected).ok_or_else(|| {
@@ -281,7 +281,7 @@ fn validate_native_element_at_inner(x: i32, y: i32, expected: &ProviderIdentity)
 
 fn validate_native_focused_element_inner(expected: &ProviderIdentity) -> Result<()> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let _com = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED);
         let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
         let focused = uia.GetFocusedElement()?;
         matching_expected_ancestor(&uia, focused, expected).ok_or_else(|| {

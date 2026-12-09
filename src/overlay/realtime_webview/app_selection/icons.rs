@@ -65,25 +65,26 @@ fn hicon_to_data_url(icon: HICON, destroy_icon: bool) -> Option<String> {
             }
             return None;
         }
-        let hdc_screen = GetDC(None);
-        if hdc_screen.is_invalid() {
-            let _ = DeleteObject(icon_info.hbmMask.into());
-            let _ = DeleteObject(icon_info.hbmColor.into());
-            if destroy_icon {
-                let _ = DestroyIcon(icon);
+        let _mask = crate::win_gdi::OwnedGdiObject::from_raw(icon_info.hbmMask.into());
+        let _color = crate::win_gdi::OwnedGdiObject::from_raw(icon_info.hbmColor.into());
+        let hdc_screen = match crate::win_gdi::WindowDc::get(None) {
+            Some(dc) => dc,
+            None => {
+                if destroy_icon {
+                    let _ = DestroyIcon(icon);
+                }
+                return None;
             }
-            return None;
-        }
-        let hdc_mem = CreateCompatibleDC(Some(hdc_screen));
-        if hdc_mem.is_invalid() {
-            let _ = ReleaseDC(None, hdc_screen);
-            let _ = DeleteObject(icon_info.hbmMask.into());
-            let _ = DeleteObject(icon_info.hbmColor.into());
-            if destroy_icon {
-                let _ = DestroyIcon(icon);
+        };
+        let hdc_mem = match crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw())) {
+            Some(dc) => dc,
+            None => {
+                if destroy_icon {
+                    let _ = DestroyIcon(icon);
+                }
+                return None;
             }
-            return None;
-        }
+        };
 
         let bitmap_info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
@@ -100,7 +101,7 @@ fn hicon_to_data_url(icon: HICON, destroy_icon: bool) -> Option<String> {
 
         let mut pixels = vec![0u8; (width * height * 4) as usize];
         let lines = GetDIBits(
-            hdc_mem,
+            hdc_mem.raw(),
             icon_info.hbmColor,
             0,
             height,
@@ -109,10 +110,7 @@ fn hicon_to_data_url(icon: HICON, destroy_icon: bool) -> Option<String> {
             DIB_RGB_COLORS,
         );
 
-        let _ = DeleteDC(hdc_mem);
-        let _ = ReleaseDC(None, hdc_screen);
-        let _ = DeleteObject(icon_info.hbmMask.into());
-        let _ = DeleteObject(icon_info.hbmColor.into());
+        drop((hdc_mem, hdc_screen, _color, _mask));
         if destroy_icon {
             let _ = DestroyIcon(icon);
         }

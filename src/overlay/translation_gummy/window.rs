@@ -116,8 +116,11 @@ fn initial_size(area: crate::overlay::display_placement::WorkArea, scale: f64) -
 }
 
 unsafe fn internal_create_loop(generation: u64) {
-    let area = crate::overlay::display_placement::primary_work_area();
-    let (width, height) = initial_size(area, crate::overlay::display_placement::primary_scale());
+    let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+    let (width, height) = initial_size(
+        area,
+        crate::overlay::display_placement::scale_at_point(cursor),
+    );
     let rect = area.centered(width, height);
     let title = crate::gui::locale::LocaleText::get(&super::current_ui_language())
         .translation_gummy
@@ -158,29 +161,12 @@ unsafe fn internal_create_loop(generation: u64) {
         (246, 247, 251, 255)
     };
     let theme_name = if is_dark { "dark" } else { "light" };
-    let init_script = format!(
-        r#"
-        (function() {{
-            const originalPostMessage = window.ipc.postMessage;
-            window.isWry = true;
-            window.__TG_INITIAL_STATE__ = {initial_payload};
-            window.invoke = async (cmd, args = {{}}) => {{
-                return new Promise((resolve, reject) => {{
-                    const id = Math.random().toString(36).slice(2);
-                    const handler = (event) => {{
-                        if (event.detail && event.detail.id === id) {{
-                            window.removeEventListener('ipc-reply', handler);
-                            if (event.detail.error) reject(event.detail.error);
-                            else resolve(event.detail.result);
-                        }}
-                    }};
-                    window.addEventListener('ipc-reply', handler);
-                    originalPostMessage(JSON.stringify({{ id, cmd, args }}));
-                }});
-            }};
-            if (document.documentElement) document.documentElement.dataset.theme = '{theme_name}';
-        }})();
-        "#
+    let init_script = crate::webview_bridge::build_invoke_init_script(
+        false,
+        &format!("window.__TG_INITIAL_STATE__ = {initial_payload};"),
+        &format!(
+            "if (document.documentElement) document.documentElement.dataset.theme = '{theme_name}';"
+        ),
     );
 
     // Build inlined HTML and serve via the shared font server
