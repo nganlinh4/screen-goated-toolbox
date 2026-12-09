@@ -2,7 +2,10 @@ use super::*;
 
 #[test]
 fn a_recorder_rejection_carries_its_code_and_keeps_the_message_for_logs() {
-    let busy = IpcRejection::new(RecorderCause::RecordingActive, "A recording is already active");
+    let busy = IpcRejection::new(
+        RecorderCause::RecordingActive,
+        "A recording is already active",
+    );
     assert_eq!(
         busy.to_json(),
         json!({ "failureKind": "recording_active", "message": "A recording is already active" })
@@ -35,7 +38,10 @@ fn an_export_failure_names_its_cause() {
         ),
         ("Export already in progress", Some("export_running")),
         ("GPU init failed: no adapter", Some("gpu_unavailable")),
-        ("Media Foundation encoder rejected the format", Some("encoder_unavailable")),
+        (
+            "Media Foundation encoder rejected the format",
+            Some("encoder_unavailable"),
+        ),
         ("Clip is missing its source file", Some("file_missing")),
         (
             "Narration audio: Gemini API HTTP 429 RESOURCE_EXHAUSTED quota",
@@ -61,7 +67,10 @@ fn an_export_failure_names_its_cause() {
 
 #[test]
 fn a_failed_job_reports_the_kind_and_the_provider_it_used() {
-    let quota = JobFailure::of_text("HTTP 429 RESOURCE_EXHAUSTED: quota exceeded", Some("gemini"));
+    let quota = JobFailure::of_text(
+        "HTTP 429 RESOURCE_EXHAUSTED: quota exceeded",
+        Some("gemini"),
+    );
     assert_eq!(quota.kind(), Some("quota_exhausted"));
     assert_eq!(quota.provider(), Some("google"));
 
@@ -76,7 +85,11 @@ fn a_failed_job_reports_the_kind_and_the_provider_it_used() {
         ("SEARCH_UNSUPPORTED: model has no web search", "unsupported"),
         ("EMPTY_MODEL_RESPONSE: no text", "bad_response"),
     ] {
-        assert_eq!(JobFailure::of_text(raw, Some("google")).kind(), Some(code), "{raw}");
+        assert_eq!(
+            JobFailure::of_text(raw, Some("google")).kind(),
+            Some(code),
+            "{raw}"
+        );
     }
 
     let internal = JobFailure::of_text("segment table was empty", Some("groq"));

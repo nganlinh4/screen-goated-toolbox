@@ -28,7 +28,9 @@ pub(in crate::overlay::screen_record) struct RecordingStartClaim {
 }
 
 impl RecordingStartClaim {
-    pub(in crate::overlay::screen_record) fn claim(timer_lease: bool) -> Result<Self, IpcRejection> {
+    pub(in crate::overlay::screen_record) fn claim(
+        timer_lease: bool,
+    ) -> Result<Self, IpcRejection> {
         IS_RECORDING
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map_err(|_| {

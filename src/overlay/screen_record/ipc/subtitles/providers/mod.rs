@@ -77,16 +77,14 @@ pub fn capabilities() -> Vec<SubtitleMethodCapability> {
     ]
     .into_iter()
     .map(|method| {
-        let reason = crate::retry_model_chain::provider_preflight_skip_reason(
-            method.provider(),
-            &config,
-        )
-        .map(|reason| kind_of_text(&reason.to_ascii_lowercase()))
-        .or_else(|| {
-            get_model_by_id(subtitle_model_id(method))
-                .is_none()
-                .then_some(FailureKind::ModelUnavailable)
-        });
+        let reason =
+            crate::retry_model_chain::provider_preflight_skip_reason(method.provider(), &config)
+                .map(|reason| kind_of_text(&reason.to_ascii_lowercase()))
+                .or_else(|| {
+                    get_model_by_id(subtitle_model_id(method))
+                        .is_none()
+                        .then_some(FailureKind::ModelUnavailable)
+                });
         SubtitleMethodCapability {
             method,
             available: reason.is_none(),

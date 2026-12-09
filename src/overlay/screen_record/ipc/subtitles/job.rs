@@ -222,8 +222,7 @@ fn run_subtitle_generation(
                 error
             );
             locked.state = "error".to_string();
-            locked.failure =
-                JobFailure::of_text(&error, Some(request.subtitle_method.provider()));
+            locked.failure = JobFailure::of_text(&error, Some(request.subtitle_method.provider()));
             locked.message = error.clone();
             locked.error = Some(error);
             locked.message_key = Some("subtitleStatusFailed".to_string());

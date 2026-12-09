@@ -49,7 +49,9 @@ pub(super) fn copy_pinned(
         copied = copied
             .checked_add(count as u64)
             .filter(|total| *total <= pin.bytes)
-            .ok_or_else(|| "Background download is larger than its pinned digest allows".to_string())?;
+            .ok_or_else(|| {
+                "Background download is larger than its pinned digest allows".to_string()
+            })?;
         hasher.update(&buffer[..count]);
         out.write_all(&buffer[..count])
             .map_err(|error| format!("Download write error: {error}"))?;

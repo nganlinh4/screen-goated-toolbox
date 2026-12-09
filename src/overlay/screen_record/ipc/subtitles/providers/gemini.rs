@@ -49,8 +49,8 @@ impl GeminiSubtitleBackend {
             return Err("NO_API_KEY:google".to_string());
         }
         let model_id = super::subtitle_model_id(method);
-        let model =
-            get_model_by_id(model_id).ok_or_else(|| format!("Model config not found: {model_id}"))?;
+        let model = get_model_by_id(model_id)
+            .ok_or_else(|| format!("Model config not found: {model_id}"))?;
         Ok(Self {
             api_key: app.config.gemini_api_key.clone(),
             model_name: model.full_name,

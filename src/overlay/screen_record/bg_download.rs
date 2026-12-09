@@ -573,7 +573,9 @@ fn failure_code(error: String) -> String {
         | FailureKind::FileAccessDenied
         | FailureKind::DownloadDamaged
         | FailureKind::Offline) => kind.code().to_string(),
-        FailureKind::Timeout | FailureKind::ProviderOutage => FailureKind::Offline.code().to_string(),
+        FailureKind::Timeout | FailureKind::ProviderOutage => {
+            FailureKind::Offline.code().to_string()
+        }
         _ => error,
     }
 }
