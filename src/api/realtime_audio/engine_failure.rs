@@ -38,20 +38,27 @@ impl CaptureSource {
     }
 }
 
+/// Notifies the user that no capturable application window was selected.
+pub(crate) fn notify_no_app_selected() {
+    let language = user_failure::ui_language();
+    let text = LocaleText::get(&language);
+    show_detailed_notification(
+        text.realtime.realtime_no_app_selected,
+        text.realtime.realtime_no_app_selected_hint,
+        NotificationType::Error,
+    );
+}
+
 /// Shows the final cause of an engine run once. The caller filters out user
 /// stops and restarts.
 pub(super) fn report_engine_failure(error: &anyhow::Error) {
     crate::log_info!("[Realtime] engine failure: {error:#}");
-    let language = user_failure::ui_language();
-    let text = LocaleText::get(&language);
     if user_failure::typed_cause::<NoAppSelected>(error).is_some() {
-        show_detailed_notification(
-            text.realtime.realtime_no_app_selected,
-            text.realtime.realtime_no_app_selected_hint,
-            NotificationType::Error,
-        );
+        notify_no_app_selected();
         return;
     }
+    let language = user_failure::ui_language();
+    let text = LocaleText::get(&language);
     user_failure::notify_error(error, Some(text.live_translate.live_translate_title));
 }
 

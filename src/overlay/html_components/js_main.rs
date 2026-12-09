@@ -24,6 +24,20 @@ pub fn get(font_size: u32) -> String {
         const customVocabularyPills = document.getElementById('custom-vocabulary-pills');
         const customVocabularyPillClose = document.getElementById('custom-vocabulary-pill-close');
         const customVocabularyAdd = document.getElementById('custom-vocabulary-add');
+        const appSelectPrompt = document.getElementById('app-select-prompt');
+        const appSelectPromptBtn = document.getElementById('app-select-prompt-btn');
+
+        window.setAwaitingAppSelection = function(awaiting) {{
+            const active = !!awaiting;
+            if (document.body) document.body.dataset.awaitingApp = active ? '1' : '0';
+            if (appSelectPrompt) appSelectPrompt.hidden = !active;
+        }};
+        if (appSelectPromptBtn) {{
+            appSelectPromptBtn.addEventListener('click', function(e) {{
+                e.stopPropagation();
+                window.realtimePostMessage('pickAudioApp');
+            }});
+        }}
 
         let currentFontSize = {font_size};
         let isResizing = false;
@@ -110,6 +124,10 @@ pub fn get(font_size: u32) -> String {
         }}
         window.isLiveTranslateTranscriptionModel = isLiveTranslateTranscriptionModel;
 
+        function isLiveTranscribeTranscriptionModel(modelName) {{
+            return window.REALTIME_L10N.liveTranscribeModelIds.includes(modelName);
+        }}
+
         function applyS2sMode(isS2s, modelName) {{
             const activeModel = modelName ||
                 (document.getElementById('transcription-model-select') || {{}}).value ||
@@ -117,7 +135,7 @@ pub fn get(font_size: u32) -> String {
             const isLiveTranslate = isLiveTranslateTranscriptionModel(activeModel);
             isS2sMode = !!isS2s;
             if (customVocabularyBtn) {{
-                customVocabularyBtn.hidden = activeModel !== 'google-gemini-3-5-transcribe-live-audio';
+                customVocabularyBtn.hidden = !isLiveTranscribeTranscriptionModel(activeModel);
             }}
             document.body.dataset.s2s = isS2s ? '1' : '0';
             document.body.dataset.liveTranslate = isLiveTranslate ? '1' : '0';
@@ -213,10 +231,10 @@ pub fn get(font_size: u32) -> String {
                     // Show success feedback
                     copyBtn.classList.add('copied');
                     const icon = copyBtn.querySelector('.inline-svg-icon');
-                    if (icon) icon.innerHTML = '{check_svg}';
+                    if (icon) icon.innerHTML = {check_svg};
                     setTimeout(() => {{
                         copyBtn.classList.remove('copied');
-                        if (icon) icon.innerHTML = '{copy_svg}';
+                        if (icon) icon.innerHTML = {copy_svg};
                     }}, 1500);
                 }}
             }});
@@ -323,7 +341,7 @@ pub fn get(font_size: u32) -> String {
         fontDecrease.addEventListener('click', function(e) {{
             e.stopPropagation();
             if (currentFontSize > 10) {{
-                currentFontSize -= 2;
+                currentFontSize = Math.max(10, currentFontSize - 2);
                 content.style.fontSize = currentFontSize + 'px';
                 // Reset min height so text can shrink properly
                 minContentHeight = 0;
@@ -334,8 +352,8 @@ pub fn get(font_size: u32) -> String {
 
         fontIncrease.addEventListener('click', function(e) {{
             e.stopPropagation();
-            if (currentFontSize < 32) {{
-                currentFontSize += 2;
+            if (currentFontSize < 40) {{
+                currentFontSize = Math.min(40, currentFontSize + 2);
                 content.style.fontSize = currentFontSize + 'px';
                 // Reset min height for fresh calculation
                 minContentHeight = 0;
@@ -510,8 +528,14 @@ pub fn get(font_size: u32) -> String {
         {tail}
 "###,
         font_size = font_size,
-        check_svg = crate::overlay::html_components::icons::OverlayIcon::Check.svg(),
-        copy_svg = crate::overlay::html_components::icons::OverlayIcon::ContentCopy.svg(),
+        check_svg =
+            crate::overlay::utils::inline_script_json(&crate::overlay::utils::js_string_literal(
+                &crate::overlay::html_components::icons::OverlayIcon::Check.svg(),
+            ),),
+        copy_svg =
+            crate::overlay::utils::inline_script_json(&crate::overlay::utils::js_string_literal(
+                &crate::overlay::html_components::icons::OverlayIcon::ContentCopy.svg(),
+            ),),
         drag_runtime = drag_runtime,
         vocabulary_editor = vocabulary_editor,
         tail = tail::get()

@@ -411,6 +411,16 @@ pub fn live_translate_model_ids() -> Vec<&'static str> {
         .collect()
 }
 
+/// Realtime selectors that run the dedicated live transcription contract.
+#[cfg(not(feature = "recorder-worker"))]
+pub fn live_transcribe_model_ids() -> Vec<&'static str> {
+    realtime_transcription_model_options()
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| realtime_transcription_live_protocol(id) == Some("live-transcribe"))
+        .collect()
+}
+
 /// Whether a realtime transcription selector transcribes only an explicitly
 /// chosen source language, so Live Translate must offer that choice.
 #[cfg(not(feature = "recorder-worker"))]

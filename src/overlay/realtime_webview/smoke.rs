@@ -96,6 +96,7 @@ fn smoke_scene() -> RealtimeScene {
             transcription_model: "gemini".to_string(),
             transcription_language: "EN".to_string(),
             font_size: 24,
+            custom_vocabulary: Vec::new(),
         },
         tts_speed: 100,
         translation_model: "google-gtx".to_string(),

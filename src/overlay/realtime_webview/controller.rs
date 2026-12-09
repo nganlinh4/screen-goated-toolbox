@@ -3,9 +3,16 @@ use std::sync::atomic::Ordering;
 use crate::APP;
 use crate::overlay::window_selector::{self, SelectorOwner};
 
-use super::app_selection::show_audio_app_selector_for_session;
+use super::app_selection::{
+    capture_previous_state_locked, clear_pending_cancel_locked, record_pending_cancel_locked,
+    show_audio_app_selector_for_session,
+};
+mod controls;
 use super::state::*;
 use super::target_change::{retry_untranslated_tail, update_target_revisions};
+pub(super) use controls::persist_overlay_control;
+use controls::{persist_overlay_config, request_overlay_repaint};
+pub use controls::{set_font_size, set_tts_auto_speed, set_tts_speed, set_tts_volume};
 
 mod renderer_publication;
 mod tts_toggle;
@@ -74,6 +81,8 @@ pub fn reset_runtime_for_new_session() {
     LANGUAGE_CHANGE.store(false, Ordering::SeqCst);
     TRANSLATION_MODEL_CHANGE.store(false, Ordering::SeqCst);
     TRANSCRIPTION_MODEL_CHANGE.store(false, Ordering::SeqCst);
+    APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
+    clear_pending_cancel_locked();
     reset_read_cursor();
     SELECTED_APP_PID.store(0, Ordering::SeqCst);
     if let Ok(mut name) = SELECTED_APP_NAME.lock() {
@@ -102,10 +111,12 @@ pub fn apply_session_config(config: &RealtimeSessionConfig) {
     LANGUAGE_CHANGE.store(!config.target_language.is_empty(), Ordering::SeqCst);
 }
 
-pub fn set_custom_vocabulary(lines: &str) {
+pub fn set_custom_vocabulary(lines: &str) -> Vec<String> {
     crate::api::realtime_audio::set_vocabulary(lines);
     let vocabulary = crate::api::realtime_audio::vocabulary_snapshot().1;
-    persist_overlay_control(move |config| config.realtime_custom_vocabulary = vocabulary);
+    let persisted = vocabulary.clone();
+    persist_overlay_control(move |config| config.realtime_custom_vocabulary = persisted);
+    vocabulary
 }
 
 pub fn set_audio_source(source: &str, session_id: u64, generation: u64) {
@@ -113,7 +124,7 @@ pub fn set_audio_source(source: &str, session_id: u64, generation: u64) {
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     let source = normalize_audio_source(source);
-    let (engine, stop, tts_epoch) = {
+    let (engine, stop, tts_epoch, is_s2s, repick_active_app) = {
         let _publication = REALTIME_SESSION_PUBLICATION
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -124,31 +135,59 @@ pub fn set_audio_source(source: &str, session_id: u64, generation: u64) {
         {
             return;
         }
-        if let Ok(mut new_source) = NEW_AUDIO_SOURCE.lock() {
-            *new_source = source.clone();
+        let previous = capture_previous_state_locked();
+        let is_s2s =
+            crate::model_config::is_gemini_live_s2s_model_id(&previous.transcription_model);
+        let needs_picker = source == "device" && (is_s2s || previous.tts_enabled);
+        if needs_picker
+            && previous.audio_source == "device"
+            && (previous.app_pid > 0 || APP_SELECTION_PAUSED.load(Ordering::SeqCst))
+        {
+            let engine = TRANSCRIPTION_ENGINE_REVISION.load(Ordering::SeqCst);
+            record_pending_cancel_locked(session_id, engine, previous, is_s2s);
+            (engine, stop, 0, is_s2s, true)
+        } else {
+            APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
+            if let Ok(mut new_source) = NEW_AUDIO_SOURCE.lock() {
+                *new_source = source.clone();
+            }
+            persist_overlay_config({
+                let source = source.clone();
+                move |config| config.realtime_audio_source = source
+            });
+            TRANSLATION_OPTIONS_REVISION.fetch_add(1, Ordering::SeqCst);
+            let engine = TRANSCRIPTION_ENGINE_REVISION
+                .fetch_add(1, Ordering::SeqCst)
+                .wrapping_add(1);
+            if needs_picker {
+                record_pending_cancel_locked(session_id, engine, previous, is_s2s);
+            } else {
+                clear_pending_cancel_locked();
+            }
+            AUDIO_SOURCE_CHANGE.store(true, Ordering::SeqCst);
+            (
+                engine,
+                stop,
+                crate::api::tts::TTS_MANAGER.realtime_epoch(),
+                is_s2s,
+                false,
+            )
         }
-        persist_overlay_config({
-            let source = source.clone();
-            move |config| config.realtime_audio_source = source
-        });
-        TRANSLATION_OPTIONS_REVISION.fetch_add(1, Ordering::SeqCst);
-        TRANSCRIPTION_ENGINE_REVISION.fetch_add(1, Ordering::SeqCst);
-        AUDIO_SOURCE_CHANGE.store(true, Ordering::SeqCst);
-        (
-            TRANSCRIPTION_ENGINE_REVISION.load(Ordering::SeqCst),
-            stop,
-            crate::api::tts::TTS_MANAGER.realtime_epoch(),
-        )
     };
+    if repick_active_app {
+        drop(_transition);
+        show_audio_app_selector_for_session(session_id, engine, stop, Some(generation));
+        return;
+    }
     super::download::notify();
     let retired = retire_read_playback_if_epoch(tts_epoch).unwrap_or_default();
     drop(_transition);
+    publish_if_renderer_engine_current(session_id, &stop, engine, generation, || {
+        super::parent::set_awaiting_app_selection(false);
+    });
     notify_read_retired(retired);
     request_overlay_repaint();
 
-    let is_s2s = crate::model_config::is_gemini_live_s2s_model_id(
-        &load_session_config().transcription_model,
-    );
     if source == "mic" {
         publish_if_renderer_engine_current(
             session_id,
@@ -283,6 +322,8 @@ pub fn set_transcription_model(model: &str, session_id: u64, generation: u64) {
         {
             return;
         }
+        let previous = capture_previous_state_locked();
+        APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
         let enabled = reconcile_read_model(&model);
         if let Ok(mut new_model) = NEW_TRANSCRIPTION_MODEL.lock() {
             *new_model = model.clone();
@@ -292,11 +333,18 @@ pub fn set_transcription_model(model: &str, session_id: u64, generation: u64) {
             move |config| config.realtime_transcription_model = model
         });
         TRANSLATION_OPTIONS_REVISION.fetch_add(1, Ordering::SeqCst);
-        TRANSCRIPTION_ENGINE_REVISION.fetch_add(1, Ordering::SeqCst);
+        let engine = TRANSCRIPTION_ENGINE_REVISION
+            .fetch_add(1, Ordering::SeqCst)
+            .wrapping_add(1);
+        if previous.audio_source == "device" && (is_s2s || enabled) {
+            record_pending_cancel_locked(session_id, engine, previous, is_s2s);
+        } else {
+            clear_pending_cancel_locked();
+        }
         TRANSCRIPTION_MODEL_CHANGE.store(true, Ordering::SeqCst);
         (
             enabled,
-            TRANSCRIPTION_ENGINE_REVISION.load(Ordering::SeqCst),
+            engine,
             stop,
             crate::api::tts::TTS_MANAGER.realtime_epoch(),
         )
@@ -307,6 +355,7 @@ pub fn set_transcription_model(model: &str, session_id: u64, generation: u64) {
     notify_read_retired(retired);
     request_overlay_repaint();
     publish_if_renderer_engine_current(session_id, &stop, engine, generation, || {
+        super::parent::set_awaiting_app_selection(false);
         super::parent::update_tts(read_enabled, CURRENT_TTS_SPEED.load(Ordering::Relaxed));
     });
     if load_session_config().audio_source != "device" {
@@ -361,23 +410,6 @@ pub fn set_transcription_language(language: &str) {
     drop(_transition);
     notify_read_retired(retired);
     request_overlay_repaint();
-}
-
-pub fn set_font_size(font_size: u32) {
-    persist_overlay_control(move |config| config.realtime_font_size = font_size);
-}
-
-pub fn set_tts_speed(speed: u32) {
-    REALTIME_TTS_SPEED.store(speed.clamp(50, 200), Ordering::SeqCst);
-    REALTIME_TTS_AUTO_SPEED.store(false, Ordering::SeqCst);
-}
-
-pub fn set_tts_auto_speed(enabled: bool) {
-    REALTIME_TTS_AUTO_SPEED.store(enabled, Ordering::SeqCst);
-}
-
-pub fn set_tts_volume(volume: u32) {
-    CURRENT_TTS_VOLUME.store(volume.min(100), Ordering::Relaxed);
 }
 
 #[derive(Default)]
@@ -530,6 +562,7 @@ pub fn stop_runtime_flags() {
         if !REALTIME_SESSION_STOPPING.swap(true, Ordering::SeqCst) {
             REALTIME_SESSION_ID.fetch_add(1, Ordering::SeqCst);
         }
+        APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
         set_current_stop_signal_locked(true);
         selector
     };
@@ -543,26 +576,6 @@ fn clear_selected_app() {
     SELECTED_APP_PID.store(0, Ordering::SeqCst);
     if let Ok(mut name) = SELECTED_APP_NAME.lock() {
         name.clear();
-    }
-}
-
-fn persist_overlay_control(update: impl FnOnce(&mut crate::config::Config)) {
-    persist_overlay_config(update);
-    request_overlay_repaint();
-}
-
-fn persist_overlay_config(update: impl FnOnce(&mut crate::config::Config)) {
-    if let Ok(mut app) = APP.lock() {
-        update(&mut app.config);
-        crate::config::save_config(&app.config);
-    }
-}
-
-fn request_overlay_repaint() {
-    if let Ok(context) = crate::gui::GUI_CONTEXT.lock()
-        && let Some(context) = context.as_ref()
-    {
-        context.request_repaint();
     }
 }
 

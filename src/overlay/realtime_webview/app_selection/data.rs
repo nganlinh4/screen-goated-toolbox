@@ -282,6 +282,11 @@ pub fn clear_selected_audio_app_candidate() {
 }
 
 #[cfg(not(feature = "recorder-worker"))]
+pub fn selected_audio_app_candidate() -> Option<AudioAppCandidate> {
+    SELECTED_AUDIO_APP_CANDIDATE.lock().ok()?.clone()
+}
+
+#[cfg(not(feature = "recorder-worker"))]
 pub fn refresh_selected_audio_capture_pid() -> Option<u32> {
     let candidate = SELECTED_AUDIO_APP_CANDIDATE.lock().ok()?.clone()?;
     Some(refresh_audio_capture_pid(&candidate))

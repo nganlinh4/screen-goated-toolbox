@@ -38,6 +38,10 @@ pub(super) fn get() -> String {
                 transLangSelect.value = settings.transcriptionLanguage.toLowerCase();
             }
 
+            if (Array.isArray(settings.customVocabulary) && window.setCustomVocabulary) {
+                window.setCustomVocabulary(settings.customVocabulary);
+            }
+
             // Update font size
             if (settings.fontSize && settings.fontSize !== currentFontSize) {
                 currentFontSize = settings.fontSize;

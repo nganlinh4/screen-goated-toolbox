@@ -300,11 +300,14 @@ fn transcription_thread_entry(
         let mut restart_source = false;
         let mut restart_model = false;
         let mut restart_language = false;
+        let mut app_selection_paused = false;
         if !publish_if_session(session_id, || {
             reconnect_requested = super::DEVICE_RECONNECT_REQUESTED.load(Ordering::SeqCst);
             restart_source = AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst);
             restart_model = TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst);
             restart_language = LANGUAGE_CHANGE.load(Ordering::SeqCst);
+            app_selection_paused = crate::overlay::realtime_webview::state::APP_SELECTION_PAUSED
+                .load(Ordering::SeqCst);
             // Every final failure is shown with its classified cause; only a
             // user stop or a restart the user asked for ends a run silently.
             if let Some(error) = &run_error
@@ -356,9 +359,50 @@ fn transcription_thread_entry(
         // If neither, we also break, meaning the transcription loop only runs once
         // unless a restart is explicitly requested.
         if !restart_source && !restart_model && !restart_language {
+            if app_selection_paused
+                && wait_while_app_selection_paused(session_id, &stop_signal, &mut audio_source)
+            {
+                continue;
+            }
             break;
         }
     }
+}
+
+fn wait_while_app_selection_paused(
+    session_id: u64,
+    stop_signal: &Arc<AtomicBool>,
+    audio_source: &mut String,
+) -> bool {
+    use crate::overlay::realtime_webview::state::{
+        APP_SELECTION_PAUSED, AUDIO_SOURCE_CHANGE, NEW_AUDIO_SOURCE, REALTIME_SESSION_ID,
+        TRANSCRIPTION_MODEL_CHANGE,
+    };
+    while APP_SELECTION_PAUSED.load(Ordering::SeqCst) {
+        if stop_signal.load(Ordering::SeqCst)
+            || REALTIME_SESSION_ID.load(Ordering::SeqCst) != session_id
+        {
+            return false;
+        }
+        if AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
+            || TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    if stop_signal.load(Ordering::SeqCst)
+        || REALTIME_SESSION_ID.load(Ordering::SeqCst) != session_id
+    {
+        return false;
+    }
+    if AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
+        && let Ok(new_source) = NEW_AUDIO_SOURCE.lock()
+        && !new_source.is_empty()
+    {
+        audio_source.clone_from(&new_source);
+    }
+    true
 }
 
 #[expect(

@@ -76,6 +76,19 @@ pub(super) fn handle(hwnd: HWND, raw: &str) {
             .and_then(|value| value.parse().ok())
         {
             super::webview::reveal_after_paint(hwnd, request);
+        } else if let Some(detail) = message.body.strip_prefix("card_init_failed:") {
+            let error: String = detail.chars().take(240).collect();
+            super::child::emit_event(ChildEvent::RendererError {
+                source: "card-init".to_string(),
+                error: error.clone(),
+            });
+            eprintln!("[RealtimeCompositor] card init failed: {error}");
+            crate::crash_report::exit(1, "realtime-card-init-failed");
+        } else if let Some(detail) = message.body.strip_prefix("card_error:") {
+            super::child::emit_event(ChildEvent::RendererError {
+                source: "card-runtime".to_string(),
+                error: detail.chars().take(240).collect(),
+            });
         }
         return;
     }

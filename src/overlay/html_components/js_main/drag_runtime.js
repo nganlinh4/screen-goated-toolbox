@@ -39,7 +39,7 @@ function onCardDragEnd() {
 container.addEventListener('mousedown', function(e) {
     if (e.button !== 0) return;
     if (e.target.closest('#controls') || e.target.closest('#header-toggle') ||
-        e.target.id === 'resize-hint' || isResizing) return;
+        e.target.closest('#app-select-prompt-btn') || e.target.id === 'resize-hint' || isResizing) return;
     beginCardDrag(e);
 });
 

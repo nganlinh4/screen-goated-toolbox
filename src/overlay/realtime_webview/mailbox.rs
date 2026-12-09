@@ -80,6 +80,7 @@ fn same_replaceable_lane(previous: &HostCommand, next: &HostCommand) -> bool {
         | (HostCommand::Volume { .. }, HostCommand::Volume { .. })
         | (HostCommand::TranslationModel { .. }, HostCommand::TranslationModel { .. })
         | (HostCommand::Download { .. }, HostCommand::Download { .. })
+        | (HostCommand::AwaitingAppSelection { .. }, HostCommand::AwaitingAppSelection { .. })
         | (HostCommand::Theme { .. }, HostCommand::Theme { .. }) => true,
         (previous, next) => text_role(previous).is_some_and(|role| text_role(next) == Some(role)),
     }

@@ -8,25 +8,28 @@ use std::marker::PhantomData;
 use windows::Win32::Foundation::{ERROR_INVALID_STATE, HANDLE, HINSTANCE, HWND};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, HRGN, SetWindowRgn};
-#[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::Accessibility::{
     HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, HHOOK, HMENU, HOOKPROC, IsWindowVisible, SetPropW,
-    SetWindowsHookExW, UnhookWindowsHookEx, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWS_HOOK_ID,
-    WS_VISIBLE,
+    BringWindowToTop, CreateWindowExW, DestroyWindow, GetForegroundWindow,
+    GetWindowThreadProcessId, HHOOK, HMENU, HOOKPROC, HWND_TOPMOST, IsWindowVisible, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetPropW, SetWindowPos, SetWindowsHookExW,
+    UnhookWindowsHookEx, WINDOW_EX_STYLE, WINDOW_STYLE, WINDOWS_HOOK_ID, WS_VISIBLE,
 };
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetSystemMetrics, GetWindowLongPtrW, HWND_TOPMOST, SM_CXVIRTUALSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos,
-    WS_EX_NOACTIVATE,
+    FindWindowExW, GW_HWNDPREV, GWL_EXSTYLE, GetSystemMetrics, GetWindow, GetWindowLongPtrW,
+    HWND_TOP, SET_WINDOW_POS_FLAGS, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowLongPtrW,
+    WINDOWPOS, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
 };
 use windows::core::{PCWSTR, w};
+
+/// Class name shared by the modal fullscreen window and audio-app chooser.
+pub(crate) const WINDOW_SELECTOR_CLASS: PCWSTR = w!("SharedWindowSelectorClass");
 
 /// Off-screen origin far outside normal multi-monitor desktop layouts for warm
 /// retained overlay windows that must stay alive while hidden.
@@ -164,8 +167,129 @@ pub(crate) unsafe fn clear_visible_region(hwnd: HWND, redraw: bool) -> bool {
     }
 }
 
-/// Atomically position, size, raise to `HWND_TOPMOST`, and reveal `hwnd` in a
-/// single non-activating `SetWindowPos` transaction.
+/// Atomically raise a modal overlay window to the top of the topmost band,
+/// reveal it, and request foreground activation even when opened from a global
+/// hotkey or isolated child overlay process.
+pub(crate) unsafe fn reveal_topmost_modal(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        let foreground = GetForegroundWindow();
+        let foreground_thread = GetWindowThreadProcessId(foreground, None);
+        let _attachment = ThreadInputAttachment::attach(foreground_thread);
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+fn resolve_insert_after_below(
+    current: HWND,
+    anchor: Option<HWND>,
+    current_is_above_anchor: impl FnOnce(HWND) -> bool,
+) -> Option<HWND> {
+    let anchor = anchor?;
+    if current == HWND_TOPMOST || current == HWND_TOP || current_is_above_anchor(anchor) {
+        Some(anchor)
+    } else {
+        None
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+unsafe fn is_above_in_z_order(candidate: HWND, anchor: HWND) -> bool {
+    let mut current = anchor;
+    for _ in 0..4096 {
+        let Ok(prev) = (unsafe { GetWindow(current, GW_HWNDPREV) }) else {
+            return false;
+        };
+        if prev.is_invalid() || prev == current {
+            return false;
+        }
+        if prev == candidate {
+            return true;
+        }
+        current = prev;
+    }
+    false
+}
+
+/// Find the lowest active topmost window matching `above_class` other than `hwnd`.
+#[cfg(not(feature = "recorder-worker"))]
+unsafe fn lowest_topmost_of_class(hwnd: HWND, above_class: PCWSTR) -> Option<HWND> {
+    let mut lowest = None;
+    let mut cursor = HWND::default();
+    for _ in 0..256 {
+        let Ok(candidate) =
+            (unsafe { FindWindowExW(None, Some(cursor), above_class, PCWSTR::null()) })
+        else {
+            break;
+        };
+        if candidate.is_invalid() || candidate == cursor {
+            break;
+        }
+        if candidate != hwnd {
+            let ex_style = unsafe { GetWindowLongPtrW(candidate, GWL_EXSTYLE) } as u32;
+            if ex_style & WS_EX_TOPMOST.0 != 0 {
+                lowest = Some(candidate);
+            }
+        }
+        cursor = candidate;
+    }
+    lowest
+}
+
+/// Apply `SetWindowPos` in the topmost band directly below any active modal
+/// window chooser, retrying with `HWND_TOPMOST` if the chooser closes mid-call.
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) unsafe fn set_window_pos_topmost_below_selector(
+    hwnd: HWND,
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    flags: SET_WINDOW_POS_FLAGS,
+) -> windows::core::Result<()> {
+    unsafe {
+        let anchor = lowest_topmost_of_class(hwnd, WINDOW_SELECTOR_CLASS).unwrap_or(HWND_TOPMOST);
+        match SetWindowPos(hwnd, Some(anchor), x, y, width, height, flags) {
+            Ok(()) => Ok(()),
+            Err(_) if anchor != HWND_TOPMOST => {
+                SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, width, height, flags)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Clamp `WM_WINDOWPOSCHANGING` z-order promotion so a topmost overlay stays
+/// underneath any active topmost window matching `above_class`.
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) unsafe fn clamp_window_pos_below_class(
+    hwnd: HWND,
+    pos: &mut WINDOWPOS,
+    above_class: PCWSTR,
+) {
+    if pos.flags.0 & SWP_NOZORDER.0 != 0 {
+        return;
+    }
+    let anchor = unsafe { lowest_topmost_of_class(hwnd, above_class) };
+    if let Some(target) = resolve_insert_after_below(pos.hwndInsertAfter, anchor, |anchor| unsafe {
+        is_above_in_z_order(pos.hwndInsertAfter, anchor)
+    }) {
+        pos.hwndInsertAfter = target;
+    }
+}
+
+/// Atomically position, size, raise to the topmost band (beneath any active
+/// modal window chooser), and reveal `hwnd` in a single non-activating call.
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) unsafe fn show_topmost_noactivate(
     hwnd: HWND,
@@ -175,9 +299,8 @@ pub(crate) unsafe fn show_topmost_noactivate(
     height: i32,
 ) -> windows::core::Result<()> {
     unsafe {
-        SetWindowPos(
+        set_window_pos_topmost_below_selector(
             hwnd,
-            Some(HWND_TOPMOST),
             x,
             y,
             width,
@@ -271,7 +394,6 @@ impl Drop for WinEventHookGuard {
 /// Scoped cross-thread Win32 input-queue attachment. Detaches on drop (or
 /// explicit `detach`) strictly when `AttachThreadInput(..., true)` succeeded,
 /// avoiding spurious detach of an unrelated attachment or leak on unwind.
-#[cfg(not(feature = "recorder-worker"))]
 pub(crate) struct ThreadInputAttachment {
     current: u32,
     target: u32,
@@ -279,7 +401,6 @@ pub(crate) struct ThreadInputAttachment {
     _thread: PhantomData<*const ()>,
 }
 
-#[cfg(not(feature = "recorder-worker"))]
 impl ThreadInputAttachment {
     pub(crate) unsafe fn attach(target_thread: u32) -> Self {
         let current = unsafe { GetCurrentThreadId() };
@@ -294,10 +415,12 @@ impl ThreadInputAttachment {
         }
     }
 
+    #[cfg(not(feature = "recorder-worker"))]
     pub(crate) fn is_attached(&self) -> bool {
         self.attached
     }
 
+    #[cfg(not(feature = "recorder-worker"))]
     pub(crate) fn detach(mut self) -> bool {
         if !self.attached {
             return false;
@@ -307,7 +430,6 @@ impl ThreadInputAttachment {
     }
 }
 
-#[cfg(not(feature = "recorder-worker"))]
 impl Drop for ThreadInputAttachment {
     fn drop(&mut self) {
         if self.attached {
@@ -323,146 +445,5 @@ impl Drop for ThreadInputAttachment {
 mod contract_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[cfg(not(feature = "recorder-worker"))]
-    use windows::Win32::Foundation::RECT;
-    #[cfg(not(feature = "recorder-worker"))]
-    use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, NULLREGION};
-    use windows::Win32::UI::WindowsAndMessaging::*;
-
-    #[test]
-    #[cfg(not(feature = "recorder-worker"))]
-    fn overlay_classification_survives_visibility_and_size_changes_without_activation() {
-        unsafe {
-            let hwnd = create_window(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Static"),
-                w!(""),
-                WS_POPUP,
-                OFFSCREEN_PARK_COORD,
-                OFFSCREEN_PARK_COORD,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-            assert!(!IsWindowVisible(hwnd).as_bool());
-            let foreground = GetForegroundWindow();
-            for (width, height) in [(1920, 1080), (3840, 2160), (1, 1)] {
-                show_topmost_noactivate(
-                    hwnd,
-                    OFFSCREEN_PARK_COORD,
-                    OFFSCREEN_PARK_COORD,
-                    width,
-                    height,
-                )
-                .unwrap();
-                assert!(IsWindowVisible(hwnd).as_bool());
-                assert_eq!(GetPropW(hwnd, w!("NonRudeHWND")).0 as usize, 1);
-                let _ = ShowWindow(hwnd, SW_HIDE);
-                assert_eq!(GetPropW(hwnd, w!("NonRudeHWND")).0 as usize, 1);
-            }
-            assert_eq!(GetForegroundWindow(), foreground);
-            DestroyWindow(hwnd).unwrap();
-        }
-    }
-
-    #[test]
-    fn visible_window_cannot_enter_shell_policy() {
-        unsafe {
-            let rejected = create_window(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Static"),
-                w!(""),
-                WS_POPUP | WS_VISIBLE,
-                OFFSCREEN_PARK_COORD,
-                OFFSCREEN_PARK_COORD,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            );
-            assert!(rejected.is_err());
-
-            let raw = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Static"),
-                w!(""),
-                WS_POPUP | WS_VISIBLE,
-                OFFSCREEN_PARK_COORD,
-                OFFSCREEN_PARK_COORD,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-            assert!(prepare(raw).is_err());
-            assert!(!IsWindow(Some(raw)).as_bool());
-        }
-    }
-
-    #[test]
-    #[cfg(not(feature = "recorder-worker"))]
-    fn set_noactivate_toggles_extended_style_bit() {
-        unsafe {
-            let hwnd = create_window(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                w!("Static"),
-                w!(""),
-                WS_POPUP,
-                OFFSCREEN_PARK_COORD,
-                OFFSCREEN_PARK_COORD,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )
-            .unwrap();
-            set_noactivate(hwnd, false);
-            assert_eq!(
-                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0,
-                0
-            );
-            set_noactivate(hwnd, true);
-            assert_ne!(
-                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0,
-                0
-            );
-            assert!(clear_visible_region(hwnd, false));
-            let mut box_rect = RECT::default();
-            assert_eq!(GetWindowRgnBox(hwnd, &mut box_rect), NULLREGION);
-            assert!(!replace_window_rgn(hwnd, Some(HRGN::default()), false));
-            DestroyWindow(hwnd).unwrap();
-        }
-    }
-
-    #[test]
-    fn invalid_window_cannot_silently_skip_shell_policy() {
-        assert!(prepare(HWND::default()).is_err());
-    }
-
-    #[test]
-    #[cfg(not(feature = "recorder-worker"))]
-    fn thread_input_attachment_ignores_zero_and_self_threads() {
-        unsafe {
-            let zero = ThreadInputAttachment::attach(0);
-            assert!(!zero.is_attached());
-            assert!(!zero.detach());
-
-            let current = ThreadInputAttachment::attach(GetCurrentThreadId());
-            assert!(!current.is_attached());
-            assert!(!current.detach());
-        }
-    }
-}
+#[path = "shell_policy_tests.rs"]
+mod tests;

@@ -3,7 +3,7 @@
 use super::document::compositor_document;
 use super::layout::{self, CardRole};
 use super::protocol::{
-    CardSettings, CardText, DownloadState, HostCommand, RealtimeScene, TextEdit,
+    CardSettings, CardText, ChildEvent, DownloadState, HostCommand, RealtimeScene, TextEdit,
 };
 use super::state::*;
 use crate::config::get_all_languages;
@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, HWND_TOPMOST, IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
+    GetSystemMetrics, IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SW_HIDE,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, ShowWindow,
 };
 use wry::{Rect, WebViewBuilder};
 
@@ -126,21 +126,24 @@ pub(super) fn apply_command(hwnd: HWND, command: &HostCommand) {
         HostCommand::Settings { settings } => update_settings(settings),
         HostCommand::Tts { enabled, speed } => update_tts(*enabled, *speed),
         HostCommand::Volume { rms } => run_card_script(
+            "update_volume",
             CardRole::Transcription,
             &format!("if(window.updateVolume)window.updateVolume({rms});"),
         ),
         HostCommand::TranslationModel { model } => {
             let model = serde_json::to_string(model).unwrap_or_else(|_| "\"\"".into());
             run_card_script(
+                "switch_model",
                 CardRole::Translation,
                 &format!("if(window.switchModel)window.switchModel({model});"),
             );
         }
         HostCommand::Download { state } => update_download(state),
+        HostCommand::AwaitingAppSelection { awaiting } => update_awaiting_app_selection(*awaiting),
         HostCommand::Theme { is_dark, font_size } => update_theme(*is_dark, *font_size),
         HostCommand::Script { role, script } => match role {
-            Some(role) => run_card_script(*role, script),
-            None => run_all_cards_script(script),
+            Some(role) => run_card_script("card_script", *role, script),
+            None => run_all_cards_script("card_script", script),
         },
         HostCommand::Shutdown => {}
     }
@@ -166,7 +169,9 @@ fn apply_snapshot(hwnd: HWND, scene: &RealtimeScene) {
     update_tts(scene.tts_enabled, scene.tts_speed);
     update_theme(scene.is_dark, scene.settings.font_size);
     update_download(&scene.download);
+    update_awaiting_app_selection(scene.awaiting_app_selection);
     run_card_script(
+        "update_volume",
         CardRole::Transcription,
         &format!("if(window.updateVolume)window.updateVolume({});", scene.rms),
     );
@@ -174,28 +179,37 @@ fn apply_snapshot(hwnd: HWND, scene: &RealtimeScene) {
 }
 
 fn update_settings(settings: &CardSettings) {
-    let payload = |audio_source: &str| {
-        serde_json::json!({
+    let payload = |audio_source: &str, include_vocabulary: bool| {
+        let mut value = serde_json::json!({
             "audioSource": audio_source,
             "targetLanguage": settings.target_language,
             "translationModel": settings.translation_model,
             "transcriptionModel": settings.transcription_model,
             "transcriptionLanguage": settings.transcription_language,
             "fontSize": settings.font_size,
-        })
+        });
+        if include_vocabulary && let Some(object) = value.as_object_mut() {
+            object.insert(
+                "customVocabulary".to_string(),
+                serde_json::json!(settings.custom_vocabulary),
+            );
+        }
+        value
     };
     run_card_script(
+        "update_settings",
         CardRole::Transcription,
         &format!(
             "if(window.updateSettings)window.updateSettings({});",
-            payload(&settings.audio_source)
+            payload(&settings.audio_source, true)
         ),
     );
     run_card_script(
+        "update_settings",
         CardRole::Translation,
         &format!(
             "if(window.updateSettings)window.updateSettings({});",
-            payload("mic")
+            payload("mic", false)
         ),
     );
 }
@@ -204,6 +218,7 @@ fn update_card_text(role: CardRole, text: &CardText) {
     let committed = serde_json::to_string(&text.committed).unwrap_or_else(|_| "\"\"".into());
     let draft = serde_json::to_string(&text.draft).unwrap_or_else(|_| "\"\"".into());
     run_card_script(
+        "set_text",
         role,
         &format!("window.setRealtimeText({committed},{draft});"),
     );
@@ -213,6 +228,7 @@ fn edit_card_text(role: CardRole, edit: &TextEdit) {
     let append = serde_json::to_string(&edit.append).unwrap_or_else(|_| "\"\"".into());
     let draft = serde_json::to_string(&edit.draft).unwrap_or_else(|_| "\"\"".into());
     run_card_script(
+        "edit_text",
         role,
         &format!(
             "window.editRealtimeText({},{append},{draft});",
@@ -222,14 +238,18 @@ fn edit_card_text(role: CardRole, edit: &TextEdit) {
 }
 
 fn update_tts(enabled: bool, speed: u32) {
-    run_all_cards_script(&format!(
-        "if(window.setTtsEnabled)window.setTtsEnabled({enabled});if(window.updateTtsSpeed)window.updateTtsSpeed({speed});"
-    ));
+    run_all_cards_script(
+        "update_tts",
+        &format!(
+            "if(window.setTtsEnabled)window.setTtsEnabled({enabled});if(window.updateTtsSpeed)window.updateTtsSpeed({speed});"
+        ),
+    );
 }
 
 fn update_download(state: &DownloadState) {
     if !state.active {
         run_card_script(
+            "update_download",
             CardRole::Transcription,
             "if(window.hideDownloadModal)window.hideDownloadModal();",
         );
@@ -238,11 +258,20 @@ fn update_download(state: &DownloadState) {
     let title = serde_json::to_string(&state.title).unwrap_or_else(|_| "\"\"".into());
     let message = serde_json::to_string(&state.message).unwrap_or_else(|_| "\"\"".into());
     run_card_script(
+        "update_download",
         CardRole::Transcription,
         &format!(
             "if(window.showDownloadModal)window.showDownloadModal({title},{message},{});",
             state.progress
         ),
+    );
+}
+
+fn update_awaiting_app_selection(awaiting: bool) {
+    run_card_script(
+        "update_awaiting_app",
+        CardRole::Transcription,
+        &format!("if(window.setAwaitingAppSelection)window.setAwaitingAppSelection({awaiting});"),
     );
 }
 
@@ -259,6 +288,7 @@ fn update_theme(is_dark: bool, font_size: u32) {
         );
         let css = serde_json::to_string(&css).unwrap_or_else(|_| "\"\"".into());
         run_card_script(
+            "update_theme",
             role,
             &format!(
                 "const style=document.getElementById('main-style');if(style)style.textContent={css};"
@@ -267,10 +297,13 @@ fn update_theme(is_dark: bool, font_size: u32) {
     }
 }
 
-fn run_card_script(role: CardRole, script: &str) {
+fn run_card_script(label: &'static str, role: CardRole, script: &str) {
     let role = serde_json::to_string(role.as_str()).unwrap_or_else(|_| "\"transcription\"".into());
     let script = serde_json::to_string(script).unwrap_or_else(|_| "\"\"".into());
-    evaluate(&format!("window.runRealtimeCardScript?.({role},{script});"));
+    evaluate(
+        label,
+        &format!("window.runRealtimeCardScript?.({role},{script});"),
+    );
 }
 
 pub(super) fn focus_card_text_input(role: CardRole, session_id: u64) {
@@ -281,6 +314,7 @@ pub(super) fn focus_card_text_input(role: CardRole, session_id: u64) {
     });
     let role = serde_json::to_string(role.as_str()).unwrap_or_else(|_| "\"transcription\"".into());
     evaluate_owned(
+        "focus_text_input",
         &format!(
             "window.runRealtimeCardScript?.({role},\"window.focusCustomVocabularyInput?.();\");"
         ),
@@ -288,9 +322,9 @@ pub(super) fn focus_card_text_input(role: CardRole, session_id: u64) {
     );
 }
 
-fn run_all_cards_script(script: &str) {
+fn run_all_cards_script(label: &'static str, script: &str) {
     for role in [CardRole::Transcription, CardRole::Translation] {
-        run_card_script(role, script);
+        run_card_script(label, role, script);
     }
 }
 
@@ -308,15 +342,18 @@ fn apply_layout(hwnd: HWND, active: bool, session_id: Option<u64>) {
     let session = session_id
         .map(|id| format!("\"{id}\""))
         .unwrap_or_else(|| "null".to_string());
-    evaluate(&format!(
-        "window.applyRealtimeLayout?.({payload},{},{});",
-        if active && !already_visible {
-            paint_request
-        } else {
-            0
-        },
-        session
-    ));
+    evaluate(
+        "apply_layout",
+        &format!(
+            "window.applyRealtimeLayout?.({payload},{},{});",
+            if active && !already_visible {
+                paint_request
+            } else {
+                0
+            },
+            session
+        ),
+    );
     if active && already_visible {
         show_for_layout(hwnd);
     } else if !active {
@@ -336,15 +373,13 @@ fn show_for_layout(hwnd: HWND) {
     let snapshot = layout::snapshot();
     unsafe {
         if snapshot.transcription.visible || snapshot.translation.visible {
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let _ = SetWindowPos(
+            let _ = crate::overlay::shell_policy::set_window_pos_topmost_below_selector(
                 hwnd,
-                Some(HWND_TOPMOST),
                 0,
                 0,
                 0,
                 0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
             );
         } else {
             super::text_input_focus::end(hwnd);
@@ -366,41 +401,53 @@ pub(super) fn resize_to_virtual_desktop(_hwnd: HWND) {
     });
 }
 
-fn evaluate(script: &str) {
-    evaluate_owned(script, None);
+fn evaluate(label: &'static str, script: &str) {
+    evaluate_owned(label, script, None);
 }
 
-fn evaluate_owned(script: &str, session_id: Option<u64>) {
-    if !SCRIPTS.with(|queue| queue.borrow_mut().push(script.to_owned(), session_id)) {
+fn evaluate_owned(label: &'static str, script: &str, session_id: Option<u64>) {
+    if !SCRIPTS.with(|queue| {
+        queue
+            .borrow_mut()
+            .push(label, script.to_owned(), session_id)
+    }) {
         crate::crash_report::exit(1, "realtime-script-queue-overflow");
     }
     pump_script();
 }
 
 fn pump_script() {
-    let script = loop {
+    let (label, script) = loop {
         let Some(script) = SCRIPTS.with(|queue| queue.borrow_mut().next()) else {
             return;
         };
         if script.admitted(super::ipc::current_session()) {
-            break script.source;
+            break (script.label, script.source);
         }
         SCRIPTS.with(|queue| {
             queue.borrow_mut().complete();
         });
     };
     SCRIPT_STARTED_MS.store(script_clock_ms(), Ordering::SeqCst);
-    let script =
-        format!("(()=>{{try{{{script}\n;return true;}}catch(_error){{return false;}}}})()");
+    let script = format!(
+        "(()=>{{try{{{script}\n;return true;}}catch(error){{return String(error&&error.name||'Error')+': '+String(error&&error.message||'unknown');}}}})()"
+    );
     REALTIME_WEBVIEW.with(|slot| {
         let slot = slot.borrow();
         let Some(webview) = slot.as_ref() else {
             crate::crash_report::exit(1, "realtime-script-webview-missing");
         };
         if webview
-            .evaluate_script_with_callback(&script, |result| {
+            .evaluate_script_with_callback(&script, move |result| {
                 if result != "true" {
-                    crate::crash_report::exit(1, "realtime-script-failed");
+                    let decoded = serde_json::from_str::<String>(&result).unwrap_or(result);
+                    let detail: String = decoded.chars().take(240).collect();
+                    super::child::emit_event(ChildEvent::RendererError {
+                        source: format!("script:{label}"),
+                        error: detail.clone(),
+                    });
+                    eprintln!("[RealtimeCompositor] script failed step={label} error={detail}");
+                    crate::crash_report::exit(1, &format!("realtime-script-failed:{label}"));
                 }
                 super::child::post_script_complete();
             })

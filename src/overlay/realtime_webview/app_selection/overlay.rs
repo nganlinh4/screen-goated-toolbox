@@ -12,13 +12,20 @@ use crate::overlay::window_selector::{
     self, SelectorCallbacks, SelectorEntry, SelectorOwner, SelectorText,
 };
 
+use super::cancel_policy::{
+    AppSelectionCancel, clear_pending_cancel_locked, default_cancel_policy, matches_current_state,
+    peek_pending_cancel_locked,
+};
+#[cfg(test)]
+use super::cancel_policy::{PendingCancel, PreviousCaptureState, cancel_policy_for_transition};
 use super::data::{AudioAppCandidate, enumerate_audio_app_candidates, refresh_audio_capture_pid};
 use super::{clear_selected_audio_app_candidate, store_selected_audio_app_candidate};
 use crate::overlay::realtime_webview::state::{
-    CLOSE_TTS_MODAL_REQUEST, CURRENT_TTS_SPEED, NEW_AUDIO_SOURCE, REALTIME_SESSION_ID,
-    REALTIME_SESSION_PUBLICATION, REALTIME_SESSION_STOPPING, REALTIME_TTS_ENABLED,
-    REALTIME_TTS_SPEED, SELECTED_APP_NAME, SELECTED_APP_PID, TRANSCRIPTION_ENGINE_REVISION,
-    realtime_hwnd,
+    APP_SELECTION_PAUSED, CLOSE_TTS_MODAL_REQUEST, CURRENT_TTS_SPEED, NEW_AUDIO_SOURCE,
+    NEW_TRANSCRIPTION_MODEL, REALTIME_SESSION_ID, REALTIME_SESSION_PUBLICATION,
+    REALTIME_SESSION_STOPPING, REALTIME_TTS_ENABLED, REALTIME_TTS_SPEED, SELECTED_APP_NAME,
+    SELECTED_APP_PID, TRANSCRIPTION_ENGINE_REVISION, TRANSCRIPTION_MODEL_CHANGE,
+    current_stop_signal, realtime_hwnd,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -30,6 +37,10 @@ struct Owner {
 }
 static NEXT_OWNER: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_OWNER: LazyLock<Mutex<Option<Owner>>> = LazyLock::new(|| Mutex::new(None));
+
+fn should_keep_existing_owner(old: Owner, session: u64, engine: u64, renderer: u64) -> bool {
+    old.session == session && old.engine == engine && (old.renderer == renderer || renderer == 0)
+}
 
 fn owner_current(owner: Owner) -> bool {
     let active = *ACTIVE_OWNER.lock().unwrap_or_else(|e| e.into_inner());
@@ -134,6 +145,8 @@ fn apply_audio_app_selection(
         owner.engine,
         || owner_current(owner),
         || {
+            clear_pending_cancel_locked();
+            APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
             if let Some(candidate) = candidate {
                 store_selected_audio_app_candidate(candidate);
             }
@@ -153,38 +166,153 @@ fn apply_audio_app_selection(
     );
     finish_owner(owner);
     if committed {
+        crate::overlay::realtime_webview::parent::set_awaiting_app_selection(false);
         post_realtime_updates();
     }
 }
 
-fn cancel_audio_app_selection(owner: Owner) {
-    let is_s2s = crate::model_config::is_gemini_live_s2s_model_id(
-        &crate::overlay::realtime_webview::controller::load_session_config().transcription_model,
-    );
-    let committed = crate::overlay::realtime_webview::controller::publish_audio_selection(
-        owner.session,
-        owner.engine,
-        || owner_current(owner),
-        || {
-            clear_selected_audio_app_candidate();
-            REALTIME_TTS_ENABLED.store(is_s2s, Ordering::SeqCst);
-            crate::overlay::realtime_webview::controller::reset_read_cursor();
-
-            SELECTED_APP_PID.store(0, Ordering::SeqCst);
-            if let Ok(mut app_name) = SELECTED_APP_NAME.lock() {
-                app_name.clear();
+fn cancel_audio_app_selection(
+    owner: Owner,
+    stop: &Arc<AtomicBool>,
+    cancel: AppSelectionCancel,
+    no_candidates: bool,
+) {
+    match cancel {
+        AppSelectionCancel::AwaitManualSelection => {
+            let mut committed = false;
+            crate::overlay::realtime_webview::state::publish_if_engine_current(
+                owner.session,
+                stop,
+                owner.engine,
+                || {
+                    if owner_current(owner) {
+                        clear_pending_cancel_locked();
+                        APP_SELECTION_PAUSED.store(true, Ordering::SeqCst);
+                        TRANSCRIPTION_ENGINE_REVISION.fetch_add(1, Ordering::SeqCst);
+                        committed = true;
+                    }
+                },
+            );
+            finish_owner(owner);
+            if committed {
+                crate::overlay::realtime_webview::parent::set_awaiting_app_selection(true);
+                if no_candidates {
+                    crate::api::realtime_audio::notify_no_app_selected();
+                }
             }
-            if let Ok(mut new_source) = NEW_AUDIO_SOURCE.lock() {
-                *new_source = "device".to_string();
+        }
+        AppSelectionCancel::DeviceLoopbackWithoutTts => {
+            let committed = crate::overlay::realtime_webview::controller::publish_audio_selection(
+                owner.session,
+                owner.engine,
+                || owner_current(owner),
+                || {
+                    clear_pending_cancel_locked();
+                    APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
+                    clear_selected_audio_app_candidate();
+                    REALTIME_TTS_ENABLED.store(false, Ordering::SeqCst);
+                    crate::overlay::realtime_webview::controller::reset_read_cursor();
+                    SELECTED_APP_PID.store(0, Ordering::SeqCst);
+                    if let Ok(mut app_name) = SELECTED_APP_NAME.lock() {
+                        app_name.clear();
+                    }
+                    if let Ok(mut new_source) = NEW_AUDIO_SOURCE.lock() {
+                        *new_source = "device".to_string();
+                    }
+                    let base_speed = REALTIME_TTS_SPEED.load(Ordering::Relaxed);
+                    CURRENT_TTS_SPEED.store(base_speed, Ordering::Relaxed);
+                },
+            );
+            finish_owner(owner);
+            if committed {
+                crate::overlay::realtime_webview::parent::set_awaiting_app_selection(false);
+                crate::overlay::realtime_webview::parent::update_tts(
+                    false,
+                    CURRENT_TTS_SPEED.load(Ordering::Relaxed),
+                );
+                post_realtime_updates();
+                if no_candidates {
+                    crate::api::realtime_audio::notify_no_app_selected();
+                }
             }
-
-            let base_speed = REALTIME_TTS_SPEED.load(Ordering::Relaxed);
-            CURRENT_TTS_SPEED.store(base_speed, Ordering::Relaxed);
-        },
-    );
-    finish_owner(owner);
-    if committed {
-        post_realtime_updates();
+        }
+        AppSelectionCancel::Restore(previous) => {
+            let restored_tts = previous.tts_enabled;
+            let mut kept_running = false;
+            crate::overlay::realtime_webview::state::publish_if_engine_current(
+                owner.session,
+                stop,
+                owner.engine,
+                || {
+                    if owner_current(owner) && matches_current_state(&previous) {
+                        clear_pending_cancel_locked();
+                        kept_running = true;
+                    }
+                },
+            );
+            if kept_running {
+                finish_owner(owner);
+                if no_candidates {
+                    crate::api::realtime_audio::notify_no_app_selected();
+                }
+                return;
+            }
+            let committed = crate::overlay::realtime_webview::controller::publish_audio_selection(
+                owner.session,
+                owner.engine,
+                || owner_current(owner),
+                || {
+                    clear_pending_cancel_locked();
+                    APP_SELECTION_PAUSED.store(false, Ordering::SeqCst);
+                    let current_model =
+                        crate::overlay::realtime_webview::controller::load_session_config()
+                            .transcription_model;
+                    let model_changed = current_model != previous.transcription_model;
+                    match previous.app_candidate {
+                        Some(candidate) => store_selected_audio_app_candidate(candidate),
+                        None => clear_selected_audio_app_candidate(),
+                    }
+                    SELECTED_APP_PID.store(previous.app_pid, Ordering::SeqCst);
+                    if let Ok(mut app_name) = SELECTED_APP_NAME.lock() {
+                        *app_name = previous.app_name;
+                    }
+                    REALTIME_TTS_ENABLED.store(previous.tts_enabled, Ordering::SeqCst);
+                    crate::overlay::realtime_webview::controller::reset_read_cursor();
+                    if let Ok(mut new_source) = NEW_AUDIO_SOURCE.lock() {
+                        new_source.clone_from(&previous.audio_source);
+                    }
+                    if let Ok(mut new_model) = NEW_TRANSCRIPTION_MODEL.lock() {
+                        new_model.clone_from(&previous.transcription_model);
+                    }
+                    if model_changed {
+                        TRANSCRIPTION_MODEL_CHANGE.store(true, Ordering::SeqCst);
+                    }
+                    let source = previous.audio_source;
+                    let model = previous.transcription_model;
+                    crate::overlay::realtime_webview::controller::persist_overlay_control(
+                        move |config| {
+                            config.realtime_audio_source = source;
+                            config.realtime_transcription_model = model;
+                        },
+                    );
+                    let base_speed = REALTIME_TTS_SPEED.load(Ordering::Relaxed);
+                    CURRENT_TTS_SPEED.store(base_speed, Ordering::Relaxed);
+                },
+            );
+            finish_owner(owner);
+            if committed {
+                crate::overlay::realtime_webview::parent::set_awaiting_app_selection(false);
+                crate::overlay::realtime_webview::parent::update_settings();
+                crate::overlay::realtime_webview::parent::update_tts(
+                    restored_tts,
+                    CURRENT_TTS_SPEED.load(Ordering::Relaxed),
+                );
+                post_realtime_updates();
+                if no_candidates {
+                    crate::api::realtime_audio::notify_no_app_selected();
+                }
+            }
+        }
     }
 }
 
@@ -221,6 +349,26 @@ fn spawn_thumbnail_loader(owner: Owner, candidates: Vec<AudioAppCandidate>) {
     });
 }
 
+pub(in crate::overlay::realtime_webview) fn open_audio_app_selector(
+    session_id: u64,
+    generation: u64,
+) {
+    let target = {
+        let _publication = REALTIME_SESSION_PUBLICATION
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let stop = current_stop_signal();
+        if REALTIME_SESSION_ID.load(Ordering::SeqCst) != session_id
+            || stop.load(Ordering::SeqCst)
+            || !crate::overlay::realtime_webview::supervisor::is_current_generation(generation)
+        {
+            return;
+        }
+        (TRANSCRIPTION_ENGINE_REVISION.load(Ordering::SeqCst), stop)
+    };
+    show_audio_app_selector_for_session(session_id, target.0, target.1, Some(generation));
+}
+
 pub(crate) fn show_audio_app_selector_for_session(
     session: u64,
     engine: u64,
@@ -245,6 +393,7 @@ pub(crate) fn show_audio_app_selector_for_session(
     };
     let mut installed = false;
     let mut replaced = None;
+    let mut cancel_policy = AppSelectionCancel::DeviceLoopbackWithoutTts;
     crate::overlay::realtime_webview::state::publish_if_engine_current(
         session,
         &stop,
@@ -256,11 +405,16 @@ pub(crate) fn show_audio_app_selector_for_session(
                 return;
             }
             let mut active = ACTIVE_OWNER.lock().unwrap_or_else(|e| e.into_inner());
-            if active.is_some_and(|old| {
-                old.session == session && old.engine == engine && old.renderer == renderer
-            }) {
+            if active.is_some_and(|old| should_keep_existing_owner(old, session, engine, renderer))
+            {
                 return;
             }
+            let is_s2s = crate::model_config::is_gemini_live_s2s_model_id(
+                &crate::overlay::realtime_webview::controller::load_session_config()
+                    .transcription_model,
+            );
+            cancel_policy = peek_pending_cancel_locked(session, engine)
+                .unwrap_or_else(|| default_cancel_policy(is_s2s));
             replaced = active.replace(owner).map(|old| old.id);
             installed = true;
         },
@@ -283,7 +437,7 @@ pub(crate) fn show_audio_app_selector_for_session(
     }
     if candidates.is_empty() {
         eprintln!("[AppSelection] No visible audio apps found");
-        cancel_audio_app_selection(owner);
+        cancel_audio_app_selection(owner, &stop, cancel_policy, true);
         return;
     }
 
@@ -335,7 +489,10 @@ pub(crate) fn show_audio_app_selector_for_session(
                 apply_audio_app_selection(owner, capture_pid, &name, candidate);
             }
         },
-        move || cancel_audio_app_selection(owner),
+        {
+            let cancel_stop = stop.clone();
+            move || cancel_audio_app_selection(owner, &cancel_stop, cancel_policy.clone(), false)
+        },
     );
 
     let lease = Arc::new(SelectorLease(owner));

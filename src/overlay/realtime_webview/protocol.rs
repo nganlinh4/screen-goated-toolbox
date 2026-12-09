@@ -28,6 +28,8 @@ pub struct CardSettings {
     pub transcription_model: String,
     pub transcription_language: String,
     pub font_size: u32,
+    #[serde(default)]
+    pub custom_vocabulary: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -54,6 +56,8 @@ pub struct RealtimeScene {
     pub rms: f32,
     pub translation_model: String,
     pub download: DownloadState,
+    #[serde(default)]
+    pub awaiting_app_selection: bool,
     pub is_dark: bool,
 }
 
@@ -89,6 +93,9 @@ pub enum HostCommand {
     },
     Download {
         state: DownloadState,
+    },
+    AwaitingAppSelection {
+        awaiting: bool,
     },
     Theme {
         is_dark: bool,

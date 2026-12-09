@@ -223,6 +223,7 @@ fn handle_start_overlay() {
         transcription_model: active_config.transcription_model.clone(),
         transcription_language: active_config.transcription_language.to_uppercase(),
         font_size: active_config.font_size,
+        custom_vocabulary: crate::api::realtime_audio::vocabulary_snapshot().1,
     };
     super::parent::replace_scene(RealtimeScene {
         session_id: REALTIME_SESSION_ID.load(Ordering::SeqCst),

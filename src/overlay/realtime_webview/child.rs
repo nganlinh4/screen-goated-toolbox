@@ -194,6 +194,16 @@ unsafe extern "system" fn window_proc(
                 resize_host(hwnd);
                 LRESULT(0)
             }
+            WM_WINDOWPOSCHANGING => {
+                if let Some(pos) = (lparam.0 as *mut WINDOWPOS).as_mut() {
+                    crate::overlay::shell_policy::clamp_window_pos_below_class(
+                        hwnd,
+                        pos,
+                        crate::overlay::shell_policy::WINDOW_SELECTOR_CLASS,
+                    );
+                }
+                DefWindowProcW(hwnd, message, wparam, lparam)
+            }
             WM_MOUSEACTIVATE => LRESULT(if super::text_input_focus::is_active() {
                 MA_ACTIVATE
             } else {
@@ -238,7 +248,14 @@ fn drain_commands(hwnd: HWND) {
 fn resize_host(hwnd: HWND) {
     unsafe {
         let (vx, vy, vw, vh) = crate::overlay::shell_policy::virtual_screen_rect();
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), vx, vy, vw, vh, SWP_NOACTIVATE);
+        let _ = crate::overlay::shell_policy::set_window_pos_topmost_below_selector(
+            hwnd,
+            vx,
+            vy,
+            vw,
+            vh,
+            SWP_NOACTIVATE,
+        );
     }
     super::webview::resize_to_virtual_desktop(hwnd);
     super::webview::sync_compositor_layout(hwnd);

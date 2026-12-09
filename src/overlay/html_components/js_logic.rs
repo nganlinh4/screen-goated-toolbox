@@ -1,6 +1,14 @@
 pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
+    let placeholder_html = format!(
+        r#"<span class="placeholder">{}</span>"#,
+        crate::overlay::utils::escape_html(placeholder_text)
+    );
+    let placeholder_html_js = crate::overlay::utils::inline_script_json(
+        &crate::overlay::utils::js_string_literal(&placeholder_html),
+    );
     format!(
         r###"        const inlineDiffEnabled = {enable_inline_diff};
+        const placeholderHtml = {placeholder_html_js};
 
         function createChunk(text, tone, extraClass = '') {{
             const chunk = document.createElement('span');
@@ -260,7 +268,7 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
             }}
 
             if (!hasContent) {{
-                content.innerHTML = '<span class="placeholder">{placeholder_text}</span>';
+                content.innerHTML = placeholderHtml;
                 content.style.minHeight = '';
                 isFirstText = true;
                 minContentHeight = 0;
@@ -323,7 +331,7 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
         window.updateText = updateText;
         window.replaceText = function(text) {{
             if (!text) {{
-                content.innerHTML = '<span class="placeholder">{placeholder_text}</span>';
+                content.innerHTML = placeholderHtml;
                 content.style.minHeight = '';
                 isFirstText = true;
                 minContentHeight = 0;
@@ -465,7 +473,7 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
 
         // Clear text and reset to initial placeholder state
         function clearText() {{
-            content.innerHTML = '<span class=\"placeholder\">{placeholder_text}</span>';
+            content.innerHTML = placeholderHtml;
             content.style.minHeight = '';
             isFirstText = true;
             minContentHeight = 0;
@@ -477,6 +485,6 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
         }}
 
         window.clearText = clearText;"###,
-        placeholder_text = placeholder_text
+        placeholder_html_js = placeholder_html_js
     )
 }

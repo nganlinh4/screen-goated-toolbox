@@ -69,6 +69,12 @@ function installCustomVocabularyEditor(options) {
         });
     });
     window.focusCustomVocabularyInput = function() { input.focus(); };
+    window.setCustomVocabulary = function(entries) {
+        const next = Array.isArray(entries) ? normalize(entries.join('\n')) : [];
+        if (next.length === current.length && next.every((entry, index) => entry === current[index])) return;
+        current = next;
+        if (modal.classList.contains('show')) render();
+    };
     overlay.addEventListener('click', close);
     if (add) add.addEventListener('click', function() { addTerms(input.value); });
     input.addEventListener('keydown', function(event) {

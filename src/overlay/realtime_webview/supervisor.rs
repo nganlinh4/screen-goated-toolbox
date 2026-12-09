@@ -25,7 +25,9 @@ impl RendererRole for RealtimeRenderer {
     }
 
     fn request_restart() {
-        super::parent::request_restart();
+        if super::parent::is_scene_active() {
+            super::parent::request_restart();
+        }
     }
 
     fn read_events(stdout: Output, generation: u64) {

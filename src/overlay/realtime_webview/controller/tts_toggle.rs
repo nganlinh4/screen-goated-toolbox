@@ -39,7 +39,8 @@ pub(in crate::overlay::realtime_webview) fn set_tts_enabled(
     let source = load_session_config().audio_source;
     if source == "device" {
         publish_if_renderer_engine_current(session_id, &stop, engine, generation, || {
-            REALTIME_TTS_ENABLED.store(false, Ordering::SeqCst)
+            clear_pending_cancel_locked();
+            REALTIME_TTS_ENABLED.store(false, Ordering::SeqCst);
         });
         show_audio_app_selector_for_session(session_id, engine, stop, Some(generation));
     } else {
@@ -65,6 +66,7 @@ fn disable_tts_for_session(session_id: u64, engine: u64, generation: u64) {
         {
             return;
         }
+        clear_pending_cancel_locked();
         let selector = super::super::app_selection::retire_owner_for_session_locked(session_id);
         REALTIME_TTS_ENABLED.store(false, Ordering::SeqCst);
         reset_read_cursor();

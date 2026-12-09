@@ -47,18 +47,17 @@ const CATALOG_SIZE: &str = r#"width="1em" height="1em""#;
 impl OverlayIcon {
     /// The downloaded Material Symbol, sized for the surfaces that use it.
     pub fn svg(self) -> String {
+        let source = self.source().trim();
         match self.intrinsic_size() {
-            Some(px) => {
-                self.source()
-                    .replacen(CATALOG_SIZE, &format!(r#"width="{px}" height="{px}""#), 1)
-            }
-            None => self.source().to_owned(),
+            Some(px) => source.replacen(CATALOG_SIZE, &format!(r#"width="{px}" height="{px}""#), 1),
+            None => source.to_owned(),
         }
     }
 
     /// The symbol at an explicit pixel size, for surfaces that size per use.
     pub fn svg_at(self, px: u32) -> String {
         self.source()
+            .trim()
             .replacen(CATALOG_SIZE, &format!(r#"width="{px}" height="{px}""#), 1)
     }
 
@@ -226,14 +225,16 @@ mod tests {
     #[test]
     fn every_icon_is_one_current_color_svg() {
         for icon in ALL {
-            let svg = icon.svg();
-            let svg = svg.trim();
-            assert!(
-                svg.starts_with("<svg") && svg.ends_with("</svg>"),
-                "{icon:?}"
-            );
-            assert_eq!(svg.matches("<svg").count(), 1, "{icon:?}");
-            assert!(svg.contains("currentColor"), "{icon:?}");
+            for svg in [icon.svg(), icon.svg_at(16)] {
+                assert_eq!(svg, svg.trim(), "{icon:?} has outer whitespace");
+                assert!(!svg.contains(['\r', '\n']), "{icon:?} spans multiple lines");
+                assert!(
+                    svg.starts_with("<svg") && svg.ends_with("</svg>"),
+                    "{icon:?}"
+                );
+                assert_eq!(svg.matches("<svg").count(), 1, "{icon:?}");
+                assert!(svg.contains("currentColor"), "{icon:?}");
+            }
         }
     }
 

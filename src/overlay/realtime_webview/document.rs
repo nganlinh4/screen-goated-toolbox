@@ -25,6 +25,7 @@ const cards = {{
 }};
 const model = {{transcription:null,translation:null}};
 const source = {{transcription:{transcription},translation:{translation}}};
+const requiredCardGlobals = ['setRealtimeText', 'editRealtimeText', 'updateSettings', 'updateText'];
 let loaded = 0;
 let activeInteractionRole = null;
 let activeInteractionSession = '0';
@@ -34,6 +35,13 @@ let sessionId = '0';
 window.realtimeSession = () => sessionId;
 
 function physicalScale() {{ return window.devicePixelRatio || 1; }}
+function postToHost(payload) {{ window.ipc.postMessage(JSON.stringify(payload)); }}
+function syncCardVisibility() {{
+  if (!model.transcription || !model.translation) return;
+  const mic = !!model.transcription.visible;
+  const trans = !!model.translation.visible;
+  for (const frame of Object.values(cards)) frame.contentWindow?.setVisibility?.(mic, trans);
+}}
 function applyCard(role) {{
   const frame = cards[role];
   const card = model[role];
@@ -78,9 +86,11 @@ function applyLocalDelta(role, body) {{
   if (body.startsWith('toggleMic:') && model.transcription) {{
     model.transcription.visible = body.endsWith('1');
     applyCard('transcription');
+    syncCardVisibility();
   }} else if (body.startsWith('toggleTrans:') && model.translation) {{
     model.translation.visible = body.endsWith('1');
     applyCard('translation');
+    syncCardVisibility();
   }}
 }}
 window.realtimePostMessage = function(role, body) {{
@@ -100,7 +110,7 @@ window.realtimePostMessage = function(role, body) {{
   }}
   if (eventSession === '0' || eventSession !== sessionId) return;
   applyLocalDelta(role, body);
-  window.ipc.postMessage(JSON.stringify({{role,body,scale:physicalScale(),session_id:eventSession}}));
+  postToHost({{role,body,scale:physicalScale(),session_id:eventSession}});
 }};
 function endActiveInteraction() {{
   for (const frame of Object.values(cards)) frame.contentWindow?.__SGT_CANCEL_REALTIME_POINTERS__?.();
@@ -108,21 +118,24 @@ function endActiveInteraction() {{
   const role = activeInteractionRole;
   activeInteractionRole = null;
   if (activeInteractionSession !== sessionId || sessionId === '0') return;
-  window.ipc.postMessage(JSON.stringify({{role,body:'interactionEnd',scale:physicalScale(),session_id:sessionId}}));
+  postToHost({{role,body:'interactionEnd',scale:physicalScale(),session_id:sessionId}});
 }}
 window.addEventListener('mouseup', endActiveInteraction);
 window.addEventListener('blur', endActiveInteraction);
 window.applyRealtimeLayout = function(next, paintRequest, nextSession) {{
   if (typeof nextSession === 'string' && nextSession !== sessionId) {{
     sessionId = nextSession;
+    activeInteractionRole = null;
+    activeTextRole = null;
     for (const frame of Object.values(cards)) frame.contentWindow?.__SGT_REALTIME_SESSION_CHANGED__?.();
   }}
   model.transcription = next.transcription;
   model.translation = next.translation;
   applyCard('transcription');
   applyCard('translation');
+  syncCardVisibility();
   if (paintRequest) requestAnimationFrame(() => requestAnimationFrame(() =>
-    window.ipc.postMessage(JSON.stringify({{role:'compositor',body:'layout_painted:' + paintRequest,scale:physicalScale()}}))));
+    postToHost({{role:'compositor',body:'layout_painted:' + paintRequest,scale:physicalScale()}})));
 }};
 window.runRealtimeCardScript = function(role, script) {{
   const target = cards[role] && cards[role].contentWindow;
@@ -132,11 +145,23 @@ window.runRealtimeCardScript = function(role, script) {{
 for (const role of Object.keys(cards)) {{
   const frame = cards[role];
   frame.addEventListener('load', function() {{
+    const target = frame.contentWindow;
+    const missing = requiredCardGlobals.filter(name => typeof target?.[name] !== 'function');
+    if (missing.length) {{
+      postToHost({{role:'compositor',body:'card_init_failed:' + role + ':missing=' + missing.join(','),scale:physicalScale()}});
+      return;
+    }}
+    target.addEventListener?.('error', function(event) {{
+      const name = event.error?.name || 'Error';
+      const message = event.error?.message || event.message || 'unknown';
+      postToHost({{role:'compositor',body:'card_error:' + role + ':' + name + ': ' + message,scale:physicalScale()}});
+    }});
     frame.classList.add('ready');
     applyCard(role);
+    syncCardVisibility();
     loaded += 1;
     if (loaded === 2) {{
-      window.ipc.postMessage(JSON.stringify({{role:'compositor',body:'ready',scale:physicalScale()}}));
+      postToHost({{role:'compositor',body:'ready',scale:physicalScale()}});
     }}
   }}, {{once:true}});
   frame.srcdoc = source[role];
@@ -161,7 +186,9 @@ mod tests {
     fn one_document_hosts_both_realtime_cards_and_one_native_ipc_bridge() {
         let document = compositor_document("<p>mic</p>", "<p>translation</p>");
         assert_eq!(document.matches("<iframe").count(), 2);
-        assert_eq!(document.matches("window.ipc.postMessage").count(), 4);
+        assert_eq!(document.matches("window.ipc.postMessage").count(), 1);
+        assert!(document.contains("card_init_failed:"));
+        assert!(document.contains("syncCardVisibility"));
         assert!(document.contains("layout_painted:"));
         assert!(document.contains("applyRealtimeLayout"));
         assert!(document.contains("runRealtimeCardScript"));

@@ -202,6 +202,9 @@ fn publish_if_session_with(
 #[cfg(test)]
 #[path = "publication_tests.rs"]
 mod publication_tests;
+/// True while a forced per-app chooser was dismissed and capture waits for the
+/// user to pick an app, switch source, or change model from the overlay.
+pub(crate) static APP_SELECTION_PAUSED: AtomicBool = AtomicBool::new(false);
 /// True while a realtime session is winding down and must not be restarted yet.
 pub static REALTIME_SESSION_STOPPING: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));

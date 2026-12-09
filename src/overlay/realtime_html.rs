@@ -280,6 +280,7 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
     let l10n_json = serde_json::json!({
         "s2sModelIds": crate::model_config::GENERATED_REALTIME_S2S_MODEL_IDS,
         "liveTranslateModelIds": crate::model_config::live_translate_model_ids(),
+        "liveTranscribeModelIds": crate::model_config::live_transcribe_model_ids(),
         "sourceLanguageModelIds": crate::model_config::GENERATED_REALTIME_SOURCE_LANGUAGE_MODEL_IDS,
         "translationModel": text.realtime.realtime_tooltip_translation_model,
         "s2sTranslationModel": text.realtime.realtime_tooltip_s2s_translation_model,
@@ -300,6 +301,17 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
         include_str!("realtime_webview/card_session.js").replace("__SGT_REALTIME_ROLE__", &role)
     } else {
         "window.REALTIME_COMPOSITOR_ROLE=null;window.realtimePostMessage=function(message){window.ipc.postMessage(message);};".to_string()
+    };
+
+    let app_pick_prompt = if is_translation {
+        String::new()
+    } else {
+        format!(
+            r#"<div id="app-select-prompt" hidden><button type="button" id="app-select-prompt-btn" title="{hint}"><span class="inline-svg-icon">{icon}</span><span>{label}</span></button></div>"#,
+            hint = crate::overlay::utils::escape_html(text.realtime.app_select_hint),
+            icon = crate::overlay::html_components::icons::OverlayIcon::Apps.svg(),
+            label = crate::overlay::utils::escape_html(text.realtime.app_select_title),
+        )
     };
 
     format!(
@@ -335,6 +347,7 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
             <div id="content">
                 <span class="placeholder">{placeholder_text}</span>
             </div>
+            {app_pick_prompt}
         </div>
         <div id="resize-hint"><span class="inline-svg-icon" style="font-size: 20px;">{pip_svg}</span></div>
     </div>
@@ -429,7 +442,8 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
         loading_icon = loading_icon,
         title_content = title_content,
         audio_selector = audio_selector,
-        placeholder_text = placeholder_text,
+        placeholder_text = crate::overlay::utils::escape_html(placeholder_text),
+        app_pick_prompt = app_pick_prompt,
         copy_title = text.realtime.realtime_tooltip_copy_text,
         font_decrease_title = text.realtime.realtime_tooltip_decrease_font,
         font_increase_title = text.realtime.realtime_tooltip_increase_font,
@@ -490,5 +504,92 @@ mod tests {
             "vocabulary reached the inline script as markup: {json}"
         );
         assert_eq!(serde_json::from_str::<Vec<String>>(&json).unwrap(), entries);
+    }
+
+    #[test]
+    fn placeholder_and_copy_icons_are_encoded_for_inline_script() {
+        let logic =
+            crate::overlay::html_components::js_logic::get("Wait's </script>\n<b>now</b>", false);
+        let literal = logic
+            .split_once("const placeholderHtml = ")
+            .and_then(|(_, rest)| rest.split_once(";\n"))
+            .map(|(value, _)| value)
+            .expect("js_logic must bind placeholderHtml");
+        let decoded: String = serde_json::from_str(literal).expect("valid JSON string literal");
+        assert_eq!(
+            decoded,
+            r#"<span class="placeholder">Wait&#39;s &lt;/script&gt;"#.to_owned()
+                + "\n&lt;b&gt;now&lt;/b&gt;</span>"
+        );
+        assert_eq!(
+            logic
+                .matches("content.innerHTML = placeholderHtml;")
+                .count(),
+            3
+        );
+        assert!(!logic.contains("</script>"));
+
+        let main = crate::overlay::html_components::js_main::get(16);
+        assert!(!main.contains("icon.innerHTML = '<svg"));
+        assert!(main.contains("liveTranscribeModelIds.includes"));
+    }
+
+    #[test]
+    fn rendered_card_scripts_parse_cleanly() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let languages = vec!["English".to_string(), "Vietnamese".to_string()];
+        let transcription_model = crate::model_config::realtime_transcription_model_options()
+            .first()
+            .map_or("gemini", |(id, _)| *id);
+        for lang in ["en", "vi", "ko"] {
+            let text = crate::gui::locale::LocaleText::get(lang);
+            for (is_translation, role) in [(false, "transcription"), (true, "translation")] {
+                let html = super::get_realtime_html(super::RealtimeHtmlOptions {
+                    is_translation,
+                    audio_source: "device",
+                    languages: &languages,
+                    current_language: "Vietnamese",
+                    translation_model: "text-llm",
+                    transcription_model,
+                    font_size: 24,
+                    text: &text,
+                    is_dark: true,
+                    compositor_role: Some(role),
+                });
+                assert_eq!(
+                    html.contains("id=\"app-select-prompt-btn\""),
+                    !is_translation,
+                    "{lang}/{role}"
+                );
+                let script = html
+                    .split_once("<script>")
+                    .and_then(|(_, rest)| rest.split_once("</script>"))
+                    .map(|(body, _)| body)
+                    .expect("realtime HTML must contain an inline script");
+                assert_eq!(html.matches("</script>").count(), 1, "{lang}/{role}");
+                let mut child = Command::new("node")
+                    .arg("--check")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("Node.js is required to syntax-check realtime card scripts");
+                child
+                    .stdin
+                    .take()
+                    .expect("node stdin")
+                    .write_all(script.as_bytes())
+                    .expect("script must reach node");
+                let output = child.wait_with_output().expect("node --check must finish");
+                assert!(
+                    output.status.success(),
+                    "{lang}/{role} failed syntax check:\n{}{}",
+                    String::from_utf8_lossy(&output.stdout),
+                    String::from_utf8_lossy(&output.stderr)
+                );
+            }
+        }
     }
 }

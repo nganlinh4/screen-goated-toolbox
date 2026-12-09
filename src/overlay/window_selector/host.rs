@@ -363,7 +363,7 @@ fn show_selector_impl(
                 style: CS_HREDRAW | CS_VREDRAW,
                 lpfnWndProc: Some(selector_wnd_proc),
                 hInstance: hinstance.into(),
-                lpszClassName: windows::core::w!("SharedWindowSelectorClass"),
+                lpszClassName: crate::overlay::shell_policy::WINDOW_SELECTOR_CLASS,
                 hbrBackground: HBRUSH(std::ptr::null_mut()),
                 ..Default::default()
             });
@@ -376,7 +376,7 @@ fn show_selector_impl(
 
         let hwnd = match CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            windows::core::w!("SharedWindowSelectorClass"),
+            crate::overlay::shell_policy::WINDOW_SELECTOR_CLASS,
             windows::core::w!(""),
             WS_POPUP,
             screen_x,
@@ -511,7 +511,12 @@ fn show_selector_impl(
             SELECTOR_WEB_CONTEXT.with(|ctx| *ctx.borrow_mut() = None);
             return;
         }
-        let _ = ShowWindow(hwnd, SW_SHOW);
+        crate::overlay::shell_policy::reveal_topmost_modal(hwnd);
+        SELECTOR_WEBVIEW.with(|wv| {
+            if let Some(webview) = wv.borrow().as_ref() {
+                let _ = webview.focus();
+            }
+        });
         let mut msg = MSG::default();
         loop {
             match GetMessageW(&mut msg, None, 0, 0).0 {

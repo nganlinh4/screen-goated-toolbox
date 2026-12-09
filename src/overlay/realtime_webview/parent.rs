@@ -85,6 +85,13 @@ pub(super) fn queue_snapshot() {
     signal_delivery();
 }
 
+pub(super) fn is_scene_active() -> bool {
+    SCENE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .active
+}
+
 pub(super) fn scene_snapshot() -> RealtimeScene {
     SCENE.lock().unwrap().clone()
 }
@@ -168,6 +175,13 @@ pub(super) fn update_download(state: DownloadState) {
     });
 }
 
+pub(super) fn set_awaiting_app_selection(awaiting: bool) {
+    publish_scene_change(|scene| {
+        scene.awaiting_app_selection = awaiting;
+        HostCommand::AwaitingAppSelection { awaiting }
+    });
+}
+
 pub(super) fn update_theme(is_dark: bool, font_size: u32) {
     publish_scene_change(|scene| {
         scene.is_dark = is_dark;
@@ -216,6 +230,7 @@ fn current_settings() -> CardSettings {
         transcription_model: config.transcription_model,
         transcription_language: config.transcription_language.to_uppercase(),
         font_size: config.font_size,
+        custom_vocabulary: config.custom_vocabulary,
     }
 }
 
@@ -363,7 +378,15 @@ fn handle_card_input(role: CardRole, body: &str, session_id: u64, generation: u6
         if role == CardRole::Transcription
             && let Ok(decoded) = urlencoding::decode(encoded)
         {
-            super::controller::set_custom_vocabulary(&decoded);
+            let vocabulary = super::controller::set_custom_vocabulary(&decoded);
+            let _publication = SCENE_PUBLICATION
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            SCENE
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .settings
+                .custom_vocabulary = vocabulary;
         }
     } else if let Some(enabled) = parse_toggle(body, "ttsEnabled:") {
         super::controller::set_tts_enabled(enabled, session_id, generation);
@@ -379,6 +402,8 @@ fn handle_card_input(role: CardRole, body: &str, session_id: u64, generation: u6
         if let Ok(volume) = volume.parse::<u32>() {
             super::controller::set_tts_volume(volume);
         }
+    } else if body == "pickAudioApp" && role == CardRole::Transcription {
+        super::app_selection::open_audio_app_selector(session_id, generation);
     } else if body == "cancelDownload" {
         super::controller::cancel_download_from_renderer(session_id, generation);
     }

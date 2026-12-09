@@ -544,30 +544,6 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
             color: {placeholder_color};
             font-style: italic;
         }}
-        /* Resize handle - visible grip in corner */
-         #resize-hint {{
-             position: absolute;
-             bottom: 0;
-             right: 0;
-             width: 16px;
-             height: 16px;
-             cursor: se-resize;
-             /* Above the modal dim overlays so resize stays usable while a modal is open */
-             z-index: 2147483647;
-             opacity: 0.25;
-             display: flex;
-             align-items: flex-end;
-             justify-content: flex-end;
-             padding: 2px;
-             font-size: 10px;
-             color: {resize_hint_color};
-             user-select: none;
-             transition: all 0.25s cubic-bezier(0.2, 0.0, 0, 1.0);
-         }}
-        #resize-hint:hover {{
-             opacity: 1;
-             color: {primary};
-         }}
         {tail}
         "###,
         bg_color = bg_color,
@@ -583,7 +559,6 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
         scrollbar_track = scrollbar_track,
         scrollbar_thumb_hover = scrollbar_thumb_hover,
         placeholder_color = placeholder_color,
-        resize_hint_color = resize_hint_color,
         ctrl_hover_bg = ctrl_hover_bg,
         ctrl_hover_text = ctrl_hover_text,
         primary = primary,
@@ -591,6 +566,16 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
         secondary = secondary,
         tertiary = tertiary,
         success = success,
-        tail = tail::get(icon_inactive_color, secondary),
+        tail = tail::get(tail::TailColors {
+            icon_inactive: icon_inactive_color,
+            primary,
+            secondary,
+            text: text_color,
+            resize_hint: resize_hint_color,
+            ctrl_bg,
+            ctrl_border,
+            ctrl_hover_bg,
+            ctrl_hover_text,
+        }),
     )
 }
