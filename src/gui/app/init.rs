@@ -148,6 +148,7 @@ impl SettingsApp {
             splash: None, // DELAYED CREATION to stage 35 for perfect $t=0$ timing
             startup_stage: 0,
             custom_chrome_ready: false,
+            main_ui_warmed: false,
             custom_chrome_resize_pulse_stage: 0,
             last_window_geometry: None,
             window_geometry_changed_at: None,

@@ -75,6 +75,7 @@ pub struct SettingsApp {
     // 36 = Show native window, 37 = Re-enable custom chrome, 38 = Ready
     pub(crate) startup_stage: u8,
     pub(crate) custom_chrome_ready: bool,
+    pub(crate) main_ui_warmed: bool,
     pub(crate) custom_chrome_resize_pulse_stage: u8,
     /// Last window geometry seen, and when it last changed. Geometry is saved
     /// once it settles rather than at exit — see `persist_geometry_when_settled`.

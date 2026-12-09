@@ -1,165 +1,255 @@
-// --- SPLASH AUDIO ENGINE ---
-// Procedural audio synthesis for the splash screen animation.
+//! Embedded stereo splash audio playback decoded from the pre-rendered MP3 assets.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use std::f32::consts::PI;
+use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use symphonia::core::codecs::audio::{AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
+use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::MetadataOptions;
 
-/// The voxel shimmer and cosmic wind have faded out by this animation time.
-const SHIMMER_END: f32 = 2.4;
-/// Per-sample decay of the assembly impact (about 600 ms of ring-out).
-const IMPACT_DECAY_PER_SAMPLE: f32 = 0.99985;
-/// Impact envelope below which it is inaudible and no longer rendered.
-const IMPACT_SILENCE: f32 = 0.0001;
+const INTRO_NIGHT_MP3: &[u8] = include_bytes!("../../../assets/splash/intro_night.mp3");
+const INTRO_DAY_MP3: &[u8] = include_bytes!("../../../assets/splash/intro_day.mp3");
+const EXIT_MP3: &[u8] = include_bytes!("../../../assets/splash/exit.mp3");
 
-/// Shared state between main thread and audio thread
+const INTRO_GAIN: f32 = 0.26;
+const EXIT_GAIN: f32 = 0.24;
+/// Fade duration applied to a still-playing intro clip when dismissal starts early.
+const EXIT_DUCK_SECS: f32 = 0.12;
+const FADE_IN_SECS: f32 = 0.004;
+
+struct StereoClip {
+    frames: Vec<[f32; 2]>,
+    sample_rate: f32,
+}
+
+impl StereoClip {
+    fn sample(&self, pos: f64) -> [f32; 2] {
+        if pos < 0.0 || self.frames.is_empty() {
+            return [0.0, 0.0];
+        }
+        let idx = pos as usize;
+        if idx >= self.frames.len() {
+            return [0.0, 0.0];
+        }
+        let next = (idx + 1).min(self.frames.len() - 1);
+        let frac = (pos - idx as f64) as f32;
+        let a = self.frames[idx];
+        let b = self.frames[next];
+        [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
+    }
+
+    fn frame_at_secs(&self, secs: f32) -> f64 {
+        f64::from(secs.max(0.0)) * f64::from(self.sample_rate)
+    }
+
+    fn is_exhausted(&self, pos: f64) -> bool {
+        pos >= self.frames.len() as f64
+    }
+}
+
+struct ClipBank {
+    intro_night: StereoClip,
+    intro_day: StereoClip,
+    exit: StereoClip,
+}
+
+impl ClipBank {
+    fn intro(&self, is_dark: bool) -> &StereoClip {
+        if is_dark {
+            &self.intro_night
+        } else {
+            &self.intro_day
+        }
+    }
+}
+
+fn clips() -> Option<&'static ClipBank> {
+    static BANK: OnceLock<Option<ClipBank>> = OnceLock::new();
+    BANK.get_or_init(|| {
+        Some(ClipBank {
+            intro_night: decode_stereo_mp3(INTRO_NIGHT_MP3)?,
+            intro_day: decode_stereo_mp3(INTRO_DAY_MP3)?,
+            exit: decode_stereo_mp3(EXIT_MP3)?,
+        })
+    })
+    .as_ref()
+}
+
+/// Decodes the embedded splash MP3 clips once so playback starts without hitching.
+pub(super) fn prewarm() {
+    let _ = clips();
+}
+
+fn decode_stereo_mp3(bytes: &'static [u8]) -> Option<StereoClip> {
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
+    let mut hint = Hint::new();
+    hint.with_extension("mp3");
+
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            mss,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .ok()?;
+    let (track_id, codec_params) = format.tracks().iter().find_map(|track| {
+        let params = track.codec_params.as_ref()?.audio()?;
+        (params.codec != CODEC_ID_NULL_AUDIO).then_some((track.id, params.clone()))
+    })?;
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&codec_params, &AudioDecoderOptions::default())
+        .ok()?;
+
+    let mut frames = Vec::new();
+    let mut sample_rate = codec_params.sample_rate.unwrap_or(44_100) as f32;
+    let mut interleaved = Vec::new();
+    while let Ok(Some(packet)) = format.next_packet() {
+        if packet.track_id != track_id {
+            continue;
+        }
+        let Ok(decoded) = decoder.decode(&packet) else {
+            continue;
+        };
+        let spec = decoded.spec();
+        let ch = spec.channels().count();
+        if ch == 0 {
+            continue;
+        }
+        sample_rate = spec.rate() as f32;
+        interleaved.resize(decoded.samples_interleaved(), 0.0_f32);
+        decoded.copy_to_slice_interleaved(&mut interleaved);
+        if ch == 1 {
+            frames.extend(interleaved.iter().map(|&s| [s, s]));
+        } else {
+            frames.extend(interleaved.chunks_exact(ch).map(|c| [c[0], c[1]]));
+        }
+    }
+    (!frames.is_empty()).then_some(StereoClip {
+        frames,
+        sample_rate,
+    })
+}
+
+/// Shared state written by the UI thread and polled lock-free on the audio callback.
+#[derive(Default)]
 pub struct SharedAudioState {
+    pub intro_active: bool,
     pub physics_t: f32,
-    pub warp_progress: f32,
-    pub impact_trigger: bool,
+    pub exit_t: Option<f32>,
     pub is_dark: bool,
     pub is_finished: bool,
 }
 
-/// One buffer's view of the shared state.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Inputs {
+    intro_active: bool,
     physics_t: f32,
-    warp_progress: f32,
+    exit_t: Option<f32>,
     is_dark: bool,
-    trigger_impact: bool,
 }
 
-/// Internal state used ONLY by the audio thread (no lock needed)
-#[derive(Default)]
 struct RenderState {
-    // Proper phase accumulators (0.0 to 1.0, wrap around)
-    vox_phase1: f32,
-    vox_phase2: f32,
-    vox_phase3: f32,
-    impact_phase1: f32,
-    impact_phase2: f32,
-    impact_phase3: f32,
-    whoosh_phase: f32,
-    // Envelope/state
-    noise_state: f32,
-    impact_env: f32,
-    impact_seen: bool,
-    samples_rendered: u64,
-    last_physics_t: f32,
-    last_warp_progress: f32,
-    last_is_dark: bool,
+    intro_pos: Option<f64>,
+    intro_dark: bool,
+    intro_duck: f32,
+    intro_finished: bool,
+    exit_pos: Option<f64>,
+    startup_frames: u64,
+    last: Inputs,
+}
+
+impl Default for RenderState {
+    fn default() -> Self {
+        Self {
+            intro_pos: None,
+            intro_dark: false,
+            intro_duck: 1.0,
+            intro_finished: false,
+            exit_pos: None,
+            startup_frames: 0,
+            last: Inputs::default(),
+        }
+    }
 }
 
 impl RenderState {
-    fn render(&mut self, data: &mut [f32], channels: usize, sample_rate: f32, input: Inputs) {
-        let r = self;
-        if input.trigger_impact {
-            r.impact_env = 1.0;
-            r.impact_seen = true;
+    fn render(
+        &mut self,
+        bank: &ClipBank,
+        data: &mut [f32],
+        channels: usize,
+        sample_rate: f32,
+        input: Inputs,
+    ) {
+        if channels == 0 || sample_rate <= 0.0 {
+            data.fill(0.0);
+            return;
+        }
+        if input.intro_active && self.intro_pos.is_none() {
+            self.intro_dark = input.is_dark;
+            let clip = bank.intro(self.intro_dark);
+            self.intro_pos = Some(clip.frame_at_secs(input.physics_t));
+        }
+        if let Some(exit_t) = input.exit_t
+            && self.exit_pos.is_none()
+        {
+            self.exit_pos = Some(bank.exit.frame_at_secs(exit_t));
         }
 
-        // Startup fade to prevent initial pop (first ~50ms)
-        let startup_samples = (sample_rate * 0.05) as u64;
+        let intro_clip = bank.intro(self.intro_dark);
+        let intro_step = f64::from(intro_clip.sample_rate) / f64::from(sample_rate);
+        let exit_step = f64::from(bank.exit.sample_rate) / f64::from(sample_rate);
+        let duck_step = 1.0 / (sample_rate * EXIT_DUCK_SECS).max(1.0);
+        let fade_frames = (sample_rate * FADE_IN_SECS).max(1.0) as u64;
 
         for frame in data.chunks_mut(channels) {
-            // 0. ENVELOPE (original)
-            let attack = (input.physics_t / 0.05).min(1.0);
-            let decay = (1.0 - (input.physics_t - 1.6).max(0.0) / (SHIMMER_END - 1.6)).max(0.0);
-            let env = attack * decay;
-
-            // 1. VOXEL SHIMMER (original frequencies/volumes, proper phase)
-            let theme_freq = if input.is_dark { 110.0 } else { 220.0 };
-            let base_freq = theme_freq + (input.physics_t * 40.0);
-            let vol_vox = env * 0.03;
-
-            r.vox_phase1 += base_freq / sample_rate;
-            r.vox_phase2 += (base_freq * 1.5) / sample_rate;
-            r.vox_phase3 += (base_freq * 2.5) / sample_rate;
-            while r.vox_phase1 >= 1.0 {
-                r.vox_phase1 -= 1.0;
+            let mut left = 0.0_f32;
+            let mut right = 0.0_f32;
+            if self.exit_pos.is_some() {
+                self.intro_duck = (self.intro_duck - duck_step).max(0.0);
             }
-            while r.vox_phase2 >= 1.0 {
-                r.vox_phase2 -= 1.0;
+            if let Some(pos) = &mut self.intro_pos
+                && !intro_clip.is_exhausted(*pos)
+            {
+                let [l, r] = intro_clip.sample(*pos);
+                let g = INTRO_GAIN * self.intro_duck;
+                left += l * g;
+                right += r * g;
+                *pos += intro_step;
             }
-            while r.vox_phase3 >= 1.0 {
-                r.vox_phase3 -= 1.0;
-            }
-
-            let s1 = (r.vox_phase1 * 2.0 * PI).sin();
-            let s2 = (r.vox_phase2 * 2.0 * PI).sin();
-            let s3 = (r.vox_phase3 * 2.0 * PI).sin();
-            let voxels = (s1 + s2 * 0.5 + s3 * 0.3) * vol_vox;
-
-            // 2. COSMIC WIND (original)
-            r.noise_state = (r.noise_state * 0.994
-                + ((r.vox_phase1 * 43_758.547).sin().fract() - 0.5) * 0.012)
-                .clamp(-1.0, 1.0);
-            let wind = r.noise_state * 0.012 * env;
-
-            // 3. ASSEMBLY IMPACT (original frequencies/volumes, proper phase)
-            let mut impact = 0.0;
-            if r.impact_env > IMPACT_SILENCE {
-                let f_base = 180.0 + r.impact_env * 360.0;
-                r.impact_phase1 += f_base / sample_rate;
-                r.impact_phase2 += (f_base * 2.1) / sample_rate;
-                r.impact_phase3 += (f_base * 3.5) / sample_rate;
-                while r.impact_phase1 >= 1.0 {
-                    r.impact_phase1 -= 1.0;
-                }
-                while r.impact_phase2 >= 1.0 {
-                    r.impact_phase2 -= 1.0;
-                }
-                while r.impact_phase3 >= 1.0 {
-                    r.impact_phase3 -= 1.0;
-                }
-
-                let h1 = (r.impact_phase1 * 2.0 * PI).sin();
-                let h2 = (r.impact_phase2 * 2.0 * PI).sin();
-                let h3 = (r.impact_phase3 * 2.0 * PI).sin();
-                // Smooth envelope curve (squared for natural decay tail)
-                let smooth_env = r.impact_env * r.impact_env;
-                impact = (h1 + h2 * 0.4 + h3 * 0.2) * smooth_env * 0.05;
-                // Slower decay for longer ring-out (~600ms instead of ~200ms)
-                r.impact_env *= IMPACT_DECAY_PER_SAMPLE;
+            if let Some(pos) = &mut self.exit_pos
+                && !bank.exit.is_exhausted(*pos)
+            {
+                let [l, r] = bank.exit.sample(*pos);
+                left += l * EXIT_GAIN;
+                right += r * EXIT_GAIN;
+                *pos += exit_step;
             }
 
-            // 4. WARP WHOOSH (original frequencies/volumes, proper phase)
-            let mut whoosh = 0.0;
-            if input.warp_progress > 0.0001 {
-                let p = input.warp_progress;
-                let whoosh_freq = 80.0 + p.powf(1.5) * 4500.0;
-                r.whoosh_phase += whoosh_freq / sample_rate;
-                while r.whoosh_phase >= 1.0 {
-                    r.whoosh_phase -= 1.0;
-                }
-
-                let attack_w = (p / 0.1).min(1.0);
-                let decay_w = (1.0 - (p - 0.15).max(0.0) / 0.7).max(0.0);
-                let whoosh_vol = attack_w * decay_w * 0.07;
-                whoosh = (r.whoosh_phase * 2.0 * PI).sin() * whoosh_vol;
-            }
-
-            // Apply startup fade
-            let startup_fade = if r.samples_rendered < startup_samples {
-                r.samples_rendered as f32 / startup_samples as f32
+            let ramp = if self.startup_frames < fade_frames {
+                self.startup_frames as f32 / fade_frames as f32
             } else {
                 1.0
             };
-            r.samples_rendered = r.samples_rendered.saturating_add(1);
-
-            let mixed = ((voxels + wind + impact + whoosh) * startup_fade).clamp(-1.0, 1.0);
-            for sample in frame.iter_mut() {
-                *sample = mixed;
+            self.startup_frames = self.startup_frames.saturating_add(1);
+            let l = (left * ramp).clamp(-1.0, 1.0);
+            let r = (right * ramp).clamp(-1.0, 1.0);
+            if channels == 1 {
+                frame[0] = (l + r) * 0.5;
+            } else {
+                frame[0] = l;
+                frame[1] = r;
+                frame[2..].fill(0.0);
             }
         }
-    }
 
-    /// The intro shimmer and the impact have both rung out, so the stream
-    /// would only play silence until an exit whoosh.
-    fn intro_finished(&self, physics_t: f32) -> bool {
-        physics_t >= SHIMMER_END && self.impact_seen && self.impact_env <= IMPACT_SILENCE
+        if let Some(pos) = self.intro_pos {
+            self.intro_finished = intro_clip.is_exhausted(pos) || self.intro_duck <= 0.0;
+        }
     }
 }
 
@@ -171,61 +261,42 @@ pub struct SplashAudio {
 
 impl SplashAudio {
     pub fn new() -> Option<Self> {
+        let bank = clips()?;
         let host = cpal::default_host();
         let device = host.default_output_device()?;
         let config = device.default_output_config().ok()?;
 
-        let state = Arc::new(Mutex::new(SharedAudioState {
-            physics_t: 0.0,
-            warp_progress: 0.0,
-            impact_trigger: false,
-            is_dark: false,
-            is_finished: false,
-        }));
-
+        let state = Arc::new(Mutex::new(SharedAudioState::default()));
         let state_clone = Arc::clone(&state);
         let intro_done = Arc::new(AtomicBool::new(false));
         let intro_done_clone = Arc::clone(&intro_done);
         let sample_rate = config.sample_rate() as f32;
         let channels = config.channels() as usize;
-
-        // Internal rendering state stays in the closure
-        let mut r = RenderState::default();
+        let mut renderer = RenderState::default();
 
         let stream = device
             .build_output_stream(
                 config.into(),
                 move |data: &mut [f32], _| {
-                    // Try non-blocking lock to avoid audio pops from blocking
-                    let (input, is_finished) = if let Ok(mut s_lock) = state_clone.try_lock() {
-                        let trigger_impact = std::mem::take(&mut s_lock.impact_trigger);
-                        r.last_physics_t = s_lock.physics_t;
-                        r.last_warp_progress = s_lock.warp_progress;
-                        r.last_is_dark = s_lock.is_dark;
+                    let (input, is_finished) = if let Ok(lock) = state_clone.try_lock() {
                         let input = Inputs {
-                            physics_t: s_lock.physics_t,
-                            warp_progress: s_lock.warp_progress,
-                            is_dark: s_lock.is_dark,
-                            trigger_impact,
+                            intro_active: lock.intro_active,
+                            physics_t: lock.physics_t,
+                            exit_t: lock.exit_t,
+                            is_dark: lock.is_dark,
                         };
-                        (input, s_lock.is_finished)
+                        renderer.last = input;
+                        (input, lock.is_finished)
                     } else {
-                        // Lock busy - use cached values
-                        let input = Inputs {
-                            physics_t: r.last_physics_t,
-                            warp_progress: r.last_warp_progress,
-                            is_dark: r.last_is_dark,
-                            trigger_impact: false,
-                        };
-                        (input, false)
+                        (renderer.last, false)
                     };
 
                     if is_finished {
                         data.fill(0.0);
                         return;
                     }
-                    r.render(data, channels, sample_rate, input);
-                    if r.intro_finished(input.physics_t) {
+                    renderer.render(bank, data, channels, sample_rate, input);
+                    if renderer.intro_finished {
                         intro_done_clone.store(true, Ordering::Relaxed);
                     }
                 },
@@ -276,48 +347,99 @@ mod tests {
         vec![0.0; (RATE * BUFFER_SECS) as usize * 2]
     }
 
-    fn input(physics_t: f32, trigger_impact: bool) -> Inputs {
-        Inputs {
-            physics_t,
-            warp_progress: 0.0,
-            is_dark: false,
-            trigger_impact,
+    #[test]
+    fn embedded_splash_mp3_clips_decode_with_expected_durations() {
+        let bank = clips().expect("embedded splash MP3 clips must decode");
+        for (name, clip, expected) in [
+            ("intro_night", &bank.intro_night, 3.00_f32),
+            ("intro_day", &bank.intro_day, 3.00_f32),
+            ("exit", &bank.exit, 0.96_f32),
+        ] {
+            let dur = clip.frames.len() as f32 / clip.sample_rate;
+            assert!(
+                (dur - expected).abs() < 0.12,
+                "{name}: expected ~{expected}s, got {dur:.3}s"
+            );
+            assert!(
+                clip.frames
+                    .iter()
+                    .all(|f| f[0].is_finite() && f[1].is_finite()),
+                "{name}: decoded non-finite sample"
+            );
+            let peak = clip
+                .frames
+                .iter()
+                .fold(0.0_f32, |m, f| m.max(f[0].abs()).max(f[1].abs()));
+            assert!(peak > 0.2, "{name}: unexpectedly quiet peak {peak}");
         }
     }
 
     #[test]
-    fn the_intro_reports_done_only_after_the_impact_rings_out_to_silence() {
+    fn intro_holds_while_unarmed_and_completes_after_clip_length() {
+        let bank = clips().expect("embedded clips");
         let mut state = RenderState::default();
         let mut data = buffer();
-        let mut impact_sent = false;
+
+        state.render(bank, &mut data, 2, RATE, Inputs::default());
+        assert!(data.iter().all(|&s| s == 0.0));
+        assert!(!state.intro_finished);
+
+        let mut saw_sound = false;
         let mut done_at = None;
-        for step in 0..400 {
-            let physics_t = (step as f32 * BUFFER_SECS).min(3.6);
-            let trigger_impact = physics_t > 1.6 && !impact_sent;
-            impact_sent |= trigger_impact;
-            state.render(&mut data, 2, RATE, input(physics_t, trigger_impact));
-            if trigger_impact {
-                assert!(data.iter().any(|sample| sample.abs() > 1e-3));
-            }
-            if state.intro_finished(physics_t) {
-                done_at = Some(physics_t);
+        for step in 0..200 {
+            let t = step as f32 * BUFFER_SECS;
+            let input = Inputs {
+                intro_active: true,
+                physics_t: t,
+                exit_t: None,
+                is_dark: true,
+            };
+            state.render(bank, &mut data, 2, RATE, input);
+            saw_sound |= data.iter().any(|s| s.abs() > 0.01);
+            if state.intro_finished {
+                done_at = Some(t);
                 break;
             }
         }
-        let done_at = done_at.expect("the intro must finish");
-        assert!(done_at >= SHIMMER_END, "finished at {done_at}");
-        assert!(done_at < 3.6, "finished at {done_at}");
-
-        state.render(&mut data, 2, RATE, input(3.6, false));
-        assert!(data.iter().all(|sample| sample.abs() < 1e-6));
+        assert!(saw_sound);
+        let done_at = done_at.expect("intro must complete");
+        assert!((2.8..=3.3).contains(&done_at), "finished at {done_at:.3}s");
     }
 
     #[test]
-    fn the_intro_is_not_done_before_the_impact_has_played() {
+    fn reopened_stream_for_exit_does_not_replay_intro_and_respects_quiet_exit() {
+        let bank = clips().expect("embedded clips");
         let mut state = RenderState::default();
         let mut data = buffer();
-        state.render(&mut data, 2, RATE, input(3.6, false));
-        assert!(!state.intro_finished(3.6));
+        let mut exit_sound = false;
+        for step in 0..55 {
+            let exit_t = step as f32 * BUFFER_SECS;
+            let input = Inputs {
+                intro_active: true,
+                physics_t: 6.0 + exit_t,
+                exit_t: Some(exit_t),
+                is_dark: false,
+            };
+            state.render(bank, &mut data, 2, RATE, input);
+            exit_sound |= data.iter().any(|s| s.abs() > 0.01);
+        }
+        assert!(exit_sound);
+        assert!(state.intro_finished);
+
+        let mut quiet = RenderState::default();
+        quiet.render(
+            bank,
+            &mut data,
+            2,
+            RATE,
+            Inputs {
+                intro_active: true,
+                physics_t: 6.0,
+                exit_t: None,
+                is_dark: false,
+            },
+        );
+        assert!(data.iter().all(|&s| s == 0.0));
     }
 
     #[test]

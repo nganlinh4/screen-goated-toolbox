@@ -1,237 +1,414 @@
-// --- SPLASH PALETTES ---
-// Full-atmosphere colour sets for the splash. The mood is theme-coherent: dark
-// theme rolls a random NIGHT palette, light theme a random DAY palette. Each set
-// defines the whole scene's colours so every startup is a distinct vibe.
+//! Curated Night (5) and Day (5) atmosphere palettes for the Syzygy Horizon splash.
+//!
+//! Colors are stored as packed little-endian `0xAABBGGRR` (`u32`) matching egui's
+//! RGBA byte order so per-pixel blending stays branch-light.
 
-use eframe::egui::Color32;
+pub(super) use super::palette_day::DAY;
 
-const fn c(r: u8, g: u8, b: u8) -> Color32 {
-    Color32::from_rgb(r, g, b)
+/// Packs opaque RGB bytes into little-endian `0xAABBGGRR`.
+pub(super) const fn rgb(r: u8, g: u8, b: u8) -> u32 {
+    0xFF00_0000 | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32)
+}
+
+/// Parses a `0xRRGGBB` literal into opaque little-endian `0xAABBGGRR`.
+pub(super) const fn hex(v: u32) -> u32 {
+    rgb(
+        ((v >> 16) & 0xFF) as u8,
+        ((v >> 8) & 0xFF) as u8,
+        (v & 0xFF) as u8,
+    )
+}
+
+pub(super) const WHITE: u32 = rgb(255, 255, 255);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AuroraStyle {
+    Boreal,
+    Ribbon,
+    Crimson,
+    Nebula,
+    Pillars,
 }
 
 #[derive(Clone, Copy)]
-pub struct Palette {
-    pub is_night: bool,
+pub(super) struct Palette {
     pub name: &'static str,
-    pub sky_top: Color32,
-    pub sky_horizon: Color32,
-    pub haze_a: f32,
-    pub body: Color32,             // moon / sun body
-    pub body_hi: Color32,          // highlight
-    pub body_lo: Color32,          // moon shadow / crater
-    pub flare: Color32,            // sun flare (day)
-    pub glow: Color32,             // halo glow
-    pub accent_primary: Color32,   // G voxels + grid + progress
-    pub accent_secondary: Color32, // S/T voxels
-    pub cloud: Color32,
-    pub text_primary: Color32, // wordmark
-    pub text_accent: Color32,  // loading + click
+    pub is_night: bool,
+    pub seed: u32,
+    pub sky: [u32; 4],
+    pub milky_or_cirrus: u32,
+    pub aurora_low: [u32; 7],
+    pub aurora_up: [u32; 7],
+    pub cloud: [u32; 4],
+    pub shaft_color: u32,
+    pub corona: [u32; 8],
+    pub warm_accent: u32,
+    pub earthshine: u32,
+    pub ridge_far: u32,
+    pub ridge_near: u32,
+    pub ridge_rim: u32,
+    pub sea_deep: u32,
+    pub sea_mid: u32,
+    pub sea_crest: u32,
+    pub lake_mist: u32,
+    pub glade_soft: u32,
+    pub glade_warm: u32,
+    pub glade_core: u32,
+    pub word_st: [u32; 4],
+    pub word_g: [u32; 4],
+    pub word_rim: u32,
+    pub word_outline: u32,
+    pub accent: u32,
+    pub sub_ink: u32,
+    pub sub_dim: u32,
+    pub veil_edge: u32,
+    pub veil_trail: u32,
+    pub spark_core: u32,
+    pub spark_tail: u32,
+    pub aurora_style: AuroraStyle,
+    pub cloud_density: f32,
+    pub embers: bool,
+    pub snow_motes: bool,
+    pub petals: bool,
 }
 
-// --- NIGHT (dark sky + moon) ------------------------------------------------
+pub(super) const ZERO4: [u32; 4] = [0; 4];
+pub(super) const ZERO7: [u32; 7] = [0; 7];
 
-const NIGHT: [Palette; 5] = [
-    // Synthwave — pink moon, magenta + cyan neon (the original).
+pub(super) const NIGHT: [Palette; 5] = [
     Palette {
+        name: "Aurora Eclipse",
         is_night: true,
-        name: "Synthwave",
-        sky_top: c(5, 5, 12),
-        sky_horizon: c(34, 22, 58),
-        haze_a: 0.16,
-        body: c(230, 60, 120),
-        body_hi: c(255, 180, 220),
-        body_lo: c(130, 20, 60),
-        flare: c(255, 180, 220),
-        glow: c(255, 0, 100),
-        accent_primary: c(255, 0, 110),
-        accent_secondary: c(0, 255, 240),
-        cloud: c(3, 3, 8),
-        text_primary: c(240, 245, 255),
-        text_accent: c(0, 255, 240),
+        seed: 101,
+        sky: [hex(0x03060f), hex(0x061021), hex(0x091e32), hex(0x0f3444)],
+        milky_or_cirrus: hex(0x4a82ad),
+        aurora_low: [
+            hex(0x071c1e),
+            hex(0x0c3e38),
+            hex(0x126e53),
+            hex(0x1eab71),
+            hex(0x44e296),
+            hex(0x9ef9c4),
+            hex(0xecfff4),
+        ],
+        aurora_up: [
+            hex(0x100b28),
+            hex(0x23154b),
+            hex(0x3d1e85),
+            hex(0x6531bd),
+            hex(0x9860e8),
+            hex(0xcfb2ff),
+            hex(0xf6eeff),
+        ],
+        cloud: ZERO4,
+        shaft_color: 0,
+        corona: [
+            hex(0x082530),
+            hex(0x0e4d5e),
+            hex(0x15808d),
+            hex(0x2dd4bf),
+            hex(0x86f7dc),
+            hex(0xd2fff2),
+            hex(0xf4fffa),
+            WHITE,
+        ],
+        warm_accent: hex(0xfff6dc),
+        earthshine: hex(0x16263b),
+        ridge_far: hex(0x071825),
+        ridge_near: hex(0x030a12),
+        ridge_rim: hex(0x6ee7c8),
+        sea_deep: hex(0x02060d),
+        sea_mid: hex(0x061926),
+        sea_crest: hex(0x2a6e75),
+        lake_mist: hex(0x63b8ac),
+        glade_soft: hex(0x4fdcc0),
+        glade_warm: hex(0xe6fff4),
+        glade_core: WHITE,
+        word_st: [hex(0x548296), hex(0x9cccd9), hex(0xe1f6fb), WHITE],
+        word_g: [hex(0x1d8c78), hex(0x5ef0c8), hex(0xd0fff3), WHITE],
+        word_rim: hex(0x6ef7d2),
+        word_outline: hex(0x030811),
+        accent: hex(0x5ef0c8),
+        sub_ink: hex(0xe0eef6),
+        sub_dim: hex(0x8cb2c4),
+        veil_edge: hex(0x6ef7d2),
+        veil_trail: hex(0x5b5ce6),
+        spark_core: WHITE,
+        spark_tail: hex(0x5ef0c8),
+        aurora_style: AuroraStyle::Boreal,
+        cloud_density: 0.0,
+        embers: false,
+        snow_motes: false,
+        petals: false,
     },
-    // Aurora — navy sky, pale moon, emerald + violet, green glow.
     Palette {
+        name: "Synthwave Eclipse",
         is_night: true,
-        name: "Aurora",
-        sky_top: c(4, 8, 24),
-        sky_horizon: c(8, 38, 46),
-        haze_a: 0.18,
-        body: c(205, 235, 215),
-        body_hi: c(240, 255, 245),
-        body_lo: c(70, 120, 95),
-        flare: c(240, 255, 245),
-        glow: c(60, 255, 160),
-        accent_primary: c(165, 120, 255), // violet G pops on the pale moon
-        accent_secondary: c(90, 255, 150), // emerald S/T on the dark sky
-        cloud: c(3, 9, 11),
-        text_primary: c(235, 255, 245),
-        text_accent: c(155, 125, 255),
+        seed: 202,
+        sky: [hex(0x070314), hex(0x15072a), hex(0x2b0d45), hex(0x511857)],
+        milky_or_cirrus: hex(0x9c62e8),
+        aurora_low: [
+            hex(0x1d0621),
+            hex(0x4a0b4c),
+            hex(0x85126f),
+            hex(0xc71f8d),
+            hex(0xf549ac),
+            hex(0xff9cd6),
+            hex(0xffeaf6),
+        ],
+        aurora_up: [
+            hex(0x081633),
+            hex(0x102e66),
+            hex(0x16509e),
+            hex(0x1e7bd1),
+            hex(0x45b2f5),
+            hex(0xa3e0ff),
+            hex(0xebfbff),
+        ],
+        cloud: ZERO4,
+        shaft_color: 0,
+        corona: [
+            hex(0x2c0a37),
+            hex(0x5c1157),
+            hex(0x9d176f),
+            hex(0xec4899),
+            hex(0xfb7185),
+            hex(0xfdb6c6),
+            hex(0xffe8ee),
+            WHITE,
+        ],
+        warm_accent: hex(0xffecd0),
+        earthshine: hex(0x221036),
+        ridge_far: hex(0x18092b),
+        ridge_near: hex(0x090313),
+        ridge_rim: hex(0xf472b6),
+        sea_deep: hex(0x05020d),
+        sea_mid: hex(0x190829),
+        sea_crest: hex(0x6c2c73),
+        lake_mist: hex(0xb86eb5),
+        glade_soft: hex(0xf06cb8),
+        glade_warm: hex(0xffe4f2),
+        glade_core: WHITE,
+        word_st: [hex(0x5296bc), hex(0x7dd3fc), hex(0xe0f7ff), WHITE],
+        word_g: [hex(0xc2297a), hex(0xf772ba), hex(0xffd6ec), WHITE],
+        word_rim: hex(0xf472b6),
+        word_outline: hex(0x090313),
+        accent: hex(0x7dd3fc),
+        sub_ink: hex(0xf5def2),
+        sub_dim: hex(0xb88dba),
+        veil_edge: hex(0xff86cc),
+        veil_trail: hex(0x38bdf8),
+        spark_core: WHITE,
+        spark_tail: hex(0xf472b6),
+        aurora_style: AuroraStyle::Ribbon,
+        cloud_density: 0.0,
+        embers: false,
+        snow_motes: false,
+        petals: false,
     },
-    // Blood Moon — dark maroon sky, red-orange moon, crimson glow, amber/gold.
     Palette {
+        name: "Blood Corona",
         is_night: true,
-        name: "Blood Moon",
-        sky_top: c(14, 5, 7),
-        sky_horizon: c(44, 14, 10),
-        haze_a: 0.16,
-        body: c(205, 55, 35),
-        body_hi: c(255, 155, 110),
-        body_lo: c(105, 22, 12),
-        flare: c(255, 155, 110),
-        glow: c(255, 55, 20),
-        accent_primary: c(255, 205, 70), // gold G pops on the red moon
-        accent_secondary: c(255, 80, 55), // scarlet S/T (the moon's family) — red + gold
-        cloud: c(10, 4, 4),
-        text_primary: c(255, 230, 215),
-        text_accent: c(255, 195, 80),
+        seed: 303,
+        sky: [hex(0x070204), hex(0x170509), hex(0x2f0911), hex(0x521417)],
+        milky_or_cirrus: hex(0x8c3239),
+        aurora_low: [
+            hex(0x1e0507),
+            hex(0x4a0a0e),
+            hex(0x821216),
+            hex(0xbd201f),
+            hex(0xee4b33),
+            hex(0xff9b73),
+            hex(0xffece0),
+        ],
+        aurora_up: [
+            hex(0x1c0814),
+            hex(0x3d1022),
+            hex(0x691926),
+            hex(0x9c2e24),
+            hex(0xd65d2c),
+            hex(0xf9b272),
+            hex(0xfff0db),
+        ],
+        cloud: ZERO4,
+        shaft_color: 0,
+        corona: [
+            hex(0x2b0608),
+            hex(0x590c10),
+            hex(0x991518),
+            hex(0xdc2626),
+            hex(0xf97316),
+            hex(0xfdba74),
+            hex(0xffedd5),
+            WHITE,
+        ],
+        warm_accent: hex(0xfff3cf),
+        earthshine: hex(0x240a0e),
+        ridge_far: hex(0x1a0609),
+        ridge_near: hex(0x090203),
+        ridge_rim: hex(0xfb8266),
+        sea_deep: hex(0x050103),
+        sea_mid: hex(0x1a0609),
+        sea_crest: hex(0x6e2521),
+        lake_mist: hex(0xb05646),
+        glade_soft: hex(0xef6644),
+        glade_warm: hex(0xffe8d6),
+        glade_core: WHITE,
+        word_st: [hex(0x916c6a), hex(0xd6b2ab), hex(0xfaece8), WHITE],
+        word_g: [hex(0xbf1f1f), hex(0xfb7462), hex(0xffd9cc), WHITE],
+        word_rim: hex(0xfb923c),
+        word_outline: hex(0x090203),
+        accent: hex(0xfb923c),
+        sub_ink: hex(0xf6dfdc),
+        sub_dim: hex(0xb8847f),
+        veil_edge: hex(0xff8c5a),
+        veil_trail: hex(0xb91c1c),
+        spark_core: hex(0xfff7ed),
+        spark_tail: hex(0xf97316),
+        aurora_style: AuroraStyle::Crimson,
+        cloud_density: 0.0,
+        embers: true,
+        snow_motes: false,
+        petals: false,
     },
-    // Nebula — purple sky, violet moon, magenta + electric-blue.
     Palette {
+        name: "Nebula Veil",
         is_night: true,
-        name: "Nebula",
-        sky_top: c(10, 5, 26),
-        sky_horizon: c(32, 12, 58),
-        haze_a: 0.18,
-        body: c(190, 130, 235),
-        body_hi: c(235, 205, 255),
-        body_lo: c(85, 40, 135),
-        flare: c(235, 205, 255),
-        glow: c(185, 65, 255),
-        accent_primary: c(80, 170, 255), // electric-blue G pops on the violet moon
-        accent_secondary: c(200, 120, 255), // violet S/T (the moon's family) — violet + blue
-        cloud: c(7, 4, 16),
-        text_primary: c(240, 230, 255),
-        text_accent: c(80, 165, 255),
+        seed: 404,
+        sky: [hex(0x040413), hex(0x0d0a2b), hex(0x1d144a), hex(0x341f66)],
+        milky_or_cirrus: hex(0xb294ff),
+        aurora_low: [
+            hex(0x16092e),
+            hex(0x331466),
+            hex(0x5921a3),
+            hex(0x8738db),
+            hex(0xb668ff),
+            hex(0xdfb3ff),
+            hex(0xf8eeff),
+        ],
+        aurora_up: [
+            hex(0x081638),
+            hex(0x112f70),
+            hex(0x1b51b0),
+            hex(0x2f7ee6),
+            hex(0x66b2ff),
+            hex(0xbae0ff),
+            hex(0xeff8ff),
+        ],
+        cloud: ZERO4,
+        shaft_color: 0,
+        corona: [
+            hex(0x1b1040),
+            hex(0x371f78),
+            hex(0x5b32b8),
+            hex(0x8b5cf6),
+            hex(0xc4b5fd),
+            hex(0xe4dcff),
+            hex(0xf6f3ff),
+            WHITE,
+        ],
+        warm_accent: hex(0xe3f4ff),
+        earthshine: hex(0x181236),
+        ridge_far: hex(0x120c2b),
+        ridge_near: hex(0x060413),
+        ridge_rim: hex(0xc49bff),
+        sea_deep: hex(0x03020c),
+        sea_mid: hex(0x100b28),
+        sea_crest: hex(0x4b3882),
+        lake_mist: hex(0x8f7dc9),
+        glade_soft: hex(0xa985ff),
+        glade_warm: hex(0xf0ebff),
+        glade_core: WHITE,
+        word_st: [hex(0x707cb3), hex(0xb5c1f0), hex(0xeef1ff), WHITE],
+        word_g: [hex(0x6d42cc), hex(0xc084fc), hex(0xf0e1ff), WHITE],
+        word_rim: hex(0xc49bff),
+        word_outline: hex(0x050311),
+        accent: hex(0xc4b5fd),
+        sub_ink: hex(0xe6e9fa),
+        sub_dim: hex(0x999ec7),
+        veil_edge: hex(0xcfa8ff),
+        veil_trail: hex(0x3b82f6),
+        spark_core: WHITE,
+        spark_tail: hex(0xa78bfa),
+        aurora_style: AuroraStyle::Nebula,
+        cloud_density: 0.0,
+        embers: false,
+        snow_motes: false,
+        petals: false,
     },
-    // Frostbite — dark teal-navy, icy moon, cyan + silver.
     Palette {
+        name: "Frost Halo",
         is_night: true,
-        name: "Frostbite",
-        sky_top: c(5, 13, 22),
-        sky_horizon: c(12, 42, 56),
-        haze_a: 0.18,
-        body: c(212, 236, 255),
-        body_hi: c(245, 252, 255),
-        body_lo: c(88, 128, 160),
-        flare: c(245, 252, 255),
-        glow: c(120, 220, 255),
-        accent_primary: c(70, 140, 255), // royal-blue G pops on the icy moon
-        accent_secondary: c(140, 225, 255), // bright cyan S/T on the dark sky
-        cloud: c(4, 10, 14),
-        text_primary: c(235, 246, 255),
-        text_accent: c(120, 220, 255),
+        seed: 505,
+        sky: [hex(0x030712), hex(0x061529), hex(0x0c294a), hex(0x174773)],
+        milky_or_cirrus: hex(0x7dd3fc),
+        aurora_low: [
+            hex(0x061926),
+            hex(0x0b3a54),
+            hex(0x12668c),
+            hex(0x1d9cc7),
+            hex(0x4fd8f2),
+            hex(0xaef2ff),
+            hex(0xf0fdff),
+        ],
+        aurora_up: [
+            hex(0x0b1436),
+            hex(0x182c6b),
+            hex(0x2a4ba6),
+            hex(0x4675d9),
+            hex(0x7eaaf5),
+            hex(0xc4dcff),
+            hex(0xf2f7ff),
+        ],
+        cloud: ZERO4,
+        shaft_color: 0,
+        corona: [
+            hex(0x08233d),
+            hex(0x0f426e),
+            hex(0x1b6ca8),
+            hex(0x38bdf8),
+            hex(0x7dd3fc),
+            hex(0xbae6fd),
+            hex(0xeaf7ff),
+            WHITE,
+        ],
+        warm_accent: WHITE,
+        earthshine: hex(0x0f243b),
+        ridge_far: hex(0x091b30),
+        ridge_near: hex(0x030b16),
+        ridge_rim: hex(0x8ce0ff),
+        sea_deep: hex(0x02060f),
+        sea_mid: hex(0x071a2e),
+        sea_crest: hex(0x2a6591),
+        lake_mist: hex(0x7bbad9),
+        glade_soft: hex(0x5cccf5),
+        glade_warm: hex(0xe8f9ff),
+        glade_core: WHITE,
+        word_st: [hex(0x6390b0), hex(0xafd5ef), hex(0xeef8ff), WHITE],
+        word_g: [hex(0x0284c7), hex(0x7dd3fc), hex(0xdff5ff), WHITE],
+        word_rim: hex(0x7dd3fc),
+        word_outline: hex(0x030a14),
+        accent: hex(0x7dd3fc),
+        sub_ink: hex(0xe4f2fc),
+        sub_dim: hex(0x87aec9),
+        veil_edge: hex(0x8ee6ff),
+        veil_trail: hex(0x3b82f6),
+        spark_core: WHITE,
+        spark_tail: hex(0x38bdf8),
+        aurora_style: AuroraStyle::Pillars,
+        cloud_density: 0.0,
+        embers: false,
+        snow_motes: true,
+        petals: false,
     },
 ];
 
-// --- DAY (bright sky + sun) -------------------------------------------------
-
-const DAY: [Palette; 5] = [
-    // Summer Beach — blue sky, orange sun (the original).
-    Palette {
-        is_night: false,
-        name: "Summer Beach",
-        sky_top: c(100, 180, 255),
-        sky_horizon: c(226, 239, 255),
-        haze_a: 0.6,
-        body: c(255, 160, 20),
-        body_hi: c(255, 255, 220),
-        body_lo: c(235, 110, 20),
-        flare: c(255, 240, 150),
-        glow: c(255, 200, 50),
-        accent_primary: c(0, 110, 255), // blue G (the sky) pops on the orange sun
-        accent_secondary: c(255, 150, 35), // orange S/T (the sun) pops on the blue sky
-        cloud: c(255, 255, 255),
-        text_primary: c(255, 120, 0),
-        text_accent: c(20, 60, 150),
-    },
-    // Sunset — warm pink-orange sky, red sun, magenta + gold.
-    Palette {
-        is_night: false,
-        name: "Sunset",
-        sky_top: c(255, 140, 95),
-        sky_horizon: c(255, 205, 160),
-        haze_a: 0.5,
-        body: c(255, 75, 60),
-        body_hi: c(255, 220, 180),
-        body_lo: c(200, 50, 40),
-        flare: c(255, 180, 120),
-        glow: c(255, 120, 60),
-        accent_primary: c(255, 225, 90), // gold G pops on the red sun
-        accent_secondary: c(255, 95, 75), // coral S/T (the sun's family) — warm red + gold
-        cloud: c(255, 235, 222),
-        text_primary: c(120, 25, 60),
-        text_accent: c(90, 30, 30),
-    },
-    // Tropical — teal sky, coral sun, pink + lime.
-    Palette {
-        is_night: false,
-        name: "Tropical",
-        sky_top: c(40, 200, 200),
-        sky_horizon: c(185, 255, 248),
-        haze_a: 0.55,
-        body: c(255, 115, 90),
-        body_hi: c(255, 230, 205),
-        body_lo: c(220, 80, 55),
-        flare: c(255, 180, 140),
-        glow: c(255, 150, 100),
-        accent_primary: c(0, 160, 170), // teal G (the sky) pops on the coral sun
-        accent_secondary: c(255, 110, 85), // coral S/T (the sun) pops on the teal sky
-        cloud: c(255, 255, 255),
-        text_primary: c(0, 110, 105),
-        text_accent: c(200, 40, 90),
-    },
-    // Cotton Candy — lavender sky, peach sun, pastel pink + mint.
-    Palette {
-        is_night: false,
-        name: "Cotton Candy",
-        sky_top: c(222, 185, 255),
-        sky_horizon: c(255, 228, 246),
-        haze_a: 0.5,
-        body: c(255, 200, 160),
-        body_hi: c(255, 245, 232),
-        body_lo: c(235, 165, 135),
-        flare: c(255, 225, 200),
-        glow: c(255, 210, 180),
-        accent_primary: c(165, 110, 235), // orchid G (the sky) pops on the peach sun
-        accent_secondary: c(255, 150, 110), // coral-peach S/T (the sun) on the lavender sky
-        cloud: c(255, 255, 255),
-        text_primary: c(140, 85, 175),
-        text_accent: c(210, 80, 150),
-    },
-    // Golden Hour — warm amber sky, gold sun, rose + cream.
-    Palette {
-        is_night: false,
-        name: "Golden Hour",
-        sky_top: c(255, 200, 120),
-        sky_horizon: c(255, 238, 200),
-        haze_a: 0.5,
-        body: c(255, 210, 90),
-        body_hi: c(255, 250, 225),
-        body_lo: c(230, 160, 60),
-        flare: c(255, 235, 180),
-        glow: c(255, 220, 130),
-        accent_primary: c(230, 80, 100), // rose G pops on the gold sun
-        accent_secondary: c(245, 105, 125), // lighter rose S/T — gold + rose, both warm
-        cloud: c(255, 255, 255),
-        text_primary: c(140, 65, 35),
-        text_accent: c(170, 60, 70),
-    },
-];
-
-/// Pick a theme-coherent palette: a random NIGHT set in dark theme, a random DAY
-/// set in light theme. `seed` selects which set (advance it for a fresh roll).
-pub fn pick(is_dark: bool, seed: u64) -> Palette {
-    let pool: &[Palette] = if is_dark { &NIGHT } else { &DAY };
-    pool[(mix(seed) % pool.len() as u64) as usize]
-}
-
-/// splitmix64 finalizer. The raw seed is `SystemTime` nanos, which on Windows is
-/// 100ns-granular (always a multiple of 100); `nanos % 5 == 0` always, so without
-/// mixing every launch would land on the same palette. Mixing scrambles the low
-/// bits so `% pool.len()` is uniform regardless of the seed's granularity.
-fn mix(seed: u64) -> u64 {
+pub(super) fn pick(is_night: bool, seed: u64) -> &'static Palette {
+    // SplitMix64 finalizer so consecutive timestamps spread across all five moods.
     let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    z ^= z >> 31;
+    let pool = if is_night { &NIGHT } else { &DAY };
+    &pool[(z as usize) % pool.len()]
 }

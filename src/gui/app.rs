@@ -122,7 +122,11 @@ impl eframe::App for SettingsApp {
         }
 
         // --- UI LAYOUT ---
-        if main_ui_ready {
+        // Warm up the hidden Settings UI once beneath frame 0 of the opaque splash,
+        // then pause re-laying out invisible panels until the exit begins.
+        let render_main_ui = main_ui_ready
+            && (!self.main_ui_warmed || self.splash.as_ref().is_none_or(|s| !s.covers_main_ui()));
+        if render_main_ui {
             // Decide the responsive detail columns first — the title bar hides the
             // tabs for panels that are shown as columns this frame.
             self.update_detail_layout(ctx);
@@ -153,6 +157,7 @@ impl eframe::App for SettingsApp {
 
             // Computer Control's UI is the transparent "orb" overlay (its own WebView window,
             // driven from the runtime thread) — nothing to render in egui here.
+            self.main_ui_warmed = true;
         }
 
         // Render Splash Overlay (Last Last)

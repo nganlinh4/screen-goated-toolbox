@@ -1,46 +1,74 @@
-// --- SPLASH SCREEN MODULE ---
-// Animated splash screen with 3D voxel effects, procedural audio, and theme switching.
+//! Animated pixel-art startup splash ("Syzygy Horizon").
+//!
+//! Renders a fixed-height (`180` px) aspect-adaptive panoramic CPU framebuffer
+//! (`250x180` at exact 1:4 scale for the default `1000x720` window, widening up to
+//! `720x180` on maximized ultrawide displays without cropping vertically) with 5 randomized Night eclipse/aurora atmospheres and 5 randomized Day
+//! sunlit atmospheres, a centered rolling-swell moonglade/sunglade, sculpted `SGT`
+//! equatorial flare engraving, 120 Hz fixed-step curl-wind particles, and a
+//! domain-warped wind-parted horizon veil exit directly over the live UI.
+//!
+//! Third-party technique notices:
+//! - Separate color + additive-light compositing, tiled multi-octave value noise,
+//!   folded aurora curtains (`weather/aurora.js`), and silver-lined cumulus profile
+//!   (`weather/clouds.js`) are adapted from `pixelfx` (MIT, Copyright (c) 2026 Patch;
+//!   noise and holy-light stepping originally from Sprite Fusion, MIT, Copyright (c)
+//!   2026 Hugo Duprez).
 
 mod audio;
-mod escape_overlay;
-mod math;
+mod aurora;
+mod canvas;
+mod eclipse;
+mod lake;
 mod palette;
+mod palette_day;
 mod pixel;
-mod render;
 mod scene;
-
-use palette::Palette;
+mod scene_init;
+mod sky_day;
+mod sparks;
+mod veil;
+mod wordmark;
 
 use audio::SplashAudio;
-use eframe::egui::{self, Color32, Pos2, Vec2};
-use escape_overlay::{EscapeCircle, EscapeGrid, EscapeOverlay};
-use math::Vec3;
-use scene::{Cloud, MoonFeature, Voxel};
+use canvas::{
+    CHIP_SIZE, CHIP_X0, CHIP_Y0, H, MAX_W, MIN_W, T_ALIGN, T_VEIL_DELAY, out_cubic, smooth,
+};
+use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
+use scene::SyzygyScene;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-// --- CONFIGURATION ---
-const ANIMATION_DURATION: f32 = 3.6;
-const START_TRANSITION: f32 = 0.8;
-const EXIT_DURATION: f32 = 1.6;
-// An assembled splash left behind other windows exits quietly after this long.
+const SETTLE_DURATION: f32 = 1.28;
+const CLICK_READY_TIME: f32 = 0.85;
+const EXIT_DURATION: f32 = 0.96;
+/// Upper bound on a single animation step so one startup or DWM stall stretches
+/// rather than skipping past the `0.30 s` ignition beat.
+const MAX_FRAME_DT: f64 = 0.04;
+/// An assembled splash left behind other windows exits quietly after this long.
 const AUTO_EXIT_DELAY: f64 = 10.0;
-/// Seconds without pointer movement after which even a focused splash leaves.
+/// Seconds without user input after arming before even a focused splash leaves.
 const UNATTENDED_EXIT_DELAY: f64 = 30.0;
-// Redraw interval once assembled: the scene only drifts while it waits for a click.
-const IDLE_FRAME_INTERVAL: std::time::Duration = std::time::Duration::from_millis(33);
+/// Paces active intro/exit under `PresentMode::AutoNoVsync` so DX12 flip queues
+/// are not flooded with hundreds of back-to-back startup frames.
+const ACTIVE_FRAME_INTERVAL: Duration = Duration::from_millis(8);
+/// Steady drift pacing once settled into the calm aurora/lake loop.
+const IDLE_FRAME_INTERVAL: Duration = Duration::from_millis(16);
 
-// Theme-independent voxel colours (per-palette colours live in `palette.rs`):
-// `C_WHITE` = the random white-sprinkle voxels, `C_SHADOW` = debris.
-const C_WHITE: Color32 = Color32::from_rgb(240, 245, 255);
-const C_SHADOW: Color32 = Color32::from_rgb(20, 20, 30);
+/// Warms the shared tiled fractal noise tables and embedded splash MP3 clips off the UI thread.
+pub fn prewarm() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| {
+            let _ = canvas::shared();
+            audio::prewarm();
+        });
+    });
+}
 
-type DrawListEntry = (f32, Pos2, f32, Color32, bool, bool);
-
-/// Splash lines in the UI language. The author handle and the product
-/// wordmark are names and stay as they are.
+/// Splash lines in the UI language.
 #[derive(Clone, Copy)]
-pub(super) struct SplashText {
+struct SplashText {
     click_prompt: &'static str,
     translating: &'static str,
     ocr: &'static str,
@@ -59,33 +87,35 @@ impl SplashText {
             ready: shell.splash_ready,
         }
     }
+
+    fn status_line(self, t: f32) -> &'static str {
+        if t < 0.78 {
+            self.translating
+        } else if t < 0.92 {
+            self.ocr
+        } else if t < 1.04 {
+            self.transcribing
+        } else {
+            self.ready
+        }
+    }
 }
 
 pub struct SplashScreen {
-    start_time: f64,
+    anim_t: f32,
+    exit_elapsed: Option<f32>,
+    last_frame_at: Option<f64>,
+    last_activity_at: Option<f64>,
     text: SplashText,
-    voxels: Vec<Voxel>,
-    clouds: Vec<Cloud>,
-    moon_features: Vec<MoonFeature>,
-    init_done: bool,
-    mouse_influence: Vec2,
-    mouse_world_pos: Vec3,
-    loading_text: String,
-    exit_start_time: Option<f64>,
     background_since: Option<f64>,
     quiet_exit: bool,
     is_dark: bool,
     audio: Arc<Mutex<Option<SplashAudio>>>,
     exit_audio_requested: bool,
-    has_played_impact: bool,
-    draw_list: RefCell<Vec<DrawListEntry>>,
-    // Escape overlay — separate transparent window for voxels that fly beyond the main window
-    escape_overlay: RefCell<Option<EscapeOverlay>>,
-    // Pixel-art framebuffer texture.
-    pixel_tex: RefCell<Option<egui::TextureHandle>>,
-    // Randomly-rolled atmosphere palette (theme-coherent) + its seed.
-    palette: Palette,
     palette_seed: u64,
+    scene: RefCell<SyzygyScene>,
+    pixel_tex: RefCell<Option<egui::TextureHandle>>,
+    title_line: String,
 }
 
 pub enum SplashStatus {
@@ -97,123 +127,158 @@ impl SplashScreen {
     pub fn new(ctx: &egui::Context, ui_language: &str) -> Self {
         let text = SplashText::new(ui_language);
         let is_dark = ctx.global_style().visuals.dark_mode;
-        // Roll a random, theme-coherent atmosphere for this launch.
         let palette_seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0x9E37_79B9_7F4A_7C15);
-        let palette = palette::pick(is_dark, palette_seed);
-        crate::log_info!("[Splash] atmosphere: {}", palette.name);
-        let audio_container = Arc::new(Mutex::new(None));
-        SplashAudio::open_in_background(audio_container.clone());
+        let pal = palette::pick(is_dark, palette_seed);
+        crate::log_info!("[Splash] atmosphere: {}", pal.name);
+        let initial_w = canvas_layout(viewport_size(ctx)).width;
+        let audio = Arc::new(Mutex::new(None));
+        SplashAudio::open_in_background(audio.clone());
 
-        let mut slf = Self {
-            start_time: ctx.input(|i| i.time),
+        Self {
+            anim_t: 0.0,
+            exit_elapsed: None,
+            last_frame_at: None,
+            last_activity_at: None,
             text,
-            voxels: Vec::with_capacity(600),
-            clouds: Vec::with_capacity(20),
-            moon_features: Vec::with_capacity(100),
-            init_done: false,
-            mouse_influence: Vec2::ZERO,
-            mouse_world_pos: Vec3::ZERO,
-            loading_text: text.translating.to_string(),
-            exit_start_time: None,
             background_since: None,
             quiet_exit: false,
             is_dark,
-            audio: audio_container,
+            audio,
             exit_audio_requested: false,
-            has_played_impact: false,
-            draw_list: RefCell::new(Vec::with_capacity(600)),
-            escape_overlay: RefCell::new(None),
-            pixel_tex: RefCell::new(None),
-            palette,
             palette_seed,
-        };
-
-        slf.init_scene();
-        slf
+            scene: RefCell::new(SyzygyScene::new(pal, initial_w, false)),
+            pixel_tex: RefCell::new(None),
+            title_line: format!("SCREEN GOATED TOOLBOX  V{}", env!("CARGO_PKG_VERSION")),
+        }
     }
 
-    fn init_scene(&mut self) {
-        scene::init_scene(
-            &mut self.voxels,
-            &mut self.clouds,
-            &mut self.moon_features,
-            self.palette.accent_primary,
-            self.palette.accent_secondary,
-        );
-        self.init_done = true;
+    /// True while the splash fills the entire viewport opaquely so the caller can
+    /// skip rebuilding hidden main-window panels until the exit begins.
+    pub fn covers_main_ui(&self) -> bool {
+        self.exit_elapsed.is_none()
     }
 
-    pub fn update(&mut self, ctx: &egui::Context) -> SplashStatus {
-        let was_exiting = self.exit_start_time.is_some();
+    pub fn update(&mut self, ctx: &egui::Context, ready_to_animate: bool) -> SplashStatus {
+        self.is_dark = ctx.global_style().visuals.dark_mode;
+        let now = ctx.input(|i| i.time);
+        let dt = advance_clock(ready_to_animate, now, &mut self.last_frame_at);
+        let armed = self.last_frame_at.is_some();
 
-        let status = render::update(render::SplashUpdateContext {
-            ctx,
-            start_time: self.start_time,
-            text: self.text,
-            exit_start_time: &mut self.exit_start_time,
-            background_since: &mut self.background_since,
-            quiet_exit: &mut self.quiet_exit,
-            voxels: &mut self.voxels,
-            clouds: &mut self.clouds,
-            mouse_influence: &mut self.mouse_influence,
-            mouse_world_pos: &mut self.mouse_world_pos,
-            loading_text: &mut self.loading_text,
-            is_dark: &mut self.is_dark,
-            audio: &self.audio,
-            has_played_impact: &mut self.has_played_impact,
-        });
-        self.sync_audio_stream();
+        self.anim_t += dt;
+        if let Some(elapsed) = &mut self.exit_elapsed {
+            *elapsed += dt;
+        }
+        let t_abs = self.anim_t;
 
-        // Theme toggled mid-splash → roll a fresh palette of the new mood and
-        // recolour the existing voxels in place (keeping their positions).
-        if self.is_dark != self.palette.is_night {
-            let old = self.palette;
-            self.palette_seed = self
-                .palette_seed
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1);
-            self.palette = palette::pick(self.is_dark, self.palette_seed);
-            crate::log_info!("[Splash] atmosphere: {}", self.palette.name);
-            for v in self.voxels.iter_mut() {
-                if v.is_debris {
-                    continue;
-                }
-                if v.color == old.accent_primary {
-                    v.color = self.palette.accent_primary;
-                } else if v.color == old.accent_secondary {
-                    v.color = self.palette.accent_secondary;
-                }
+        let layout = canvas_layout(viewport_size(ctx));
+        if armed
+            && self.exit_elapsed.is_none()
+            && t_abs >= CLICK_READY_TIME
+            && ctx.input(|i| i.pointer.any_click())
+        {
+            let hit_chip = ctx
+                .input(|i| i.pointer.latest_pos())
+                .is_some_and(|p| layout.chip.expand(8.0).contains(p));
+            if !hit_chip {
+                self.exit_elapsed = Some(0.0);
             }
         }
 
-        // Create escape overlay on first frame of exit. A quiet exit happens
-        // behind other windows, so it must not fling voxels over them.
-        if self.exit_start_time.is_some() && !was_exiting && !self.quiet_exit {
-            *self.escape_overlay.borrow_mut() = EscapeOverlay::new();
+        if armed {
+            let interacted = ctx.input(|i| {
+                i.pointer.delta() != Vec2::ZERO
+                    || i.pointer.any_down()
+                    || i.pointer.any_released()
+                    || i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::PointerMoved(_)
+                                | egui::Event::Key { .. }
+                                | egui::Event::MouseWheel { .. }
+                        )
+                    })
+            });
+            let backgrounded =
+                background_exit_due(ctx.input(|i| i.focused), now, &mut self.background_since);
+            let unattended = unattended_exit_due(interacted, now, &mut self.last_activity_at);
+            if self.exit_elapsed.is_none()
+                && t_abs >= SETTLE_DURATION
+                && (backgrounded || unattended)
+            {
+                self.exit_elapsed = Some(0.0);
+                self.quiet_exit = true;
+            }
         }
 
-        // Destroy overlay when splash finishes
-        if matches!(status, SplashStatus::Finished) {
-            *self.escape_overlay.borrow_mut() = None;
+        if self.exit_elapsed.is_some_and(|e| e > EXIT_DURATION) {
+            if let Ok(mut lock) = self.audio.try_lock()
+                && let Some(audio) = lock.as_mut()
+                && let Ok(mut state) = audio.state.try_lock()
+            {
+                state.is_finished = true;
+            }
+            return SplashStatus::Finished;
         }
 
-        status
+        if self.is_dark != self.scene.borrow().palette().is_night {
+            self.palette_seed = self
+                .palette_seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            let pal = palette::pick(self.is_dark, self.palette_seed);
+            crate::log_info!("[Splash] atmosphere: {}", pal.name);
+            *self.scene.borrow_mut() = SyzygyScene::new(pal, layout.width, t_abs >= T_ALIGN);
+        }
+
+        {
+            let mut scene = self.scene.borrow_mut();
+            scene.resize(layout.width);
+            if t_abs >= SETTLE_DURATION {
+                scene.ensure_veil_map();
+            }
+            scene.advance(t_abs, self.exit_elapsed);
+        }
+
+        if let Ok(mut lock) = self.audio.try_lock()
+            && let Some(audio) = lock.as_mut()
+            && let Ok(mut state) = audio.state.try_lock()
+        {
+            state.intro_active = armed;
+            state.physics_t = if armed { t_abs } else { 0.0 };
+            state.exit_t = if self.quiet_exit {
+                None
+            } else {
+                self.exit_elapsed
+            };
+            state.is_dark = self.is_dark;
+        }
+        self.sync_audio_stream();
+
+        if !armed {
+            ctx.request_repaint();
+        } else if t_abs < SETTLE_DURATION + 0.35 || self.exit_elapsed.is_some() {
+            ctx.request_repaint_after(ACTIVE_FRAME_INTERVAL);
+        } else {
+            ctx.request_repaint_after(IDLE_FRAME_INTERVAL);
+        }
+
+        SplashStatus::Ongoing
     }
 
-    /// Closes the output stream once nothing more can be heard, and reopens it
-    /// for the exit whoosh when the user dismisses the splash afterwards.
     fn sync_audio_stream(&mut self) {
-        let exiting = self.exit_start_time.is_some();
-        let Ok(mut slot) = self.audio.lock() else {
+        let exiting = self.exit_elapsed.is_some();
+        let Ok(mut slot) = self.audio.try_lock() else {
             return;
         };
         match slot.as_ref() {
             Some(audio) => {
-                if !audio::needs_stream(exiting, self.quiet_exit, audio.intro_done()) {
-                    *slot = None;
+                if !audio::needs_stream(exiting, self.quiet_exit, audio.intro_done())
+                    && let Some(retired) = slot.take()
+                {
+                    std::thread::spawn(move || drop(retired));
                 }
                 self.exit_audio_requested |= exiting;
             }
@@ -226,141 +291,226 @@ impl SplashScreen {
         }
     }
 
-    /// True when the splash left on its own while the window was in the
-    /// background; the caller must then leave the window where it is.
+    /// True when the splash left on its own while unattended or backgrounded.
     pub fn exited_quietly(&self) -> bool {
         self.quiet_exit
     }
 
     pub fn paint(&self, ctx: &egui::Context, _theme_mode: &crate::config::ThemeMode) -> bool {
-        // The pixel path fills draw_list with the voxels' logical positions, so
-        // the escape-overlay trick below works.
-        let result = pixel::paint_pixel(pixel::PixelPaintContext {
-            ctx,
-            start_time: self.start_time,
-            exit_start_time: self.exit_start_time,
-            palette: self.palette,
-            voxels: &self.voxels,
-            moon_features: &self.moon_features,
-            clouds: &self.clouds,
-            mouse_influence: self.mouse_influence,
-            loading_text: &self.loading_text,
-            click_prompt: self.text.click_prompt,
-            draw_list: &self.draw_list,
-            tex: &self.pixel_tex,
-        });
+        let t = self.anim_t;
+        let exit_elapsed = self.exit_elapsed;
+        let size = viewport_size(ctx);
+        let CanvasLayout {
+            width,
+            dest,
+            scale,
+            chip,
+        } = canvas_layout(size);
 
-        // After paint fills draw_list, send escaped voxels to the overlay.
-        if self.escape_overlay.borrow().is_some() {
-            self.update_escape_overlay(ctx, result.grid);
-        }
-
-        result.theme_clicked
-    }
-
-    fn update_escape_overlay(&self, ctx: &egui::Context, grid: pixel::PixelGrid) {
-        let viewport = ctx.input(|i| i.viewport().clone());
-        let inner = viewport
-            .inner_rect
-            .unwrap_or(eframe::egui::Rect::from_min_size(
-                Pos2::ZERO,
-                Vec2::new(crate::WINDOW_WIDTH, crate::WINDOW_HEIGHT),
-            ));
-        let ppp = ctx.pixels_per_point();
-
-        // Window position in physical pixels
-        let win_phys_x = inner.min.x * ppp;
-        let win_phys_y = inner.min.y * ppp;
-        let win_w = inner.width();
-        let win_h = inner.height();
-
-        let overlay_ref = self.escape_overlay.borrow();
-        let overlay = match overlay_ref.as_ref() {
-            Some(o) => o,
-            None => return,
-        };
-
-        let overlay_ox = overlay.origin_x as f32;
-        let overlay_oy = overlay.origin_y as f32;
-
-        let draw_list = self.draw_list.borrow();
-        let mut circles = Vec::new();
-
-        for &(_, pos, r, col, _, is_debris) in draw_list.iter() {
-            // Only SGT text voxels should fly outside the window.
-            // Debris remains window-contained by not drawing it on the escape overlay.
-            if is_debris {
-                continue;
-            }
-
-            // Skip voxels whose center is inside the window (egui already renders those)
-            if pos.x >= 0.0 && pos.x <= win_w && pos.y >= 0.0 && pos.y <= win_h {
-                continue;
-            }
-
-            // Fade in based on distance outside the window edge — prevents abrupt pop-in
-            let dist_outside = (-pos.x)
-                .max(pos.x - win_w)
-                .max(-pos.y)
-                .max(pos.y - win_h)
-                .max(0.0);
-            let fade = (dist_outside / 40.0).clamp(0.0, 1.0);
-            let faded_a = (col.a() as f32 * fade) as u8;
-            if faded_a == 0 {
-                continue;
-            }
-
-            // Convert window-local logical position → physical screen position → overlay-local
-            let screen_phys_x = win_phys_x + pos.x * ppp;
-            let screen_phys_y = win_phys_y + pos.y * ppp;
-            let phys_r = r * ppp;
-
-            circles.push(EscapeCircle {
-                x: screen_phys_x - overlay_ox,
-                y: screen_phys_y - overlay_oy,
-                radius: phys_r,
-                r: col.r(),
-                g: col.g(),
-                b: col.b(),
-                a: faded_a,
+        // Keep window dragging responsive and block input behind the active veil.
+        egui::Area::new(egui::Id::new("splash_blocker"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(Pos2::ZERO)
+            .show(ctx, |ui| {
+                let resp = ui.allocate_response(
+                    size,
+                    egui::Sense::click_and_drag().union(egui::Sense::hover()),
+                );
+                if resp.drag_started() {
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
             });
+
+        let needs_upload = self
+            .pixel_tex
+            .borrow()
+            .as_ref()
+            .is_none_or(|tex| tex.size() != [width, H]);
+        let (pal, image) = {
+            let mut scene = self.scene.borrow_mut();
+            scene.resize(width);
+            let changed = scene.render(t, exit_elapsed);
+            let img = (changed || needs_upload).then(|| egui::ColorImage {
+                size: [width, H],
+                source_size: egui::vec2(width as f32, H as f32),
+                pixels: scene.pixels().to_vec(),
+            });
+            (scene.palette(), img)
+        };
+
+        let opts = egui::TextureOptions::NEAREST;
+        let handle = {
+            let mut slot = self.pixel_tex.borrow_mut();
+            match (slot.as_mut(), image) {
+                (Some(existing), Some(img)) => {
+                    existing.set(img, opts);
+                    existing.clone()
+                }
+                (Some(existing), None) => existing.clone(),
+                (None, Some(img)) => {
+                    let created = ctx.load_texture("splash_pixel_fb", img, opts);
+                    *slot = Some(created.clone());
+                    created
+                }
+                (None, None) => unreachable!("missing splash texture forces upload"),
+            }
+        };
+
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("splash_overlay"),
+        ));
+        painter.image(
+            handle.id(),
+            dest,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+
+        let enter = smooth(0.66, 1.06, t);
+        let leave = exit_elapsed.map_or(1.0, |e| 1.0 - smooth(0.0, T_VEIL_DELAY + 0.05, e));
+        let alpha = enter * leave;
+        if alpha > 0.01 {
+            let center_x = dest.min.x + (width as f32 * 0.5) * scale;
+            let rise = (1.0 - out_cubic(enter)) * 2.2 * scale;
+            let title_col = packed_with_alpha(pal.sub_ink, alpha * 0.95);
+            let shadow_col = packed_with_alpha(pal.word_outline, alpha * 0.80);
+            pixel::draw_footer_line(
+                &painter,
+                &self.title_line,
+                pixel::FooterStyle {
+                    center_x,
+                    top_y: dest.min.y + 148.0 * scale + rise,
+                    cell_size: scale,
+                    max_rows: 6.5,
+                    color: title_col,
+                    shadow: shadow_col,
+                },
+            );
+
+            let (sub_line, sub_alpha) = if t < 1.12 {
+                (self.text.status_line(t), alpha * 0.78)
+            } else {
+                let prompt_in = smooth(1.10, 1.32, t);
+                let pulse = 0.70 + 0.28 * (0.5 + 0.5 * ((t - 1.32) * 3.1).sin());
+                (self.text.click_prompt, prompt_in * leave * pulse)
+            };
+            pixel::draw_footer_line(
+                &painter,
+                sub_line,
+                pixel::FooterStyle {
+                    center_x,
+                    top_y: dest.min.y + 164.0 * scale,
+                    cell_size: scale,
+                    max_rows: 7.5,
+                    color: packed_with_alpha(pal.sub_dim, sub_alpha),
+                    shadow: packed_with_alpha(pal.word_outline, sub_alpha * 0.80),
+                },
+            );
         }
 
-        // Escaped voxels continue the window's pixel grid onto the desktop.
-        let escape_grid = EscapeGrid {
-            origin_x: (win_phys_x - overlay_ox).round() as i32,
-            origin_y: (win_phys_y - overlay_oy).round() as i32,
-            cell: grid.cell_px.max(1) as i32,
-        };
-        overlay.update(&circles, escape_grid);
+        let mut theme_clicked = false;
+        if exit_elapsed.is_none() && t > 0.70 {
+            egui::Area::new(egui::Id::new("splash_pixel_theme"))
+                .order(egui::Order::Tooltip)
+                .fixed_pos(chip.min)
+                .show(ctx, |ui| {
+                    if ui
+                        .allocate_response(chip.size(), egui::Sense::click())
+                        .clicked()
+                    {
+                        theme_clicked = true;
+                    }
+                });
+        }
+
+        theme_clicked
     }
+}
+
+fn viewport_size(ctx: &egui::Context) -> Vec2 {
+    let vp = ctx.input(|i| {
+        i.viewport()
+            .inner_rect
+            .unwrap_or(Rect::from_min_size(Pos2::ZERO, Vec2::ZERO))
+    });
+    if vp.width() < 100.0 || vp.height() < 100.0 {
+        Vec2::new(crate::WINDOW_WIDTH, crate::WINDOW_HEIGHT)
+    } else {
+        vp.size()
+    }
+}
+
+struct CanvasLayout {
+    width: usize,
+    dest: Rect,
+    scale: f32,
+    chip: Rect,
+}
+
+/// Square-pixel panoramic mapping keeping vertical height fixed at `H` across aspect ratios.
+fn canvas_layout(size: Vec2) -> CanvasLayout {
+    let aspect = size.x / size.y.max(1.0);
+    let width = ((H as f32 * aspect).round() as usize).clamp(MIN_W, MAX_W);
+    let scale = (size.x / width as f32).max(size.y / H as f32).max(1.0);
+    let draw_size = Vec2::new(width as f32 * scale, H as f32 * scale);
+    let min = Pos2::new((size.x - draw_size.x) * 0.5, (size.y - draw_size.y) * 0.5);
+    let dest = Rect::from_min_size(min, draw_size);
+    let chip = Rect::from_min_size(
+        Pos2::new(
+            min.x + CHIP_X0 as f32 * scale,
+            min.y + CHIP_Y0 as f32 * scale,
+        ),
+        Vec2::splat(CHIP_SIZE as f32 * scale),
+    );
+    CanvasLayout {
+        width,
+        dest,
+        scale,
+        chip,
+    }
+}
+
+fn packed_with_alpha(packed: u32, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        (packed & 0xFF) as u8,
+        ((packed >> 8) & 0xFF) as u8,
+        ((packed >> 16) & 0xFF) as u8,
+        (alpha.clamp(0.0, 1.0) * 255.0).round() as u8,
+    )
+}
+
+fn advance_clock(ready: bool, now: f64, last_frame_at: &mut Option<f64>) -> f32 {
+    if !ready {
+        return 0.0;
+    }
+    let Some(prev) = *last_frame_at else {
+        *last_frame_at = Some(now);
+        return 0.0;
+    };
+    *last_frame_at = Some(now);
+    (now - prev).clamp(0.0, MAX_FRAME_DT) as f32
+}
+
+fn background_exit_due(focused: bool, now: f64, background_since: &mut Option<f64>) -> bool {
+    if focused {
+        *background_since = None;
+        return false;
+    }
+    let since = *background_since.get_or_insert(now);
+    now - since >= AUTO_EXIT_DELAY
+}
+
+/// Counts idle time from when the splash first armed (not `egui`'s pointer state,
+/// whose `last_move_time` starts at `-inf` and would dismiss immediately on launch).
+fn unattended_exit_due(interacted: bool, now: f64, last_activity_at: &mut Option<f64>) -> bool {
+    if interacted {
+        *last_activity_at = Some(now);
+        return false;
+    }
+    let since = *last_activity_at.get_or_insert(now);
+    now - since >= UNATTENDED_EXIT_DELAY
 }
 
 #[cfg(test)]
-mod tests {
-    use super::SplashText;
-
-    fn lines(text: SplashText) -> [&'static str; 5] {
-        [
-            text.click_prompt,
-            text.translating,
-            text.ocr,
-            text.transcribing,
-            text.ready,
-        ]
-    }
-
-    #[test]
-    fn splash_lines_follow_the_ui_language() {
-        let english = SplashText::new("en");
-        assert_eq!(english.click_prompt, "CLICK ANYWHERE TO CONTINUE");
-        // English keeps the pixel font: every line is ASCII.
-        assert!(lines(english).iter().all(|line| line.is_ascii()));
-        for code in ["ko", "vi"] {
-            let localized = SplashText::new(code);
-            assert_ne!(localized.click_prompt, english.click_prompt, "{code}");
-            assert_ne!(localized.ready, english.ready, "{code}");
-            assert!(!localized.click_prompt.is_ascii(), "{code}");
-        }
-    }
-}
+mod tests;

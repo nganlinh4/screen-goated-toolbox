@@ -216,6 +216,11 @@ impl SettingsApp {
                 updater.auto_check_for_updates();
             }
 
+            // 3. Pre-bake splash polar lookups and tiled noise off the UI thread.
+            if self.config.show_startup_animation && !self.config.start_in_tray {
+                crate::gui::splash::prewarm();
+            }
+
             self.startup_stage = 2;
             ctx.request_repaint();
         } else if self.startup_stage < 35 {
@@ -319,8 +324,9 @@ impl SettingsApp {
     }
 
     pub(crate) fn update_splash(&mut self, ctx: &egui::Context) {
+        let ready = self.is_main_ui_ready() && self.main_ui_warmed;
         if let Some(splash) = &mut self.splash {
-            match splash.update(ctx) {
+            match splash.update(ctx, ready) {
                 crate::gui::splash::SplashStatus::Ongoing => {
                     // Do NOT return here. Continue to render main UI underneath.
                 }
