@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GetMessageW, IDC_ARROW, LoadCursorW, MSG,
-    RegisterClassW, SetWindowDisplayAffinity, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WNDCLASSW,
+    DestroyWindow, DispatchMessageW, GetMessageW, IDC_ARROW, LoadCursorW, MSG, RegisterClassW,
+    SetWindowDisplayAffinity, TranslateMessage, WDA_EXCLUDEFROMCAPTURE, WNDCLASSW,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
@@ -80,6 +80,7 @@ pub(super) fn create_orb_window() {
         ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
         ORB_INITIALIZING.store(false, Ordering::SeqCst);
         ORB_HWND.store(0, Ordering::SeqCst);
+        super::ipc::reset_text_mode_state();
         ORB_WEBVIEW.with(|c| *c.borrow_mut() = None);
         ORB_COMP.with(|c| *c.borrow_mut() = None);
         CoUninitialize();
@@ -110,7 +111,9 @@ unsafe fn create_window() -> Option<HWND> {
         // WS_EX_NOREDIRECTIONBITMAP: no GDI redirection surface → composed purely via
         // DirectComposition (true per-pixel alpha), compatible with WDA capture-exclusion.
         // No WS_VISIBLE: the window starts hidden until `show_orb`.
-        CreateWindowExW(
+        // Covering every monitor while topmost, the host would otherwise count
+        // as a fullscreen app and change the taskbar over a fullscreen game.
+        crate::overlay::shell_policy::create_window(
             WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
             w!("CCOrb"),
@@ -124,9 +127,6 @@ unsafe fn create_window() -> Option<HWND> {
             Some(instance.into()),
             None,
         )
-        // Covering every monitor while topmost, the host would otherwise count
-        // as a fullscreen app and change the taskbar over a fullscreen game.
-        .and_then(crate::overlay::shell_policy::prepare)
         .ok()
     }
 }

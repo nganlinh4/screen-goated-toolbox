@@ -23,8 +23,7 @@ impl Drop for Resources {
             logic::reset_magnification();
             *GESTURE_CAPTURE.lock().unwrap_or_else(|p| p.into_inner()) = None;
             crate::overlay::cached_dib::with(&OVERLAY_DIB, |dib| dib.release());
-            LAST_RENDERED_SELECTION = None;
-            LAST_RENDERED_DIM_ALPHA = 0;
+            reset_last_rendered();
             RECT_OVERLAY_HWND.store(0, Ordering::SeqCst);
             DRAG_RENDER_PENDING.store(false, Ordering::SeqCst);
             OVERLAY_THREAD_ID.store(0, Ordering::SeqCst);
@@ -59,9 +58,8 @@ pub(super) fn run(id: u64, request: lifecycle::Request) -> Result<(), &'static s
         DRAG_RENDER_PENDING.store(false, Ordering::SeqCst);
         *ZOOM_LEVEL.lock().unwrap() = 1.0;
         *GESTURE_CAPTURE.lock().unwrap() = None;
-        CURRENT_DIM_ALPHA = 0;
-        LAST_RENDERED_SELECTION = None;
-        LAST_RENDERED_DIM_ALPHA = 0;
+        CURRENT_DIM_ALPHA.store(0, Ordering::Release);
+        reset_last_rendered();
         if !live(id) {
             return Ok(());
         }
@@ -81,15 +79,16 @@ pub(super) fn run(id: u64, request: lifecycle::Request) -> Result<(), &'static s
         if !live(id) {
             return Ok(());
         }
-        let hwnd = CreateWindowExW(
+        let (vx, vy, vw, vh) = crate::overlay::shell_policy::virtual_screen_rect();
+        let hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
             class_name,
             windows::core::w!(""),
             WS_POPUP,
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+            vx,
+            vy,
+            vw,
+            vh,
             None,
             None,
             Some(instance.into()),

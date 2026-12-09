@@ -26,12 +26,12 @@ mod wav_decode;
 mod window_monitor;
 
 use super::bg_download;
-use super::failure_cause::IpcRejection;
 use super::engine::get_monitors;
+use super::failure_cause::IpcRejection;
 use super::mf_decode;
 use super::native_export;
 use super::raw_video;
-use super::{MEDIA_SERVER_TOKEN, SERVER_PORT, SR_HWND};
+use super::{MEDIA_SERVER_TOKEN, SERVER_PORT, sr_hwnd};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -78,10 +78,7 @@ fn export_reply(
     result.map_err(IpcRejection::export)
 }
 
-fn handle_plain_command(
-    cmd: String,
-    args: serde_json::Value,
-) -> Result<serde_json::Value, String> {
+fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_json::Value, String> {
     match cmd.as_str() {
         "diagnostic_arm_capture_setup_failure"
         | "diagnostic_gpu_device_loss"
@@ -485,36 +482,36 @@ fn handle_plain_command(
         "unregister_hotkeys" => hotkeys::handle_unregister_hotkeys(),
         "register_hotkeys" => hotkeys::handle_register_hotkeys(),
         "restore_window" => {
-            unsafe {
-                let hwnd = std::ptr::addr_of!(SR_HWND).read();
-                if !hwnd.is_invalid() {
-                    if IsIconic(hwnd.0).as_bool() {
-                        let _ = ShowWindow(hwnd.0, SW_RESTORE);
+            let hwnd = sr_hwnd();
+            if !hwnd.is_invalid() {
+                unsafe {
+                    if IsIconic(hwnd).as_bool() {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
                     } else {
-                        let _ = ShowWindow(hwnd.0, SW_SHOW);
+                        let _ = ShowWindow(hwnd, SW_SHOW);
                     }
-                    let _ = SetForegroundWindow(hwnd.0);
+                    let _ = SetForegroundWindow(hwnd);
                 }
             }
             Ok(serde_json::Value::Null)
         }
         "minimize_window" => {
-            unsafe {
-                let hwnd = std::ptr::addr_of!(SR_HWND).read();
-                if !hwnd.is_invalid() {
-                    let _ = ShowWindow(hwnd.0, SW_MINIMIZE);
+            let hwnd = sr_hwnd();
+            if !hwnd.is_invalid() {
+                unsafe {
+                    let _ = ShowWindow(hwnd, SW_MINIMIZE);
                 }
             }
             Ok(serde_json::Value::Null)
         }
         "toggle_maximize" => {
-            unsafe {
-                let hwnd = std::ptr::addr_of!(SR_HWND).read();
-                if !hwnd.is_invalid() {
-                    if IsZoomed(hwnd.0).as_bool() {
-                        let _ = ShowWindow(hwnd.0, SW_RESTORE);
+            let hwnd = sr_hwnd();
+            if !hwnd.is_invalid() {
+                unsafe {
+                    if IsZoomed(hwnd).as_bool() {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
                     } else {
-                        let _ = ShowWindow(hwnd.0, SW_MAXIMIZE);
+                        let _ = ShowWindow(hwnd, SW_MAXIMIZE);
                     }
                 }
             }
@@ -525,12 +522,12 @@ fn handle_plain_command(
                 .as_u64()
                 .unwrap_or(0)
                 .min(i32::MAX as u64) as usize;
+            let hwnd = sr_hwnd();
+            if hwnd.is_invalid() {
+                return Err("Recorder window is unavailable".to_string());
+            }
             unsafe {
-                let hwnd = std::ptr::addr_of!(SR_HWND).read();
-                if hwnd.is_invalid() {
-                    return Err("Recorder window is unavailable".to_string());
-                }
-                PostMessageW(Some(hwnd.0), WM_CLOSE, WPARAM(override_id), LPARAM(0))
+                PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(override_id), LPARAM(0))
                     .map_err(|error| format!("Cannot close recorder: {error}"))?;
             }
             Ok(serde_json::Value::Null)
@@ -539,15 +536,11 @@ fn handle_plain_command(
             let css = crate::overlay::html_components::font_manager::get_font_css();
             Ok(serde_json::json!(css))
         }
-        "is_maximized" => unsafe {
-            let hwnd = std::ptr::addr_of!(SR_HWND).read();
-            let maximized = if !hwnd.is_invalid() {
-                IsZoomed(hwnd.0).as_bool()
-            } else {
-                false
-            };
+        "is_maximized" => {
+            let hwnd = sr_hwnd();
+            let maximized = !hwnd.is_invalid() && unsafe { IsZoomed(hwnd).as_bool() };
             Ok(serde_json::json!(maximized))
-        },
+        }
         _ => Err(format!("Unknown command: {}", cmd)),
     }
 }

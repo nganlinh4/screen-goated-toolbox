@@ -23,29 +23,20 @@ pub(super) unsafe fn import_shared_handle_into_wgpu(
     let hal_dev = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
         .ok_or_else(|| "No DX12 HAL device".to_string())?;
 
-    // wgpu-hal's raw_device() returns &windows_058::ID3D12Device.
-    // Reinterpret as our windows 0.62 type — same COM vtable, same ABI.
-    let hal_d12_ref = hal_dev.raw_device();
-    let our_d12: &d3d12::ID3D12Device = unsafe { &*(hal_d12_ref as *const _) };
-
-    // Open the shared NT handle -> D3D12 resource (windows 0.62).
+    // Open the shared NT handle directly on wgpu-hal's DX12 device.
     let mut d3d12_resource: Option<d3d12::ID3D12Resource> = None;
     unsafe {
-        our_d12
+        hal_dev
+            .raw_device()
             .OpenSharedHandle(handle, &mut d3d12_resource)
             .map_err(|e| format!("OpenSharedHandle: {e}"))?;
     }
     let d3d12_resource =
         d3d12_resource.ok_or_else(|| "OpenSharedHandle returned null".to_string())?;
 
-    // Convert 0.62 ID3D12Resource -> 0.58 for texture_from_raw.
-    // Both are pointer-width COM wrappers — bitwise identical.
-    let hal_resource = unsafe { std::mem::transmute_copy(&d3d12_resource) };
-    std::mem::forget(d3d12_resource); // ownership transferred, prevent double-Release
-
     let hal_texture = unsafe {
         wgpu::hal::dx12::Device::texture_from_raw(
-            hal_resource,
+            d3d12_resource,
             wgpu::TextureFormat::Bgra8UnormSrgb,
             wgpu::TextureDimension::D2,
             wgpu::Extent3d {

@@ -12,16 +12,8 @@ use windows::core::*;
 use wry::Rect;
 
 unsafe fn set_noactivate_mode(hwnd: HWND, enabled: bool) {
-    let ex_style = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 };
-    let noactivate = WS_EX_NOACTIVATE.0;
-    let target = if enabled {
-        ex_style | noactivate
-    } else {
-        ex_style & !noactivate
-    };
-
-    if target != ex_style {
-        let _ = unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, target as isize) };
+    unsafe {
+        crate::overlay::shell_policy::set_noactivate(hwnd, enabled);
     }
 }
 

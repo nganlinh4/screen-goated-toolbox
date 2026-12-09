@@ -50,10 +50,10 @@ pub fn is_active() -> bool {
         if !IsWindowVisible(hwnd).as_bool() {
             return false;
         }
-        // Since we use offscreen WS_VISIBLE, we must check coordinates
+        // Since warmup keeps the window visible off-screen, check against the park coordinate.
         let mut rect = RECT::default();
         if GetWindowRect(hwnd, &mut rect).is_ok() {
-            return rect.left > -3000;
+            return rect.left > crate::overlay::shell_policy::OFFSCREEN_PARK_COORD + 1000;
         }
         false
     }

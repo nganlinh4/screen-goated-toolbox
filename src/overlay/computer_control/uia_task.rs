@@ -49,7 +49,9 @@ use perception::*;
 use postcondition::*;
 #[cfg(test)]
 pub(crate) use prompt::build_setup;
-pub(crate) use prompt::{build_normal_setup, disable_live_search, live_search_enabled};
+pub(crate) use prompt::{
+    build_normal_setup, disable_live_search_for_key, live_search_enabled_for_key,
+};
 use render::*;
 pub(super) use snapshot::{SnapshotFrame, snapshot};
 use vision::*;
@@ -59,6 +61,7 @@ use vision_verify::*;
 pub(super) fn reconnect(
     key: &str,
     reconnect_context: Option<&str>,
+    search: bool,
     stop: &AtomicBool,
     attempt_stop: &AtomicBool,
     deadline: Instant,
@@ -70,7 +73,7 @@ pub(super) fn reconnect(
         .get_mut()
         .get_mut()
         .set_write_timeout(Some(Duration::from_secs(2)))?;
-    let setup = prompt::build_normal_setup(reconnect_context)?;
+    let setup = prompt::build_normal_setup(reconnect_context, search)?;
     super::telemetry::record_model_setup(&setup, "reconnect");
     super::runtime::control::reconnect_attempt_effect(
         stop,

@@ -27,7 +27,7 @@ pub fn notify_translation_changed(hwnd: HWND) {
 
 pub fn refresh_transcription_window() {
     unsafe {
-        let realtime_hwnd = crate::overlay::realtime_webview::REALTIME_HWND;
+        let realtime_hwnd = crate::overlay::realtime_webview::state::realtime_hwnd();
         if !realtime_hwnd.is_invalid() {
             let _ = PostMessageW(
                 Some(realtime_hwnd),

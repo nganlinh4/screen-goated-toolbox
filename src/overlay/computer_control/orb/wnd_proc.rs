@@ -8,15 +8,15 @@ use std::sync::atomic::Ordering;
 use webview2_com::ExecuteScriptCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS, ICoreWebView2Controller,
+    ICoreWebView2Controller3,
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::SetWindowRgn;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, DestroyWindow, GetForegroundWindow, HCURSOR, HWND_TOPMOST, IsWindow, KillTimer,
-    MA_ACTIVATE, MA_NOACTIVATE, PostQuitMessage, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetCursor, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE,
-    WM_DESTROY, WM_DISPLAYCHANGE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
+    DefWindowProcW, DestroyWindow, GetForegroundWindow, HCURSOR, IsWindow, KillTimer, MA_ACTIVATE,
+    MA_NOACTIVATE, PostQuitMessage, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE, WM_DESTROY,
+    WM_DISPLAYCHANGE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
 };
 use windows::core::{HSTRING, Interface, PCWSTR};
 
@@ -62,6 +62,8 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
             WM_TIMER => {
                 if wparam.0 == HIDE_TIMER_ID {
                     let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
+                    super::ipc::end_text_mode(hwnd);
+                    let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 } else if wparam.0 == LEAVE_TIMER_ID && super::ipc::cursor_left_orb(hwnd) {
                     // Cursor left the orb's footprint → auto-dismiss the command box (visual + focus).
@@ -112,6 +114,9 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
 
             // A user close only hides the orb; the host stays warm for the next show.
             WM_CLOSE => {
+                exec_script("window.cc&&window.cc.closeCmd&&window.cc.closeCmd();");
+                super::ipc::end_text_mode(hwnd);
+                let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 LRESULT(0)
             }
@@ -124,6 +129,7 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
             }
 
             WM_DESTROY => {
+                super::ipc::end_text_mode(hwnd);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -133,25 +139,31 @@ pub(super) unsafe extern "system" fn orb_wnd_proc(
     }
 }
 
-/// Reveal the orb: full region first (so the fly-in is visible from the real screen edge —
-/// the page tightens it to the orb box once it settles), then `show()`. Restores the prior
-/// foreground window so we never steal focus.
+/// Reveal the orb clipped to an empty region until its first animation frame
+/// reports the orb's tight box (so transitions never swallow clicks across the
+/// desktop). Positions, raises to topmost, and shows atomically without
+/// activation, only restoring `foreground` if Windows unexpectedly moved it to
+/// the orb.
 unsafe fn handle_show(hwnd: HWND) {
     unsafe {
         let foreground = GetForegroundWindow();
         let (vx, vy, vw, vh) = super::virtual_screen();
 
         let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
-        let _ = SetWindowRgn(hwnd, None, true);
-        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), vx, vy, vw, vh, SWP_NOACTIVATE);
+        sync_webview_bounds(vw, vh);
+        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+        let _ = crate::overlay::shell_policy::show_topmost_noactivate(hwnd, vx, vy, vw, vh);
 
         exec_script(&format!(
             "{}window.cc&&window.cc.show();",
             super::placement_script()
         ));
 
-        if !foreground.0.is_null() && IsWindow(Some(foreground)).as_bool() {
+        if GetForegroundWindow() == hwnd
+            && !foreground.0.is_null()
+            && foreground != hwnd
+            && IsWindow(Some(foreground)).as_bool()
+        {
             let _ = SetForegroundWindow(foreground);
         }
     }
@@ -162,10 +174,19 @@ unsafe fn handle_display_change(hwnd: HWND) {
     unsafe {
         let (vx, vy, vw, vh) = super::virtual_screen();
         let _ = SetWindowPos(hwnd, None, vx, vy, vw, vh, SWP_NOZORDER | SWP_NOACTIVATE);
+        sync_webview_bounds(vw, vh);
+    }
+}
+
+unsafe fn sync_webview_bounds(vw: i32, vh: i32) {
+    unsafe {
         ORB_COMP.with(|c| {
             if let Some(comp) = c.borrow().as_ref()
                 && let Ok(controller) = comp.cast::<ICoreWebView2Controller>()
             {
+                if let Ok(c3) = controller.cast::<ICoreWebView2Controller3>() {
+                    let _ = c3.SetRasterizationScale(super::get_dpi_scale());
+                }
                 let _ = controller.SetBounds(RECT {
                     left: 0,
                     top: 0,
@@ -273,6 +294,52 @@ mod tests {
                 "the host message loop must end so cleanup can restart it"
             );
             assert!(!IsWindow(Some(hwnd)).as_bool());
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn close_exits_text_mode_and_restores_noactivate() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetWindowLongPtrW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        };
+        std::thread::spawn(|| unsafe {
+            let instance = GetModuleHandleW(None).unwrap();
+            let class = w!("SGTComputerControlOrbTextModeCloseTest");
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(orb_wnd_proc),
+                hInstance: instance.into(),
+                lpszClassName: class,
+                ..Default::default()
+            });
+            let hwnd = crate::overlay::shell_policy::create_window(
+                WS_EX_TOOLWINDOW,
+                class,
+                w!(""),
+                WS_POPUP,
+                crate::overlay::shell_policy::OFFSCREEN_PARK_COORD,
+                crate::overlay::shell_policy::OFFSCREEN_PARK_COORD,
+                1,
+                1,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+            .unwrap();
+            ORB_TEXT_MODE.store(true, Ordering::SeqCst);
+            super::super::ORB_PREV_FG.store(1234, Ordering::SeqCst);
+
+            SendMessageW(hwnd, WM_CLOSE, None, None);
+
+            assert!(!ORB_TEXT_MODE.load(Ordering::SeqCst));
+            assert_eq!(super::super::ORB_PREV_FG.load(Ordering::SeqCst), 0);
+            assert_ne!(
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0,
+                0
+            );
+            let _ = DestroyWindow(hwnd);
         })
         .join()
         .unwrap();

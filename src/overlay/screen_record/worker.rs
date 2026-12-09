@@ -31,8 +31,6 @@ use std::sync::{LazyLock, Once};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::win_types::SendHwnd;
-
 pub mod audio_engine;
 pub mod audio_source_selection;
 pub mod capture_border;
@@ -65,12 +63,30 @@ const EXTERNAL_AUDIO_CAPTURE_RESET_DELAY_MS: u64 = 7000;
 
 // --- STATE ---
 static REGISTER_SR_CLASS: Once = Once::new();
-pub static mut SR_HWND: SendHwnd = SendHwnd(HWND(std::ptr::null_mut()));
+static SR_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 /// Saved window rect before entering video fullscreen, to restore on exit.
 static PRE_FULLSCREEN_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> =
     std::sync::Mutex::new(None);
-static mut IS_WARMED_UP: bool = false;
-static mut IS_INITIALIZING: bool = false;
+static IS_WARMED_UP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static IS_INITIALIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn sr_hwnd() -> HWND {
+    HWND(SR_HWND.load(std::sync::atomic::Ordering::Acquire) as *mut std::ffi::c_void)
+}
+
+pub(super) fn set_sr_hwnd(hwnd: HWND) {
+    SR_HWND.store(hwnd.0 as isize, std::sync::atomic::Ordering::Release);
+}
+
+pub(super) fn mark_warmed_up() {
+    IS_WARMED_UP.store(true, std::sync::atomic::Ordering::Release);
+}
+
+pub(super) fn clear_window_state() {
+    SR_HWND.store(0, std::sync::atomic::Ordering::Release);
+    IS_WARMED_UP.store(false, std::sync::atomic::Ordering::Release);
+    IS_INITIALIZING.store(false, std::sync::atomic::Ordering::Release);
+}
 
 thread_local! {
     static SR_WEBVIEW: std::cell::RefCell<Option<wry::WebView>> = const { std::cell::RefCell::new(None) };
@@ -255,42 +271,34 @@ pub fn show_screen_record() {
         return;
     }
 
-    unsafe {
-        if !IS_WARMED_UP {
-            if !IS_INITIALIZING {
-                IS_INITIALIZING = true;
-                crate::log_info!("[ScreenRecord] starting WebView thread");
-                std::thread::spawn(|| {
-                    webview_setup::internal_create_sr_loop();
-                });
-            }
+    if !IS_WARMED_UP.load(std::sync::atomic::Ordering::Acquire) {
+        if !IS_INITIALIZING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            crate::log_info!("[ScreenRecord] starting WebView thread");
+            std::thread::spawn(|| unsafe {
+                webview_setup::internal_create_sr_loop();
+            });
+        }
 
-            std::thread::spawn(|| {
-                for _ in 0..100 {
-                    std::thread::sleep(std::time::Duration::from_millis(100));
-                    let hwnd_wrapper = std::ptr::addr_of!(SR_HWND).read();
-                    if IS_WARMED_UP && !hwnd_wrapper.is_invalid() {
-                        close_show::show_or_defer(|| {
-                            let _ = PostMessageW(
-                                Some(hwnd_wrapper.0),
-                                WM_APP_SHOW,
-                                WPARAM(0),
-                                LPARAM(0),
-                            );
-                        });
-                        return;
-                    }
+        std::thread::spawn(|| {
+            for _ in 0..100 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let hwnd = sr_hwnd();
+                if IS_WARMED_UP.load(std::sync::atomic::Ordering::Acquire) && !hwnd.is_invalid() {
+                    close_show::show_or_defer(|| unsafe {
+                        let _ = PostMessageW(Some(hwnd), WM_APP_SHOW, WPARAM(0), LPARAM(0));
+                    });
+                    return;
                 }
-            });
-            return;
-        }
+            }
+        });
+        return;
+    }
 
-        let hwnd_wrapper = std::ptr::addr_of!(SR_HWND).read();
-        if !hwnd_wrapper.is_invalid() {
-            close_show::show_or_defer(|| {
-                let _ = PostMessageW(Some(hwnd_wrapper.0), WM_APP_SHOW, WPARAM(0), LPARAM(0));
-            });
-        }
+    let hwnd = sr_hwnd();
+    if !hwnd.is_invalid() {
+        close_show::show_or_defer(|| unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_APP_SHOW, WPARAM(0), LPARAM(0));
+        });
     }
 }
 
@@ -298,10 +306,10 @@ pub(crate) fn is_screen_record_visible() -> bool {
     if close_show::is_closing() {
         return false;
     }
-    unsafe {
-        let hwnd = std::ptr::addr_of!(SR_HWND).read();
-        IS_WARMED_UP && !hwnd.is_invalid() && IsWindowVisible(hwnd.0).as_bool()
-    }
+    let hwnd = sr_hwnd();
+    IS_WARMED_UP.load(std::sync::atomic::Ordering::Acquire)
+        && !hwnd.is_invalid()
+        && unsafe { IsWindowVisible(hwnd).as_bool() }
 }
 
 pub fn queue_video_drop_action(path: String, action: String) {
@@ -338,13 +346,12 @@ pub(crate) fn take_pending_subtitle_drop_actions() -> Vec<SubtitleDropAction> {
 }
 
 pub fn toggle_recording() {
+    let hwnd = sr_hwnd();
     unsafe {
-        let hwnd_wrapper = std::ptr::addr_of!(SR_HWND).read();
-
-        if hwnd_wrapper.is_invalid() {
+        if hwnd.is_invalid() {
             show_screen_record();
-        } else if IsWindowVisible(hwnd_wrapper.0).as_bool() {
-            let _ = PostMessageW(Some(hwnd_wrapper.0), WM_APP_TOGGLE, WPARAM(0), LPARAM(0));
+        } else if IsWindowVisible(hwnd).as_bool() {
+            let _ = PostMessageW(Some(hwnd), WM_APP_TOGGLE, WPARAM(0), LPARAM(0));
         } else {
             show_screen_record();
         }
@@ -352,10 +359,10 @@ pub fn toggle_recording() {
 }
 
 pub fn update_settings() {
-    unsafe {
-        let hwnd = std::ptr::addr_of!(SR_HWND).read();
-        if !hwnd.is_invalid() {
-            let _ = PostMessageW(Some(hwnd.0), WM_APP_UPDATE_SETTINGS, WPARAM(0), LPARAM(0));
+    let hwnd = sr_hwnd();
+    if !hwnd.is_invalid() {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_APP_UPDATE_SETTINGS, WPARAM(0), LPARAM(0));
         }
     }
 }
@@ -363,15 +370,14 @@ pub fn update_settings() {
 /// The one way to run a script in the recorder WebView. The boxed script is
 /// reclaimed when the post fails, so a closed window never leaks it.
 pub fn post_script(script: String) -> bool {
+    let hwnd = sr_hwnd();
+    if hwnd.is_invalid() {
+        return false;
+    }
     unsafe {
-        let hwnd = std::ptr::addr_of!(SR_HWND).read();
-        if hwnd.is_invalid() {
-            return false;
-        }
-
         let raw_script = Box::into_raw(Box::new(script));
         if let Err(error) = PostMessageW(
-            Some(hwnd.0),
+            Some(hwnd),
             WM_APP_RUN_SCRIPT,
             WPARAM(0),
             LPARAM(raw_script as isize),
@@ -440,11 +446,9 @@ fn push_settings_to_webview() {
     let theme_str = theme_mode.as_web_str();
 
     // Update window icon based on theme
-    unsafe {
-        let hwnd = std::ptr::addr_of!(SR_HWND).read();
-        if !hwnd.is_invalid() {
-            crate::gui::utils::set_window_icon(hwnd.0, theme_str == "dark");
-        }
+    let hwnd = sr_hwnd();
+    if !hwnd.is_invalid() {
+        crate::gui::utils::set_window_icon(hwnd, theme_str == "dark");
     }
 
     SR_WEBVIEW.with(|wv| {

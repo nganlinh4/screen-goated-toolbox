@@ -129,7 +129,6 @@ pub(crate) fn render_frozen_with_selection(request: FrozenSelectionRender<'_>) {
     }
 }
 
-#[allow(static_mut_refs)]
 pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
     unsafe {
         let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -141,7 +140,7 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
             return;
         }
 
-        let dim_alpha = CURRENT_DIM_ALPHA;
+        let dim_alpha = CURRENT_DIM_ALPHA.load(Ordering::Acquire);
         let is_dragging = GESTURE.is_dragging();
         let current_selection = is_dragging
             .then(|| {
@@ -160,21 +159,27 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
         let mut dib = OVERLAY_DIB
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        match dib.ensure(w, h) {
-            Some(true) => {
-                LAST_RENDERED_SELECTION = None;
-                LAST_RENDERED_DIM_ALPHA = u8::MAX;
+        let previous = {
+            let mut last = LAST_RENDERED
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match dib.ensure(w, h) {
+                Some(true) => {
+                    last.selection = None;
+                    last.dim_alpha = u8::MAX;
+                }
+                Some(false) => {}
+                None => return,
             }
-            Some(false) => {}
-            None => return,
-        }
+            *last
+        };
 
-        if LAST_RENDERED_DIM_ALPHA == dim_alpha && LAST_RENDERED_SELECTION == current_selection {
+        if previous.dim_alpha == dim_alpha && previous.selection == current_selection {
             return;
         }
 
-        let dirty = (LAST_RENDERED_DIM_ALPHA == dim_alpha)
-            .then(|| damaged_region(LAST_RENDERED_SELECTION, current_selection, (w, h)))
+        let dirty = (previous.dim_alpha == dim_alpha)
+            .then(|| damaged_region(previous.selection, current_selection, (w, h)))
             .flatten();
 
         // 2. Render into the cached DIB
@@ -246,15 +251,15 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
             }
         } else {
             // No frozen frame: transparent overlay (original behavior)
-            if CURRENT_DIM_ALPHA > 0 {
-                let alpha = CURRENT_DIM_ALPHA as u32;
+            if dim_alpha > 0 {
+                let alpha = dim_alpha as u32;
                 pixels_u32.fill(alpha << 24);
             } else {
                 pixels_u32.fill(0);
             }
 
             if GESTURE.is_dragging() {
-                render_selection_border_transparent(pixels_u32, w, h, sx, sy);
+                render_selection_border_transparent(pixels_u32, w, h, sx, sy, dim_alpha);
             }
         }
 
@@ -300,8 +305,13 @@ pub(super) unsafe fn sync_rect_overlay(hwnd: HWND) {
             );
         }
 
-        LAST_RENDERED_SELECTION = current_selection;
-        LAST_RENDERED_DIM_ALPHA = dim_alpha;
+        {
+            let mut last = LAST_RENDERED
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            last.selection = current_selection;
+            last.dim_alpha = dim_alpha;
+        }
 
         // Cleanup DC only (bitmap is cached and reused)
         SelectObject(mem_dc, old_bmp);
@@ -317,6 +327,7 @@ unsafe fn render_selection_border_transparent(
     h: i32,
     sx: i32,
     sy: i32,
+    dim_alpha: u8,
 ) {
     let s_x = START_X.load(Ordering::SeqCst);
     let s_y = START_Y.load(Ordering::SeqCst);
@@ -328,7 +339,7 @@ unsafe fn render_selection_border_transparent(
     let right = s_x.max(l_x) - sx;
     let bottom = s_y.max(l_y) - sy;
 
-    if (right - left).abs() > 0 && (bottom - top).abs() > 0 && unsafe { CURRENT_DIM_ALPHA } > 0 {
+    if (right - left).abs() > 0 && (bottom - top).abs() > 0 && dim_alpha > 0 {
         let clear_l = left.max(0).min(w);
         let clear_r = right.max(0).min(w);
         let clear_t = top.max(0).min(h);
@@ -402,7 +413,11 @@ pub(super) unsafe extern "system" fn rect_overlay_wnd_proc(
             DRAG_RENDER_MESSAGE => {
                 DRAG_RENDER_PENDING.store(false, Ordering::SeqCst);
                 if GESTURE.is_dragging() {
-                    CURRENT_DIM_ALPHA = stepped_dim_alpha(CURRENT_DIM_ALPHA, TARGET_DIM_ALPHA);
+                    let next = stepped_dim_alpha(
+                        CURRENT_DIM_ALPHA.load(Ordering::Acquire),
+                        TARGET_DIM_ALPHA,
+                    );
+                    CURRENT_DIM_ALPHA.store(next, Ordering::Release);
                     sync_rect_overlay(hwnd);
                 }
                 LRESULT(0)
@@ -414,9 +429,10 @@ pub(super) unsafe extern "system" fn rect_overlay_wnd_proc(
                     } else {
                         0
                     };
-                    let next_alpha = stepped_dim_alpha(CURRENT_DIM_ALPHA, target);
-                    let changed = next_alpha != CURRENT_DIM_ALPHA;
-                    CURRENT_DIM_ALPHA = next_alpha;
+                    let current = CURRENT_DIM_ALPHA.load(Ordering::Acquire);
+                    let next_alpha = stepped_dim_alpha(current, target);
+                    let changed = next_alpha != current;
+                    CURRENT_DIM_ALPHA.store(next_alpha, Ordering::Release);
 
                     if changed {
                         // The timer owns opacity animation only. Mouse movement posts an

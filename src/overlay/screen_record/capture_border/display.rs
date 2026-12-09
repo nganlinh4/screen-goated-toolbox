@@ -136,7 +136,8 @@ fn create_strip(
             None,
             Some(hinstance),
             None,
-        )?;
+        )
+        .and_then(crate::overlay::shell_policy::prepare)?;
         let kept_out_of_capture = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)
             .and_then(|()| SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE));
         if let Err(error) = kept_out_of_capture {
@@ -182,8 +183,14 @@ mod tests {
         let frame = 1920 * 1080 - (1920 - 2 * BORDER_PX) * (1080 - 2 * BORDER_PX);
         assert_eq!(area, frame);
         for (x, y, w, h) in strips {
-            assert!(x >= -1920 && x + w <= 0, "strip leaves the monitor horizontally");
-            assert!(y >= 0 && y + h <= 1080, "strip leaves the monitor vertically");
+            assert!(
+                x >= -1920 && x + w <= 0,
+                "strip leaves the monitor horizontally"
+            );
+            assert!(
+                y >= 0 && y + h <= 1080,
+                "strip leaves the monitor vertically"
+            );
         }
     }
 }

@@ -1,8 +1,7 @@
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, SetForegroundWindow, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, SetForegroundWindow,
 };
 
 pub(super) fn focus_renderer(hwnd: HWND) {
@@ -36,27 +35,23 @@ fn bring_renderer_to_foreground(hwnd: HWND) {
 
 pub(super) fn make_renderer_activatable(hwnd: HWND) {
     unsafe {
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !(WS_EX_NOACTIVATE.0 as isize));
+        crate::overlay::shell_policy::set_noactivate(hwnd, false);
     }
 }
 
 pub(in crate::overlay::result) fn restore_nonactivating_style(hwnd: HWND) {
     unsafe {
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_NOACTIVATE.0 as isize);
+        crate::overlay::shell_policy::set_noactivate(hwnd, true);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn make_renderer_activatable_toggles_noactivate_style() {
-        let hwnd = HWND(std::ptr::null_mut());
-        // Verify style constants compile and match Win32 contracts
-        assert_eq!(WS_EX_NOACTIVATE.0, 0x08000000);
-        let _ = hwnd;
+        assert_eq!(
+            windows::Win32::UI::WindowsAndMessaging::WS_EX_NOACTIVATE.0,
+            0x08000000
+        );
     }
 }

@@ -91,11 +91,11 @@ impl SettingsApp {
             // C. Update the realtime compositor.
             unsafe {
                 use crate::api::realtime_audio::WM_THEME_UPDATE;
-                use crate::overlay::realtime_webview::state::REALTIME_HWND;
+                use crate::overlay::realtime_webview::state::realtime_hwnd;
                 use windows::Win32::Foundation::{LPARAM, WPARAM};
                 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
-                let realtime_hwnd = std::ptr::addr_of!(REALTIME_HWND).read();
+                let realtime_hwnd = realtime_hwnd();
                 if !realtime_hwnd.is_invalid() {
                     let _ =
                         PostMessageW(Some(realtime_hwnd), WM_THEME_UPDATE, WPARAM(0), LPARAM(0));

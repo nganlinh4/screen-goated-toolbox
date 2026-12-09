@@ -3,7 +3,7 @@
 //! cognition lives in the downloadable engine; the host validates its hashes.
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -30,23 +30,37 @@ pub(crate) fn build_setup(resume: Option<&str>, voice: bool, search: bool) -> Re
     build_setup_with_context(resume, voice, search, None)
 }
 
-/// Set once Gemini refuses a Live session for carrying Google Search (the
-/// account's search allowance is spent); control then runs without search for
-/// the rest of this process.
-static LIVE_SEARCH_REFUSED: AtomicBool = AtomicBool::new(false);
+/// Fingerprints (SHA-256) of API keys for which Gemini refused a Live session
+/// carrying Google Search while accepting the immediate retry without search.
+/// Scoped per key so swapping keys mid-run re-enables search without storing
+/// raw secrets.
+static LIVE_SEARCH_REFUSED_KEYS: LazyLock<Mutex<HashSet<[u8; 32]>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
-pub(crate) fn live_search_enabled() -> bool {
-    !LIVE_SEARCH_REFUSED.load(Ordering::Relaxed)
+fn api_key_fingerprint(key: &str) -> [u8; 32] {
+    Sha256::digest(key.as_bytes()).into()
 }
 
-pub(crate) fn disable_live_search() {
-    LIVE_SEARCH_REFUSED.store(true, Ordering::Relaxed);
+pub(crate) fn live_search_enabled_for_key(key: &str) -> bool {
+    let fingerprint = api_key_fingerprint(key);
+    !LIVE_SEARCH_REFUSED_KEYS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .contains(&fingerprint)
 }
 
-pub(crate) fn build_normal_setup(reconnect_context: Option<&str>) -> Result<Value> {
+pub(crate) fn disable_live_search_for_key(key: &str) {
+    let fingerprint = api_key_fingerprint(key);
+    LIVE_SEARCH_REFUSED_KEYS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(fingerprint);
+}
+
+pub(crate) fn build_normal_setup(reconnect_context: Option<&str>, search: bool) -> Result<Value> {
     normal_setup_with_plan(
         reconnect_context,
-        live_search_enabled(),
+        search,
         super::super::mcp::active_tool_declarations()?,
         engine::build_setup,
     )

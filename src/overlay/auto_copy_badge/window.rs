@@ -44,13 +44,14 @@ fn internal_create_window_loop() {
             let _ = RegisterClassW(&wc);
         });
 
+        let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
             class_name,
             w!("SGT AutoCopy Badge"),
             WS_POPUP,
-            -4000,
-            -4000,
+            park,
+            park,
             BADGE_WIDTH,
             BADGE_HEIGHT,
             None,
@@ -58,6 +59,7 @@ fn internal_create_window_loop() {
             Some(instance.into()),
             None,
         )
+        .and_then(crate::overlay::shell_policy::prepare)
         .unwrap_or_default();
         if hwnd.is_invalid() {
             crate::log_info!("[Badge] Window creation failed, HWND is invalid.");

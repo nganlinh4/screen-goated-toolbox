@@ -1,8 +1,6 @@
 use super::protocol::{PhysicalRect, StatusSnapshot};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR, SetWindowRgn,
-};
+use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, HRGN, RGN_OR};
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_TOPMOST, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     ShowWindow,
@@ -10,11 +8,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub(super) fn initialize(hwnd: HWND) {
     unsafe {
-        let empty = CreateRectRgn(0, 0, 0, 0);
         let _ = ShowWindow(hwnd, SW_HIDE);
-        if !empty.is_invalid() && SetWindowRgn(hwnd, Some(empty), false) == 0 {
-            let _ = DeleteObject(empty.into());
-        }
+        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
     }
 }
 
@@ -49,8 +44,7 @@ pub(super) fn update(hwnd: HWND, scene: &StatusSnapshot) {
                 return;
             }
         }
-        if SetWindowRgn(hwnd, Some(combined), false) == 0 {
-            let _ = DeleteObject(combined.into());
+        if !crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(combined), false) {
             initialize(hwnd);
             return;
         }

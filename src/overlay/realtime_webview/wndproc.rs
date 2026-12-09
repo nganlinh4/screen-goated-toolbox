@@ -109,7 +109,7 @@ fn refresh_translation_settings(publication: &std::sync::Mutex<()>, refresh: imp
 }
 
 pub(super) fn post_text_refresh(role: CardRole) {
-    let hwnd = unsafe { std::ptr::addr_of!(REALTIME_HWND).read() };
+    let hwnd = realtime_hwnd();
     if hwnd.is_invalid() {
         return;
     }
@@ -123,7 +123,7 @@ pub(super) fn post_text_refresh(role: CardRole) {
 }
 
 pub(super) fn post_model_and_download_refresh() {
-    let hwnd = unsafe { std::ptr::addr_of!(REALTIME_HWND).read() };
+    let hwnd = realtime_hwnd();
     if hwnd.is_invalid() {
         return;
     }

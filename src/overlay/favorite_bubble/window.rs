@@ -143,6 +143,7 @@ fn create_bubble_window() {
             Some(instance.into()),
             None,
         )
+        .and_then(crate::overlay::shell_policy::prepare)
         .unwrap_or_default();
 
         if hwnd.is_invalid() {

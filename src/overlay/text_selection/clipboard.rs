@@ -16,7 +16,7 @@ pub unsafe fn get_clipboard_text() -> String {
         let mut result = String::new();
         if OpenClipboard(Some(HWND::default())).is_ok() {
             if let Ok(h_data) = GetClipboardData(13u32) {
-                let h_global: HGLOBAL = std::mem::transmute(h_data);
+                let h_global = HGLOBAL(h_data.0);
                 let ptr = GlobalLock(h_global);
                 if !ptr.is_null() {
                     let size = GlobalSize(h_global);
@@ -24,8 +24,8 @@ pub unsafe fn get_clipboard_text() -> String {
                     if let Some(end) = wide_slice.iter().position(|&c| c == 0) {
                         result = String::from_utf16_lossy(&wide_slice[..end]);
                     }
+                    let _ = GlobalUnlock(h_global);
                 }
-                let _ = GlobalUnlock(h_global);
             }
             let _ = CloseClipboard();
         }

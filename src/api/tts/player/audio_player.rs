@@ -297,19 +297,20 @@ impl AudioPlayer {
     pub(super) fn play(&self, audio_data: &[u8], is_realtime: bool) {
         let effective_speed = if is_realtime {
             use crate::api::realtime_audio::WM_UPDATE_TTS_SPEED;
-            use crate::overlay::realtime_webview::state::{CURRENT_TTS_SPEED, REALTIME_HWND};
+            use crate::overlay::realtime_webview::state::{CURRENT_TTS_SPEED, realtime_hwnd};
 
             let auto_speed = compute_realtime_auto_speed();
             let speed = auto_speed.speed;
 
             let old_speed = CURRENT_TTS_SPEED.swap(speed, Ordering::Relaxed);
             if old_speed != speed {
-                unsafe {
-                    use windows::Win32::Foundation::{LPARAM, WPARAM};
-                    use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
-                    if !std::ptr::addr_of!(REALTIME_HWND).read().is_invalid() {
+                let hwnd = realtime_hwnd();
+                if !hwnd.is_invalid() {
+                    unsafe {
+                        use windows::Win32::Foundation::{LPARAM, WPARAM};
+                        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
                         let _ = PostMessageW(
-                            Some(REALTIME_HWND),
+                            Some(hwnd),
                             WM_UPDATE_TTS_SPEED,
                             WPARAM(speed as usize),
                             LPARAM(0),

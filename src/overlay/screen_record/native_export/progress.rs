@@ -3,12 +3,8 @@ use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::super::runtime_paths::export_replay_args_path;
-use super::SR_HWND;
 use serde::Serialize;
-use windows::Win32::Foundation::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
 
-const WM_APP_RUN_SCRIPT: u32 = WM_USER + 112;
 const REPLAY_INLINE_MEDIA_MAX_BYTES: usize = 8 * 1024 * 1024;
 
 pub fn export_result_log_path() -> Option<PathBuf> {
@@ -130,22 +126,7 @@ pub fn push_export_progress_update(update: ExportProgressUpdate) {
         "clipName": update.clip_name,
     });
     let script = format!("window.postMessage({},'*')", payload);
-    let script_ptr = Box::into_raw(Box::new(script));
-    let hwnd = unsafe { std::ptr::addr_of!(SR_HWND).read() };
-    if !hwnd.0.is_invalid() {
-        unsafe {
-            let _ = PostMessageW(
-                Some(hwnd.0),
-                WM_APP_RUN_SCRIPT,
-                WPARAM(0),
-                LPARAM(script_ptr as isize),
-            );
-        }
-    } else {
-        unsafe {
-            drop(Box::from_raw(script_ptr));
-        }
-    }
+    let _ = super::super::post_script(script);
 }
 
 pub fn push_export_progress(percent: f64, eta: f64) {

@@ -265,11 +265,11 @@ pub fn show_capture_border(target_hwnd: HWND) {
             });
         });
 
-        let hwnd = match CreateWindowExW(
+        let hwnd = match crate::overlay::shell_policy::create_window(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             windows::core::w!("SGTCaptureBorderClass"),
             windows::core::w!(""),
-            WS_POPUP | WS_VISIBLE,
+            WS_POPUP,
             x,
             y,
             w,
@@ -288,6 +288,7 @@ pub fn show_capture_border(target_hwnd: HWND) {
 
         // Make KEY_COLOR pixels fully transparent; everything else is opaque.
         let _ = SetLayeredWindowAttributes(hwnd, KEY_COLOR, 0, LWA_COLORKEY);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
         BORDER_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         spawn_border_tracker(session, target_hwnd_raw, hwnd.0 as isize);

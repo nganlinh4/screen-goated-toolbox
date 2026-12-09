@@ -64,13 +64,9 @@ impl EscapeOverlay {
             };
             RegisterClassExW(&wc);
 
-            let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            let width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-            // 1px shorter so Windows doesn't detect a fullscreen topmost app and auto-hide the taskbar
-            let height = GetSystemMetrics(SM_CYVIRTUALSCREEN) - 1;
+            let (x, y, width, height) = crate::overlay::shell_policy::virtual_screen_rect();
 
-            let hwnd = CreateWindowExW(
+            let hwnd = crate::overlay::shell_policy::create_window(
                 WS_EX_LAYERED
                     | WS_EX_TOPMOST
                     | WS_EX_TRANSPARENT

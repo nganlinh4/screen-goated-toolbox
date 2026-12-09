@@ -144,7 +144,7 @@ pub(crate) fn current() -> DownloadState {
 
 pub(crate) fn notify() {
     unsafe {
-        let hwnd = std::ptr::addr_of!(super::state::REALTIME_HWND).read();
+        let hwnd = super::state::realtime_hwnd();
         if !hwnd.is_invalid() {
             let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
                 Some(hwnd),

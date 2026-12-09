@@ -12,9 +12,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::audio_engine;
-use super::failure_cause::{IpcRejection, RecorderCause};
 use super::engine;
 use super::engine::types::AUDIO_PATH;
+use super::failure_cause::{IpcRejection, RecorderCause};
 use super::input_capture;
 use super::{MEDIA_SERVER_TOKEN, SERVER_PORT};
 use process::{CaptureProcessConfig, resolve_ffmpeg};
@@ -382,10 +382,7 @@ fn initialize_session_state(paths: &SessionPaths, monitor: &engine::MonitorInfo,
     *engine::WEBCAM_VIDEO_PATH.lock().unwrap() = None;
     engine::MIC_AUDIO_START_OFFSET_MS.store(u64::MAX, Ordering::SeqCst);
     engine::WEBCAM_VIDEO_START_OFFSET_MS.store(u64::MAX, Ordering::SeqCst);
-    unsafe {
-        engine::MONITOR_X = monitor.x;
-        engine::MONITOR_Y = monitor.y;
-    }
+    engine::set_monitor_origin(monitor.x, monitor.y);
 }
 
 fn start_optional_sidecars(request: &CaptureRequest, paths: &SessionPaths, started: Instant) {

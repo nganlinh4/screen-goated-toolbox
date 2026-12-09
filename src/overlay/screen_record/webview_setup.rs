@@ -16,14 +16,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wry::WebViewBuilderExtWindows;
 use wry::{Rect, WebViewBuilder};
 
-use crate::win_types::SendHwnd;
-
 use super::window_proc::sr_wnd_proc;
 use super::{
-    HwndWrapper, IpcRequest, PRE_FULLSCREEN_RECT, REGISTER_SR_CLASS, SERVER_PORT, SR_HWND,
-    SR_WEB_CONTEXT, SR_WEBVIEW, embedded_assets, ipc, try_read_downloaded_bg,
-    try_read_runtime_cursor_svg, wnd_http_response,
+    HwndWrapper, IpcRequest, PRE_FULLSCREEN_RECT, REGISTER_SR_CLASS, SERVER_PORT, SR_WEB_CONTEXT,
+    SR_WEBVIEW, embedded_assets, ipc, try_read_downloaded_bg, try_read_runtime_cursor_svg,
+    wnd_http_response,
 };
+use crate::win_types::SendHwnd;
 
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
@@ -150,7 +149,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
         )
         .unwrap();
 
-        SR_HWND = SendHwnd(hwnd);
+        super::set_sr_hwnd(hwnd);
 
         let corner_pref = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(
@@ -271,9 +270,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
             Err(e) => {
                 eprintln!("Failed to create ScreenRecord WebView: {:?}", e);
                 let _ = DestroyWindow(hwnd);
-                SR_HWND = SendHwnd::default();
-                super::IS_WARMED_UP = false;
-                super::IS_INITIALIZING = false;
+                super::clear_window_state();
                 return;
             }
         };
@@ -291,7 +288,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
             *wv.borrow_mut() = Some(webview);
         });
 
-        super::IS_WARMED_UP = true;
+        super::mark_warmed_up();
         super::startup_trace::log("webview-created");
 
         let port = ipc::start_global_media_server().unwrap_or(0);
@@ -309,9 +306,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
         SR_WEB_CONTEXT.with(|ctx| {
             *ctx.borrow_mut() = None;
         });
-        SR_HWND = SendHwnd::default();
-        super::IS_WARMED_UP = false;
-        super::IS_INITIALIZING = false;
+        super::clear_window_state();
         super::close_show::finish_window(super::window_proc::take_close_attempt());
     }
 }

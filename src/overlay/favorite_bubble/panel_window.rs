@@ -16,9 +16,9 @@ use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, GetClientRect, IDC_ARROW, LoadCursorW, RegisterClassW,
-    WM_ACTIVATE, WM_APP, WM_CLOSE, WM_KILLFOCUS, WM_NCCALCSIZE, WNDCLASSW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    DefWindowProcW, GetClientRect, IDC_ARROW, LoadCursorW, RegisterClassW, WM_ACTIVATE, WM_APP,
+    WM_CLOSE, WM_KILLFOCUS, WM_NCCALCSIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 use wry::{Rect, WebViewBuilder};
@@ -42,13 +42,14 @@ pub(super) fn create_panel_window_internal(_bubble_hwnd: HWND) {
             RegisterClassW(&wc);
         });
 
-        let panel_hwnd = CreateWindowExW(
+        let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
+        let panel_hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
             w!("FavPanel"),
-            WS_POPUP | WS_VISIBLE,
-            -4000,
-            -4000,
+            WS_POPUP,
+            park,
+            park,
             2000, // Dummy width (Large to avoid multi-column hit-test clipping)
             2000, // Dummy height (Large to avoid hit-test clipping)
             None,

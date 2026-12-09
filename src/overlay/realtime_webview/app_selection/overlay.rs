@@ -15,10 +15,10 @@ use crate::overlay::window_selector::{
 use super::data::{AudioAppCandidate, enumerate_audio_app_candidates, refresh_audio_capture_pid};
 use super::{clear_selected_audio_app_candidate, store_selected_audio_app_candidate};
 use crate::overlay::realtime_webview::state::{
-    CLOSE_TTS_MODAL_REQUEST, CURRENT_TTS_SPEED, NEW_AUDIO_SOURCE, REALTIME_HWND,
-    REALTIME_SESSION_ID, REALTIME_SESSION_PUBLICATION, REALTIME_SESSION_STOPPING,
-    REALTIME_TTS_ENABLED, REALTIME_TTS_SPEED, SELECTED_APP_NAME, SELECTED_APP_PID,
-    TRANSCRIPTION_ENGINE_REVISION,
+    CLOSE_TTS_MODAL_REQUEST, CURRENT_TTS_SPEED, NEW_AUDIO_SOURCE, REALTIME_SESSION_ID,
+    REALTIME_SESSION_PUBLICATION, REALTIME_SESSION_STOPPING, REALTIME_TTS_ENABLED,
+    REALTIME_TTS_SPEED, SELECTED_APP_NAME, SELECTED_APP_PID, TRANSCRIPTION_ENGINE_REVISION,
+    realtime_hwnd,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -100,7 +100,7 @@ impl Drop for SelectorLease {
 
 fn post_realtime_updates() {
     unsafe {
-        let realtime_hwnd = std::ptr::addr_of!(REALTIME_HWND).read();
+        let realtime_hwnd = realtime_hwnd();
         if !realtime_hwnd.is_invalid() {
             let _ = PostMessageW(
                 Some(realtime_hwnd),

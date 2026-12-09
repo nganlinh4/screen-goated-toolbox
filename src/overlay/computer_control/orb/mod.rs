@@ -29,10 +29,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, IsWindow, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WM_APP,
-};
+use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_APP};
 
 use window::create_orb_window;
 
@@ -99,14 +96,7 @@ fn get_dpi_scale() -> f64 {
 
 /// The bounding box of the whole virtual desktop `(x, y, w, h)` in physical px.
 fn virtual_screen() -> (i32, i32, i32, i32) {
-    unsafe {
-        (
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN),
-        )
-    }
+    crate::overlay::shell_policy::virtual_screen_rect()
 }
 
 fn valid_orb_hwnd() -> Option<HWND> {
@@ -144,6 +134,7 @@ pub(super) fn ensure_started() {
                 ORB_PAGE_READY.store(false, Ordering::SeqCst);
                 ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
+                ipc::reset_text_mode_state();
                 host_failed("the orb host stopped during initialization");
             }
         });

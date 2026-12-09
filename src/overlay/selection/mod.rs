@@ -8,7 +8,6 @@ mod region_editor_paint;
 mod render;
 mod state;
 
-use crate::win_types::SendHwnd;
 use messages::{selection_hook_proc, selection_wnd_proc};
 use render::sync_layered_window_contents;
 use state::*;
@@ -60,37 +59,32 @@ pub(crate) fn show_image_capture_overlay(
     show_overlay(hotkey_id);
 }
 
-#[allow(static_mut_refs)]
+struct OverlayLifetimeGuard {
+    hook: HHOOK,
+}
+
+impl Drop for OverlayLifetimeGuard {
+    fn drop(&mut self) {
+        if !self.hook.is_invalid() {
+            unsafe {
+                let _ = UnhookWindowsHookEx(self.hook);
+            }
+        }
+        SELECTION_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
+        set_selection_hwnd(HWND::default());
+    }
+}
+
 fn show_overlay(hotkey_id: i32) -> bool {
     unsafe {
-        CURRENT_HOTKEY_ID = hotkey_id;
+        set_session(SessionState::for_session(
+            hotkey_id,
+            region_editor::rectangle(),
+        ));
         SELECTION_OVERLAY_ACTIVE.store(true, Ordering::SeqCst);
-        CURRENT_ALPHA = 1; // Start at 1 to make the layered window hit-testable immediately
-        IS_FADING_OUT = false;
-        FADE_OUT_START_ALPHA = None;
-        IS_DRAGGING = false;
-        IS_SELECTION_COMMITTED = false;
-        if let Some(rect) = region_editor::rectangle() {
-            START_POS = POINT {
-                x: rect.left,
-                y: rect.top,
-            };
-            CURR_POS = POINT {
-                x: rect.right,
-                y: rect.bottom,
-            };
-            IS_SELECTION_COMMITTED = true;
-        }
-
-        // Reset zoom state
-        ZOOM_LEVEL = 1.0;
-        ZOOM_CENTER_X = 0.0;
-        ZOOM_CENTER_Y = 0.0;
-        RENDER_ZOOM = 1.0;
-        RENDER_CENTER_X = 0.0;
-        RENDER_CENTER_Y = 0.0;
-        IS_RIGHT_DRAGGING = false;
-        ZOOM_ALPHA_OVERRIDE = None;
+        let mut guard = OverlayLifetimeGuard {
+            hook: HHOOK::default(),
+        };
 
         // Only reset session flags if NOT already in continuous mode
         if !crate::overlay::continuous_mode::is_active() {
@@ -129,12 +123,9 @@ fn show_overlay(hotkey_id: i32) -> bool {
             RegisterClassW(&wc);
         }
 
-        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-        let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        let (x, y, w, h) = crate::overlay::shell_policy::virtual_screen_rect();
 
-        let hwnd = CreateWindowExW(
+        let hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
             w!("Snipping"),
@@ -148,17 +139,15 @@ fn show_overlay(hotkey_id: i32) -> bool {
             Some(instance.into()),
             None,
         )
-        .and_then(crate::overlay::shell_policy::prepare)
         .unwrap_or_default();
 
         if hwnd.is_invalid() {
-            SELECTION_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
             return false;
         }
 
-        SELECTION_OVERLAY_HWND = SendHwnd(hwnd);
+        set_selection_hwnd(hwnd);
 
-        // Install Hook
+        // Install Hook (released automatically when `guard` drops)
         let hook = SetWindowsHookExW(
             WH_KEYBOARD_LL,
             Some(selection_hook_proc),
@@ -166,11 +155,9 @@ fn show_overlay(hotkey_id: i32) -> bool {
             0,
         );
         if let Ok(h) = hook {
-            SELECTION_HOOK = h;
+            guard.hook = h;
         } else if region_editor::active() || draw_region::active() {
             let _ = DestroyWindow(hwnd);
-            SELECTION_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
-            SELECTION_OVERLAY_HWND = SendHwnd::default();
             return false;
         }
 
@@ -220,16 +207,6 @@ fn show_overlay(hotkey_id: i32) -> bool {
 
             let _ = WaitMessage();
         }
-
-        // Uninstall Hook
-        let hook = std::ptr::addr_of!(SELECTION_HOOK).read();
-        if !hook.is_invalid() {
-            let _ = UnhookWindowsHookEx(hook);
-            SELECTION_HOOK = HHOOK(std::ptr::null_mut());
-        }
-
-        SELECTION_OVERLAY_ACTIVE.store(false, Ordering::SeqCst);
-        SELECTION_OVERLAY_HWND = SendHwnd::default();
     }
     true
 }

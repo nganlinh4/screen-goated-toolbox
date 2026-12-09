@@ -185,7 +185,6 @@ mod crop_tests {
 
 /// High-performance renderer using UpdateLayeredWindow
 /// This allows an OPAQUE white box even when the dim background is TRANSPARENT
-#[allow(static_mut_refs)]
 pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
     unsafe {
         let width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -213,11 +212,12 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
         }
         let old_bmp = SelectObject(mem_dc, dib.bitmap().into());
 
-        let effective_alpha = if let Some(zoom_alpha) = ZOOM_ALPHA_OVERRIDE {
-            zoom_alpha.min(CURRENT_ALPHA)
-        } else {
-            CURRENT_ALPHA
-        };
+        let state = session();
+        let effective_alpha = state
+            .zoom_alpha_override
+            .map_or(state.current_alpha, |zoom_alpha| {
+                zoom_alpha.min(state.current_alpha)
+            });
 
         let total_pixels = (width * height) as usize;
         let pixels_u32 = std::slice::from_raw_parts_mut(dib.bits().cast::<u32>(), total_pixels);
@@ -255,13 +255,8 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
         // The frozen frame is opaque — at alpha=0 it matches live desktop exactly,
         // then dims smoothly as alpha increases. No visual discontinuity.
         if has_frozen && effective_alpha > 0 {
-            if selection_outline_visible(IS_DRAGGING, IS_SELECTION_COMMITTED) {
-                let rect_abs = RECT {
-                    left: START_POS.x.min(CURR_POS.x),
-                    top: START_POS.y.min(CURR_POS.y),
-                    right: START_POS.x.max(CURR_POS.x),
-                    bottom: START_POS.y.max(CURR_POS.y),
-                };
+            if selection_outline_visible(state.is_dragging, state.is_selection_committed) {
+                let rect_abs = state.normalized_rect();
 
                 let screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
                 let screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -297,13 +292,8 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
             let bg_val = (effective_alpha as u32) << 24;
             pixels_u32.fill(bg_val);
 
-            if selection_outline_visible(IS_DRAGGING, IS_SELECTION_COMMITTED) {
-                let rect_abs = RECT {
-                    left: START_POS.x.min(CURR_POS.x),
-                    top: START_POS.y.min(CURR_POS.y),
-                    right: START_POS.x.max(CURR_POS.x),
-                    bottom: START_POS.y.max(CURR_POS.y),
-                };
+            if selection_outline_visible(state.is_dragging, state.is_selection_committed) {
+                let rect_abs = state.normalized_rect();
 
                 let screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
                 let screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
@@ -332,7 +322,10 @@ pub unsafe fn sync_layered_window_contents(hwnd: HWND) {
             BlendFlags: 0,
             // Border pixels and frozen captures are opaque regardless of dim alpha.
             // Fade the whole surface on exit instead of leaving them until destruction.
-            SourceConstantAlpha: exit_surface_opacity(CURRENT_ALPHA, FADE_OUT_START_ALPHA),
+            SourceConstantAlpha: exit_surface_opacity(
+                state.current_alpha,
+                state.fade_out_start_alpha,
+            ),
             AlphaFormat: AC_SRC_ALPHA as u8,
         };
 

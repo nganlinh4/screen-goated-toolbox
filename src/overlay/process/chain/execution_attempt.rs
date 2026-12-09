@@ -7,7 +7,7 @@ use std::sync::{
 };
 
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{SW_SHOW, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNA, ShowWindow};
 
 use super::execution_result::decode_image;
 use crate::api::{
@@ -335,7 +335,7 @@ fn handle_streaming_chunk(
             if !*shown {
                 *shown = true;
                 unsafe {
-                    let _ = ShowWindow(h, SW_SHOW);
+                    let _ = ShowWindow(h, SW_SHOWNA);
                 }
                 let mut proc_hwnd = processing_hwnd.lock().unwrap();
                 if let Some(ph) = proc_hwnd.take() {

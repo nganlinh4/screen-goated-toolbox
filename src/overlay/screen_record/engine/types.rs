@@ -127,8 +127,19 @@ pub static WEBCAM_VIDEO_START_OFFSET_MS: AtomicU64 = AtomicU64::new(u64::MAX);
 /// FPS the most recent recording was actually encoded at. Used by stop_recording
 /// so the frontend can show the correct "Match Original" option in the export UI.
 pub static LAST_RECORDING_FPS: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
-pub static mut MONITOR_X: i32 = 0;
-pub static mut MONITOR_Y: i32 = 0;
+/// Capture origin `(x, y)` packed into one atomic word `(x << 32) | (y as u32)`
+/// so the cursor sampler never observes a torn cross-monitor coordinate pair.
+static MONITOR_ORIGIN: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_monitor_origin(x: i32, y: i32) {
+    let packed = ((x as u32 as u64) << 32) | (y as u32 as u64);
+    MONITOR_ORIGIN.store(packed, std::sync::atomic::Ordering::Release);
+}
+
+pub fn monitor_origin() -> (i32, i32) {
+    let packed = MONITOR_ORIGIN.load(std::sync::atomic::Ordering::Acquire);
+    ((packed >> 32) as u32 as i32, packed as u32 as i32)
+}
 /// Dynamically track target window so cursor math stays accurate if the window moves.
 pub static TARGET_HWND: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub static LAST_CAPTURE_FRAME_WIDTH: std::sync::atomic::AtomicUsize =
@@ -148,3 +159,17 @@ pub(crate) const WINDOW_CAPTURE_QUEUE_TARGET_MS: usize = 350;
 pub(crate) const WINDOW_CAPTURE_MAX_PENDING_FRAMES: usize = 48;
 pub(crate) const WINDOW_CAPTURE_VRAM_POOL_MIN_FRAMES: usize = 6;
 pub(crate) const WINDOW_CAPTURE_VRAM_POOL_MAX_FRAMES: usize = 12;
+
+#[cfg(test)]
+mod tests {
+    use super::{monitor_origin, set_monitor_origin};
+
+    #[test]
+    fn packed_monitor_origin_preserves_signed_coordinates() {
+        for (x, y) in [(0, 0), (-1920, -1080), (3840, -216), (i32::MIN, i32::MAX)] {
+            set_monitor_origin(x, y);
+            assert_eq!(monitor_origin(), (x, y));
+        }
+        set_monitor_origin(0, 0);
+    }
+}

@@ -64,14 +64,16 @@ pub fn internal_create_window_loop() {
             win_h
         );
 
-        // Start HIDDEN logic (Offscreen but VISIBLE for Webview init)
-        let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
+        // Start hidden with WS_EX_NOACTIVATE so NonRudeHWND is installed before
+        // the off-screen non-activating reveal used to warm WebView2.
+        let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
+        let hwnd = crate::overlay::shell_policy::create_window(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             class_name,
             w!("Text Input"),
-            WS_POPUP | WS_VISIBLE,
-            -4000,
-            -4000,
+            WS_POPUP,
+            park,
+            park,
             win_w,
             win_h,
             None,
@@ -89,6 +91,7 @@ pub fn internal_create_window_loop() {
             CoUninitialize();
             return;
         }
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
 
         INPUT_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
 

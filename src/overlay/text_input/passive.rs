@@ -433,7 +433,7 @@ fn get_clipboard_text() -> Option<String> {
 
     let mut result = None;
     if let Ok(h_data) = unsafe { GetClipboardData(13u32) } {
-        let h_global: HGLOBAL = unsafe { std::mem::transmute(h_data) };
+        let h_global = HGLOBAL(h_data.0);
         let ptr = unsafe { GlobalLock(h_global) };
         if !ptr.is_null() {
             let size = unsafe { GlobalSize(h_global) };

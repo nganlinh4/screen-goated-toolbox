@@ -42,7 +42,7 @@ static LAST_X: AtomicI32 = AtomicI32::new(0);
 static LAST_Y: AtomicI32 = AtomicI32::new(0);
 
 // Animation State for Dim Screen
-static mut CURRENT_DIM_ALPHA: u8 = 0;
+static CURRENT_DIM_ALPHA: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 const TARGET_DIM_ALPHA: u8 = 100;
 const DIM_FADE_STEP: u8 = 20; // Fast fade (approx 5 frames @ 60fps)
 const DIM_TIMER_ID: usize = 5;
@@ -68,8 +68,24 @@ static MAG_LEASE_HELD: AtomicBool = AtomicBool::new(false);
 // Cached overlay DIB section (avoid per-frame allocation — reused across renders)
 static OVERLAY_DIB: Mutex<crate::overlay::cached_dib::CachedDib> =
     Mutex::new(crate::overlay::cached_dib::CachedDib::empty());
-static mut LAST_RENDERED_SELECTION: Option<RECT> = None;
-static mut LAST_RENDERED_DIM_ALPHA: u8 = 0;
+#[derive(Clone, Copy)]
+struct LastRendered {
+    selection: Option<RECT>,
+    dim_alpha: u8,
+}
+
+static LAST_RENDERED: Mutex<LastRendered> = Mutex::new(LastRendered {
+    selection: None,
+    dim_alpha: 0,
+});
+
+fn reset_last_rendered() {
+    let mut last = LAST_RENDERED
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    last.selection = None;
+    last.dim_alpha = 0;
+}
 
 // Window and Hook Handles (Managed by the thread)
 static OVERLAY_THREAD_ID: AtomicU32 = AtomicU32::new(0);

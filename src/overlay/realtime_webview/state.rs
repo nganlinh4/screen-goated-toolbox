@@ -266,7 +266,15 @@ pub static CLOSE_TTS_MODAL_REQUEST: LazyLock<Arc<AtomicBool>> =
 pub static CURRENT_TTS_VOLUME: LazyLock<Arc<std::sync::atomic::AtomicU32>> =
     LazyLock::new(|| Arc::new(std::sync::atomic::AtomicU32::new(100)));
 
-pub static mut REALTIME_HWND: HWND = HWND(std::ptr::null_mut());
+static REALTIME_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+pub fn realtime_hwnd() -> HWND {
+    HWND(REALTIME_HWND.load(Ordering::Acquire) as *mut std::ffi::c_void)
+}
+
+pub(super) fn set_realtime_hwnd(hwnd: HWND) {
+    REALTIME_HWND.store(hwnd.0 as isize, Ordering::Release);
+}
 /// Written by the realtime relay thread, read by hotkey and GUI threads.
 pub static IS_ACTIVE: AtomicBool = AtomicBool::new(false);
 

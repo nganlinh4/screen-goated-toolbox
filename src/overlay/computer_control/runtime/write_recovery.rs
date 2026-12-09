@@ -77,6 +77,7 @@ pub(super) fn note_audio_gap<T>(result: anyhow::Result<T>) -> anyhow::Result<T> 
 pub(super) fn connect_replacement(
     key: &str,
     context: &str,
+    search: bool,
     stop: &Arc<AtomicBool>,
 ) -> anyhow::Result<super::Sock> {
     if stop.load(Ordering::SeqCst) {
@@ -93,6 +94,7 @@ pub(super) fn connect_replacement(
             super::uia_task::reconnect(
                 &key,
                 (!context.is_empty()).then_some(context.as_str()),
+                search,
                 &worker_stop,
                 &attempt_stop,
                 deadline,

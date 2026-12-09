@@ -12,10 +12,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, ICoreWebView2Controller,
 };
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, GetWindowRgnBox, SetWindowRgn};
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, GetWindowRgnBox};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, IsWindow, KillTimer,
-    SetForegroundWindow, SetTimer, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    GetCursorPos, GetForegroundWindow, IsWindow, KillTimer, SetForegroundWindow, SetTimer,
 };
 use windows::core::Interface;
 
@@ -33,23 +32,32 @@ pub(super) fn handle_orb_ipc(hwnd: HWND, body: &str) {
         // JS reports logical (CSS) px; the window region is physical px.
         "orbRegion" => {
             let s = get_dpi_scale();
-            let p = |k: &str| (g(k).unwrap_or(0.0) * s) as i32;
-            let x1 = p("x");
-            let y1 = p("y");
-            let x2 = ((g("x").unwrap_or(0.0) + g("w").unwrap_or(0.0)) * s) as i32;
-            let y2 = ((g("y").unwrap_or(0.0) + g("h").unwrap_or(0.0)) * s) as i32;
+            let x = g("x").unwrap_or(0.0);
+            let y = g("y").unwrap_or(0.0);
+            let w = g("w").unwrap_or(0.0);
+            let h = g("h").unwrap_or(0.0);
             let (_, _, vw, vh) = virtual_screen();
-            if x2 - x1 < 30 || y2 - y1 < 30 || x1 >= vw || y1 >= vh || x2 <= 0 || y2 <= 0 {
-                return;
-            }
+            let x1 = (x * s).floor().clamp(0.0, vw as f64) as i32;
+            let y1 = (y * s).floor().clamp(0.0, vh as f64) as i32;
+            let x2 = ((x + w) * s).ceil().clamp(0.0, vw as f64) as i32;
+            let y2 = ((y + h) * s).ceil().clamp(0.0, vh as f64) as i32;
             unsafe {
-                let _ = SetWindowRgn(hwnd, Some(CreateRectRgn(x1, y1, x2, y2)), true);
+                if x2 <= x1 || y2 <= y1 {
+                    let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+                } else {
+                    let rgn = CreateRectRgn(x1, y1, x2, y2);
+                    let _ =
+                        crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(rgn), false);
+                }
             }
         }
-        // Flying in/out or being dragged: full window so the orb shows across its whole path and the
-        // cursor never leaves it. Restored to the tight box by the next orbRegion (on settle / drop).
+        "orbEmpty" => unsafe {
+            let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+        },
+        // While actively dragged by the user: unclip the full window so fast pointer motion never
+        // leaves the orb HWND mid-drag. Restored to the tight box on pointerup.
         "orbDrag" => unsafe {
-            let _ = SetWindowRgn(hwnd, None, true);
+            let _ = crate::overlay::shell_policy::replace_window_rgn(hwnd, None, false);
         },
         "orbMoved" => {
             if let (Some(cx), Some(cy)) = (g("cxFrac"), g("cyFrac")) {
@@ -82,8 +90,7 @@ pub(super) fn handle_orb_ipc(hwnd: HWND, body: &str) {
 pub(super) fn begin_text_mode(hwnd: HWND) {
     unsafe {
         ORB_PREV_FG.store(GetForegroundWindow().0 as isize, Ordering::SeqCst);
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !(WS_EX_NOACTIVATE.0 as isize));
+        crate::overlay::shell_policy::set_noactivate(hwnd, false);
         ORB_TEXT_MODE.store(true, Ordering::SeqCst);
         let _ = SetForegroundWindow(hwnd);
         ORB_COMP.with(|c| {
@@ -105,16 +112,22 @@ pub(super) fn end_text_mode(hwnd: HWND) {
     }
     unsafe {
         let _ = KillTimer(Some(hwnd), LEAVE_TIMER_ID);
-        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | (WS_EX_NOACTIVATE.0 as isize));
+        crate::overlay::shell_policy::set_noactivate(hwnd, true);
         let prev = ORB_PREV_FG.swap(0, Ordering::SeqCst);
-        if prev != 0 {
+        if prev != 0 && prev != hwnd.0 as isize && GetForegroundWindow() == hwnd {
             let h = HWND(prev as *mut std::ffi::c_void);
             if IsWindow(Some(h)).as_bool() {
                 let _ = SetForegroundWindow(h);
             }
         }
     }
+}
+
+/// Clear process-wide text-mode flags when the orb host thread exits or panics
+/// so a recreated host always begins in non-activating mode.
+pub(super) fn reset_text_mode_state() {
+    ORB_TEXT_MODE.store(false, Ordering::SeqCst);
+    ORB_PREV_FG.store(0, Ordering::SeqCst);
 }
 
 /// True once the cursor has left the orb's current footprint (the `SetWindowRgn` box) — the

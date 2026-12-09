@@ -5,8 +5,7 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BringWindowToTop, GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsWindow, SetForegroundWindow, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsWindow, SetForegroundWindow,
 };
 
 use super::layout::CardRole;
@@ -148,11 +147,7 @@ pub(super) fn begin(hwnd: HWND, role: CardRole, session_id: u64) {
         return;
     }
     unsafe {
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        if !still_current(hwnd, owner) {
-            return;
-        }
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !(WS_EX_NOACTIVATE.0 as isize));
+        crate::overlay::shell_policy::set_noactivate(hwnd, false);
         if !still_current(hwnd, owner) {
             return;
         }
@@ -194,11 +189,7 @@ fn retire(hwnd: HWND, expected: Option<Owner>) {
     let cleanup_current =
         || lock_focus().cleanup_allowed(owner, cleanup_session, super::ipc::current_session());
     unsafe {
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        if !cleanup_current() {
-            return;
-        }
-        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style | WS_EX_NOACTIVATE.0 as isize);
+        crate::overlay::shell_policy::set_noactivate(hwnd, true);
         if !cleanup_current() {
             return;
         }

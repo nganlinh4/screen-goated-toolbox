@@ -17,14 +17,13 @@ use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
-    GetSystemMetrics, HWND_TOPMOST, IDC_ARROW, IsWindow, KillTimer, LWA_ALPHA, LoadCursorW, MSG,
-    PostMessageW, PostQuitMessage, RegisterClassW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowPos,
-    ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HWND_TOPMOST, IDC_ARROW,
+    IsWindow, KillTimer, LWA_ALPHA, LoadCursorW, MSG, PostMessageW, PostQuitMessage,
+    RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetTimer, SetWindowPos, ShowWindow,
+    TranslateMessage, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN,
     WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 use wry::{Rect, WebViewBuilder};
@@ -53,10 +52,8 @@ pub(crate) fn internal_create_window_loop() {
         let _ = CoInitialize(None);
 
         let instance = GetModuleHandleW(None).unwrap_or_default();
-        let screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let screen_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-        let screen_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        let (screen_x, screen_y, screen_w, screen_h) =
+            crate::overlay::shell_policy::virtual_screen_rect();
 
         let overlay_class = w!("SGTWheelOverlayPersistent");
         REGISTER_OVERLAY_CLASS.call_once(|| {
@@ -71,7 +68,7 @@ pub(crate) fn internal_create_window_loop() {
             RegisterClassW(&wc);
         });
 
-        let overlay_hwnd = CreateWindowExW(
+        let overlay_hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
             overlay_class,
             w!("WheelOverlay"),
@@ -79,7 +76,7 @@ pub(crate) fn internal_create_window_loop() {
             screen_x,
             screen_y,
             screen_w,
-            screen_h - 1,
+            screen_h,
             None,
             None,
             Some(instance.into()),
@@ -103,13 +100,14 @@ pub(crate) fn internal_create_window_loop() {
             RegisterClassW(&wc);
         });
 
-        let hwnd = CreateWindowExW(
+        let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
+        let hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
             w!("PresetWheel"),
-            WS_POPUP | WS_VISIBLE,
-            -4000,
-            -4000,
+            WS_POPUP,
+            park,
+            park,
             2000,
             2000,
             None,
@@ -118,6 +116,9 @@ pub(crate) fn internal_create_window_loop() {
             None,
         )
         .unwrap_or_default();
+        if !hwnd.is_invalid() {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
 
         let corner_pref = 1u32;
         let _ = DwmSetWindowAttribute(
@@ -368,11 +369,12 @@ unsafe extern "system" fn wheel_wnd_proc(
                 let dismiss_label = PENDING_DISMISS_LABEL.lock().unwrap().clone();
                 let themed_css = PENDING_CSS.lock().unwrap().clone();
 
+                let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
                 let _ = SetWindowPos(
                     hwnd,
                     Some(HWND_TOPMOST),
-                    -4000,
-                    -4000,
+                    park,
+                    park,
                     0,
                     0,
                     SWP_NOACTIVATE | SWP_NOSIZE | SWP_SHOWWINDOW,
@@ -434,19 +436,10 @@ unsafe extern "system" fn wheel_wnd_proc(
                 let overlay_val = OVERLAY_HWND.load(Ordering::SeqCst);
                 let overlay = HWND(overlay_val as *mut _);
                 if !overlay.is_invalid() {
-                    let _ = ShowWindow(overlay, SW_SHOWNOACTIVATE);
-                    let screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                    let screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-                    let screen_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-                    let screen_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-                    let _ = SetWindowPos(
-                        overlay,
-                        Some(HWND_TOPMOST),
-                        screen_x,
-                        screen_y,
-                        screen_w,
-                        screen_h - 1,
-                        SWP_NOACTIVATE | SWP_NOMOVE,
+                    let (screen_x, screen_y, screen_w, screen_h) =
+                        crate::overlay::shell_policy::virtual_screen_rect();
+                    let _ = crate::overlay::shell_policy::show_topmost_noactivate(
+                        overlay, screen_x, screen_y, screen_w, screen_h,
                     );
                 }
 

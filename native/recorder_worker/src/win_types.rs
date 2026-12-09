@@ -6,10 +6,6 @@ unsafe impl Send for SendHwnd {}
 unsafe impl Sync for SendHwnd {}
 
 impl SendHwnd {
-    pub fn is_invalid(&self) -> bool {
-        self.0.is_invalid()
-    }
-
     pub fn as_isize(&self) -> isize {
         self.0.0 as isize
     }

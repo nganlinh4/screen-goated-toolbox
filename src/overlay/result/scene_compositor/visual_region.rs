@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
-    CombineRgn, CreateRectRgn, DeleteObject, EqualRgn, GetWindowRgn, RGN_OR, SetWindowRgn,
+    CombineRgn, CreateRectRgn, DeleteObject, EqualRgn, GetWindowRgn, RGN_OR,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDNEXT, GetSystemMetrics, GetWindow, IsWindowVisible, SM_XVIRTUALSCREEN,
@@ -81,10 +81,7 @@ pub(super) fn hide(hwnd: HWND) {
         {
             return;
         }
-        let empty = CreateRectRgn(0, 0, 0, 0);
-        if !empty.is_invalid() && SetWindowRgn(hwnd, Some(empty), false) == 0 {
-            let _ = DeleteObject(empty.into());
-        }
+        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
     }
 }
 
@@ -155,8 +152,7 @@ fn apply(hwnd: HWND, rects: &[SceneRect], width: i32, height: i32) -> bool {
             let _ = DeleteObject(combined.into());
         // DirectComposition owns the pixels. Region changes must not request a
         // GDI erase/repaint of the shared surface and its already-visible cards.
-        } else if SetWindowRgn(hwnd, Some(combined), false) == 0 {
-            let _ = DeleteObject(combined.into());
+        } else if !crate::overlay::shell_policy::replace_window_rgn(hwnd, Some(combined), false) {
             hide(hwnd);
             return false;
         }

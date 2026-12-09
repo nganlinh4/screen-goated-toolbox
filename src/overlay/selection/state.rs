@@ -1,11 +1,12 @@
 // --- SELECTION STATE ---
-// Static variables, atomics, and constants for selection overlay.
+// Thread-local overlay session state, cross-thread atomics, and constants for
+// the selection overlay.
 
-use crate::win_types::SendHwnd;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::cell::Cell;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::UI::WindowsAndMessaging::HHOOK;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 
 // --- ABORT SIGNAL ---
 pub static SELECTION_ABORT_SIGNAL: LazyLock<Arc<AtomicBool>> =
@@ -38,18 +39,9 @@ pub const MAX_ZOOM: f32 = 4.0;
 pub const ZOOM_TIMER_ID: usize = 3;
 pub const CONTINUOUS_CHECK_TIMER_ID: usize = 4;
 
-// --- MAIN STATE ---
-pub static mut CURRENT_HOTKEY_ID: i32 = 0;
-pub static mut START_POS: POINT = POINT { x: 0, y: 0 };
-pub static mut CURR_POS: POINT = POINT { x: 0, y: 0 };
-pub static mut IS_DRAGGING: bool = false;
-pub static mut IS_SELECTION_COMMITTED: bool = false;
-pub static mut IS_FADING_OUT: bool = false;
-pub static mut CURRENT_ALPHA: u8 = 0;
-pub static mut FADE_OUT_START_ALPHA: Option<u8> = None;
+// --- CROSS-THREAD STATE ---
 pub static SELECTION_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
-pub static mut SELECTION_OVERLAY_HWND: SendHwnd = SendHwnd(HWND(std::ptr::null_mut()));
-pub static mut SELECTION_HOOK: HHOOK = HHOOK(std::ptr::null_mut());
+static SELECTION_OVERLAY_HWND: AtomicIsize = AtomicIsize::new(0);
 
 // --- CONTINUOUS MODE HOTKEY TRACKING ---
 /// Virtual key of the hotkey that opened the selection; 0 when untracked.
@@ -63,22 +55,111 @@ pub static HOLD_DETECTED_THIS_SESSION: AtomicBool = AtomicBool::new(false);
 pub static CACHED_DIB: Mutex<crate::overlay::cached_dib::CachedDib> =
     Mutex::new(crate::overlay::cached_dib::CachedDib::empty());
 
-// --- ZOOM STATE ---
-pub static mut ZOOM_LEVEL: f32 = 1.0;
-pub static mut ZOOM_CENTER_X: f32 = 0.0;
-pub static mut ZOOM_CENTER_Y: f32 = 0.0;
+/// UI-thread-only state for the active selection overlay message loop.
+/// Stored in a `Cell` so nested Win32 callbacks cannot trigger borrow panics.
+#[derive(Clone, Copy)]
+pub(super) struct SessionState {
+    pub current_hotkey_id: i32,
+    pub start_pos: POINT,
+    pub curr_pos: POINT,
+    pub is_dragging: bool,
+    pub is_selection_committed: bool,
+    pub is_fading_out: bool,
+    pub current_alpha: u8,
+    pub fade_out_start_alpha: Option<u8>,
+    pub zoom_level: f32,
+    pub zoom_center_x: f32,
+    pub zoom_center_y: f32,
+    pub render_zoom: f32,
+    pub render_center_x: f32,
+    pub render_center_y: f32,
+    pub is_right_dragging: bool,
+    pub last_pan_pos: POINT,
+    pub zoom_alpha_override: Option<u8>,
+}
 
-// --- SMOOTH ZOOM STATE ---
-pub static mut RENDER_ZOOM: f32 = 1.0;
-pub static mut RENDER_CENTER_X: f32 = 0.0;
-pub static mut RENDER_CENTER_Y: f32 = 0.0;
+impl SessionState {
+    const fn empty() -> Self {
+        Self {
+            current_hotkey_id: 0,
+            start_pos: POINT { x: 0, y: 0 },
+            curr_pos: POINT { x: 0, y: 0 },
+            is_dragging: false,
+            is_selection_committed: false,
+            is_fading_out: false,
+            current_alpha: 0,
+            fade_out_start_alpha: None,
+            zoom_level: 1.0,
+            zoom_center_x: 0.0,
+            zoom_center_y: 0.0,
+            render_zoom: 1.0,
+            render_center_x: 0.0,
+            render_center_y: 0.0,
+            is_right_dragging: false,
+            last_pan_pos: POINT { x: 0, y: 0 },
+            zoom_alpha_override: None,
+        }
+    }
 
-// --- PANNING STATE ---
-pub static mut IS_RIGHT_DRAGGING: bool = false;
-pub static mut LAST_PAN_POS: POINT = POINT { x: 0, y: 0 };
+    pub(super) fn for_session(hotkey_id: i32, initial_rect: Option<RECT>) -> Self {
+        let mut state = Self {
+            current_hotkey_id: hotkey_id,
+            // Start at 1 to make the layered window hit-testable immediately.
+            current_alpha: 1,
+            ..Self::empty()
+        };
+        if let Some(rect) = initial_rect {
+            state.start_pos = POINT {
+                x: rect.left,
+                y: rect.top,
+            };
+            state.curr_pos = POINT {
+                x: rect.right,
+                y: rect.bottom,
+            };
+            state.is_selection_committed = true;
+        }
+        state
+    }
 
-// --- ZOOM ALPHA OVERRIDE ---
-pub static mut ZOOM_ALPHA_OVERRIDE: Option<u8> = None;
+    pub(super) fn normalized_rect(self) -> RECT {
+        RECT {
+            left: self.start_pos.x.min(self.curr_pos.x),
+            top: self.start_pos.y.min(self.curr_pos.y),
+            right: self.start_pos.x.max(self.curr_pos.x),
+            bottom: self.start_pos.y.max(self.curr_pos.y),
+        }
+    }
+}
+
+thread_local! {
+    static SESSION: Cell<SessionState> = const { Cell::new(SessionState::empty()) };
+}
+
+pub(super) fn session() -> SessionState {
+    SESSION.with(Cell::get)
+}
+
+pub(super) fn set_session(state: SessionState) {
+    SESSION.with(|cell| cell.set(state));
+}
+
+pub(super) fn update_session<R>(update: impl FnOnce(&mut SessionState) -> R) -> R {
+    SESSION.with(|cell| {
+        let mut state = cell.get();
+        let result = update(&mut state);
+        cell.set(state);
+        result
+    })
+}
+
+pub(super) fn selection_hwnd() -> HWND {
+    HWND(SELECTION_OVERLAY_HWND.load(Ordering::Acquire) as *mut c_void)
+}
+
+pub(super) fn set_selection_hwnd(hwnd: HWND) {
+    SELECTION_OVERLAY_HWND.store(hwnd.0 as isize, Ordering::Release);
+}
 
 // --- HELPER FUNCTIONS ---
 

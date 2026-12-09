@@ -25,8 +25,7 @@ pub(crate) fn sample_mouse_position(start: Instant) {
             let is_clicked = any_mouse_button_down();
             let cursor_type = get_cursor_type(is_clicked);
 
-            let mut offset_x = super::types::MONITOR_X;
-            let mut offset_y = super::types::MONITOR_Y;
+            let (mut offset_x, mut offset_y) = super::types::monitor_origin();
 
             let hwnd_val = TARGET_HWND.load(Ordering::Relaxed);
             let mut capture_width = None;

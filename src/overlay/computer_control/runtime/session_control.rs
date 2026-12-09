@@ -98,46 +98,56 @@ pub(super) fn configured_target() -> anyhow::Result<Option<String>> {
 
 pub(super) fn connect_initial_session(key: &str, stop: &Arc<AtomicBool>) -> anyhow::Result<Sock> {
     without_search_after_quota_refusal(
-        uia_task::live_search_enabled,
-        uia_task::disable_live_search,
-        || connect_initial_session_once(key, stop),
+        uia_task::live_search_enabled_for_key(key),
+        "setup",
+        || uia_task::disable_live_search_for_key(key),
+        |search| connect_initial_session_once(key, search, stop),
     )
 }
 
 /// Gemini closes any Live setup that carries Google Search once the account's
 /// search allowance is spent, with the same quota report as a spent Live
-/// allowance. Search is optional for control: drop it and try once more, so a
-/// spent Live allowance still ends startup with its own cause.
+/// allowance. Retry once without search and latch the disablement only when the
+/// searchless retry succeeds, so a spent Live allowance or transient refusal
+/// does not strand the key without search.
 fn without_search_after_quota_refusal<T>(
-    search_enabled: impl Fn() -> bool,
-    disable_search: impl FnOnce(),
-    mut connect: impl FnMut() -> anyhow::Result<T>,
+    initial_search: bool,
+    phase: &str,
+    on_search_disabled: impl FnOnce(),
+    mut connect: impl FnMut(bool) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let searched = search_enabled();
-    match connect() {
+    match connect(initial_search) {
         Err(error)
-            if searched
+            if initial_search
                 && crate::user_failure::failure_kind(&error)
                     == crate::user_failure::FailureKind::QuotaExhausted =>
         {
-            disable_search();
             overlay::push_log(format!(
-                "(setup refused with Google Search: {error:#}; continuing without search)"
+                "({phase} refused with Google Search: {error:#}; retrying without search)"
             ));
+            let socket = connect(false)?;
+            on_search_disabled();
             telemetry::event(
                 "session_search_disabled",
                 "runtime",
                 Privacy::Safe,
-                serde_json::json!({"failure_kind": telemetry::failure_kind_code(&error)}),
+                serde_json::json!({
+                    "phase": phase,
+                    "failure_kind": telemetry::failure_kind_code(&error),
+                }),
             );
-            connect()
+            Ok(socket)
         }
         result => result,
     }
 }
 
-fn connect_initial_session_once(key: &str, stop: &Arc<AtomicBool>) -> anyhow::Result<Sock> {
-    let setup = uia_task::build_normal_setup(None)?;
+fn connect_initial_session_once(
+    key: &str,
+    search: bool,
+    stop: &Arc<AtomicBool>,
+) -> anyhow::Result<Sock> {
+    let setup = uia_task::build_normal_setup(None, search)?;
     telemetry::record_model_setup(&setup, "initial_complete");
     initial_setup_with_one_retry(&setup, stop, |setup| {
         let mut socket = connect_ws(key, stop, None, Instant::now() + INITIAL_CONNECT_BUDGET)?;
@@ -188,7 +198,9 @@ fn initial_setup_with_one_retry<T>(
                 Privacy::Safe,
                 serde_json::json!({
                     "catalog_policy": "complete",
-                    "search_enabled": uia_task::live_search_enabled(),
+                    "search_enabled": setup["setup"]["tools"]
+                        .as_array()
+                        .is_some_and(|tools| tools.iter().any(|tool| tool.get("googleSearch").is_some())),
                     "failure_kind": telemetry::failure_kind_code(&error),
                 }),
             );
@@ -309,24 +321,39 @@ fn reconnect_session_once(
         return Ok(false);
     }
     let reconnect_context = reconnect_setup_context(state);
-    let replacement = match complete_catalog_with_one_retry(
-        || super::write_recovery::connect_replacement(key, &reconnect_context, stop),
-        |first_error| {
-            overlay::push_log(format!(
-                "reconnect failed: {first_error:#} - retrying once with the complete tool catalog"
-            ));
-            telemetry::event(
-                "session_reconnect_retry",
-                "runtime",
-                Privacy::Safe,
-                serde_json::json!({
-                    "attempt": *reconnects,
-                    "trigger": trigger,
-                    "catalog_policy": "complete",
-                    "retry_limit": 1,
-                    "failure_kind": telemetry::failure_kind_code(first_error),
-                }),
-            );
+    let replacement = match without_search_after_quota_refusal(
+        uia_task::live_search_enabled_for_key(key),
+        "reconnect",
+        || uia_task::disable_live_search_for_key(key),
+        |search| {
+            complete_catalog_with_one_retry(
+                || {
+                    super::write_recovery::connect_replacement(
+                        key,
+                        &reconnect_context,
+                        search,
+                        stop,
+                    )
+                },
+                |first_error| {
+                    overlay::push_log(format!(
+                        "reconnect failed: {first_error:#} - retrying once with the complete tool catalog"
+                    ));
+                    telemetry::event(
+                        "session_reconnect_retry",
+                        "runtime",
+                        Privacy::Safe,
+                        serde_json::json!({
+                            "attempt": *reconnects,
+                            "trigger": trigger,
+                            "catalog_policy": "complete",
+                            "search_enabled": search,
+                            "retry_limit": 1,
+                            "failure_kind": telemetry::failure_kind_code(first_error),
+                        }),
+                    );
+                },
+            )
         },
     ) {
         Ok(replacement) => replacement,

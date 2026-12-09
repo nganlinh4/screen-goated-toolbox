@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::DwmExtendFrameIntoClientArea;
-use windows::Win32::Graphics::Gdi::{CreateRectRgn, HBRUSH, SetWindowRgn};
+use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::Com::{CoInitialize, CoUninitialize};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
@@ -57,15 +57,16 @@ pub(super) fn run() -> anyhow::Result<()> {
             };
             let _ = RegisterClassW(&class);
         });
-        let hwnd = CreateWindowExW(
+        let (vx, vy, vw, vh) = crate::overlay::shell_policy::virtual_screen_rect();
+        let hwnd = crate::overlay::shell_policy::create_window(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
             class_name,
             w!("SGT Realtime Compositor"),
             WS_POPUP | WS_CLIPCHILDREN,
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
+            vx,
+            vy,
+            vw,
+            vh,
             None,
             None,
             Some(instance.into()),
@@ -78,8 +79,7 @@ pub(super) fn run() -> anyhow::Result<()> {
             cyBottomHeight: -1,
         };
         let _ = DwmExtendFrameIntoClientArea(hwnd, &margins);
-        let empty = CreateRectRgn(0, 0, 0, 0);
-        let _ = SetWindowRgn(hwnd, Some(empty), false);
+        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
         HOST_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         start_input_thread();
         super::webview::create_realtime_webview(
@@ -238,15 +238,8 @@ fn drain_commands(hwnd: HWND) {
 
 fn resize_host(hwnd: HWND) {
     unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            Some(HWND_TOPMOST),
-            GetSystemMetrics(SM_XVIRTUALSCREEN),
-            GetSystemMetrics(SM_YVIRTUALSCREEN),
-            GetSystemMetrics(SM_CXVIRTUALSCREEN).max(1),
-            GetSystemMetrics(SM_CYVIRTUALSCREEN).max(1),
-            SWP_NOACTIVATE,
-        );
+        let (vx, vy, vw, vh) = crate::overlay::shell_policy::virtual_screen_rect();
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), vx, vy, vw, vh, SWP_NOACTIVATE);
     }
     super::webview::resize_to_virtual_desktop(hwnd);
     super::webview::sync_compositor_layout(hwnd);

@@ -27,7 +27,6 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-use super::SR_HWND;
 use super::gpu_export;
 use super::gpu_pipeline;
 use super::mf_decode;

@@ -65,7 +65,7 @@ pub(super) fn handle_execution_result(
                 update_window_text(h, &txt);
                 if claim_result_reveal(window_shown) {
                     unsafe {
-                        let _ = ShowWindow(h, SW_SHOW);
+                        let _ = ShowWindow(h, SW_SHOWNA);
                     }
                 }
             }
@@ -97,7 +97,7 @@ pub(super) fn handle_execution_result(
                     if !*shown {
                         *shown = true;
                         unsafe {
-                            let _ = ShowWindow(h, SW_SHOW);
+                            let _ = ShowWindow(h, SW_SHOWNA);
                         }
                     }
                 }

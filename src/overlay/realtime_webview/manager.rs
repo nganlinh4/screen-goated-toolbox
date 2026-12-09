@@ -133,7 +133,7 @@ fn run_relay_loop() {
                 return;
             }
         };
-        REALTIME_HWND = hwnd;
+        set_realtime_hwnd(hwnd);
         RELAY_READY.store(true, Ordering::SeqCst);
         RELAY_STARTING.store(false, Ordering::SeqCst);
         post_pending_start();
@@ -145,7 +145,7 @@ fn run_relay_loop() {
         }
         RELAY_READY.store(false, Ordering::SeqCst);
         RELAY_STARTING.store(false, Ordering::SeqCst);
-        REALTIME_HWND = HWND::default();
+        set_realtime_hwnd(HWND::default());
     }
 }
 
@@ -186,7 +186,7 @@ fn relay_failed(reason: &str) {
 }
 
 fn relay_hwnd() -> HWND {
-    unsafe { std::ptr::addr_of!(REALTIME_HWND).read() }
+    realtime_hwnd()
 }
 
 fn handle_start_overlay() {

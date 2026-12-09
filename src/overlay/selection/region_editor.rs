@@ -188,7 +188,7 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32) -> Option<LRESULT> {
         {
             return None;
         }
-        if IS_FADING_OUT {
+        if session().is_fading_out {
             return Some(LRESULT(0));
         }
         let mut p = POINT::default();
@@ -247,14 +247,16 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32) -> Option<LRESULT> {
                     repaint = true;
                 }
             }
-            START_POS = POINT {
-                x: s.rect.left,
-                y: s.rect.top,
-            };
-            CURR_POS = POINT {
-                x: s.rect.right,
-                y: s.rect.bottom,
-            };
+            update_session(|sel| {
+                sel.start_pos = POINT {
+                    x: s.rect.left,
+                    y: s.rect.top,
+                };
+                sel.curr_pos = POINT {
+                    x: s.rect.right,
+                    y: s.rect.bottom,
+                };
+            });
         });
         if capture {
             SetCapture(hwnd);

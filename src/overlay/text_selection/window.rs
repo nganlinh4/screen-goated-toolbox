@@ -33,13 +33,14 @@ pub fn internal_create_tag_thread() {
             let _ = RegisterClassExW(&wc);
         });
 
+        let park = crate::overlay::shell_policy::OFFSCREEN_PARK_COORD;
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
             class_name,
             w!("SGT Tag"),
             WS_POPUP,
-            -32_000,
-            -32_000,
+            park,
+            park,
             1,
             1,
             None,
@@ -47,6 +48,7 @@ pub fn internal_create_tag_thread() {
             Some(instance.into()),
             None,
         )
+        .and_then(crate::overlay::shell_policy::prepare)
         .unwrap_or_default();
 
         if hwnd.is_invalid() {

@@ -23,7 +23,7 @@ pub unsafe extern "system" fn selection_hook_proc(
                 if kbd.vkCode == VK_ESCAPE.0 as u32 {
                     crate::overlay::continuous_mode::deactivate();
                     SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
-                    let hwnd = std::ptr::addr_of!(SELECTION_OVERLAY_HWND).read().0;
+                    let hwnd = selection_hwnd();
                     if !hwnd.is_invalid() {
                         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
                     }
@@ -34,7 +34,7 @@ pub unsafe extern "system" fn selection_hook_proc(
                 {
                     crate::overlay::continuous_mode::deactivate();
                     SELECTION_ABORT_SIGNAL.store(true, Ordering::SeqCst);
-                    let hwnd = std::ptr::addr_of!(SELECTION_OVERLAY_HWND).read().0;
+                    let hwnd = selection_hwnd();
                     if !hwnd.is_invalid() {
                         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
                     }
@@ -50,7 +50,6 @@ pub unsafe extern "system" fn selection_hook_proc(
     }
 }
 
-#[allow(static_mut_refs)]
 pub unsafe extern "system" fn selection_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -68,75 +67,91 @@ pub unsafe extern "system" fn selection_wnd_proc(
                 LRESULT(0)
             }
             WM_LBUTTONDOWN => {
-                if !IS_FADING_OUT {
-                    IS_DRAGGING = true;
-                    let _ = GetCursorPos(std::ptr::addr_of_mut!(START_POS));
-                    CURR_POS = START_POS;
+                if !session().is_fading_out {
+                    let mut start = POINT::default();
+                    let _ = GetCursorPos(&mut start);
+                    update_session(|s| {
+                        s.is_dragging = true;
+                        s.start_pos = start;
+                        s.curr_pos = start;
+                    });
                     SetCapture(hwnd);
                     sync_layered_window_contents(hwnd);
                 }
                 LRESULT(0)
             }
             WM_RBUTTONDOWN => {
-                if !IS_FADING_OUT && ZOOM_LEVEL > 1.0 {
-                    IS_RIGHT_DRAGGING = true;
-                    let _ = GetCursorPos(std::ptr::addr_of_mut!(LAST_PAN_POS));
+                let s = session();
+                if !s.is_fading_out && s.zoom_level > 1.0 {
+                    let mut pan = POINT::default();
+                    let _ = GetCursorPos(&mut pan);
+                    update_session(|s| {
+                        s.is_right_dragging = true;
+                        s.last_pan_pos = pan;
+                    });
                     SetCapture(hwnd);
                     let _ = SetTimer(Some(hwnd), ZOOM_TIMER_ID, 16, None);
                 }
                 LRESULT(0)
             }
             WM_RBUTTONUP => {
-                if IS_RIGHT_DRAGGING {
-                    IS_RIGHT_DRAGGING = false;
+                if update_session(|s| std::mem::replace(&mut s.is_right_dragging, false)) {
                     let _ = ReleaseCapture();
                 }
                 LRESULT(0)
             }
             WM_NCHITTEST => LRESULT(HTCLIENT as _),
             WM_MOUSEMOVE => {
-                if IS_DRAGGING {
-                    let _ = GetCursorPos(std::ptr::addr_of_mut!(CURR_POS));
+                let s = session();
+                if s.is_dragging {
+                    let mut curr = s.curr_pos;
+                    let _ = GetCursorPos(&mut curr);
+                    update_session(|s| s.curr_pos = curr);
                     sync_layered_window_contents(hwnd);
-                } else if IS_RIGHT_DRAGGING {
+                } else if s.is_right_dragging {
                     let mut curr_pan = POINT::default();
                     let _ = GetCursorPos(&mut curr_pan);
+                    update_session(|s| {
+                        let dx_screen = curr_pan.x - s.last_pan_pos.x;
+                        let dy_screen = curr_pan.y - s.last_pan_pos.y;
+                        s.last_pan_pos = curr_pan;
 
-                    let dx_screen = curr_pan.x - LAST_PAN_POS.x;
-                    let dy_screen = curr_pan.y - LAST_PAN_POS.y;
-                    LAST_PAN_POS = curr_pan;
+                        if s.render_zoom > 0.1 {
+                            let sensitivity = 2.0;
+                            let dx_source = (dx_screen as f32 / s.render_zoom) * sensitivity;
+                            let dy_source = (dy_screen as f32 / s.render_zoom) * sensitivity;
 
-                    if RENDER_ZOOM > 0.1 {
-                        let sensitivity = 2.0;
-                        let dx_source = (dx_screen as f32 / RENDER_ZOOM) * sensitivity;
-                        let dy_source = (dy_screen as f32 / RENDER_ZOOM) * sensitivity;
-
-                        ZOOM_CENTER_X -= dx_source;
-                        ZOOM_CENTER_Y -= dy_source;
-                    }
+                            s.zoom_center_x -= dx_source;
+                            s.zoom_center_y -= dy_source;
+                        }
+                    });
                 }
                 LRESULT(0)
             }
             WM_MOUSEWHEEL => {
-                if !IS_FADING_OUT && !IS_DRAGGING {
+                let s = session();
+                if !s.is_fading_out && !s.is_dragging {
                     let delta = ((wparam.0 >> 16) as i16) as i32;
                     let mut cursor = POINT::default();
                     let _ = GetCursorPos(&mut cursor);
 
-                    if delta > 0 {
-                        ZOOM_LEVEL = (ZOOM_LEVEL + ZOOM_STEP).min(MAX_ZOOM);
-                        ZOOM_CENTER_X = cursor.x as f32;
-                        ZOOM_CENTER_Y = cursor.y as f32;
-                    } else if delta < 0 {
-                        ZOOM_LEVEL = (ZOOM_LEVEL - ZOOM_STEP).max(MIN_ZOOM);
-                    }
+                    let zoom_level = update_session(|s| {
+                        if delta > 0 {
+                            s.zoom_level = (s.zoom_level + ZOOM_STEP).min(MAX_ZOOM);
+                            s.zoom_center_x = cursor.x as f32;
+                            s.zoom_center_y = cursor.y as f32;
+                        } else if delta < 0 {
+                            s.zoom_level = (s.zoom_level - ZOOM_STEP).max(MIN_ZOOM);
+                        }
 
-                    if RENDER_CENTER_X == 0.0 && RENDER_CENTER_Y == 0.0 {
-                        RENDER_CENTER_X = ZOOM_CENTER_X;
-                        RENDER_CENTER_Y = ZOOM_CENTER_Y;
-                    }
+                        if s.render_center_x == 0.0 && s.render_center_y == 0.0 {
+                            s.render_center_x = s.zoom_center_x;
+                            s.render_center_y = s.zoom_center_y;
+                        }
+                        s.zoom_level
+                    });
 
-                    if ZOOM_LEVEL > 1.0
+                    if zoom_level > 1.0
                         && !MAG_LEASE_HELD.load(Ordering::SeqCst)
                         && magnifier::acquire()
                     {
@@ -148,16 +163,16 @@ pub unsafe extern "system" fn selection_wnd_proc(
                 LRESULT(0)
             }
             WM_LBUTTONUP => {
-                if IS_DRAGGING {
-                    IS_DRAGGING = false;
+                let released = update_session(|s| {
+                    if s.is_dragging {
+                        s.is_dragging = false;
+                        Some(s.normalized_rect())
+                    } else {
+                        None
+                    }
+                });
+                if let Some(rect) = released {
                     let _ = ReleaseCapture();
-
-                    let rect = RECT {
-                        left: START_POS.x.min(CURR_POS.x),
-                        top: START_POS.y.min(CURR_POS.y),
-                        right: START_POS.x.max(CURR_POS.x),
-                        bottom: START_POS.y.max(CURR_POS.y),
-                    };
 
                     let width = (rect.right - rect.left).abs();
                     let height = (rect.bottom - rect.top).abs();
@@ -166,7 +181,7 @@ pub unsafe extern "system" fn selection_wnd_proc(
                         if !super::draw_region::active() {
                             handle_color_picker(hwnd);
                         }
-                        IS_FADING_OUT = true;
+                        update_session(|s| s.is_fading_out = true);
                         reset_zoom();
                         let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
                         return LRESULT(0);
@@ -176,7 +191,7 @@ pub unsafe extern "system" fn selection_wnd_proc(
                         // Keep the final outline frozen during the selection-to-processing
                         // handoff. The fade can repaint before the processing thread presents
                         // its first frame; removing the outline here would expose that gap.
-                        IS_SELECTION_COMMITTED = true;
+                        update_session(|s| s.is_selection_committed = true);
                         if let Some(result) = handle_selection(hwnd, rect) {
                             return result;
                         }
@@ -199,8 +214,7 @@ pub unsafe extern "system" fn selection_wnd_proc(
             }
             WM_ERASEBKGND => LRESULT(1),
             WM_CLOSE => {
-                if !IS_FADING_OUT {
-                    IS_FADING_OUT = true;
+                if !update_session(|s| std::mem::replace(&mut s.is_fading_out, true)) {
                     reset_zoom();
                     let _ = KillTimer(Some(hwnd), FADE_TIMER_ID);
                     let _ = KillTimer(Some(hwnd), ZOOM_TIMER_ID);
@@ -274,11 +288,10 @@ unsafe fn handle_color_picker(hwnd: HWND) {
 }
 
 /// Handle selection completion
-#[allow(static_mut_refs)]
 unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
     unsafe {
         if super::draw_region::commit(rect) {
-            IS_FADING_OUT = true;
+            update_session(|s| s.is_fading_out = true);
             reset_zoom();
             let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
             return Some(LRESULT(0));
@@ -290,7 +303,7 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
             let mut cursor_pos = POINT::default();
             let _ = GetCursorPos(&mut cursor_pos);
 
-            ZOOM_ALPHA_OVERRIDE = Some(60);
+            update_session(|s| s.zoom_alpha_override = Some(60));
             sync_layered_window_contents(hwnd);
 
             let selected =
@@ -299,7 +312,7 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
             if let Some(index) = selected {
                 crate::overlay::image_capture_target::ImageCaptureTarget::Preset(index)
             } else {
-                IS_FADING_OUT = true;
+                update_session(|s| s.is_fading_out = true);
                 SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
                 return Some(LRESULT(0));
             }
@@ -328,10 +341,10 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
             crate::overlay::image_continuous_mode::enter(
                 final_target,
                 hotkey_name,
-                CURRENT_HOTKEY_ID,
+                session().current_hotkey_id,
             );
 
-            IS_FADING_OUT = true;
+            update_session(|s| s.is_fading_out = true);
             let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
         }
 
@@ -346,21 +359,23 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
         final_target.process(cropped_img, rect, destination);
 
         if crate::overlay::image_continuous_mode::is_active() {
-            IS_FADING_OUT = true;
+            update_session(|s| s.is_fading_out = true);
             let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
             return Some(LRESULT(0));
         }
 
         if crate::overlay::continuous_mode::is_active() {
-            IS_SELECTION_COMMITTED = false;
-            START_POS = POINT::default();
-            CURR_POS = POINT::default();
-            ZOOM_ALPHA_OVERRIDE = None;
+            update_session(|s| {
+                s.is_selection_committed = false;
+                s.start_pos = POINT::default();
+                s.curr_pos = POINT::default();
+                s.zoom_alpha_override = None;
+            });
             sync_layered_window_contents(hwnd);
             return Some(LRESULT(0));
         }
 
-        IS_FADING_OUT = true;
+        update_session(|s| s.is_fading_out = true);
         reset_zoom();
         let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
 
@@ -369,7 +384,6 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
 }
 
 /// Handle timer events
-#[allow(static_mut_refs)]
 unsafe fn handle_timer(hwnd: HWND, timer_id: usize) {
     unsafe {
         if timer_id == ZOOM_TIMER_ID {
@@ -385,65 +399,64 @@ unsafe fn handle_timer(hwnd: HWND, timer_id: usize) {
 unsafe fn handle_zoom_timer(hwnd: HWND) {
     unsafe {
         let t = 0.4;
-        let mut changed = false;
+        let (changed, state) = update_session(|s| {
+            let mut changed = false;
 
-        // Interpolate Zoom
-        let diff_zoom = ZOOM_LEVEL - RENDER_ZOOM;
-        if diff_zoom.abs() > 0.001 {
-            RENDER_ZOOM += diff_zoom * t;
-            changed = true;
-        } else {
-            RENDER_ZOOM = ZOOM_LEVEL;
-        }
+            let diff_zoom = s.zoom_level - s.render_zoom;
+            if diff_zoom.abs() > 0.001 {
+                s.render_zoom += diff_zoom * t;
+                changed = true;
+            } else {
+                s.render_zoom = s.zoom_level;
+            }
 
-        // Interpolate Center
-        let dx = ZOOM_CENTER_X - RENDER_CENTER_X;
-        let dy = ZOOM_CENTER_Y - RENDER_CENTER_Y;
+            let dx = s.zoom_center_x - s.render_center_x;
+            let dy = s.zoom_center_y - s.render_center_y;
 
-        if dx.abs() > 0.1 || dy.abs() > 0.1 {
-            RENDER_CENTER_X += dx * t;
-            RENDER_CENTER_Y += dy * t;
-            changed = true;
-        } else {
-            RENDER_CENTER_X = ZOOM_CENTER_X;
-            RENDER_CENTER_Y = ZOOM_CENTER_Y;
-        }
+            if dx.abs() > 0.1 || dy.abs() > 0.1 {
+                s.render_center_x += dx * t;
+                s.render_center_y += dy * t;
+                changed = true;
+            } else {
+                s.render_center_x = s.zoom_center_x;
+                s.render_center_y = s.zoom_center_y;
+            }
+            (changed, *s)
+        });
 
         // Apply Transform if Changed or Dragging
-        if changed || IS_RIGHT_DRAGGING {
+        if changed || state.is_right_dragging {
             if MAG_LEASE_HELD.load(Ordering::SeqCst) {
-                if RENDER_ZOOM > 1.01 {
-                    let screen_w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-                    let screen_h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-                    let screen_x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                    let screen_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+                if state.render_zoom > 1.01 {
+                    let (screen_x, screen_y, screen_w, screen_h) =
+                        crate::overlay::shell_policy::virtual_screen_rect();
 
-                    let view_w = screen_w as f32 / RENDER_ZOOM;
-                    let view_h = screen_h as f32 / RENDER_ZOOM;
+                    let view_w = screen_w as f32 / state.render_zoom;
+                    let view_h = screen_h as f32 / state.render_zoom;
 
-                    let mut off_x = RENDER_CENTER_X - view_w / 2.0;
-                    let mut off_y = RENDER_CENTER_Y - view_h / 2.0;
-
-                    off_x = off_x
+                    let off_x = (state.render_center_x - view_w / 2.0)
                         .max(screen_x as f32)
                         .min((screen_x + screen_w) as f32 - view_w);
-                    off_y = off_y
+                    let off_y = (state.render_center_y - view_h / 2.0)
                         .max(screen_y as f32)
                         .min((screen_y + screen_h) as f32 - view_h);
 
-                    magnifier::set_fullscreen_transform(RENDER_ZOOM, off_x as i32, off_y as i32);
+                    magnifier::set_fullscreen_transform(
+                        state.render_zoom,
+                        off_x as i32,
+                        off_y as i32,
+                    );
                 } else {
                     magnifier::set_fullscreen_transform(1.0, 0, 0);
                 }
             }
             sync_layered_window_contents(hwnd);
-        } else if !changed && !IS_RIGHT_DRAGGING {
+        } else {
             let _ = KillTimer(Some(hwnd), ZOOM_TIMER_ID);
         }
     }
 }
 
-#[allow(static_mut_refs)]
 unsafe fn handle_continuous_check_timer(hwnd: HWND) {
     unsafe {
         // SYNC PHYSICAL KEY STATE
@@ -472,10 +485,10 @@ unsafe fn handle_continuous_check_timer(hwnd: HWND) {
                     crate::overlay::image_continuous_mode::enter(
                         target,
                         hotkey_name,
-                        CURRENT_HOTKEY_ID,
+                        session().current_hotkey_id,
                     );
 
-                    IS_FADING_OUT = true;
+                    update_session(|s| s.is_fading_out = true);
                     let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
                 }
             }
@@ -485,32 +498,41 @@ unsafe fn handle_continuous_check_timer(hwnd: HWND) {
 
 unsafe fn handle_fade_timer(hwnd: HWND) {
     unsafe {
-        let mut changed = false;
-        if IS_FADING_OUT {
-            let fade_start = FADE_OUT_START_ALPHA;
-            if fade_start.is_none() {
-                FADE_OUT_START_ALPHA = Some(CURRENT_ALPHA);
-            }
-            if CURRENT_ALPHA > FADE_OUT_STEP {
-                CURRENT_ALPHA -= FADE_OUT_STEP;
-                changed = true;
+        enum FadeStep {
+            Finish,
+            Repaint,
+            StopTimer,
+        }
+        let step = update_session(|s| {
+            if s.is_fading_out {
+                if s.fade_out_start_alpha.is_none() {
+                    s.fade_out_start_alpha = Some(s.current_alpha);
+                }
+                if s.current_alpha > FADE_OUT_STEP {
+                    s.current_alpha -= FADE_OUT_STEP;
+                    FadeStep::Repaint
+                } else {
+                    s.current_alpha = 0;
+                    FadeStep::Finish
+                }
+            } else if s.current_alpha < TARGET_OPACITY {
+                s.current_alpha =
+                    (s.current_alpha as u16 + FADE_IN_STEP as u16).min(TARGET_OPACITY as u16) as u8;
+                FadeStep::Repaint
             } else {
-                CURRENT_ALPHA = 0;
+                FadeStep::StopTimer
+            }
+        });
+        match step {
+            FadeStep::Finish => {
                 let _ = KillTimer(Some(hwnd), FADE_TIMER_ID);
                 let _ = DestroyWindow(hwnd);
                 PostQuitMessage(0);
-                return;
             }
-        } else if CURRENT_ALPHA < TARGET_OPACITY {
-            CURRENT_ALPHA =
-                (CURRENT_ALPHA as u16 + FADE_IN_STEP as u16).min(TARGET_OPACITY as u16) as u8;
-            changed = true;
-        } else {
-            let _ = KillTimer(Some(hwnd), FADE_TIMER_ID);
-        }
-
-        if changed {
-            sync_layered_window_contents(hwnd);
+            FadeStep::Repaint => sync_layered_window_contents(hwnd),
+            FadeStep::StopTimer => {
+                let _ = KillTimer(Some(hwnd), FADE_TIMER_ID);
+            }
         }
     }
 }

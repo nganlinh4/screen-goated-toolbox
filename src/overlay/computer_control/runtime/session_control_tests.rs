@@ -290,32 +290,54 @@ fn cancellation_during_successful_setup_drops_the_unpublished_connection() {
 }
 
 #[test]
-fn search_quota_refusal_retries_once_without_search() {
-    let search = std::cell::Cell::new(true);
+fn search_quota_refusal_retries_once_and_latches_only_on_success() {
+    let mut disabled = false;
     let mut attempts = Vec::new();
     without_search_after_quota_refusal(
-        || search.get(),
-        || search.set(false),
-        || {
-            attempts.push(search.get());
-            if search.get() {
-                Err(quota_close())
-            } else {
-                Ok(())
-            }
+        true,
+        "setup",
+        || disabled = true,
+        |search| {
+            attempts.push(search);
+            if search { Err(quota_close()) } else { Ok(()) }
         },
     )
     .unwrap();
     assert_eq!(attempts, [true, false]);
+    assert!(disabled);
+}
+
+#[test]
+fn failed_retry_without_search_does_not_latch_search_off() {
+    let mut disabled = false;
+    let mut attempts = Vec::new();
+    let error = without_search_after_quota_refusal(
+        true,
+        "reconnect",
+        || disabled = true,
+        |search| {
+            attempts.push(search);
+            Err::<(), _>(quota_close())
+        },
+    )
+    .unwrap_err();
+    assert_eq!(attempts, [true, false]);
+    assert!(!disabled);
+    assert_eq!(
+        crate::user_failure::UserFailure::from_error(&error).kind,
+        crate::user_failure::FailureKind::QuotaExhausted
+    );
 }
 
 #[test]
 fn quota_refusal_without_search_ends_with_its_own_cause() {
     let mut attempts = 0;
     let error = without_search_after_quota_refusal(
-        || false,
+        false,
+        "setup",
         || panic!("search was already off"),
-        || {
+        |search| {
+            assert!(!search);
             attempts += 1;
             Err::<(), _>(quota_close())
         },
@@ -332,13 +354,26 @@ fn quota_refusal_without_search_ends_with_its_own_cause() {
 fn other_setup_failures_keep_search() {
     let mut attempts = 0;
     let result = without_search_after_quota_refusal(
-        || true,
+        true,
+        "setup",
         || panic!("only a quota refusal drops search"),
-        || {
+        |search| {
+            assert!(search);
             attempts += 1;
             Err::<(), _>(anyhow::anyhow!("connection reset during setup"))
         },
     );
     assert!(result.is_err());
     assert_eq!(attempts, 1);
+}
+
+#[test]
+fn search_disablement_is_scoped_per_api_key() {
+    let key_a = "unit-test-search-quota-key-a";
+    let key_b = "unit-test-search-quota-key-b";
+    assert!(uia_task::live_search_enabled_for_key(key_a));
+    assert!(uia_task::live_search_enabled_for_key(key_b));
+    uia_task::disable_live_search_for_key(key_a);
+    assert!(!uia_task::live_search_enabled_for_key(key_a));
+    assert!(uia_task::live_search_enabled_for_key(key_b));
 }

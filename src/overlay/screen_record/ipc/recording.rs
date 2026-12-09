@@ -155,8 +155,7 @@ fn start_claimed(
             {
                 let _ = GetWindowRect(hwnd, &mut rect);
             }
-            super::super::engine::MONITOR_X = rect.left;
-            super::super::engine::MONITOR_Y = rect.top;
+            super::super::engine::set_monitor_origin(rect.left, rect.top);
         }
 
         let update_interval = if let Some(f) = fps {
@@ -221,8 +220,10 @@ fn start_claimed(
                 )
                 .as_bool()
                 {
-                    super::super::engine::MONITOR_X = info.monitorInfo.rcMonitor.left;
-                    super::super::engine::MONITOR_Y = info.monitorInfo.rcMonitor.top;
+                    super::super::engine::set_monitor_origin(
+                        info.monitorInfo.rcMonitor.left,
+                        info.monitorInfo.rcMonitor.top,
+                    );
                 }
             }
         }
