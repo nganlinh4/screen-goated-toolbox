@@ -8,6 +8,7 @@ static BACKGROUND_HTTP_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
     ureq::Agent::config_builder()
         .max_redirects(0)
         .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .tls_config(crate::api::client::platform_tls_config())
         .build()
         .into()
 });

@@ -3,7 +3,7 @@ use std::time::Duration;
 use ureq::http::HeaderMap;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
-fn platform_tls_config() -> TlsConfig {
+pub(crate) fn platform_tls_config() -> TlsConfig {
     TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
@@ -26,9 +26,22 @@ fn build_agent(http_status_as_error: bool) -> ureq::Agent {
 
 pub(crate) static UREQ_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(true));
 pub(crate) static UREQ_RESPONSE_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build_agent(false));
-/// The shared Ollama module streams through this name; the worker keeps its
-/// single bounded agent for streaming as before.
-pub(crate) use self::UREQ_AGENT as UREQ_STREAM_AGENT;
+pub(crate) static UREQ_STREAM_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    ureq::Agent::config_builder()
+        .user_agent(concat!(
+            env!("CARGO_PKG_NAME"),
+            "/",
+            env!("CARGO_PKG_VERSION")
+        ))
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_send_request(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(Duration::from_secs(120)))
+        .timeout_recv_body(Some(Duration::from_secs(120)))
+        .http_status_as_error(true)
+        .tls_config(platform_tls_config())
+        .build()
+        .into()
+});
 
 pub(crate) fn record_usage_headers(provider: &str, model: &str, headers: &HeaderMap) {
     let Some(snapshot) = crate::usage_stats::snapshot_from_headers(

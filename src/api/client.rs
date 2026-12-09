@@ -73,7 +73,7 @@ fn provider_transport_is_unavailable(error: &ureq::Error) -> bool {
     }
 }
 
-fn platform_tls_config() -> TlsConfig {
+pub(crate) fn platform_tls_config() -> TlsConfig {
     TlsConfig::builder()
         .provider(TlsProvider::NativeTls)
         .root_certs(RootCerts::PlatformVerifier)
