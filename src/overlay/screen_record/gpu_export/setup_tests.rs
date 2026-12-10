@@ -28,6 +28,18 @@ fn showing_the_window_starts_the_prewarm() {
 }
 
 #[test]
+fn compositor_uniforms_match_the_wgsl_struct() {
+    use super::super::CompositorUniforms;
+    // WGSL places frame_scale after bg_params6 and rounds the struct size up
+    // to its 16-byte alignment.
+    assert_eq!(std::mem::offset_of!(CompositorUniforms, frame_scale), 288);
+    assert_eq!(std::mem::size_of::<CompositorUniforms>(), 304);
+    assert!(
+        super::compositor_shader().contains("    bg_params6: vec4<f32>,\n    frame_scale: f32,\n}")
+    );
+}
+
+#[test]
 #[ignore = "builds the real GPU pipeline"]
 fn prewarm_absorbs_the_pipeline_build_before_export_asks_for_it() {
     super::prewarm_shared_gpu_context();

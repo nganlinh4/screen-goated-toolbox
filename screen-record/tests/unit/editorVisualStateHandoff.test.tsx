@@ -79,7 +79,8 @@ describe("visual state handoff", () => {
     const { result } = renderHook(useVisualState);
     const root = result.current.projectRef.current!;
     root.composition = {
-      mode: "separate", focusedClipId: "clip", selectedClipId: "clip", clips: [{ id: "root" }, { id: "clip" }],
+      mode: "separate", focusedClipId: "clip", selectedClipId: "clip",
+      clips: ["root", "clip"].map((id) => ({ id, segment: { trimStart: 0, trimEnd: 10 } as VideoSegment })),
     } as ProjectComposition;
     act(() => {
       result.current.applyLoadedBackgroundConfig({ ...DEFAULT_BACKGROUND_CONFIG, borderRadius: 40 });

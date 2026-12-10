@@ -71,11 +71,7 @@ fn default_overlay_scale() -> f64 {
 impl OverlayAtlasMetadata {
     /// The render scale, or 1 when the payload carries no usable one.
     pub(super) fn effective_render_scale(&self) -> f64 {
-        if self.render_scale.is_finite() && self.render_scale > 0.0 {
-            self.render_scale.clamp(0.05, 20.0)
-        } else {
-            1.0
-        }
+        super::super::config::usable_render_scale(self.render_scale)
     }
 }
 
@@ -96,6 +92,10 @@ pub struct TextAtlasEntry {
     pub animation_preset: String,
     pub animation_in_duration: f64,
     pub animation_out_duration: f64,
+    /// Slide-up travel in output pixels, from the preview's
+    /// `getTextSlideOffsets` at the baked font size.
+    pub slide_enter_offset: f64,
+    pub slide_exit_offset: f64,
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -162,13 +162,8 @@ pub(super) struct TextVisualState {
     pub translate_y: f64,
 }
 
-pub(super) fn get_text_visual_state(
-    current_time: f64,
-    text: &TextAtlasEntry,
-    render_scale: f64,
-) -> TextVisualState {
+pub(super) fn get_text_visual_state(current_time: f64, text: &TextAtlasEntry) -> TextVisualState {
     let animation_preset = text.animation_preset.as_str();
-    let rect_h = f64::from(text.rect_h);
     if animation_preset == "none" {
         return TextVisualState {
             alpha: 1.0,
@@ -194,14 +189,13 @@ pub(super) fn get_text_visual_state(
 
     match animation_preset {
         "slide-up" => {
-            let enter_offset = (rect_h * 0.35).max(18.0 * render_scale);
-            let exit_offset = (rect_h * 0.22).max(12.0 * render_scale);
             let mut translate_y = 0.0;
             if elapsed < in_duration {
-                translate_y = (1.0 - ease_out_cubic(enter_t)) * enter_offset;
+                translate_y = (1.0 - ease_out_cubic(enter_t)) * text.slide_enter_offset;
             }
             if remaining < out_duration {
-                translate_y = translate_y.max((1.0 - ease_out_cubic(exit_t)) * exit_offset);
+                translate_y =
+                    translate_y.max((1.0 - ease_out_cubic(exit_t)) * text.slide_exit_offset);
             }
             TextVisualState {
                 alpha,

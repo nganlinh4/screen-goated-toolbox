@@ -78,7 +78,7 @@ pub(super) fn resolve_image_url(url: &str) -> Result<String, String> {
               (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
     // Strategy 1: Fetch the page and look for og:image or lh3 URLs in the HTML/JS
-    if let Ok(response) = super::get_background_response(url, ua)
+    if let Ok(response) = super::security::get_background_response(url, ua)
         && let Ok(body) = response.into_body().read_to_string()
     {
         // Try og:image meta tag

@@ -1,15 +1,16 @@
-use std::fs::File;
 use std::io::{Read, Seek};
 use std::path::Path;
 
 use tiny_http::{Response, StatusCode};
 
+use super::super::managed_files::PlayableFile;
+
 fn cors_header() -> tiny_http::Header {
     tiny_http::Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]).unwrap()
 }
 
-fn content_type_for_path(media_path_str: &str) -> String {
-    match Path::new(media_path_str)
+fn content_type_for_path(media_path: &Path) -> String {
+    match media_path
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or("")
@@ -74,14 +75,18 @@ fn parse_byte_range(spec: Option<&str>, file_size: u64) -> ByteRange {
     ByteRange::Partial { start, end }
 }
 
+/// Streams the already opened and verified `media`; nothing is reopened by path.
 pub(super) fn respond_media_file(
     request: tiny_http::Request,
-    media_path_str: &str,
+    media: PlayableFile,
     range_header_str: Option<&str>,
 ) {
-    let file_size = match std::fs::metadata(media_path_str) {
-        Ok(m) if m.is_file() => m.len(),
-        _ => {
+    let PlayableFile {
+        file: mut f, path, ..
+    } = media;
+    let file_size = match f.metadata() {
+        Ok(m) => m.len(),
+        Err(_) => {
             let mut res = Response::from_string("File not found").with_status_code(404);
             res.add_header(cors_header());
             let _ = request.respond(res);
@@ -119,8 +124,7 @@ pub(super) fn respond_media_file(
     };
     let content_len = end - start + 1;
 
-    if let Ok(mut f) = File::open(media_path_str) {
-        let _ = f.seek(std::io::SeekFrom::Start(start));
+    if f.seek(std::io::SeekFrom::Start(start)).is_ok() {
         let mut res = Response::new(
             if is_partial {
                 StatusCode(206)
@@ -130,7 +134,7 @@ pub(super) fn respond_media_file(
             vec![
                 tiny_http::Header::from_bytes(
                     &b"Content-Type"[..],
-                    content_type_for_path(media_path_str).as_bytes(),
+                    content_type_for_path(&path).as_bytes(),
                 )
                 .unwrap(),
                 cors_header(),

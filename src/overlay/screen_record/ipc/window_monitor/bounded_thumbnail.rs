@@ -75,21 +75,31 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Instant;
 
+    /// Bounds waits for work that finishes on its own. A busy machine can
+    /// delay a new thread by far more than a capture deadline, so nothing
+    /// here may depend on how soon a thread gets scheduled.
+    const PATIENCE: Duration = Duration::from_secs(30);
+
     #[test]
     fn a_window_whose_capture_is_still_blocked_gets_no_second_thread() {
         let key = 0x5eed_0001;
         let runs = Arc::new(AtomicUsize::new(0));
         let (release, blocked) = mpsc::channel::<()>();
+        let (started, has_started) = mpsc::channel::<()>();
 
         let counted = Arc::clone(&runs);
         let hung = run_bounded(key, Duration::from_millis(50), move || {
             counted.fetch_add(1, Ordering::SeqCst);
+            started.send(()).unwrap();
             blocked.recv().ok().map(|()| 1)
         });
         assert_eq!(hung, None, "the caller gives up at the deadline");
+        has_started
+            .recv_timeout(PATIENCE)
+            .expect("the blocked capture runs");
 
         let counted = Arc::clone(&runs);
-        let retry = run_bounded(key, Duration::from_secs(1), move || {
+        let retry = run_bounded(key, PATIENCE, move || {
             counted.fetch_add(1, Ordering::SeqCst);
             Some(2)
         });
@@ -100,11 +110,11 @@ mod tests {
             "no thread for a blocked window"
         );
 
-        let other = run_bounded(key + 1, Duration::from_secs(1), || Some(3));
+        let other = run_bounded(key + 1, PATIENCE, || Some(3));
         assert_eq!(other, Some(3), "other windows are unaffected");
 
         release.send(()).unwrap();
-        let until = Instant::now() + Duration::from_secs(5);
+        let until = Instant::now() + PATIENCE;
         while IN_FLIGHT.lock().contains(&key) {
             assert!(
                 Instant::now() < until,
@@ -112,7 +122,7 @@ mod tests {
             );
             thread::sleep(Duration::from_millis(5));
         }
-        let recovered = run_bounded(key, Duration::from_secs(1), || Some(4));
+        let recovered = run_bounded(key, PATIENCE, || Some(4));
         assert_eq!(
             recovered,
             Some(4),

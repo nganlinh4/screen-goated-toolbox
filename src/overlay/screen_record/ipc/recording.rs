@@ -11,7 +11,7 @@ use super::super::engine::{
 };
 use super::super::failure_cause::IpcRejection;
 use super::super::{MEDIA_SERVER_TOKEN, SERVER_PORT, input_capture};
-use super::media_server::start_global_media_server;
+use super::media_server::{media_url, start_global_media_server};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
@@ -499,26 +499,12 @@ fn stop_capture() -> Result<serde_json::Value, String> {
     // must carry the gate token as a query param (those elements cannot send
     // the X-SGT-Token header). The token is the per-process media-server secret.
     let media_token = MEDIA_SERVER_TOKEN.get().cloned().unwrap_or_default();
-    let encoded_token = urlencoding::encode(&media_token).into_owned();
-    let encoded_path = urlencoding::encode(&video_path);
-    let video_url = format!(
-        "http://localhost:{}/?path={}&token={}",
-        port, encoded_path, encoded_token
-    );
-    let device_audio_url = format!(
-        "http://localhost:{}/?path={}&token={}",
-        port, encoded_path, encoded_token
-    );
+    let video_url = media_url(port, &media_token, &video_path);
+    let device_audio_url = video_url.clone();
     let mic_audio_url = mic_audio_path
         .as_ref()
         .filter(|path| std::path::Path::new(path).exists())
-        .map(|path| {
-            let encoded = urlencoding::encode(path);
-            format!(
-                "http://localhost:{}/?path={}&token={}",
-                port, encoded, encoded_token
-            )
-        });
+        .map(|path| media_url(port, &media_token, path));
     let webcam_video_url = webcam_video_path
         .as_ref()
         .filter(|path| {
@@ -526,13 +512,7 @@ fn stop_capture() -> Result<serde_json::Value, String> {
                 .map(|m| m.len() > 0)
                 .unwrap_or(false)
         })
-        .map(|path| {
-            let encoded = urlencoding::encode(path);
-            format!(
-                "http://localhost:{}/?path={}&token={}",
-                port, encoded, encoded_token
-            )
-        });
+        .map(|path| media_url(port, &media_token, path));
     let raw_input_events = input_capture::drain_captured_events();
     IS_RECORDING.store(false, std::sync::atomic::Ordering::SeqCst);
     eprintln!(

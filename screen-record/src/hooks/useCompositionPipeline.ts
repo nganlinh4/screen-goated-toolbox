@@ -47,7 +47,8 @@ export interface UseCompositionPipelineParams {
     deferMs?: number;
   }) => Promise<void>;
   invalidateThumbnails: () => void;
-  setSegment: (segment: VideoSegment | null | ((prev: VideoSegment | null) => VideoSegment | null)) => void;
+  setSegmentSilently: (segment: VideoSegment | null | ((prev: VideoSegment | null) => VideoSegment | null)) => void;
+  installSegment: (segment: VideoSegment | null) => void;
   // Refs
   videoControllerRef: MutableRefObject<VideoController | undefined>;
   webcamVideoRef: RefObject<HTMLVideoElement | null>;
@@ -101,7 +102,8 @@ export function useCompositionPipeline({
   setThumbnails,
   generateThumbnailsForSource,
   invalidateThumbnails,
-  setSegment,
+  setSegmentSilently,
+  installSegment,
   videoControllerRef,
   webcamVideoRef,
   canvasRef,
@@ -139,7 +141,8 @@ export function useCompositionPipeline({
     setThumbnails,
     generateThumbnailsForSource,
     invalidateThumbnails,
-    setSegment,
+    setSegmentSilently,
+    installSegment,
     videoControllerRef,
     webcamVideoRef,
     canvasRef,
@@ -156,6 +159,7 @@ export function useCompositionPipeline({
   const {
     loadedClipId,
     loadedClipIdRef,
+    resolveLoadingClipId,
     setLoadedClipId,
     isSwitchingCompositionClipRef,
     clipAssetCacheRef,
@@ -234,6 +238,7 @@ export function useCompositionPipeline({
     // Clip media cache outputs
     loadedClipId,
     loadedClipIdRef,
+    resolveLoadingClipId,
     setLoadedClipId,
     isSwitchingCompositionClipRef,
     clipExportSourcePathCacheRef,

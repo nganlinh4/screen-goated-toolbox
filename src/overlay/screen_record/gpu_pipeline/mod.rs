@@ -23,9 +23,13 @@ mod decode_thread;
 mod decode_thread_cpu;
 mod encode_thread;
 mod frame_timing;
+#[cfg(test)]
+mod output_copy_tests;
 mod render_thread;
 mod ring_buffers;
 mod shared_slots;
+#[cfg(test)]
+pub(in crate::overlay::screen_record) mod test_media;
 mod types;
 mod webcam;
 #[cfg(test)]
@@ -48,7 +52,7 @@ use windows::Win32::System::Com::COINIT_MULTITHREADED;
 use windows::core::Interface;
 
 use super::d3d_interop::{SharedVramBuffer, create_d3d11_device, create_d3d11_device_on_adapter};
-use super::gpu_export::{CompositorUniforms, GpuCompositor};
+use super::gpu_export::{CompositorUniforms, GpuCompositor, wgpu_d3d12_device};
 use super::mf_decode::DxgiDeviceManager;
 use super::native_export::config::TrimSegment;
 
@@ -95,15 +99,8 @@ pub fn run_zero_copy_export(
     // stale data because D3D11 wrote to a completely different GPU's memory.
 
     // The wgpu D3D12 device's adapter LUID identifies the exact GPU.
-    let wgpu_adapter_luid = unsafe {
-        compositor
-            .device()
-            .as_hal::<wgpu::hal::api::Dx12>()
-            .map(|hal_dev| {
-                let d12: &d3d12::ID3D12Device = &*(hal_dev.raw_device() as *const _);
-                d12.GetAdapterLuid()
-            })
-    };
+    let wgpu_adapter_luid =
+        wgpu_d3d12_device(compositor.device()).map(|d12| unsafe { d12.GetAdapterLuid() });
 
     // Decode D3D11 device -- MUST be on the same adapter as wgpu for shared texture coherence.
     let (dec_device, dec_context) = match wgpu_adapter_luid {

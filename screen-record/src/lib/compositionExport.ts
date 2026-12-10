@@ -279,7 +279,9 @@ export async function exportCompositionAndDownload(
         normalizedSegment,
         metadata.duration || normalizedSegment.trimEnd,
       );
-      // Each clip previews on its own canvas; its style pixels scale from there.
+      // Style pixels scale from the canvas the preview draws this clip on: its
+      // own canvas for the auto source, the shared sequence canvas otherwise
+      // (both resolved by getCompositionResolvedBackgroundConfig above).
       const clipCanvas = getCanvasBaseDimensions(
         metadata.width,
         metadata.height,

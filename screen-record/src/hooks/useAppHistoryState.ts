@@ -16,6 +16,17 @@ import type {
 } from "@/types/video";
 import { useEditorHistory, type EditorHistorySnapshot } from "@/hooks/useEditorHistory";
 import {
+  applyCompositionToProject,
+  applyRestoreToProject,
+  isRootClip,
+  keepRuntimeMediaState,
+  planSnapshotRestore,
+  preserveSilentAudioLanes,
+  shallowObjectEqual,
+  stampHistoryEntry,
+  type HistoryClipOwner,
+} from "@/hooks/appHistorySnapshot";
+import {
   cloneBackgroundConfig,
   equalBackgroundConfig,
 } from "@/lib/backgroundConfig";
@@ -72,87 +83,6 @@ interface UseAppHistoryStateOptions {
   webcamConfigRef: MutableRefObject<WebcamConfig>;
 }
 
-function preserveSilentAudioLanes(
-  nextComposition: ProjectComposition | null,
-  previousComposition: ProjectComposition | null | undefined,
-  projectComposition: ProjectComposition | null | undefined,
-) {
-  if (!nextComposition) return nextComposition;
-  const fallbackComposition = projectComposition ?? previousComposition;
-  if (!fallbackComposition) return nextComposition;
-  const audioSegments =
-    nextComposition.audioSegments === undefined &&
-    fallbackComposition.audioSegments !== undefined
-      ? fallbackComposition.audioSegments
-      : nextComposition.audioSegments;
-  const audioTrackVolumePoints =
-    nextComposition.audioTrackVolumePoints === undefined &&
-    fallbackComposition.audioTrackVolumePoints !== undefined
-      ? fallbackComposition.audioTrackVolumePoints
-      : nextComposition.audioTrackVolumePoints;
-  const narrationSegments =
-    nextComposition.narrationSegments === undefined &&
-    fallbackComposition.narrationSegments !== undefined
-      ? fallbackComposition.narrationSegments
-      : nextComposition.narrationSegments;
-  const narrationTrackVolumePoints =
-    nextComposition.narrationTrackVolumePoints === undefined &&
-    fallbackComposition.narrationTrackVolumePoints !== undefined
-      ? fallbackComposition.narrationTrackVolumePoints
-      : nextComposition.narrationTrackVolumePoints;
-  const retainedSource = nextComposition.retainedRemovedClips ??
-    fallbackComposition.retainedRemovedClips;
-  const activeClipIds = new Set(nextComposition.clips.map((clip) => clip.id));
-  const filteredRetained = retainedSource?.filter(
-    (retained) => !activeClipIds.has(retained.id),
-  );
-  const retainedRemovedClips =
-    retainedSource && filteredRetained?.length === retainedSource.length
-      ? retainedSource
-      : filteredRetained;
-
-  if (
-    audioSegments === nextComposition.audioSegments &&
-    audioTrackVolumePoints === nextComposition.audioTrackVolumePoints &&
-    narrationSegments === nextComposition.narrationSegments &&
-    narrationTrackVolumePoints === nextComposition.narrationTrackVolumePoints &&
-    retainedRemovedClips === nextComposition.retainedRemovedClips
-  ) {
-    return nextComposition;
-  }
-  return {
-    ...nextComposition,
-    audioSegments,
-    audioTrackVolumePoints,
-    narrationSegments,
-    narrationTrackVolumePoints,
-    retainedRemovedClips,
-  };
-}
-
-function shallowObjectEqual<T extends object>(left: T, right: T) {
-  if (left === right) return true;
-  const leftKeys = Object.keys(left) as Array<keyof T>;
-  const rightKeys = Object.keys(right) as Array<keyof T>;
-  return leftKeys.length === rightKeys.length &&
-    leftKeys.every((key) => Object.is(left[key], right[key]));
-}
-
-function isRootClip(composition: ProjectComposition | null | undefined): boolean {
-  if (!composition || composition.clips.length <= 1) return true;
-  return (composition.focusedClipId ?? composition.selectedClipId ?? "root") === "root";
-}
-
-function applyCompositionToProject(
-  project: Project,
-  composition: ProjectComposition | null,
-): Project {
-  return {
-    ...project,
-    composition: composition ?? undefined,
-  };
-}
-
 export function useAppHistoryState({
   onHistoryRestore,
   backgroundConfig,
@@ -194,44 +124,63 @@ export function useAppHistoryState({
   const isVisualTransition = useCallback(() =>
     isProjectTransitionRef.current || visualTransitionRef.current?.current === true,
   [isProjectTransitionRef]);
-  const applyHistorySnapshot = useCallback((snapshot: EditorHistorySnapshot) => {
+  const historyClipOwnerRef = useRef<HistoryClipOwner | null>(null);
+  const bindHistoryClipOwner = useCallback((owner: HistoryClipOwner) => {
+    historyClipOwnerRef.current = owner;
+  }, []);
+  const resolveLoadedClipId = useCallback(
+    () => historyClipOwnerRef.current?.loadedClipIdRef.current ?? null,
+    [],
+  );
+  const stampEntry = useCallback(() => stampHistoryEntry(historyClipOwnerRef.current), []);
+  const reconcileRestore = useCallback(
+    (target: EditorHistorySnapshot, current: EditorHistorySnapshot) =>
+      keepRuntimeMediaState(target, current, resolveLoadedClipId()),
+    [resolveLoadedClipId],
+  );
+  const clearPendingSilentSegment = useCallback(() => {
     if (pendingSilentSegmentTimerRef.current !== null) {
       window.clearTimeout(pendingSilentSegmentTimerRef.current);
       pendingSilentSegmentTimerRef.current = null;
     }
     pendingSilentSegmentRef.current = null;
-    segmentRef.current = snapshot.segment;
-    rawSetSegment(snapshot.segment);
-    rawSetComposition(snapshot.composition);
-    setBackgroundConfigState(cloneBackgroundConfig(snapshot.backgroundConfig));
-    rawSetWebcamConfig(cloneWebcamConfig(snapshot.webcamConfig));
-    setPreviewDuration(snapshot.duration);
-    rawSetCurrentRecordingMode(snapshot.currentRecordingMode);
-    rawSetCurrentRawVideoPath(snapshot.currentRawVideoPath);
-    setLastRawSavedPath("");
-    rawSetCurrentRawMicAudioPath(snapshot.currentRawMicAudioPath);
-    rawSetCurrentRawWebcamVideoPath(snapshot.currentRawWebcamVideoPath);
-    const applyProjectSnapshot = (project: Project): Project => ({
-      ...project,
-      backgroundConfig: isRootClip(snapshot.composition)
-        ? cloneBackgroundConfig(snapshot.backgroundConfig) : project.backgroundConfig,
-      composition: snapshot.composition ?? undefined,
-      duration: snapshot.duration,
-      rawMicAudioPath: snapshot.currentRawMicAudioPath || undefined,
-      rawVideoPath: snapshot.currentRawVideoPath || undefined,
-      rawWebcamVideoPath: snapshot.currentRawWebcamVideoPath || undefined,
-      segment: snapshot.segment ?? project.segment,
-      webcamConfig: isRootClip(snapshot.composition)
-        ? cloneWebcamConfig(snapshot.webcamConfig) : project.webcamConfig,
-    });
+  }, [pendingSilentSegmentRef, pendingSilentSegmentTimerRef]);
+
+  // A snapshot's clip-local fields (segment, background, webcam, duration,
+  // recording mode, raw media paths) are only ever applied while the clip its
+  // edit applied to is loaded. Otherwise that clip is reloaded from the
+  // restored composition and the loader installs them with its media.
+  const applyHistorySnapshot = useCallback((snapshot: EditorHistorySnapshot) => {
+    clearPendingSilentSegment();
+    const plan = planSnapshotRestore(snapshot, resolveLoadedClipId());
+    const restored = plan.kind === "reload"
+      ? { ...snapshot, composition: plan.composition }
+      : snapshot;
+    rawSetComposition(restored.composition);
+    if (plan.kind === "inPlace") {
+      segmentRef.current = snapshot.segment;
+      rawSetSegment(snapshot.segment);
+      setBackgroundConfigState(cloneBackgroundConfig(snapshot.backgroundConfig));
+      rawSetWebcamConfig(cloneWebcamConfig(snapshot.webcamConfig));
+      setPreviewDuration(snapshot.duration);
+      rawSetCurrentRecordingMode(snapshot.currentRecordingMode);
+      rawSetCurrentRawVideoPath(snapshot.currentRawVideoPath);
+      setLastRawSavedPath("");
+      rawSetCurrentRawMicAudioPath(snapshot.currentRawMicAudioPath);
+      rawSetCurrentRawWebcamVideoPath(snapshot.currentRawWebcamVideoPath);
+    }
+    const applyProject = (project: Project) => applyRestoreToProject(project, restored, plan);
     currentProjectDataRef.current = currentProjectDataRef.current
-      ? applyProjectSnapshot(currentProjectDataRef.current)
+      ? applyProject(currentProjectDataRef.current)
       : currentProjectDataRef.current;
-    setCurrentProjectData((prev) => prev ? applyProjectSnapshot(prev) : prev);
+    setCurrentProjectData((prev) => prev ? applyProject(prev) : prev);
+    if (plan.kind === "reload") {
+      historyClipOwnerRef.current?.reloadClip(plan.clipId, plan.composition);
+    }
   }, [
+    clearPendingSilentSegment,
     currentProjectDataRef,
-    pendingSilentSegmentRef,
-    pendingSilentSegmentTimerRef,
+    resolveLoadedClipId,
     rawSetComposition,
     rawSetCurrentRawMicAudioPath,
     rawSetCurrentRawVideoPath,
@@ -259,6 +208,8 @@ export function useAppHistoryState({
       webcamConfig,
     },
     applySnapshot: applyHistorySnapshot,
+    stampEntry,
+    reconcileRestore,
   });
   const {
     undo: undoHistory,
@@ -289,7 +240,7 @@ export function useAppHistoryState({
     beginHistoryBatch();
   }, [backgroundConfigRef, beginHistoryBatch, currentProjectDataRef, editorHistory, webcamConfigRef]);
 
-  const setSegment = useCallback<SegmentSetter>((value) => {
+  const resolveSegmentUpdate = useCallback((value: Parameters<SegmentSetter>[0]) => {
     const baseSegment =
       segmentRef.current ??
       currentProjectDataRef.current?.segment ??
@@ -297,32 +248,45 @@ export function useAppHistoryState({
     const nextSegment = typeof value === "function"
       ? (value as (current: VideoSegment | null) => VideoSegment | null)(baseSegment)
       : value;
+    return { baseSegment, nextSegment };
+  }, [currentProjectDataRef, segment, segmentRef]);
+
+  const mirrorSegmentToProject = useCallback((nextSegment: VideoSegment | null) => {
+    if (!nextSegment || !currentProjectDataRef.current) return;
+    currentProjectDataRef.current = {
+      ...currentProjectDataRef.current,
+      segment: nextSegment,
+    };
+    setCurrentProjectData(currentProjectDataRef.current);
+  }, [currentProjectDataRef, setCurrentProjectData]);
+
+  const setSegment = useCallback<SegmentSetter>((value) => {
+    const { baseSegment, nextSegment } = resolveSegmentUpdate(value);
     if (nextSegment === baseSegment) return;
-    if (pendingSilentSegmentTimerRef.current !== null) {
-      window.clearTimeout(pendingSilentSegmentTimerRef.current);
-      pendingSilentSegmentTimerRef.current = null;
-    }
-    pendingSilentSegmentRef.current = null;
+    clearPendingSilentSegment();
     editorHistory.setSegment(nextSegment);
     segmentRef.current = nextSegment;
     rawSetSegment(nextSegment);
-    if (nextSegment && currentProjectDataRef.current) {
-      currentProjectDataRef.current = {
-        ...currentProjectDataRef.current,
-        segment: nextSegment,
-      };
-      setCurrentProjectData(currentProjectDataRef.current);
-    }
+    mirrorSegmentToProject(nextSegment);
   }, [
-    currentProjectDataRef,
+    clearPendingSilentSegment,
     editorHistory,
-    pendingSilentSegmentRef,
-    pendingSilentSegmentTimerRef,
+    mirrorSegmentToProject,
     rawSetSegment,
-    segment,
+    resolveSegmentUpdate,
     segmentRef,
-    setCurrentProjectData,
   ]);
+
+  // Installs a loaded clip's segment as the new baseline: it is not an edit, so
+  // it records no history entry, and it is never deferred behind playback (a
+  // deferred write would pair the previous clip's segment with the new media).
+  const installSegment = useCallback((nextSegment: VideoSegment | null) => {
+    clearPendingSilentSegment();
+    segmentRef.current = nextSegment;
+    editorHistory.replaceSnapshot({ segment: nextSegment });
+    rawSetSegment(nextSegment);
+    mirrorSegmentToProject(nextSegment);
+  }, [clearPendingSilentSegment, editorHistory, mirrorSegmentToProject, rawSetSegment, segmentRef]);
 
   const flushPendingSilentSegment = useCallback(() => {
     pendingSilentSegmentTimerRef.current = null;
@@ -332,23 +296,11 @@ export function useAppHistoryState({
   }, [pendingSilentSegmentRef, pendingSilentSegmentTimerRef, rawSetSegment]);
 
   const setSegmentSilently = useCallback<SegmentSetter>((value) => {
-    const baseSegment =
-      segmentRef.current ??
-      currentProjectDataRef.current?.segment ??
-      segment;
-    const nextSegment = typeof value === "function"
-      ? (value as (current: VideoSegment | null) => VideoSegment | null)(baseSegment)
-      : value;
+    const { baseSegment, nextSegment } = resolveSegmentUpdate(value);
     if (nextSegment === baseSegment) return;
     segmentRef.current = nextSegment;
     editorHistory.replaceSnapshot({ segment: nextSegment });
-    if (nextSegment && currentProjectDataRef.current) {
-      currentProjectDataRef.current = {
-        ...currentProjectDataRef.current,
-        segment: nextSegment,
-      };
-      setCurrentProjectData(currentProjectDataRef.current);
-    }
+    mirrorSegmentToProject(nextSegment);
     if (!isPlayingRef.current) {
       rawSetSegment(nextSegment);
       return;
@@ -358,16 +310,15 @@ export function useAppHistoryState({
       pendingSilentSegmentTimerRef.current = window.setTimeout(flushPendingSilentSegment, 300);
     }
   }, [
-    currentProjectDataRef,
     editorHistory,
     flushPendingSilentSegment,
     isPlayingRef,
+    mirrorSegmentToProject,
     pendingSilentSegmentRef,
     pendingSilentSegmentTimerRef,
     rawSetSegment,
-    segment,
+    resolveSegmentUpdate,
     segmentRef,
-    setCurrentProjectData,
   ]);
 
   useEffect(() => {
@@ -525,6 +476,7 @@ export function useAppHistoryState({
   ]);
 
   return {
+    bindHistoryClipOwner,
     bindVisualTransition,
     beginBatch,
     canRedo,
@@ -532,6 +484,7 @@ export function useAppHistoryState({
     commitBatch,
     editorHistory,
     handleEditorRawVideoPathChange,
+    installSegment,
     isBatching,
     redo,
     setBackgroundConfig,

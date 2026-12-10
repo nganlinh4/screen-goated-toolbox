@@ -3,6 +3,7 @@
 
 mod processing;
 mod spring;
+mod tilt;
 use super::super::embedded_assets::CURSOR_PACKS;
 pub(super) use spring::normalize_angle;
 mod visibility;
@@ -164,12 +165,6 @@ fn resolve_cursor_type(raw: &str, bg: Option<&BackgroundConfig>, is_clicked: boo
 fn should_cursor_rotate(cursor_type: &str) -> bool {
     let t = cursor_type.to_ascii_lowercase();
     t.starts_with("default-") || t.starts_with("pointer-") || t.starts_with("text-")
-}
-
-/// Whether this cursor type gets the static tilt offset.
-fn should_cursor_tilt(cursor_type: &str) -> bool {
-    let t = cursor_type.to_ascii_lowercase();
-    t.starts_with("default") || t.starts_with("pointer")
 }
 
 // ─── Public API ────────────────────────────────────────────────────────────────

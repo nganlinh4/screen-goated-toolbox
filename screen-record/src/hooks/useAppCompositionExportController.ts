@@ -7,6 +7,7 @@ import {
 import { useDebugEffects } from "@/hooks/useDebugEffects";
 import { useTimelineAdaptiveThumbnails } from "@/hooks/useTimelineAdaptiveThumbnails";
 import { useExport } from "@/hooks/useVideoState";
+import type { HistoryClipOwner } from "@/hooks/appHistorySnapshot";
 import type {
   BackgroundConfig,
   MousePosition,
@@ -23,6 +24,7 @@ type PipelineArg<K extends keyof UseCompositionPipelineParams> =
   UseCompositionPipelineParams[K];
 
 export interface AppCompositionExportControllerArgs {
+  bindHistoryClipOwner?: (owner: HistoryClipOwner) => void;
   bindVisualTransition?: (transition: MutableRefObject<boolean>) => void;
   bindSubtitleClipOwner?: (owner: MutableRefObject<string | null>) => void;
   applyLoadedBackgroundConfig: PipelineArg<"applyLoadedBackgroundConfig">;
@@ -53,6 +55,7 @@ export interface AppCompositionExportControllerArgs {
     thumbnailCount?: number;
   }) => Promise<void>;
   handleProjectRawVideoPathChange: (path: string) => void;
+  installSegment: PipelineArg<"installSegment">;
   invalidateThumbnails: () => void;
   isBatching: boolean;
   isCropping: boolean;
@@ -82,7 +85,7 @@ export interface AppCompositionExportControllerArgs {
   setCurrentWebcamVideo: (url: string | null) => void;
   setMousePositions: (positions: MousePosition[]) => void;
   setPreviewDuration: (duration: number) => void;
-  setSegment: PipelineArg<"setSegment">;
+  setSegmentSilently: PipelineArg<"setSegmentSilently">;
   setShowProjectsDialog: (show: boolean) => void;
   setThumbnails: (thumbnails: string[]) => void;
   showProjectsDialog: boolean;
@@ -101,6 +104,7 @@ export interface AppCompositionExportControllerArgs {
 
 export function useAppCompositionExportController(args: AppCompositionExportControllerArgs) {
   const {
+    bindHistoryClipOwner,
     bindVisualTransition,
     bindSubtitleClipOwner,
     applyLoadedBackgroundConfig,
@@ -125,6 +129,7 @@ export function useAppCompositionExportController(args: AppCompositionExportCont
     duration,
     generateThumbnailsForSource,
     handleProjectRawVideoPathChange,
+    installSegment,
     invalidateThumbnails,
     isBatching,
     isCropping,
@@ -154,7 +159,7 @@ export function useAppCompositionExportController(args: AppCompositionExportCont
     setCurrentWebcamVideo,
     setMousePositions,
     setPreviewDuration,
-    setSegment,
+    setSegmentSilently,
     setShowProjectsDialog,
     setThumbnails,
     showProjectsDialog,
@@ -198,7 +203,8 @@ export function useAppCompositionExportController(args: AppCompositionExportCont
     setThumbnails,
     generateThumbnailsForSource,
     invalidateThumbnails,
-    setSegment,
+    setSegmentSilently,
+    installSegment,
     videoControllerRef,
     webcamVideoRef,
     canvasRef,
@@ -223,6 +229,19 @@ export function useAppCompositionExportController(args: AppCompositionExportCont
 
   bindSubtitleClipOwner?.(compositionPipeline.loadedClipIdRef);
   bindVisualTransition?.(compositionPipeline.isSwitchingCompositionClipRef);
+  bindHistoryClipOwner?.({
+    loadedClipIdRef: compositionPipeline.loadedClipIdRef,
+    resolveLoadingClipId: compositionPipeline.resolveLoadingClipId,
+    reloadClip: (clipId, nextComposition) => {
+      const project = currentProjectDataRef.current;
+      if (!project) return;
+      compositionPipeline
+        .loadClipMediaIntoEditor(project.id, clipId, project, nextComposition, {
+          preferPreloadedFrame: true,
+        })
+        .catch((error) => console.error("[History] Failed to load the restored clip:", error));
+    },
+  });
   useTimelineAdaptiveThumbnails({
     timelineCanvasWidthPx,
     segment,

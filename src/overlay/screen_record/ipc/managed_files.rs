@@ -1,47 +1,257 @@
+//! The one confinement rule for file paths the recorder page supplies.
+//!
+//! The page may name a regular file that is
+//! - inside an app-managed media root (`recordings/`, `composition-snapshots/`);
+//! - an output this worker wrote into a user-chosen folder (exports, audio
+//!   downloads, saved raw copies), remembered across restarts; or, for
+//!   playback only,
+//! - a media file the user dropped on the app this session.
+//!
+//! Outputs and dropped files are remembered by path and file identity, so a
+//! different file later placed at that path is not trusted. Settings,
+//! credentials, arbitrary user files, alternate data streams and `..` segments
+//! are refused, and every decision is made on the opened file's real location,
+//! so links and junctions cannot reach outside (see `confined_open`).
+
+mod confined_open;
+mod output_record;
+
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 
-use super::path_validation::{metadata_is_reparse, validate_file_name};
+pub(in crate::overlay::screen_record) use self::confined_open::OpenedFile as PlayableFile;
+use self::confined_open::{OpenedFile, open_regular_file};
+use self::output_record::{FileKey, FileKeys};
+use super::path_validation::validate_file_name;
 
-pub fn delete_recording_file(path: &str) -> Result<(), String> {
-    let local = crate::paths::app_runtime_local_data_dir();
-    delete_confined_file(
-        Path::new(path),
-        &[
-            local.join("recordings"),
-            local.join("composition-snapshots"),
-        ],
-    )
+/// Outputs remembered across restarts; the oldest are forgotten first.
+const MAX_PRODUCED_OUTPUTS: usize = 256;
+/// Dropped media files remembered for this session.
+const MAX_PICKED_FILES: usize = 64;
+
+static PRODUCED_OUTPUTS: LazyLock<Mutex<FileKeys>> = LazyLock::new(|| {
+    Mutex::new(match produced_outputs_store() {
+        Some(store) => FileKeys::persisted(store, MAX_PRODUCED_OUTPUTS),
+        None => FileKeys::in_memory(MAX_PRODUCED_OUTPUTS),
+    })
+});
+static PICKED_FILES: LazyLock<Mutex<FileKeys>> =
+    LazyLock::new(|| Mutex::new(FileKeys::in_memory(MAX_PICKED_FILES)));
+
+/// Where the produced-output record lives. Unit tests never read or write the
+/// user's recorder state.
+fn produced_outputs_store() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    super::super::runtime_paths::optional_local_data_dir()
+        .map(|base| base.join("screen-record-outputs.json"))
 }
 
-fn delete_confined_file(path: &Path, approved_roots: &[PathBuf]) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("Managed recording is unavailable: {error}"))?;
-    if !metadata.is_file() || metadata_is_reparse(&metadata) {
-        return Err("Refusing to delete a non-regular recording file".to_string());
+fn managed_media_roots() -> Vec<PathBuf> {
+    vec![
+        super::media_server::recordings_dir(),
+        crate::paths::app_runtime_local_data_dir().join("composition-snapshots"),
+    ]
+}
+
+fn lock(keys: &Mutex<FileKeys>) -> MutexGuard<'_, FileKeys> {
+    keys.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// Why the page may not use a path. The media server answers every variant
+/// with 403; the variants exist for callers' messages, logs and tests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::overlay::screen_record) enum MediaRefusal {
+    /// Not absolute, or holds a `..` segment or an alternate data stream.
+    MalformedPath,
+    /// Missing, unreadable, or not a regular file (a directory or device).
+    NotRegularFile,
+    /// A regular file outside every root and grant the request allows.
+    NotPermitted,
+}
+
+impl MediaRefusal {
+    pub(in crate::overlay::screen_record) const HTTP_STATUS: u16 = 403;
+}
+
+impl fmt::Display for MediaRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::MalformedPath => "Refusing a malformed media path",
+            Self::NotRegularFile => "Media file is unavailable or not a regular file",
+            Self::NotPermitted => "Refusing a file the recorder does not manage",
+        })
     }
-    let resolved = fs::canonicalize(path)
-        .map_err(|error| format!("Could not resolve managed recording: {error}"))?;
-    let approved = approved_roots.iter().any(|root| {
-        fs::canonicalize(root)
-            .ok()
-            .is_some_and(|root| resolved.starts_with(&root) && resolved != root)
-    });
-    if !approved {
-        return Err("Refusing to delete a file outside app-managed recordings".to_string());
+}
+
+/// Which kinds of file a request may reach.
+#[derive(Clone, Copy)]
+struct Reach {
+    managed: bool,
+    produced: bool,
+    picked: bool,
+}
+
+impl Reach {
+    /// Project media: deleting, saving copies, sequence snapshots.
+    const MANAGED: Self = Self {
+        managed: true,
+        produced: false,
+        picked: false,
+    };
+    /// Results shown to the user: moving a saved raw copy.
+    const PRODUCED: Self = Self {
+        managed: false,
+        produced: true,
+        picked: false,
+    };
+    /// Renaming a recording or a result.
+    const OWNED: Self = Self {
+        managed: true,
+        produced: true,
+        picked: false,
+    };
+    /// Everything the page may play.
+    const PLAYBACK: Self = Self {
+        managed: true,
+        produced: true,
+        picked: true,
+    };
+}
+
+struct Rule<'a> {
+    managed_roots: Vec<PathBuf>,
+    produced: &'a Mutex<FileKeys>,
+    picked: &'a Mutex<FileKeys>,
+}
+
+impl Rule<'static> {
+    fn global() -> Self {
+        Self {
+            managed_roots: managed_media_roots(),
+            produced: &PRODUCED_OUTPUTS,
+            picked: &PICKED_FILES,
+        }
     }
+}
+
+impl Rule<'_> {
+    fn open(&self, path: &Path, reach: Reach) -> Result<OpenedFile, MediaRefusal> {
+        let opened = open_regular_file(path)?;
+        let managed = || {
+            self.managed_roots.iter().any(|root| {
+                fs::canonicalize(root)
+                    .ok()
+                    .is_some_and(|root| opened.path.starts_with(&root) && opened.path != root)
+            })
+        };
+        let remembered = |keys: &Mutex<FileKeys>| lock(keys).contains(&FileKey::of(&opened));
+        if (reach.managed && managed())
+            || (reach.produced && remembered(self.produced))
+            || (reach.picked && remembered(self.picked))
+        {
+            Ok(opened)
+        } else {
+            Err(MediaRefusal::NotPermitted)
+        }
+    }
+
+    fn resolve(&self, path: &Path, reach: Reach) -> Result<PathBuf, String> {
+        self.open(path, reach)
+            .map(|opened| opened.path)
+            .map_err(|refusal| refusal.to_string())
+    }
+}
+
+/// Opens a file for the media server's GET route, which streams this handle.
+pub(in crate::overlay::screen_record) fn open_playable(
+    path: &Path,
+) -> Result<PlayableFile, MediaRefusal> {
+    Rule::global().open(path, Reach::PLAYBACK)
+}
+
+/// Refuses a path the page may not play. Commands that read, import or reveal
+/// a file the page names use the media server's own rule, so they reach no
+/// further than playback does; they keep using the path they were given.
+pub(in crate::overlay::screen_record) fn require_playable(path: &Path) -> Result<(), String> {
+    open_playable(path)
+        .map(drop)
+        .map_err(|refusal| refusal.to_string())
+}
+
+/// Canonical path of a regular file inside an app-managed media root.
+pub(in crate::overlay::screen_record) fn resolve_managed_file(
+    path: &Path,
+) -> Result<PathBuf, String> {
+    Rule::global().resolve(path, Reach::MANAGED)
+}
+
+/// Canonical path of an output the recorder wrote into a user folder.
+pub(in crate::overlay::screen_record) fn resolve_produced_output(
+    path: &Path,
+) -> Result<PathBuf, String> {
+    Rule::global().resolve(path, Reach::PRODUCED)
+}
+
+fn remember(keys: &Mutex<FileKeys>, path: &Path) {
+    if let Ok(opened) = open_regular_file(path) {
+        lock(keys).insert(FileKey::of(&opened));
+    }
+}
+
+/// Lets the page act on a file the recorder just wrote into a user folder.
+pub(in crate::overlay::screen_record) fn grant_produced_output(path: &Path) {
+    remember(&PRODUCED_OUTPUTS, path);
+}
+
+/// Lets the page play a media file the user dropped on the app.
+pub(in crate::overlay::screen_record) fn grant_picked_file(path: &Path) {
+    remember(&PICKED_FILES, path);
+}
+
+/// Grants the primary path and every artifact of a successful export result.
+pub(super) fn grant_export_outputs(result: &serde_json::Value) {
+    if result["status"] != "success" {
+        return;
+    }
+    let artifacts = result["artifacts"].as_array().into_iter().flatten();
+    for path in std::iter::once(&result["path"])
+        .chain(artifacts.map(|artifact| &artifact["path"]))
+        .filter_map(serde_json::Value::as_str)
+    {
+        grant_produced_output(Path::new(path));
+    }
+}
+
+/// Moves a produced-output grant from `from` (a resolved path) to the file's
+/// new location.
+pub(in crate::overlay::screen_record) fn transfer_produced_output(from: &Path, to: &Path) {
+    transfer(&PRODUCED_OUTPUTS, from, to);
+}
+
+fn transfer(keys: &Mutex<FileKeys>, from: &Path, to: &Path) {
+    if let Ok(opened) = open_regular_file(to) {
+        lock(keys).transfer(from, FileKey::of(&opened));
+    }
+}
+
+pub fn delete_recording_file(path: &str) -> Result<(), String> {
+    let resolved = resolve_managed_file(Path::new(path))?;
     fs::remove_file(&resolved)
         .map_err(|error| format!("Could not delete managed recording: {error}"))
 }
 
-/// Renames a media file in place, keeping its extension.
+/// Renames a managed or produced media file in place, keeping its extension.
 pub(super) fn rename_media_file(path: &Path, new_name: &str) -> Result<PathBuf, String> {
+    rename_owned_media_file(path, new_name, &Rule::global())
+}
+
+fn rename_owned_media_file(path: &Path, new_name: &str, rule: &Rule) -> Result<PathBuf, String> {
     let new_name = validate_file_name(new_name)?;
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("Media file is unavailable: {error}"))?;
-    if !metadata.is_file() || metadata_is_reparse(&metadata) {
-        return Err("Refusing to rename a non-regular media file".to_string());
-    }
+    let resolved = rule.resolve(path, Reach::OWNED)?;
     let old_extension = path
         .extension()
         .and_then(|value| value.to_str())
@@ -53,9 +263,12 @@ pub(super) fn rename_media_file(path: &Path, new_name: &str) -> Result<PathBuf, 
     if old_extension.is_empty() || !old_extension.eq_ignore_ascii_case(new_extension) {
         return Err("Renaming must preserve the media file extension".to_string());
     }
-    let new_path = path.with_file_name(new_name);
-    rename_without_replacing(path, &new_path)?;
-    Ok(new_path)
+    // Move the verified file itself, not whatever the page's spelling of the
+    // path names by now.
+    let renamed = resolved.with_file_name(&new_name);
+    rename_without_replacing(&resolved, &renamed)?;
+    transfer(rule.produced, &resolved, &renamed);
+    Ok(path.with_file_name(new_name))
 }
 
 /// `fs::rename` replaces an existing target, and an `exists()` pre-check both
@@ -89,65 +302,5 @@ fn rename_without_replacing(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fixture(label: &str) -> PathBuf {
-        std::env::temp_dir().join(format!(
-            "sgt-managed-recording-{label}-{}",
-            std::process::id()
-        ))
-    }
-
-    #[test]
-    fn only_files_below_an_approved_root_can_be_deleted() {
-        let root = fixture("confined");
-        let recordings = root.join("recordings");
-        let outside = root.join("exported.mp4");
-        fs::create_dir_all(&recordings).unwrap();
-        let managed = recordings.join("raw.mp4");
-        fs::write(&managed, b"managed").unwrap();
-        fs::write(&outside, b"user export").unwrap();
-
-        delete_confined_file(&managed, std::slice::from_ref(&recordings)).unwrap();
-        assert!(!managed.exists());
-        assert!(delete_confined_file(&outside, &[recordings]).is_err());
-        assert!(outside.exists());
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn renaming_can_change_only_the_letter_case() {
-        let root = fixture("rename-case");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        let clip = root.join("Clip.mp4");
-        fs::write(&clip, b"clip").unwrap();
-
-        let renamed = rename_media_file(&clip, "clip.mp4").unwrap();
-        assert_eq!(renamed, root.join("clip.mp4"));
-        let names: Vec<_> = fs::read_dir(&root)
-            .unwrap()
-            .map(|entry| entry.unwrap().file_name())
-            .collect();
-        assert_eq!(names, ["clip.mp4"]);
-        fs::remove_dir_all(root).unwrap();
-    }
-
-    #[test]
-    fn renaming_never_replaces_another_file() {
-        let root = fixture("rename-keep");
-        let _ = fs::remove_dir_all(&root);
-        fs::create_dir_all(&root).unwrap();
-        let clip = root.join("a.mp4");
-        let other = root.join("b.mp4");
-        fs::write(&clip, b"a").unwrap();
-        fs::write(&other, b"b").unwrap();
-
-        assert!(rename_media_file(&clip, "b.mp4").is_err());
-        assert!(rename_media_file(&clip, "c.mov").is_err());
-        assert_eq!(fs::read(&other).unwrap(), b"b");
-        assert_eq!(fs::read(&clip).unwrap(), b"a");
-        fs::remove_dir_all(root).unwrap();
-    }
-}
+#[path = "managed_files_tests.rs"]
+mod tests;

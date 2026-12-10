@@ -26,6 +26,7 @@ import {
   springStepScalar,
   springStepAngle,
   smoothMousePositions,
+  applyCursorTiltOffset,
 } from "@/lib/renderer/cursorDynamics";
 import type { BackgroundConfig, MousePosition, VideoSegment } from "@/types/video";
 import { getVideoPlacementRect } from "@/lib/videoGeometry";
@@ -34,6 +35,11 @@ const FIXTURE_DIR = path.resolve(
   __dirname,
   "../../../parity-fixtures/render-camera-cursor",
 );
+
+const TILT_CURSOR_TYPES = [
+  "default", "default-screenstudio", "pointer", "Pointer", "arrow", "other", "hand",
+  "text", "ibeam", "crosshair", "resize_ns", "wait", "openhand", "grab",
+];
 
 function sampleCameraState(t: number, seg: VideoSegment, view: number, geometry?: CameraGeometry) {
   const s = calculateCurrentZoomStateInternal(t, seg, geometry?.viewW ?? view, geometry?.viewH ?? view,
@@ -427,6 +433,25 @@ describe("generate render-camera-cursor golden", () => {
       ],
     };
 
+    // Static tilt per recorded cursor type, including the recorder's 'other'
+    // fallback, legacy raw names and types that stay upright.
+    const tiltAngleDeg = -10;
+    const tiltInput = TILT_CURSOR_TYPES.map((cursorType, index) => ({
+      x: 0, y: 0, timestamp: 0, isClicked: false, cursor_type: cursorType,
+      cursor_rotation: index * 0.05,
+    }));
+    const cursorTiltOffset = {
+      tiltAngleDeg,
+      samples: applyCursorTiltOffset(
+        tiltInput,
+        { cursorTiltAngle: tiltAngleDeg } as unknown as BackgroundConfig,
+      ).map((position, index) => ({
+        cursor_type: position.cursor_type,
+        rotationIn: tiltInput[index].cursor_rotation,
+        rotationOut: position.cursor_rotation ?? 0,
+      })),
+    };
+
     const fixture = {
       version: 1,
       description:
@@ -441,6 +466,7 @@ describe("generate render-camera-cursor golden", () => {
         springStepScalar: springScalar,
         springStepAngle: springAngle,
         smoothMousePositions: smoothMouse,
+        cursorTiltOffset,
       },
     };
 

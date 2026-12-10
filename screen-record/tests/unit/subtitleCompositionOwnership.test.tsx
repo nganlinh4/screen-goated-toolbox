@@ -230,7 +230,7 @@ describe("unified composition editor ownership", () => {
       invalidateThumbnails: vi.fn(), loadClipAssets: async () => ({ videoBlob: new Blob(["video"]) }),
       getClipMediaUrls: async () => null, drawPreloadedClipFrame: vi.fn(), preferPreloadedFrame: false,
       deferThumbnailsMs: 0, setCurrentVideo: vi.fn(), setCurrentAudio: vi.fn(), setCurrentMicAudio: vi.fn(),
-      setCurrentWebcamVideo: vi.fn(), setPreviewDuration: vi.fn(), setSegment: result.current.setSegment,
+      setCurrentWebcamVideo: vi.fn(), setPreviewDuration: vi.fn(), installSegment: result.current.setSegment,
       setThumbnails: vi.fn(), applyLoadedBackgroundConfig: vi.fn(), setWebcamConfig: vi.fn(),
       setMousePositions: vi.fn(), setCurrentRecordingMode: vi.fn(), handleProjectRawVideoPathChange: vi.fn(),
       setCurrentRawMicAudioPath: vi.fn(), setCurrentRawWebcamVideoPath: vi.fn(),
@@ -255,7 +255,7 @@ describe("unified composition editor ownership", () => {
     const staleLoad = loadClipMediaIntoEditorCore({
       ...params,
       isLatestRequest: () => ownsRequest,
-      setSegment: setStaleSegment,
+      installSegment: setStaleSegment,
       videoControllerRef: { current: {
         loadVideo: () => new Promise<string>((resolve) => { finishStale = resolve; }),
       } } as unknown as LoadClipMediaCoreParams["videoControllerRef"],

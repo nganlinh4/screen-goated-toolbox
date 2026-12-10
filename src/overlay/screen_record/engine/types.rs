@@ -73,14 +73,17 @@ pub static SHOULD_STOP: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));
 pub static SHOULD_STOP_AUDIO: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));
-pub static ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> =
-    LazyLock::new(|| Arc::new(AtomicBool::new(false)));
-pub static AUDIO_ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> =
-    LazyLock::new(|| Arc::new(AtomicBool::new(false)));
+/// A writer's "finished" signal is raised whenever that writer is not running,
+/// including before the first recording: a start lowers it just before
+/// launching the writer, so a start that fails earlier stays releasable.
+pub(crate) fn idle_writer_signal() -> Arc<AtomicBool> {
+    Arc::new(AtomicBool::new(true))
+}
+pub static ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> = LazyLock::new(idle_writer_signal);
+pub static AUDIO_ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> = LazyLock::new(idle_writer_signal);
 pub static MIC_AUDIO_ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> =
-    LazyLock::new(|| Arc::new(AtomicBool::new(true)));
-pub static WEBCAM_ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> =
-    LazyLock::new(|| Arc::new(AtomicBool::new(true)));
+    LazyLock::new(idle_writer_signal);
+pub static WEBCAM_ENCODING_FINISHED: LazyLock<Arc<AtomicBool>> = LazyLock::new(idle_writer_signal);
 pub static ENCODER_ACTIVE: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));
 pub static ACTIVE_CAPTURE_CONTROL: LazyLock<Mutex<Option<InternalCaptureControl>>> =

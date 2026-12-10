@@ -1,0 +1,5 @@
+{
+  "description": "Recorded cursor types that get the static cursor tilt. Asymmetric pointer-like cursors tilt; text beams, crosshairs, resize handles and other symmetric shapes stay upright. Matching is case-insensitive. 'arrow' and 'hand' are legacy raw names in older projects; 'other' is what the recorder stores for an unrecognised system cursor, which both renderers draw as the default arrow. The preview (cursorDynamics.ts) and the export (native_export/cursor_path) both read this file.",
+  "prefixes": ["default", "pointer"],
+  "exact": ["arrow", "other", "hand"]
+}

@@ -13,6 +13,7 @@ import {
   springStepScalar,
   springStepAngle,
   smoothMousePositions,
+  applyCursorTiltOffset,
 } from "@/lib/renderer/cursorDynamics";
 import type {
   BackgroundConfig,
@@ -160,6 +161,28 @@ describe("render-camera-cursor golden (TS canonical side)", () => {
           }
         }
       }
+    });
+
+    it("reproduces the static tilt for every recorded cursor type", () => {
+      const tilt = FIXTURE.cursorPrimitives.cursorTiltOffset;
+      const samples = tilt.samples as Array<{
+        cursor_type: string;
+        rotationIn: number;
+        rotationOut: number;
+      }>;
+      const out = applyCursorTiltOffset(
+        samples.map((s) => ({
+          x: 0, y: 0, timestamp: 0, isClicked: false,
+          cursor_type: s.cursor_type, cursor_rotation: s.rotationIn,
+        })),
+        { cursorTiltAngle: tilt.tiltAngleDeg } as unknown as BackgroundConfig,
+      );
+      samples.forEach((s, i) => {
+        expect(out[i].cursor_rotation ?? 0).toBeCloseToAbs(s.rotationOut, TOL);
+      });
+      // The recorder's fallback for unrecognised cursors tilts like the arrow.
+      const other = samples.find((s) => s.cursor_type === "other")!;
+      expect(other.rotationOut).not.toBe(other.rotationIn);
     });
   });
 });

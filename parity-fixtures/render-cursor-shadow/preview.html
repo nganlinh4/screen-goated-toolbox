@@ -7,8 +7,9 @@
 // drawCursorShape) in the browser's own Canvas 2D: the shape and its shadow
 // go to an offscreen canvas, which is then drawn onto the frame at the
 // cursor opacity. The cursor is a white square, 22 cursor units wide, drawn
-// at cursor scale 2 around (64, 64) on a white 128 x 128 frame. generate.py
-// runs this page headless and writes golden.json.
+// at cursor scale 2 around (64, 64) on a white 128 x 128 frame. Regenerate
+// golden.json with
+// `python parity-fixtures/render-canvas-golden.py parity-fixtures/render-cursor-shadow`.
 const SIZE = 128;
 const CENTER = 64;
 const SCALE = 2;
@@ -75,7 +76,17 @@ function render(testCase) {
 
 document.getElementById('out').textContent = JSON.stringify({
   userAgent: navigator.userAgent,
-  cases: CASES.map(render),
+  golden: {
+    description:
+      'Cursor drop shadow as the Canvas 2D preview draws it (cursorGraphics.ts): a white '
+      + `square cursor, ${HALF_SQUARE * 2} cursor units wide at cursor scale ${SCALE}, centred on `
+      + `(${CENTER}, ${CENTER}) of a white ${SIZE} x ${SIZE} frame. Values are encoded grey `
+      + `levels along row y=${CENTER}, column x=${CENTER} and the diagonal, from 80 to ${SIZE - 1}. `
+      + 'The GPU export test gpu_export::cursor_shadow_parity_tests renders the same scene. '
+      + 'Regenerate with parity-fixtures/render-canvas-golden.py; never hand-edit numbers.',
+    frame: { size: SIZE, cursorCenter: [CENTER, CENTER], cursorScale: SCALE, halfSquare: HALF_SQUARE },
+    cases: CASES.map(render),
+  },
 });
 </script>
 </body>

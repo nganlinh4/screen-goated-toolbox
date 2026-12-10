@@ -13,8 +13,7 @@ use std::sync::atomic::{AtomicIsize, AtomicU64, Ordering};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateSolidBrush, EndPaint, FillRect, HBRUSH, InvalidateRect,
-    PAINTSTRUCT,
+    BeginPaint, CreateSolidBrush, EndPaint, FillRect, HBRUSH, InvalidateRect, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;

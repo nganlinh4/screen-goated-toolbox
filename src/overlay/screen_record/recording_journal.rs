@@ -197,12 +197,7 @@ pub(super) fn refresh_media_urls(result: &Value) -> Result<Value, String> {
             .filter(|path| !path.is_empty())
             .map_or_else(
                 || Value::String(String::new()),
-                |path| {
-                    Value::String(format!(
-                        "http://localhost:{port}/?path={}&token={token}",
-                        urlencoding::encode(path)
-                    ))
-                },
+                |path| Value::String(super::ipc::media_server::media_url(port, token, path)),
             );
     }
     Ok(value)

@@ -3,6 +3,8 @@ import { invoke } from "@/lib/ipc";
 import { stageBrowserCursorSlotTiles } from "@/lib/exporterCursorTiles";
 import { videoRenderer } from "@/lib/videoRenderer";
 import { buildCompositionExportDialogState, exportCompositionAndDownload } from "@/lib/compositionExport";
+import { getCanvasBaseDimensions } from "@/lib/exportEstimator";
+import { getCompositionResolvedBackgroundConfig } from "@/lib/projectComposition";
 import { createSubtitleTrackStateFromSegments } from "@/lib/subtitleTracks";
 import { defaultSubtitleStyle } from "@/lib/subtitleDefaults";
 import type {
@@ -166,6 +168,80 @@ describe("composition export overlay staging", () => {
       clips: Array<{ backgroundConfig: BackgroundConfig }>;
     };
     expect(request.clips[0].backgroundConfig).toMatchObject({ borderRadius: 12, shadow: 20 });
+  });
+
+  describe("mixed-resolution auto-canvas sequence", () => {
+    // Clip "a" is the auto-canvas source (1920x1080); the others preview on its canvas.
+    const sourceSizes: Record<string, { width: number; height: number }> = {
+      a: { width: 1920, height: 1080 },
+      b: { width: 2560, height: 1440 },
+      c: { width: 1280, height: 720 },
+    };
+    function createMixedComposition(mode: ProjectComposition["mode"]): ProjectComposition {
+      const base = createComposition();
+      const root = base.clips[0];
+      const styled = { ...root.backgroundConfig, borderRadius: 40, shadow: 20 };
+      return {
+        ...base,
+        mode,
+        selectedClipId: "a",
+        focusedClipId: "a",
+        globalCanvasConfig: { canvasMode: "auto", canvasWidth: 1920, canvasHeight: 1080, autoSourceClipId: "a" },
+        clips: ["a", "b", "c"].map((id) => ({
+          ...root, id, role: id === "a" ? "root" as const : "snapshot" as const, backgroundConfig: styled,
+        })),
+      };
+    }
+    async function exportMixed(composition: ProjectComposition, width: number, height: number) {
+      invokeMock.mockImplementation(async (command, args) => {
+        if (command === "probe_video_metadata") {
+          const id = String((args as { path: string }).path).replace(".mp4", "");
+          return { ...sourceSizes[id], fps: 60, duration: 1 };
+        }
+        return command === "start_composition_export_server" ? { status: "success" } : undefined;
+      });
+      await exportCompositionAndDownload({
+        composition,
+        exportOptions: { width, height, fps: 60, targetVideoBitrateKbps: 8_000, format: "mp4" } as ExportOptions,
+        resolveClipSourcePath: async (clip) => `${clip.id}.mp4`,
+        resolveClipMicAudioPath: async () => "",
+        resolveClipWebcamPath: async () => "",
+      });
+      return invokeMock.mock.calls.find(([command]) => command === "start_composition_export_server")![1] as {
+        clips: Array<{ clipId: string; backgroundConfig: BackgroundConfig }>;
+      };
+    }
+
+    it.each(["separate", "unified"] as const)(
+      "scales every %s clip's styling from the shared canvas the preview draws it on",
+      async (mode) => {
+        const composition = createMixedComposition(mode);
+        const request = await exportMixed(composition, 1920, 1080);
+        for (const call of overlayBakeMock.mock.calls) {
+          expect(call.slice(1, 4)).toEqual([1920, 1080, { width: 1920, height: 1080 }]);
+        }
+        expect(request.clips.map((clip) => [clip.clipId, clip.backgroundConfig.borderRadius]))
+          .toEqual([["a", 40], ["b", 40], ["c", 40]]);
+      },
+    );
+
+    it("keeps every clip's styling proportional at a smaller output size", async () => {
+      const request = await exportMixed(createMixedComposition("separate"), 960, 540);
+      expect(request.clips.map((clip) => clip.backgroundConfig))
+        .toEqual(Array(3).fill(expect.objectContaining({ borderRadius: 20, shadow: 10 })));
+    });
+
+    it("resolves the same canvas the clip loader applies to the preview", () => {
+      const composition = createMixedComposition("separate");
+      for (const id of ["b", "c"]) {
+        const previewBackground = getCompositionResolvedBackgroundConfig(composition, id)!;
+        expect(previewBackground).toMatchObject({ canvasMode: "custom", canvasWidth: 1920, canvasHeight: 1080 });
+        const size = sourceSizes[id];
+        expect(getCanvasBaseDimensions(size.width, size.height, null, previewBackground))
+          .toEqual({ baseW: 1920, baseH: 1080 });
+      }
+      expect(getCompositionResolvedBackgroundConfig(composition, "a")?.canvasMode).toBe("auto");
+    });
   });
 
   it.each(["resolve", "reject"] as const)(

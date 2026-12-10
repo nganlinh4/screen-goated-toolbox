@@ -14,6 +14,9 @@ use super::super::native_export::config::{
 /// Result of a GPU export run.
 pub struct ZeroCopyExportResult {
     pub frames_encoded: u32,
+    /// Frames reached the encoder through the shared VRAM ring, not the CPU
+    /// readback fallback.
+    pub gpu_encode: bool,
     pub elapsed_secs: f64,
     pub fps: f64,
 }

@@ -49,7 +49,10 @@ export interface UseClipMediaCacheParams {
     deferMs?: number;
   }) => Promise<void>;
   invalidateThumbnails: () => void;
-  setSegment: (segment: VideoSegment | null | ((prev: VideoSegment | null) => VideoSegment | null)) => void;
+  /** Corrects the loaded segment to match its media; records no history entry. */
+  setSegmentSilently: (segment: VideoSegment | null | ((prev: VideoSegment | null) => VideoSegment | null)) => void;
+  /** Installs a loaded clip's segment without a history entry. */
+  installSegment: (segment: VideoSegment | null) => void;
   // media element refs
   videoControllerRef: MutableRefObject<VideoController | undefined>;
   webcamVideoRef: React.RefObject<HTMLVideoElement | null>;
@@ -84,7 +87,8 @@ export function useClipMediaCache({
   setThumbnails,
   generateThumbnailsForSource,
   invalidateThumbnails,
-  setSegment,
+  setSegmentSilently,
+  installSegment,
   videoControllerRef,
   webcamVideoRef,
   canvasRef,
@@ -100,6 +104,8 @@ export function useClipMediaCache({
 }: UseClipMediaCacheParams) {
   const [loadedClipId, setLoadedClipId, loadedClipIdRef] = useSynchronizedState<string | null>(() => null);
   const isSwitchingCompositionClipRef = useRef(false);
+  // The clip of the latest load still in flight; history stamps edits with it.
+  const clipLoadInFlightRef = useRef<{ requestId: number; clipId: string } | null>(null);
   const clipAssetCacheRef = useRef<Map<string, ClipMediaAssets>>(new Map());
   const clipUrlCacheRef = useRef<
     Map<
@@ -126,6 +132,11 @@ export function useClipMediaCache({
     },
   );
   const clipLoadRequestSeqRef = useRef(0);
+  // A newer request (another load, or a project load) supersedes the load.
+  const resolveLoadingClipId = useCallback(() => {
+    const inFlight = clipLoadInFlightRef.current;
+    return inFlight?.requestId === clipLoadRequestSeqRef.current ? inFlight.clipId : null;
+  }, []);
   const previousPreloadVideoRef = useRef<HTMLVideoElement | null>(null);
   const previousPreloadAudioRef = useRef<HTMLAudioElement | null>(null);
   const nextPreloadVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -373,6 +384,7 @@ export function useClipMediaCache({
       clipLoadRequestSeqRef.current = requestId;
       const isLatestRequest = () => clipLoadRequestSeqRef.current === requestId;
       isSwitchingCompositionClipRef.current = true;
+      clipLoadInFlightRef.current = { requestId, clipId };
       try {
         await helpers.loadClipMediaIntoEditorCore({
           projectId,
@@ -405,7 +417,7 @@ export function useClipMediaCache({
           setCurrentMicAudio,
           setCurrentWebcamVideo,
           setPreviewDuration,
-          setSegment,
+          installSegment,
           setThumbnails,
           applyLoadedBackgroundConfig,
           setWebcamConfig,
@@ -418,6 +430,7 @@ export function useClipMediaCache({
           generateThumbnailsForSource,
         });
       } finally {
+        if (clipLoadInFlightRef.current?.requestId === requestId) clipLoadInFlightRef.current = null;
         queueMicrotask(() => {
           if (isLatestRequest()) {
             isSwitchingCompositionClipRef.current = false;
@@ -448,7 +461,7 @@ export function useClipMediaCache({
       setWebcamConfig,
       setMousePositions,
       invalidateThumbnails,
-      setSegment,
+      installSegment,
       setCurrentRawMicAudioPath,
       setCurrentRawWebcamVideoPath,
       videoControllerRef,
@@ -501,13 +514,15 @@ export function useClipMediaCache({
   );
 
   // Detect webcam 404 / load error from any code path (clip-load, project-load, etc.)
-  // and automatically disable the webcam track so the UI reflects reality.
+  // and automatically disable the webcam track so the UI reflects reality. This
+  // reports the media, it is not an edit: it must not become an undo step that
+  // re-enables a webcam whose file is missing.
   useEffect(() => {
     if (!currentWebcamVideo || !webcamVideoRef.current) return;
     const el = webcamVideoRef.current;
     const disable = () => {
       setCurrentWebcamVideo(null);
-      setSegment((prev) =>
+      setSegmentSilently((prev) =>
         prev?.webcamAvailable ? { ...prev, webcamAvailable: false } : prev,
       );
     };
@@ -523,6 +538,7 @@ export function useClipMediaCache({
   return {
     loadedClipId,
     loadedClipIdRef,
+    resolveLoadingClipId,
     setLoadedClipId,
     isSwitchingCompositionClipRef,
     clipAssetCacheRef,

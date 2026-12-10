@@ -12,6 +12,8 @@ mod crop_geometry;
 mod cursor;
 mod cursor_path;
 mod gif;
+#[cfg(test)]
+mod gpu_encode_tests;
 pub(crate) mod native_stitch;
 mod overlay;
 pub mod overlay_frames;
@@ -50,6 +52,9 @@ static EXPORT_CANCELLED: AtomicBool = AtomicBool::new(false);
 static EXPORT_USER_CANCELLED: AtomicBool = AtomicBool::new(false);
 /// Indicates an export is actively running.
 static EXPORT_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// Serialises tests that drive the process-wide export flags above.
+#[cfg(test)]
+static EXPORT_FLAGS_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 static EXPORT_LEASE: Mutex<Weak<ExportLease>> = Mutex::new(Weak::new());
 struct ExportLease;
@@ -133,6 +138,9 @@ mod lifecycle_tests {
 
     #[test]
     fn helper_lease_blocks_replacement_until_retirement_and_preserves_cancel() {
+        let _flags = EXPORT_FLAGS_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
         let export = ExportActiveGuard::activate().unwrap();
         let helper = export_lease().unwrap();
         assert!(!EXPORT_CANCELLED.load(Ordering::SeqCst));

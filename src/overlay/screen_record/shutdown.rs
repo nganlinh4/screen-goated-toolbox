@@ -294,14 +294,18 @@ fn has_pending_recording() -> bool {
 }
 
 fn recording_finished() -> bool {
-    [
-        &*super::engine::ENCODING_FINISHED,
-        &*super::engine::AUDIO_ENCODING_FINISHED,
-        &*super::engine::MIC_AUDIO_ENCODING_FINISHED,
-        &*super::engine::WEBCAM_ENCODING_FINISHED,
-    ]
-    .into_iter()
-    .all(|flag| flag.load(Ordering::SeqCst))
+    writers_finished([
+        &**super::engine::ENCODING_FINISHED,
+        &**super::engine::AUDIO_ENCODING_FINISHED,
+        &**super::engine::MIC_AUDIO_ENCODING_FINISHED,
+        &**super::engine::WEBCAM_ENCODING_FINISHED,
+    ])
+}
+
+fn writers_finished(signals: [&std::sync::atomic::AtomicBool; 4]) -> bool {
+    signals
+        .into_iter()
+        .all(|signal| signal.load(Ordering::SeqCst))
 }
 
 pub(super) fn failed_recording() -> Result<serde_json::Value, String> {

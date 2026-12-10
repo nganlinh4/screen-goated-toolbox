@@ -7600,6 +7600,81 @@
           ]
         }
       ]
+    },
+    "cursorTiltOffset": {
+      "tiltAngleDeg": -10,
+      "samples": [
+        {
+          "cursor_type": "default",
+          "rotationIn": 0,
+          "rotationOut": -0.17453292519943295
+        },
+        {
+          "cursor_type": "default-screenstudio",
+          "rotationIn": 0.05,
+          "rotationOut": -0.12453292519943295
+        },
+        {
+          "cursor_type": "pointer",
+          "rotationIn": 0.1,
+          "rotationOut": -0.07453292519943294
+        },
+        {
+          "cursor_type": "Pointer",
+          "rotationIn": 0.15000000000000002,
+          "rotationOut": -0.024532925199432926
+        },
+        {
+          "cursor_type": "arrow",
+          "rotationIn": 0.2,
+          "rotationOut": 0.025467074800567063
+        },
+        {
+          "cursor_type": "other",
+          "rotationIn": 0.25,
+          "rotationOut": 0.07546707480056705
+        },
+        {
+          "cursor_type": "hand",
+          "rotationIn": 0.30000000000000004,
+          "rotationOut": 0.1254670748005671
+        },
+        {
+          "cursor_type": "text",
+          "rotationIn": 0.35000000000000003,
+          "rotationOut": 0.35000000000000003
+        },
+        {
+          "cursor_type": "ibeam",
+          "rotationIn": 0.4,
+          "rotationOut": 0.4
+        },
+        {
+          "cursor_type": "crosshair",
+          "rotationIn": 0.45,
+          "rotationOut": 0.45
+        },
+        {
+          "cursor_type": "resize_ns",
+          "rotationIn": 0.5,
+          "rotationOut": 0.5
+        },
+        {
+          "cursor_type": "wait",
+          "rotationIn": 0.55,
+          "rotationOut": 0.55
+        },
+        {
+          "cursor_type": "openhand",
+          "rotationIn": 0.6000000000000001,
+          "rotationOut": 0.6000000000000001
+        },
+        {
+          "cursor_type": "grab",
+          "rotationIn": 0.65,
+          "rotationOut": 0.65
+        }
+      ]
     }
   }
 }

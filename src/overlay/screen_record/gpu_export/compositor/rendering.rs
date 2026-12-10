@@ -1,6 +1,6 @@
 use super::CompositorUniforms;
 use super::GpuCompositor;
-use crate::overlay::screen_record::gpu_export::setup::OverlayVertex;
+use crate::overlay::screen_record::gpu_export::setup::{ENCODED_OUTPUT_FORMAT, OverlayVertex};
 use crate::overlay::screen_record::native_export::config::OverlayQuad;
 
 /// Core rendering methods for `GpuCompositor`.
@@ -85,10 +85,9 @@ impl GpuCompositor {
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
 
-        // Create the view once — reused across all N passes.
-        let view = self
-            .output_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        // Create the view once — reused across all N passes. Sub-frames are
+        // averaged on encoded values, as the preview averages its canvases.
+        let view = self.encoded_output_view();
 
         // N separate RenderPasses inside the same CommandEncoder.
         //
@@ -222,9 +221,7 @@ impl GpuCompositor {
             return;
         }
 
-        let view = self
-            .output_texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view = self.encoded_output_view();
 
         if webcam_ready {
             let mut encoder = self.post_overlay_encoder();
@@ -256,6 +253,16 @@ impl GpuCompositor {
             drop(pass);
             self.queue.submit(std::iter::once(encoder.finish()));
         }
+    }
+
+    /// The output seen as raw encoded sRGB bytes, for layers the Canvas
+    /// preview composites without linearizing.
+    fn encoded_output_view(&self) -> wgpu::TextureView {
+        self.output_texture
+            .create_view(&wgpu::TextureViewDescriptor {
+                format: Some(ENCODED_OUTPUT_FORMAT),
+                ..Default::default()
+            })
     }
 
     fn post_overlay_encoder(&self) -> wgpu::CommandEncoder {

@@ -4,9 +4,9 @@
 use super::spring::{
     lerp_angle, normalize_angle, smooth_damp_angle, spring_step_angle, spring_step_scalar,
 };
+use super::tilt::apply_cursor_tilt_offset;
 use super::{
-    Pos, get_cursor_smoothness, get_tilt_rad, get_wiggle_damping, get_wiggle_response,
-    get_wiggle_strength, should_cursor_tilt,
+    Pos, get_cursor_smoothness, get_wiggle_damping, get_wiggle_response, get_wiggle_strength,
 };
 use crate::overlay::screen_record::native_export::config::{BackgroundConfig, MousePosition};
 
@@ -360,26 +360,6 @@ pub(super) fn apply_adaptive_cursor_wiggle(
     }
 
     result
-}
-
-/// Step 4: Static tilt offset.
-pub(super) fn apply_cursor_tilt_offset(
-    positions: Vec<Pos>,
-    bg: Option<&BackgroundConfig>,
-) -> Vec<Pos> {
-    let tilt_rad = get_tilt_rad(bg);
-    if tilt_rad.abs() < 0.0001 {
-        return positions;
-    }
-    positions
-        .into_iter()
-        .map(|mut p| {
-            if should_cursor_tilt(&p.cursor_type) {
-                p.cursor_rotation += tilt_rad;
-            }
-            p
-        })
-        .collect()
 }
 
 /// Full cursor processing: smooth → spring pos → rotation wiggle → tilt.

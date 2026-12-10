@@ -3,34 +3,30 @@
 
 #[cfg(feature = "recorder-worker")]
 use base64::Engine;
-use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
 #[cfg(feature = "recorder-worker")]
 use sha2::{Digest as _, Sha256};
 use std::collections::HashMap;
 #[cfg(feature = "recorder-worker")]
 use std::collections::HashSet;
-use std::io::Write as _;
+#[cfg(not(feature = "recorder-worker"))]
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::thread;
 
+mod fetch;
 mod integrity;
 mod resolver;
 mod security;
 mod storage;
 
-use resolver::{detect_download_ext, resolve_image_url};
+use fetch::download_background;
 pub(crate) use security::validate_background_id;
-use security::{
-    MAX_BACKGROUND_BYTES, get_background_response, validate_download_request,
-    validate_download_url, validate_image_bytes,
-};
-use storage::{
-    backgrounds_dir, delete_existing_files, is_valid_image_file, publish_prepared_background,
-};
+use security::validate_download_request;
+#[cfg(feature = "recorder-worker")]
+use security::{MAX_BACKGROUND_BYTES, validate_image_bytes};
+use storage::{backgrounds_dir, delete_existing_files, is_valid_image_file};
 
 pub static BG_DOWNLOAD_STATUS: LazyLock<Mutex<HashMap<String, BgDownloadStatus>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -177,8 +173,6 @@ fn set_download_status(id: &str, status: BgDownloadStatus) {
         .insert(id.to_string(), status);
 }
 
-static DOWNLOAD_NONCE: AtomicU64 = AtomicU64::new(0);
-
 pub fn download_info(id: &str) -> Option<(String, u64)> {
     validate_catalog_background_id(id).ok()?;
     let dir = backgrounds_dir();
@@ -229,58 +223,6 @@ pub fn read_as_data_url(id: &str) -> Result<String, String> {
     Err(format!("Background '{id}' not found"))
 }
 
-fn normalize_downloaded_image_for_export(
-    file_path: &std::path::Path,
-    ext: &str,
-) -> Result<(PathBuf, String), String> {
-    let t0 = std::time::Instant::now();
-    let bytes =
-        std::fs::read(file_path).map_err(|e| format!("Read downloaded image failed: {e}"))?;
-    let (w, h) = validate_image_bytes(&bytes)?;
-    let decoded = image::load_from_memory(&bytes)
-        .map_err(|e| format!("Decode downloaded image failed: {e}"))?;
-    const MAX_DIM: u32 = 2560;
-    if w <= MAX_DIM && h <= MAX_DIM {
-        return Ok((file_path.to_path_buf(), ext.to_string()));
-    }
-
-    let ratio = (MAX_DIM as f32 / w as f32).min(MAX_DIM as f32 / h as f32);
-    let out_w = ((w as f32) * ratio).round().max(1.0) as u32;
-    let out_h = ((h as f32) * ratio).round().max(1.0) as u32;
-    // Triangle is much faster than Lanczos and visually sufficient for abstract backgrounds.
-    let resized = decoded.resize(out_w, out_h, FilterType::Triangle).to_rgb8();
-
-    // Re-encode as JPEG for much faster subsequent decode and smaller disk footprint.
-    let mut out = Vec::new();
-    {
-        let mut enc = JpegEncoder::new_with_quality(&mut out, 92);
-        enc.encode_image(&image::DynamicImage::ImageRgb8(resized))
-            .map_err(|e| format!("JPEG encode normalized background failed: {e}"))?;
-    }
-
-    let normalized_path = file_path.with_extension("normalized.part");
-    let mut normalized = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&normalized_path)
-        .map_err(|e| format!("Create normalized background failed: {e}"))?;
-    normalized
-        .write_all(&out)
-        .and_then(|_| normalized.sync_all())
-        .map_err(|e| format!("Write normalized background failed: {e}"))?;
-    let _ = std::fs::remove_file(file_path);
-    println!(
-        "[BgDownload] Normalized {} from {}x{} to {}x{} in {:.2}ms",
-        file_path.display(),
-        w,
-        h,
-        out_w,
-        out_h,
-        t0.elapsed().as_secs_f64() * 1000.0
-    );
-    Ok((normalized_path, "jpg".to_string()))
-}
-
 /// Persist an uploaded custom background data URL to local app data and return
 /// a lightweight protocol URL the frontend can store in project state.
 #[cfg(feature = "recorder-worker")]
@@ -320,15 +262,12 @@ pub fn save_uploaded_data_url(data_url: &str) -> Result<String, String> {
     let file_name = format!("upload-{:x}.{ext}", hasher.finalize());
     let file_path = dir.join(&file_name);
 
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&file_path)
-    {
-        Ok(mut file) => file
-            .write_all(&raw)
-            .and_then(|_| file.sync_all())
-            .map_err(|e| format!("Failed to write uploaded background: {e}"))?,
+    // A partial write is removed, so a retry never meets a damaged file
+    // under this content-derived name.
+    match fetch::create_owned(&file_path, &raw) {
+        Ok(written) => {
+            written.keep();
+        }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
             let metadata = std::fs::symlink_metadata(&file_path)
                 .map_err(|e| format!("Failed to inspect existing uploaded background: {e}"))?;
@@ -349,7 +288,7 @@ pub fn save_uploaded_data_url(data_url: &str) -> Result<String, String> {
                 );
             }
         }
-        Err(error) => return Err(format!("Failed to create uploaded background: {error}")),
+        Err(error) => return Err(format!("Failed to write uploaded background: {error}")),
     }
 
     let version = std::fs::metadata(&file_path)
@@ -446,91 +385,6 @@ mod uploaded_file_tests {
     }
 }
 
-fn download_background(id: &str, url: &str, cancelled: &AtomicBool) -> Result<(), String> {
-    ensure_download_not_cancelled(cancelled)?;
-    let entry = downloadable_backgrounds()
-        .iter()
-        .find(|entry| entry.id == id)
-        .ok_or_else(|| "Unknown downloadable background".to_string())?;
-    let pin = integrity::PinnedAsset {
-        sha256: &entry.sha256,
-        bytes: entry.bytes,
-    };
-    integrity::validate_pin(&pin)?;
-    let dir = backgrounds_dir();
-    std::fs::create_dir_all(&dir)
-        .map_err(|error| format!("Failed to create backgrounds directory: {error}"))?;
-
-    let image_url =
-        resolve_image_url(url).map_err(|error| format!("URL resolve failed: {error}"))?;
-    validate_download_url(&image_url)?;
-
-    let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
-              (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
-    let response = get_background_response(&image_url, ua)?;
-    let content_type = response
-        .headers()
-        .get("Content-Type")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("image/png")
-        .to_string();
-    let content_disposition = response
-        .headers()
-        .get("Content-Disposition")
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("")
-        .to_string();
-    let ext = detect_download_ext(&content_type, &content_disposition, &image_url)?;
-
-    let nonce = DOWNLOAD_NONCE.fetch_add(1, Ordering::Relaxed);
-    let temp_path = dir.join(format!(
-        ".download-{}-{}-{nonce}.part",
-        id,
-        std::process::id()
-    ));
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(|error| format!("Temporary file create error: {error}"))?;
-    let transfer = (|| -> Result<(), String> {
-        let mut reader = response.into_body().into_reader();
-        integrity::copy_pinned(
-            &mut reader,
-            &mut file,
-            &pin,
-            || ensure_download_not_cancelled(cancelled),
-            |copied| {
-                let progress = (copied as f32 / pin.bytes as f32).min(1.0) * 100.0;
-                set_download_status(id, BgDownloadStatus::Downloading { progress });
-            },
-        )?;
-        file.sync_all()
-            .map_err(|error| format!("Sync downloaded background failed: {error}"))
-    })();
-    drop(file);
-    if let Err(error) = transfer {
-        let _ = std::fs::remove_file(&temp_path);
-        return Err(error);
-    }
-
-    ensure_download_not_cancelled(cancelled)?;
-    let (prepared_path, prepared_ext) = match normalize_downloaded_image_for_export(&temp_path, ext)
-    {
-        Ok(value) => value,
-        Err(error) => {
-            let _ = std::fs::remove_file(&temp_path);
-            return Err(format!("Normalize error: {error}"));
-        }
-    };
-    ensure_download_not_cancelled(cancelled)?;
-    if let Err(error) = publish_prepared_background(id, &prepared_path, &prepared_ext) {
-        let _ = std::fs::remove_file(&prepared_path);
-        return Err(error);
-    }
-    Ok(())
-}
-
 /// Start downloading an embedded-catalog background in a background thread.
 pub fn start_download(id: String, url: String) -> Result<(), String> {
     validate_download_request(&id, &url)?;
@@ -578,11 +432,4 @@ fn failure_code(error: String) -> String {
         }
         _ => error,
     }
-}
-
-fn ensure_download_not_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
-    if cancelled.load(Ordering::Acquire) {
-        return Err("Background download was cancelled".to_string());
-    }
-    Ok(())
 }

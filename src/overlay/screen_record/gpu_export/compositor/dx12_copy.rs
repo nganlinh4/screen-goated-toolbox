@@ -2,6 +2,8 @@ use std::mem::ManuallyDrop;
 use windows::Win32::Graphics::Direct3D12 as d3d12;
 use windows::core::Interface;
 
+use super::super::dx12_handles::{wgpu_d3d12_device, wgpu_d3d12_queue, wgpu_d3d12_resource};
+
 pub(super) const READBACK_RING_SIZE: usize = 5;
 
 pub(in crate::overlay::screen_record::gpu_export) struct Dx12SharedCopyContext {
@@ -10,25 +12,12 @@ pub(in crate::overlay::screen_record::gpu_export) struct Dx12SharedCopyContext {
 }
 
 impl Dx12SharedCopyContext {
-    pub(super) unsafe fn new(
-        device: &d3d12::ID3D12Device,
-        queue: &d3d12::ID3D12CommandQueue,
-    ) -> Result<Self, String> {
-        Ok(Self {
-            device: device.clone(),
-            queue: queue.clone(),
+    /// `None` off the DX12 backend.
+    pub(super) fn new(device: &wgpu::Device) -> Option<Self> {
+        Some(Self {
+            device: wgpu_d3d12_device(device)?,
+            queue: wgpu_d3d12_queue(device)?,
         })
-    }
-
-    pub(super) unsafe fn texture_raw_resource(
-        texture: &wgpu::Texture,
-    ) -> Option<d3d12::ID3D12Resource> {
-        unsafe {
-            let hal_texture = texture.as_hal::<wgpu::hal::api::Dx12>()?;
-            let resource_058 = hal_texture.raw_resource();
-            let resource_062: &d3d12::ID3D12Resource = &*(resource_058 as *const _);
-            Some(resource_062.clone())
-        }
     }
 
     fn transition_barrier(
@@ -69,9 +58,9 @@ impl Dx12SharedCopyContext {
     ) -> Result<(), String> {
         unsafe {
             let source_resource =
-                Self::texture_raw_resource(source).ok_or("Source texture has no DX12 resource")?;
-            let video_resource = Self::texture_raw_resource(video_texture)
-                .ok_or("Video texture has no DX12 resource")?;
+                wgpu_d3d12_resource(source).ok_or("Source texture has no DX12 resource")?;
+            let video_resource =
+                wgpu_d3d12_resource(video_texture).ok_or("Video texture has no DX12 resource")?;
 
             let shader_read = d3d12::D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE
                 | d3d12::D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;

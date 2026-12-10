@@ -127,6 +127,8 @@ pub(super) fn setup_gpu_and_uniforms(
     let shadow_blur = config.background_config.shadow as f32;
     let border_radius = config.background_config.border_radius as f32;
     let shadow_offset = config.background_config.shadow as f32 * 0.5;
+    let frame_render_scale =
+        config::usable_render_scale(config.background_config.render_scale) as f32;
     let cursor_scale_cfg = config.background_config.cursor_scale;
     let cursor_shadow = (config.background_config.cursor_shadow as f32 / 100.0).clamp(0.0, 2.0);
     println!(
@@ -165,6 +167,7 @@ pub(super) fn setup_gpu_and_uniforms(
             shadow_blur,
             shadow_offset,
             border_radius,
+            frame_render_scale,
             background_preset,
             bg_style,
         },
@@ -203,6 +206,8 @@ pub(super) struct UniformBuildParams {
     pub shadow_blur: f32,
     pub shadow_offset: f32,
     pub border_radius: f32,
+    /// Output pixels per preview pixel of the frame styling.
+    pub frame_render_scale: f32,
     pub background_preset: background_presets::BuiltInBackgroundPreset,
     pub bg_style: f32,
 }
@@ -285,14 +290,17 @@ impl UniformBuildParams {
             (-1.0, -1.0, 0.0, 0.0, 0.0, 0.0)
         };
 
+        // The preview bakes the rounded frame and its shadow at canvas size and
+        // then scales that image by the camera zoom, so these lengths zoom too.
+        let frame_zoom = zoom as f32;
         create_uniforms(CompositorUniformParams {
             video_offset: (ox as f32, oy as f32),
             video_scale: (zvw as f32 / ow32, zvh as f32 / oh32),
             output_size: (ow32, oh32),
             video_size: (zvw as f32, zvh as f32),
-            border_radius: self.border_radius,
-            shadow_offset: self.shadow_offset,
-            shadow_blur: self.shadow_blur,
+            border_radius: self.border_radius * frame_zoom,
+            shadow_offset: self.shadow_offset * frame_zoom,
+            shadow_blur: self.shadow_blur * frame_zoom,
             shadow_opacity: self.shadow_opacity,
             gradient_color1: self.background_preset.gradient_color1,
             gradient_color2: self.background_preset.gradient_color2,
@@ -327,6 +335,7 @@ impl UniformBuildParams {
             background_style: self.bg_style,
             bg_tex_w: self.actual_bg_w,
             bg_tex_h: self.actual_bg_h,
+            frame_scale: frame_zoom * self.frame_render_scale,
         })
     }
 }
@@ -420,6 +429,7 @@ pub(super) fn handle_export_result(
                 "frames": r.frames_encoded,
                 "bytes": output_bytes,
                 "pipeline": "zero_copy_gpu",
+                "gpuEncode": r.gpu_encode,
                 "elapsedSecs": r.elapsed_secs,
                 "fps": r.fps,
                 "diagnostics": diagnostics

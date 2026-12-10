@@ -1,5 +1,3 @@
-use std::fs;
-
 pub(super) fn validate_file_name(value: &str) -> Result<String, String> {
     let value = value.trim();
     if value.is_empty() || value.encode_utf16().count() > 255 {
@@ -84,17 +82,6 @@ pub(super) fn safe_suggested_file_name(
     } else {
         format!("{fallback_stem}.{required_extension}")
     }
-}
-
-#[cfg(windows)]
-pub(super) fn metadata_is_reparse(metadata: &fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    metadata.file_attributes() & 0x400 != 0
-}
-
-#[cfg(not(windows))]
-pub(super) fn metadata_is_reparse(metadata: &fs::Metadata) -> bool {
-    metadata.file_type().is_symlink()
 }
 
 #[cfg(test)]

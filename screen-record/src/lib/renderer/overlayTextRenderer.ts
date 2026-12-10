@@ -265,6 +265,22 @@ export function buildTextLayout(
   };
 }
 
+/**
+ * How far slide-up text travels while entering and leaving. `fontSize` is in
+ * the pixels being drawn; the fixed floors are preview-canvas pixels, so a
+ * render at another size passes its render scale. The export bake sends these
+ * offsets to the native exporter, so both draw the same motion.
+ */
+export function getTextSlideOffsets(
+  fontSize: number,
+  renderScale = 1,
+): { enterOffset: number; exitOffset: number } {
+  return {
+    enterOffset: Math.max(18 * renderScale, fontSize * 0.35),
+    exitOffset: Math.max(12 * renderScale, fontSize * 0.22),
+  };
+}
+
 export function getTextAnimationState(
   textSegment: TextSegment,
   currentTime: number,
@@ -296,8 +312,7 @@ export function getTextAnimationState(
   }
 
   if (preset === 'slide-up') {
-    const enterOffset = Math.max(18, style.fontSize * 0.35);
-    const exitOffset = Math.max(12, style.fontSize * 0.22);
+    const { enterOffset, exitOffset } = getTextSlideOffsets(style.fontSize);
     let translateY = 0;
     if (elapsed < inDuration) translateY = (1 - easeOutCubic(enterT)) * enterOffset;
     if (remaining < outDuration) {

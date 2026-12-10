@@ -315,24 +315,37 @@ export function ensureProjectComposition(
   );
 }
 
+/**
+ * The background a clip renders with, on the canvas the preview draws it on.
+ * Preview (clip loading) and export both resolve clips through this function.
+ * In a multi-clip auto-canvas sequence only the auto source resolves the
+ * canvas from its own video; every other clip draws on the shared canvas as
+ * "custom", so its style pixels are relative to that canvas.
+ */
 export function getCompositionResolvedBackgroundConfig(
   composition: ProjectComposition,
   clipId: string,
 ): BackgroundConfig | null {
   const clip = getCompositionClip(composition, clipId);
   if (!clip) return null;
-  if (getEffectiveCompositionMode(composition) === "unified") {
-    return applyUnifiedPresentationConfig(
-      clip.backgroundConfig,
-      composition.globalPresentationConfig ??
-        composition.globalBackgroundConfig,
-      composition.globalCanvasConfig,
-    );
+  const resolved = getEffectiveCompositionMode(composition) === "unified"
+    ? applyUnifiedPresentationConfig(
+        clip.backgroundConfig,
+        composition.globalPresentationConfig ??
+          composition.globalBackgroundConfig,
+        composition.globalCanvasConfig,
+      )
+    : applyCanvasConfig(clip.backgroundConfig, composition.globalCanvasConfig);
+  const autoSourceId = getCompositionAutoSourceClipId(composition);
+  if (
+    resolved.canvasMode === "auto" &&
+    composition.clips.length > 1 &&
+    autoSourceId &&
+    autoSourceId !== clipId
+  ) {
+    return { ...resolved, canvasMode: "custom", autoCanvasSourceId: null };
   }
-  return applyCanvasConfig(
-    clip.backgroundConfig,
-    composition.globalCanvasConfig,
-  );
+  return resolved;
 }
 
 export function getCompositionClipIndex(

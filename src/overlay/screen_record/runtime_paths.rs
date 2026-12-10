@@ -70,6 +70,25 @@ mod tests {
             let (bytes, _) =
                 super::super::try_read_downloaded_bg("/bg-downloaded/fixture.png").unwrap();
             assert_eq!(bytes, b"synthetic background");
+            // An alternate data stream on a background stays private where the
+            // file system supports streams.
+            if std::fs::write(backgrounds.join("fixture.png:hidden"), b"stream").is_ok() {
+                assert!(
+                    super::super::try_read_downloaded_bg("/bg-downloaded/fixture.png:hidden")
+                        .is_none()
+                );
+            }
+            std::fs::write(expected.join("outside.png"), b"outside").unwrap();
+            for escape in [
+                "/bg-downloaded/../outside.png",
+                r"/bg-downloaded/..\outside.png",
+                "/bg-downloaded/C:outside.png",
+            ] {
+                assert!(
+                    super::super::try_read_downloaded_bg(escape).is_none(),
+                    "{escape}"
+                );
+            }
         }
     }
 

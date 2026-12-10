@@ -297,6 +297,20 @@ fn prior_worker_recovery_has_no_live_capture_to_wait_for() {
 }
 
 #[test]
+fn a_start_that_failed_before_any_writer_ran_is_releasable() {
+    // A worker's first start can fail after the encoder created its file but
+    // before any writer launched; the signals then still hold their idle value.
+    let receipt = RecordingReceipt::default();
+    let idle = [(); 4].map(|()| super::super::engine::types::idle_writer_signal());
+    assert!(receipt.can_release_interrupted(writers_finished(idle.each_ref().map(|s| &**s))));
+    idle[1].store(false, Ordering::SeqCst);
+    assert!(
+        !receipt.can_release_interrupted(writers_finished(idle.each_ref().map(|s| &**s))),
+        "a writer still finalizing keeps the notice waiting"
+    );
+}
+
+#[test]
 fn only_the_saved_recording_can_release_its_pending_receipt() {
     let mut receipt = RecordingReceipt {
         pending: Some(serde_json::json!({"recordingId": "a", "videoFilePath": "recording.mp4"})),

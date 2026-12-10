@@ -60,15 +60,22 @@ export function scaleTextSegmentForRender(
   };
 }
 
+/**
+ * Frame styling as the native export receives it. `renderScale` (absent
+ * means 1) sizes the frame's fixed one-pixel outline and path inset.
+ */
+export type RenderBackgroundConfig = BackgroundConfig & { renderScale?: number };
+
 /** Returns the frame styling with its corner radius and shadow in output pixels. */
 export function scaleBackgroundFrameForRender(
   config: BackgroundConfig,
   scale: number,
-): BackgroundConfig {
+): RenderBackgroundConfig {
   if (scale === 1) return config;
   return {
     ...config,
     borderRadius: config.borderRadius * scale,
     shadow: (config.shadow ?? 0) * scale,
+    renderScale: scale,
   };
 }

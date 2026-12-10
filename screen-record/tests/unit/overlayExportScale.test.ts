@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bakeOverlayAtlasAndPaths } from "@/lib/renderer/overlayBaker";
+import { getTextAnimationState } from "@/lib/renderer/overlayTextRenderer";
 import type { KeystrokeState } from "@/lib/renderer/keystrokeTypes";
 import {
   resolveRenderScale,
@@ -135,6 +136,36 @@ describe("export overlay scaling", () => {
     }
   });
 
+  it("sends the preview's slide-up travel in output pixels", async () => {
+    // 48 px sits on the fixed floors; 96 px travels by its font size.
+    for (const fontSize of [48, 96]) {
+      const text: TextSegment = {
+        ...caption,
+        style: {
+          ...caption.style,
+          fontSize,
+          animation: { preset: "slide-up", inDuration: 0.3, outDuration: 0.3 },
+        },
+      };
+      const enter = getTextAnimationState(text, text.startTime).translateY;
+      const exit = getTextAnimationState(text, text.endTime).translateY;
+      expect(enter).toBeGreaterThan(0);
+      for (const output of OUTPUTS) {
+        const payload = await bakeOverlayAtlasAndPaths(
+          { ...segment, textSegments: [text] } as VideoSegment,
+          output.width, output.height, PREVIEW, 60, keystrokeState(),
+        );
+        const metadata = payload!.atlasMetadata as {
+          renderScale: number;
+          textEntries: Array<{ slideEnterOffset: number; slideExitOffset: number }>;
+        };
+        const [entry] = metadata.textEntries;
+        expect(entry.slideEnterOffset).toBeCloseTo(enter * metadata.renderScale, 6);
+        expect(entry.slideExitOffset).toBeCloseTo(exit * metadata.renderScale, 6);
+      }
+    }
+  });
+
   it("keeps an exported webcam inset, rounding and shadow proportional to the preview", () => {
     const config = { ...DEFAULT_WEBCAM_CONFIG, visible: true };
     const preview = resolveWebcamLayoutRect(config, PREVIEW.width, PREVIEW.height, 16 / 9, 1);
@@ -159,6 +190,8 @@ describe("export overlay scaling", () => {
       borderRadius: 36,
       shadow: 60,
       scale: 90,
+      // The frame's fixed 1 px outline scales in the export shader.
+      renderScale: 1.5,
     });
     expect(scaleBackgroundFrameForRender(config, resolveRenderScale(1440, PREVIEW))).toBe(config);
   });

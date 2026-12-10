@@ -1,26 +1,23 @@
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HANDLE, POINT};
 use windows::Win32::System::DataExchange::{
     EmptyClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
-use windows::Win32::System::Memory::{
-    GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc,
-};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc};
 use windows::Win32::UI::Shell::DROPFILES;
 use windows::core::{BOOL, PCWSTR};
+
+use super::ipc::managed_files::{
+    grant_produced_output, resolve_managed_file, resolve_produced_output, transfer_produced_output,
+};
 
 const CLIPBOARD_RETRY_COUNT: usize = 5;
 const CLIPBOARD_RETRY_DELAY_MS: u64 = 10;
 const DROPEFFECT_COPY: u32 = 1;
 const CLIPBOARD_FORMAT_CF_HDROP: u32 = 15;
-
-static SAVED_RAW_VIDEO_CAPABILITIES: LazyLock<Mutex<HashSet<PathBuf>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Shared by every "save into a user folder" path (raw videos, subtitles).
 pub(super) fn sanitize_dir_path(path: &str) -> Result<PathBuf, String> {
@@ -92,20 +89,15 @@ pub(super) fn unique_destination(dir: &Path, file_name: &str) -> PathBuf {
 
 const RAW_VIDEO_EXTENSIONS: &[&str] = &["mp4", "mov", "m4v", "webm", "mkv", "avi"];
 
-/// The WebView may only export a video the recorder itself manages: a file in
-/// the recordings directory with a video extension. Anything else (settings,
-/// credentials, arbitrary user files) is refused.
+/// The WebView may only export a video the recorder itself manages: a
+/// recorder-managed file (see `managed_files`) with a video extension.
 fn ensure_recorder_owned_video(path: &str) -> Result<PathBuf, String> {
-    let source = ensure_source_video(path)?;
-    let canonical =
-        fs::canonicalize(&source).map_err(|error| format!("Resolve raw video failed: {error}"))?;
-    let recordings = fs::canonicalize(super::ipc::media_server::recordings_dir())
-        .map_err(|error| format!("Resolve recordings directory failed: {error}"))?;
+    let canonical = resolve_managed_file(Path::new(path.trim()))?;
     let is_video = canonical
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| RAW_VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()));
-    if !canonical.starts_with(&recordings) || !is_video {
+    if !is_video {
         return Err("Only recorder-managed videos can be saved".to_string());
     }
     Ok(canonical)
@@ -129,18 +121,13 @@ pub fn save_raw_video_copy(source_path: &str, target_dir: &str) -> Result<String
         )
     })?;
 
-    if let Ok(canonical) = fs::canonicalize(&destination) {
-        SAVED_RAW_VIDEO_CAPABILITIES
-            .lock()
-            .unwrap()
-            .insert(canonical);
-    }
-
+    grant_produced_output(&destination);
     Ok(destination.to_string_lossy().to_string())
 }
 
+/// Copies a project's recorder-managed media into composition storage.
 pub fn save_composition_snapshot_copy(source_path: &str) -> Result<String, String> {
-    let source = ensure_source_video(source_path)?;
+    let source = resolve_managed_file(Path::new(source_path.trim()))?;
     let dir = crate::paths::app_runtime_local_data_dir().join("composition-snapshots");
     fs::create_dir_all(&dir)
         .map_err(|e| format!("Failed to create composition snapshot dir: {}", e))?;
@@ -163,16 +150,9 @@ pub fn save_composition_snapshot_copy(source_path: &str) -> Result<String, Strin
 }
 
 pub fn move_saved_raw_video(current_path: &str, target_dir: &str) -> Result<String, String> {
-    let current = ensure_source_video(current_path)?;
-    let canonical_current = fs::canonicalize(&current)
-        .map_err(|error| format!("Resolve saved raw video failed: {error}"))?;
-    if !SAVED_RAW_VIDEO_CAPABILITIES
-        .lock()
-        .unwrap()
-        .contains(&canonical_current)
-    {
-        return Err("Raw video was not saved by this recorder session".to_string());
-    }
+    let current = PathBuf::from(current_path.trim());
+    let canonical_current = resolve_produced_output(&current)
+        .map_err(|_| "Raw video was not saved by this recorder session".to_string())?;
     let dir = sanitize_dir_path(target_dir)?;
     // unique_destination always sees the file itself in its own folder, so a
     // same-folder "move" would otherwise rename it to "name (1)".
@@ -204,11 +184,7 @@ pub fn move_saved_raw_video(current_path: &str, target_dir: &str) -> Result<Stri
             ));
         }
     }
-    let canonical_destination = fs::canonicalize(&destination)
-        .map_err(|error| format!("Resolve moved raw video failed: {error}"))?;
-    let mut capabilities = SAVED_RAW_VIDEO_CAPABILITIES.lock().unwrap();
-    capabilities.remove(&canonical_current);
-    capabilities.insert(canonical_destination);
+    transfer_produced_output(&canonical_current, &destination);
     Ok(destination.to_string_lossy().to_string())
 }
 
@@ -334,6 +310,26 @@ mod tests {
         }
         fs::remove_dir_all(target).unwrap();
     }
+
+    #[test]
+    fn composition_snapshots_copy_only_recorder_managed_media() {
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).unwrap();
+        let outside = std::env::temp_dir().join(format!(
+            "sgt-snapshot-source-{}-{}.mp4",
+            std::process::id(),
+            u64::from_ne_bytes(random)
+        ));
+        fs::write(&outside, b"credentials").unwrap();
+        assert!(save_composition_snapshot_copy(&outside.to_string_lossy()).is_err());
+        grant_produced_output(&outside);
+        assert!(
+            save_composition_snapshot_copy(&outside.to_string_lossy()).is_err(),
+            "a user-folder output is not project media"
+        );
+        fs::remove_file(outside).unwrap();
+    }
+
     #[test]
     fn moving_a_saved_video_into_its_own_folder_keeps_its_name() {
         let mut random = [0u8; 8];
@@ -346,10 +342,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         let saved = dir.join("Recording.mp4");
         fs::write(&saved, b"data").unwrap();
-        SAVED_RAW_VIDEO_CAPABILITIES
-            .lock()
-            .unwrap()
-            .insert(fs::canonicalize(&saved).unwrap());
+        grant_produced_output(&saved);
 
         let moved = move_saved_raw_video(&saved.to_string_lossy(), &dir.to_string_lossy()).unwrap();
         assert_eq!(Path::new(&moved), saved.as_path());

@@ -55,17 +55,13 @@ fn square_cursor_tile(half_square: f32) -> Vec<u8> {
 
 fn cursor_uniforms(golden: &Golden, strength: f32, opacity: f32) -> CompositorUniforms {
     let size = golden.size as f32;
-    let mut uniforms: CompositorUniforms = bytemuck::Zeroable::zeroed();
-    uniforms.output_size = [size, size];
+    let mut uniforms = CompositorUniforms::test_scene(golden.size, golden.size);
     // White background; the video sits outside the frame.
     uniforms.gradient_color1 = [1.0; 4];
     uniforms.gradient_color2 = [1.0; 4];
     uniforms.video_offset = [2.0, 2.0];
     uniforms.video_scale = [0.125, 0.125];
     uniforms.video_size = [size * 0.125; 2];
-    uniforms.bg_zoom = 1.0;
-    uniforms.bg_anchor_x = 0.5;
-    uniforms.bg_anchor_y = 0.5;
     uniforms.cursor_scale = golden.scale;
     uniforms.cursor_opacity = opacity;
     uniforms.cursor_shadow = strength;

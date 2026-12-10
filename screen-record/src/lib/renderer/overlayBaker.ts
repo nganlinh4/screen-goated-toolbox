@@ -22,6 +22,7 @@ import {
   buildTextLayout,
   drawTextOverlay,
   getTextHitArea,
+  getTextSlideOffsets,
 } from "./overlayTextRenderer";
 import {
   type RenderReference,
@@ -305,6 +306,8 @@ export async function bakeOverlayAtlasAndPaths(
       outputWidth,
       outputHeight,
     );
+    // `style.fontSize` is already at output pixels.
+    const slide = getTextSlideOffsets(style.fontSize, renderScale);
     return {
       id: item.text.id,
       startTime: item.text.startTime,
@@ -323,6 +326,8 @@ export async function bakeOverlayAtlasAndPaths(
       animationPreset: style.animation?.preset ?? "fade",
       animationInDuration: style.animation?.inDuration ?? 0.3,
       animationOutDuration: style.animation?.outDuration ?? 0.3,
+      slideEnterOffset: slide.enterOffset,
+      slideExitOffset: slide.exitOffset,
     };
   });
   const keystrokeEntries = keystrokeList.map((item) => ({

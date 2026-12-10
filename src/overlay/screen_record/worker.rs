@@ -174,20 +174,20 @@ pub(crate) fn cursor_asset_target_paths(repo_root: &Path, rel: &str) -> [PathBuf
 /// Serve downloaded background images from the active recorder state root.
 /// Path format: /bg-downloaded/{filename}  e.g. /bg-downloaded/warm-abstract.png
 fn try_read_downloaded_bg(path: &str) -> Option<(Vec<u8>, &'static str)> {
-    let prefix = "/bg-downloaded/";
-    let rel = path.strip_prefix(prefix)?;
-    let rel = rel
-        .split_once('?')
-        .map(|(p, _)| p)
-        .unwrap_or(rel)
-        .split_once('#')
-        .map(|(p, _)| p)
-        .unwrap_or(rel);
-    if rel.is_empty() || rel.contains("..") || rel.contains('/') || rel.contains('\\') {
+    let rel = path.strip_prefix("/bg-downloaded/")?;
+    let rel = rel.split(['?', '#']).next().unwrap_or(rel);
+    let name = Path::new(rel);
+    if name.components().count() != 1 || !embedded_assets::is_plain_relative_path(name) {
         return None;
     }
-    let dir = runtime_paths::optional_local_data_dir()?.join("backgrounds");
-    let file_path = dir.join(rel);
+    let dir = runtime_paths::optional_local_data_dir()?
+        .join("backgrounds")
+        .canonicalize()
+        .ok()?;
+    let file_path = dir.join(name).canonicalize().ok()?;
+    if file_path.parent() != Some(dir.as_path()) {
+        return None;
+    }
     let bytes = std::fs::read(&file_path).ok()?;
     let mime = if rel.ends_with(".jpg") || rel.ends_with(".jpeg") {
         "image/jpeg"
@@ -207,7 +207,7 @@ fn try_read_runtime_cursor_svg(path: &str) -> Option<Vec<u8>> {
     }
 
     let rel = path.trim_start_matches('/');
-    if rel.is_empty() || rel.contains("..") || rel.contains('\\') {
+    if rel.contains('\\') || !embedded_assets::is_plain_relative_path(Path::new(rel)) {
         return None;
     }
     if !(rel.starts_with("cursor-") || rel.starts_with("cursors/")) {
@@ -312,7 +312,9 @@ pub(crate) fn is_screen_record_visible() -> bool {
         && unsafe { IsWindowVisible(hwnd).as_bool() }
 }
 
+/// A file the user dropped on the app is theirs to use: the page may play it.
 pub fn queue_video_drop_action(path: String, action: String) {
+    ipc::managed_files::grant_picked_file(Path::new(&path));
     PENDING_VIDEO_DROP_ACTIONS
         .lock()
         .unwrap()
@@ -324,6 +326,7 @@ pub(crate) fn take_pending_video_drop_actions() -> Vec<VideoDropAction> {
 }
 
 pub fn queue_audio_drop_action(path: String) {
+    ipc::managed_files::grant_picked_file(Path::new(&path));
     PENDING_AUDIO_DROP_ACTIONS
         .lock()
         .unwrap()

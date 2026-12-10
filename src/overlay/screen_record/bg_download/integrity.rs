@@ -18,7 +18,7 @@ pub(super) fn validate_pin(pin: &PinnedAsset<'_>) -> Result<(), String> {
             .sha256
             .bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-    if !hex || pin.bytes == 0 || pin.bytes > super::MAX_BACKGROUND_BYTES {
+    if !hex || pin.bytes == 0 || pin.bytes > super::security::MAX_BACKGROUND_BYTES {
         return Err("Background catalog entry has no valid integrity pin".to_string());
     }
     Ok(())

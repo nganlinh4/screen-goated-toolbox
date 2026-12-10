@@ -88,7 +88,7 @@ pub fn generate_overlay_frames(
         let mut quads = Vec::new();
 
         // Text overlays
-        emit_text_quads(&mut quads, meta, t, atlas_w, atlas_h, render_scale);
+        emit_text_quads(&mut quads, meta, t, atlas_w, atlas_h);
 
         // Keystroke overlays
         if has_keystrokes && is_time_inside_segments(t, &meta.visibility_segments) {
@@ -124,11 +124,10 @@ fn emit_text_quads(
     t: f64,
     atlas_w: f64,
     atlas_h: f64,
-    render_scale: f64,
 ) {
     for text in &meta.text_entries {
         if t >= text.start_time && t <= text.end_time {
-            let visual = get_text_visual_state(t, text, render_scale);
+            let visual = get_text_visual_state(t, text);
             if visual.alpha > 0.001 {
                 let quad_x = text.pivot_x as f64
                     + ((text.hit_x - text.pad) as f64 - text.pivot_x as f64) * visual.scale;

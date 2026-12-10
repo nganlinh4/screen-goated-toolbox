@@ -1,7 +1,7 @@
 use bytemuck::{Pod, Zeroable};
 
-use super::setup::{OUTPUT_TEXTURE_FORMAT, SharedGpuContext};
-use crate::overlay::screen_record::native_export::config::BakedWebcamFrame;
+use super::setup::SharedGpuContext;
+use crate::overlay::screen_record::native_export::config::{BakedWebcamFrame, usable_render_scale};
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -26,16 +26,6 @@ pub(super) struct WebcamOverlayState {
     frame_width: u32,
     frame_height: u32,
     has_frame: bool,
-}
-
-/// Output pixels per preview pixel for the shader's fixed lengths; 1 when the
-/// frame carries no usable scale.
-fn webcam_render_scale(scale: f64) -> f32 {
-    if scale.is_finite() && scale > 0.0 {
-        scale.clamp(0.05, 20.0) as f32
-    } else {
-        1.0
-    }
 }
 
 impl WebcamOverlayState {
@@ -130,7 +120,8 @@ impl WebcamOverlayState {
             shadow_px: frame.shadow_px.max(0.0) as f32,
             opacity: frame.opacity.clamp(0.0, 1.0) as f32,
             mirror: if frame.mirror { 1.0 } else { 0.0 },
-            render_scale: webcam_render_scale(frame.render_scale),
+            // Scales the shader's fixed preview-pixel lengths.
+            render_scale: usable_render_scale(frame.render_scale) as f32,
             _pad: 0.0,
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
@@ -164,6 +155,8 @@ fn create_texture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Bgra8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        // Typeless storage, like the video texture, which the sRGB-typed
+        // shared decode ring is copied into.
         view_formats: &[wgpu::TextureFormat::Bgra8UnormSrgb],
     })
 }
@@ -174,10 +167,8 @@ fn create_bind_group(
     texture: &wgpu::Texture,
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
-    let view = texture.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(OUTPUT_TEXTURE_FORMAT),
-        ..Default::default()
-    });
+    // Sampled as stored: the webcam pass composites encoded sRGB values.
+    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("Webcam Overlay Texture BG"),
         layout: &shared.texture_layout,
@@ -206,10 +197,10 @@ mod tests {
             std::mem::offset_of!(WebcamOverlayUniforms, render_scale),
             40
         );
-        assert_eq!(webcam_render_scale(2.0), 2.0);
-        assert_eq!(webcam_render_scale(0.5), 0.5);
+        assert_eq!(usable_render_scale(2.0), 2.0);
+        assert_eq!(usable_render_scale(0.5), 0.5);
         for unusable in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(webcam_render_scale(unusable), 1.0);
+            assert_eq!(usable_render_scale(unusable), 1.0);
         }
         let shader = include_str!("shader.rs");
         assert!(shader.contains("max(2.0 * u.render_scale, u.shadow_px * 0.18)"));

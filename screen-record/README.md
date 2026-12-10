@@ -120,6 +120,29 @@ or settled value. A value below the current project count first asks the user to
 confirm deleting the named number of oldest projects (never the open one) with
 their raw media; cancelling keeps the previous limit and every project.
 
+### Media file access
+
+The local media server (`getMediaServerUrl`) and the file IPC commands follow
+one rule in `src/overlay/screen_record/ipc/managed_files.rs`. The page may
+stream files under the managed `recordings/` and `composition-snapshots/`
+folders, outputs the recorder wrote (exports, audio downloads, saved raw
+copies), and media files the user dropped on the app this session. Anything
+else gets a 403, including `..` segments, alternate data streams, and links or
+junctions whose real target lies outside those places.
+Outputs are remembered by path and file identity in
+`screen-record-outputs.json` under the runtime data folder, so earlier results
+can still be renamed after a restart; a different file later placed at that
+path is not trusted. Any new flow that plays a user file must first copy it
+into managed storage (`importVideoPathToManagedMediaFile`) or have the native
+side grant it.
+
+### Editor history
+
+An undo entry belongs to the clip its edit applied to: while a clip's media is
+loading, that is the clip being loaded, and the entry never carries the
+previous clip's editor state onto it. Runtime media facts are not edits:
+restoring history keeps the current `webcamAvailable` for the same webcam file.
+
 ### Subtitle recovery
 
 Completed subtitle results are retained until their project save is confirmed.

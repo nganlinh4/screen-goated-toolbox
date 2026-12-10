@@ -77,6 +77,21 @@ pub(crate) fn write_managed_narration_wav(
     Ok(output_path.to_string_lossy().to_string())
 }
 
+/// The only address the media server listens on. Every token-bearing URL must
+/// name this same literal: `localhost` may resolve to `::1` first, where another
+/// local principal could listen on the port and receive the token.
+pub(crate) const MEDIA_SERVER_HOST: &str = "127.0.0.1";
+
+/// Token-bearing GET URL for `<video>`/`<audio>` elements, which cannot send
+/// the `X-SGT-Token` header.
+pub(crate) fn media_url(port: u16, token: &str, path: &str) -> String {
+    format!(
+        "http://{MEDIA_SERVER_HOST}:{port}/?path={}&token={}",
+        urlencoding::encode(path),
+        urlencoding::encode(token)
+    )
+}
+
 /// Starts the media server once per process and returns its port. Later calls
 /// (every editor window reopen) reuse the running server.
 pub fn start_global_media_server() -> Result<u16, String> {
@@ -93,7 +108,7 @@ pub fn start_global_media_server() -> Result<u16, String> {
 
     let mut port = 8000;
     let server = loop {
-        match Server::http(format!("127.0.0.1:{}", port)) {
+        match Server::http(format!("{MEDIA_SERVER_HOST}:{port}")) {
             Ok(s) => break s,
             Err(_) => {
                 port += 1;

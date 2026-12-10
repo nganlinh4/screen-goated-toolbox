@@ -437,6 +437,7 @@ pub(super) fn run_encode_thread(
 
     Ok(ZeroCopyExportResult {
         frames_encoded,
+        gpu_encode: !gpu_buffers.is_empty(),
         elapsed_secs: elapsed,
         fps,
     })

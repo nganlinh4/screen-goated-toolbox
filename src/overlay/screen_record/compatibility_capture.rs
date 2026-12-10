@@ -16,6 +16,7 @@ use super::engine;
 use super::engine::types::AUDIO_PATH;
 use super::failure_cause::{IpcRejection, RecorderCause};
 use super::input_capture;
+use super::ipc::media_server::media_url;
 use super::{MEDIA_SERVER_TOKEN, SERVER_PORT};
 use process::{CaptureProcessConfig, resolve_ffmpeg};
 use supervisor::CaptureSupervisor;
@@ -498,15 +499,6 @@ fn build_result(
         "inputEvents": input_events,
         "capturedFps": session.fps
     }))
-}
-
-fn media_url(port: u16, token: &str, path: &str) -> String {
-    format!(
-        "http://localhost:{}/?path={}&token={}",
-        port,
-        urlencoding::encode(path),
-        urlencoding::encode(token)
-    )
 }
 
 fn offset_seconds(offset: &std::sync::atomic::AtomicU64) -> f64 {

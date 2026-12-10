@@ -12,6 +12,7 @@ mod host_launcher;
 pub mod mf_audio;
 #[path = "mf_decode_min.rs"]
 mod mf_decode;
+mod owned_file;
 mod runtime_paths;
 mod thumbnail;
 mod window_responsiveness;

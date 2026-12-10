@@ -56,9 +56,7 @@ fn quads_past_the_vertex_buffer_are_drawn_in_later_batches() {
     let mut compositor =
         GpuCompositor::new(SIZE, SIZE, 8, 8, 1, 1, &cancel).expect("export compositor");
     compositor.upload_atlas(&[255; 4], 1, 1).unwrap(); // one white texel
-    let mut uniforms: super::CompositorUniforms = bytemuck::Zeroable::zeroed();
-    uniforms.output_size = [SIZE as f32, SIZE as f32];
-    uniforms.cursor_pos = [-100.0, -100.0];
+    let uniforms = super::CompositorUniforms::test_scene(SIZE, SIZE);
     compositor.render_to_output(&uniforms, true, None); // a black frame
 
     // A full first batch of invisible quads, then one visible quad that only

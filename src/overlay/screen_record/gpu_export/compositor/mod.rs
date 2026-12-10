@@ -1,16 +1,22 @@
 mod dx12_copy;
 mod rendering;
+#[cfg(test)]
+mod test_support;
 mod textures;
 
 use bytemuck::{Pod, Zeroable};
 use std::collections::VecDeque;
 use std::sync::Arc;
-use windows::Win32::Graphics::Direct3D12 as d3d12;
 
 use super::cursors::{CURSOR_ATLAS_COLS, CURSOR_ATLAS_ROWS, CURSOR_MIP_LEVELS, CURSOR_TILE_SIZE};
-use super::setup::{OUTPUT_TEXTURE_FORMAT, SharedGpuContext, shared_gpu_context};
+use super::setup::{
+    ENCODED_OUTPUT_FORMAT, OUTPUT_TEXTURE_FORMAT, OVERLAY_ATLAS_FORMAT, SharedGpuContext,
+    shared_gpu_context,
+};
 use super::webcam::WebcamOverlayState;
 use dx12_copy::{Dx12SharedCopyContext, READBACK_RING_SIZE};
+#[cfg(test)]
+pub(crate) use test_support::simulate_no_format_casting;
 
 #[repr(C, align(16))]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -49,6 +55,10 @@ pub struct CompositorUniforms {
     pub bg_params4: [f32; 4], // 240-256
     pub bg_params5: [f32; 4], // 256-272
     pub bg_params6: [f32; 4], // 272-288
+    /// Output pixels per preview pixel of the frame layer: camera zoom times
+    /// the export render scale. Scales the frame path inset and outline.
+    pub frame_scale: f32, // 288-292
+    pub _pad: [f32; 3], // 292-304: WGSL rounds the struct to 16 bytes
 }
 
 pub struct GpuCompositor {
@@ -238,24 +248,29 @@ impl GpuCompositor {
             ..Default::default()
         });
 
-        let output_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Output Texture"),
-            size: wgpu::Extent3d {
-                width: output_width,
-                height: output_height,
-                depth_or_array_layers: 1,
+        let output_texture = create_output_texture(
+            &device,
+            &wgpu::TextureDescriptor {
+                label: Some("Output Texture"),
+                size: wgpu::Extent3d {
+                    width: output_width,
+                    height: output_height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: OUTPUT_TEXTURE_FORMAT,
+                // TEXTURE_BINDING keeps D3D12 from setting DENY_SHADER_RESOURCE on
+                // the resource.
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                // Where the device cannot cast fully typed formats, wgpu-hal
+                // creates this resource B8G8R8A8_TYPELESS to allow both views.
+                view_formats: &[ENCODED_OUTPUT_FORMAT],
             },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: OUTPUT_TEXTURE_FORMAT,
-            // TEXTURE_BINDING needed so D3D12 doesn't set DENY_SHADER_RESOURCE —
-            // D3D11On12 wrapping requires it for VideoProcessor BGRA→NV12 input.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        )?;
 
         let mut output_buffers = Vec::with_capacity(READBACK_RING_SIZE);
         for idx in 0..READBACK_RING_SIZE {
@@ -341,7 +356,7 @@ impl GpuCompositor {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
+            format: OVERLAY_ATLAS_FORMAT,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -392,16 +407,7 @@ impl GpuCompositor {
             view_formats: &[],
         });
 
-        let dx12_shared_copy = unsafe {
-            device
-                .as_hal::<wgpu::hal::api::Dx12>()
-                .and_then(|hal_device| {
-                    let raw_device: &d3d12::ID3D12Device = &*(hal_device.raw_device() as *const _);
-                    let raw_queue: &d3d12::ID3D12CommandQueue =
-                        &*(hal_device.raw_queue() as *const _);
-                    Dx12SharedCopyContext::new(raw_device, raw_queue).ok()
-                })
-        };
+        let dx12_shared_copy = Dx12SharedCopyContext::new(&device);
 
         // 1MB vertex buffer — enough for ~8000 quads (6 verts × 24 bytes each).
         let overlay_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -489,4 +495,15 @@ impl GpuCompositor {
     pub(crate) fn failure_marker(&self) -> Arc<std::sync::atomic::AtomicBool> {
         Arc::clone(&self.shared.failed)
     }
+}
+
+fn create_output_texture(
+    device: &wgpu::Device,
+    desc: &wgpu::TextureDescriptor<'_>,
+) -> Result<wgpu::Texture, String> {
+    #[cfg(test)]
+    if let Some(texture) = test_support::create_simulated_output(device, desc) {
+        return texture;
+    }
+    Ok(device.create_texture(desc))
 }

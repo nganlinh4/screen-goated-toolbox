@@ -35,6 +35,7 @@ fn metadata(scale: f64) -> OverlayAtlasMetadata {
             "pivotX": px(130.0), "pivotY": px(110.0), "pad": px(4.0),
             "animationPreset": "slide-up",
             "animationInDuration": 0.3, "animationOutDuration": 0.3,
+            "slideEnterOffset": px(18.0), "slideExitOffset": px(12.0),
         }],
         "keystrokeEntries": [keystroke("a"), keystroke("b"), keystroke("c"), keystroke("m")],
         "keystrokeMode": "keyboardMouse",
@@ -99,6 +100,23 @@ fn a_2x_export_draws_every_overlay_quad_at_twice_the_preview_geometry() {
             assert!((a.alpha - b.alpha).abs() < 1e-4);
         }
     }
+}
+
+#[test]
+fn slide_up_text_travels_the_baked_offsets_not_the_atlas_rect_height() {
+    // A default subtitle at 54 px: the preview slides max(18, 54 * 0.35) in
+    // and max(12, 54 * 0.22) out, while its atlas rect, padded for the
+    // background, hit area and bake, is far taller than the text.
+    let mut text = metadata(1.0).text_entries.remove(0);
+    text.rect_h = 164.0;
+    text.slide_enter_offset = 18.9;
+    text.slide_exit_offset = 12.0;
+    let entering = get_text_visual_state(text.start_time, &text);
+    assert!((entering.translate_y - 18.9).abs() < 1e-9);
+    let leaving = get_text_visual_state(text.end_time, &text);
+    assert!((leaving.translate_y - 12.0).abs() < 1e-9);
+    let settled = get_text_visual_state(0.5, &text);
+    assert_eq!(settled.translate_y, 0.0);
 }
 
 #[test]

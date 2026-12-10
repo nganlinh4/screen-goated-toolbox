@@ -1,8 +1,10 @@
 use super::cursors::{CURSOR_ATLAS_COLS, CURSOR_ATLAS_ROWS, CURSOR_MIP_LEVELS, CURSOR_TILE_SIZE};
 mod backgrounds;
 mod cursor;
+mod frame;
 use self::backgrounds::COMPOSITOR_SHADER_BACKGROUND_FUNCTIONS;
 use self::cursor::COMPOSITOR_SHADER_CURSOR_FUNCTIONS;
+use self::frame::{COMPOSITOR_SHADER_FRAME_FUNCTIONS, ROUNDED_BOX_FUNCTIONS};
 
 const COMPOSITOR_SHADER_HEAD: &str = r#"
 struct Uniforms {
@@ -40,6 +42,7 @@ struct Uniforms {
     bg_params4: vec4<f32>,
     bg_params5: vec4<f32>,
     bg_params6: vec4<f32>,
+    frame_scale: f32,
 }
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -67,17 +70,26 @@ fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> VertexOut
     out.pixel_pos = uv * u.output_size;
     return out;
 }
-
-fn sd_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
-    let q = abs(p) - b + r;
-    return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
 "#;
 
 const COMPOSITOR_SHADER_TAIL: &str = r#"
 
+// Writes linear color through the target's sRGB view.
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    return compose_frame(in);
+}
+
+// Motion-blur sub-frames are averaged with the blend constant. The preview
+// averages its sub-frame canvases in encoded sRGB, so this entry writes
+// encoded color through the target's non-sRGB view.
+@fragment
+fn fs_accumulate(in: VertexOut) -> @location(0) vec4<f32> {
+    let col = compose_frame(in);
+    return vec4<f32>(srgb_encode(col.rgb), col.a);
+}
+
+fn compose_frame(in: VertexOut) -> vec4<f32> {
     let bg_zoom = max(u.bg_zoom, 0.0001);
     let bg_off = vec2<f32>(
         (1.0 - bg_zoom) * u.bg_anchor_x,
@@ -148,48 +160,71 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
             col = diagonal_glow_color(bg_uv, in.pixel_pos);
         }
 
-        // Video positioning
+        // Video positioning. The preview clamps the corner radius to half the
+        // frame's shorter side and traces the frame path, with quadratic
+        // corners, half a preview pixel inside the video rect; `frame_scale`
+        // output pixels make one preview pixel of the frame layer.
         let vid_center = u.video_offset * u.output_size + u.video_size * 0.5;
         let vid_half = u.video_size * 0.5;
-        let dist = sd_box(in.pixel_pos - vid_center, vid_half, u.border_radius);
+        let radius = clamp(u.border_radius, 0.0, min(vid_half.x, vid_half.y));
+        let half_px = 0.5 * u.frame_scale;
+        let path_half = max(vid_half - vec2<f32>(half_px), vec2<f32>(0.0));
+        let path_radius = min(radius, min(path_half.x, path_half.y));
+        let path_pos = in.pixel_pos - vid_center;
+        let path_dist = sd_quad_box(path_pos, path_half, path_radius);
+        let path_coverage = box_coverage(path_pos, path_half, path_radius, true);
         let vid_min = u.video_offset * u.output_size;
         let vid_max = vid_min + u.video_size;
-        let unmasked_canvas_cover = u.border_radius <= 0.0 &&
+        let unmasked_canvas_cover = radius <= 0.0 &&
             vid_min.x <= 0.001 && vid_min.y <= 0.001 &&
             vid_max.x >= u.output_size.x - 0.001 &&
             vid_max.y >= u.output_size.y - 0.001;
 
-        // 2. Shadow
-        if u.shadow_opacity > 0.0 {
-            // Match preview shadow direction: vertical drop only (no X offset).
+        // 2. Shadow: the preview fills the frame path white with a
+        // vertical-only drop shadow, composited in encoded sRGB. The fill
+        // shows only where the video's clip antialiases; the video covers
+        // the rest.
+        if u.shadow_opacity > 0.0 && !unmasked_canvas_cover {
             let sh_center = vid_center + vec2<f32>(0.0, u.shadow_offset);
-            let sh_dist = sd_box(in.pixel_pos - sh_center, vid_half, u.border_radius);
-            // Improved shadow softness matching canvas
-            let sh_alpha = 1.0 - smoothstep(-u.shadow_blur, u.shadow_blur, sh_dist);
-            col = mix(col, vec4<f32>(0.0,0.0,0.0, u.shadow_opacity), sh_alpha * u.shadow_opacity);
-        }
-
-        // 3. Video Content
-        if dist < 0.0 {
-            let vid_uv = (in.pixel_pos - u.video_offset * u.output_size) / u.video_size;
-            var vid_col = textureSample(video_tex, video_samp, vid_uv);
-
-            if unmasked_canvas_cover {
-                // The canvas boundary clips this surface. Mixing the background
-                // here would create a visible fringe despite zero corner radius.
-                col = vid_col;
-            } else {
-                let edge = 1.0 - smoothstep(-1.5, 0.0, dist);
-                col = mix(col, vid_col, edge);
+            let coverage = rounded_box_shadow(
+                in.pixel_pos - sh_center,
+                path_half,
+                path_radius,
+                0.5 * u.shadow_blur,
+                true
+            );
+            col = darken_srgb(col, coverage * u.shadow_opacity);
+            if path_coverage > 0.0 && path_coverage < 1.0 {
+                col = vec4<f32>(
+                    mix_srgb(col.rgb, vec3<f32>(1.0), path_coverage),
+                    mix(col.a, 1.0, path_coverage)
+                );
             }
         }
 
-        // The preview strokes a 1px rgba(0,0,0,0.1) outline on the frame path
-        // while clipped to it, so only the inner half-pixel band shows.
-        if !unmasked_canvas_cover {
-            let band = max(0.0, min(dist + 0.5, 0.0) - max(dist - 0.5, -0.5));
-            if band > 0.0 {
-                col = vec4<f32>(mix_srgb(col.rgb, vec3<f32>(0.0), 0.1 * band), col.a);
+        // 3. Video content, clipped to the frame path.
+        let vid_uv = (in.pixel_pos - vid_min) / u.video_size;
+        let vid_col = textureSample(video_tex, video_samp, vid_uv);
+        if unmasked_canvas_cover {
+            // The canvas boundary clips this surface. Mixing the background
+            // here would create a visible fringe despite zero corner radius.
+            if sd_box(in.pixel_pos - vid_center, vid_half, 0.0) < 0.0 {
+                col = vid_col;
+            }
+        } else {
+            let clip = path_coverage;
+            if clip >= 1.0 {
+                col = vid_col;
+            } else if clip > 0.0 {
+                col = vec4<f32>(mix_srgb(col.rgb, vid_col.rgb, clip), mix(col.a, vid_col.a, clip));
+            }
+
+            // The preview strokes a one-preview-pixel rgba(0,0,0,0.1) line
+            // along the frame path while clipped to it, so only the line's
+            // inner half, `half_px` output pixels, shows.
+            let line = clamp(min(path_dist + 0.5, half_px) - max(path_dist - 0.5, -half_px), 0.0, 1.0);
+            if line * clip > 0.0 {
+                col = darken_srgb(col, 0.1 * line * clip);
             }
         }
     }
@@ -274,7 +309,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 pub(super) fn compositor_shader() -> String {
     format!(
         "const ATLAS_COLS: f32 = {}.0;\nconst ATLAS_ROWS: f32 = {}.0;\n\
-         const CURSOR_TILE_PX: f32 = {}.0;\nconst CURSOR_MAX_LOD: f32 = {}.0;\n{}{}{}{}",
+         const CURSOR_TILE_PX: f32 = {}.0;\nconst CURSOR_MAX_LOD: f32 = {}.0;\n{}{}{}{}{}{}",
         CURSOR_ATLAS_COLS,
         CURSOR_ATLAS_ROWS,
         CURSOR_TILE_SIZE,
@@ -282,6 +317,8 @@ pub(super) fn compositor_shader() -> String {
         COMPOSITOR_SHADER_HEAD,
         COMPOSITOR_SHADER_CURSOR_FUNCTIONS,
         COMPOSITOR_SHADER_BACKGROUND_FUNCTIONS,
+        ROUNDED_BOX_FUNCTIONS,
+        COMPOSITOR_SHADER_FRAME_FUNCTIONS,
         COMPOSITOR_SHADER_TAIL
     )
 }
@@ -309,6 +346,9 @@ fn vs_main(
     return out;
 }
 
+// The atlas holds the baked Canvas pixels unconverted, and this pass draws
+// through the output's non-sRGB view, so text, pills and their shadows
+// composite on encoded sRGB values exactly as the Canvas preview does.
 @fragment
 fn fs_main(in: OverlayVertexOut) -> @location(0) vec4<f32> {
     let col = textureSample(atlas_tex, atlas_samp, in.uv);
@@ -354,10 +394,17 @@ fn vs_main(@location(0) pos: vec2<f32>, @location(1) uv: vec2<f32>) -> WebcamVer
     return out;
 }
 
-fn sd_round_box(p: vec2<f32>, b: vec2<f32>, r: f32) -> f32 {
-    let q = abs(p) - b + vec2<f32>(r, r);
-    return length(max(q, vec2<f32>(0.0, 0.0))) + min(max(q.x, q.y), 0.0) - r;
-}
+// The preview (drawFrameWebcam.ts) fills the rounded rect with
+// rgba(0, 0, 0, 0.14) under an rgba(8, 10, 20, 0.32) drop shadow, then draws
+// the webcam clipped to it, all at the layer opacity. Canvas multiplies the
+// shadow color's alpha by the filled shape's, so the shadow peaks at
+// 0.32 x 0.14. The three layers are composited here, source-over, into one
+// straight-alpha color for the pass's alpha blend. The webcam texture is
+// sampled unconverted and the pass draws through the output's non-sRGB view,
+// so every value and blend is the encoded sRGB the Canvas composites.
+const WEBCAM_SHADOW_RGB: vec3<f32> = vec3<f32>(8.0 / 255.0, 10.0 / 255.0, 20.0 / 255.0);
+const WEBCAM_SHADOW_ALPHA: f32 = 0.32;
+const WEBCAM_FILL_ALPHA: f32 = 0.14;
 
 @fragment
 fn fs_main(in: WebcamVertexOut) -> @location(0) vec4<f32> {
@@ -368,43 +415,42 @@ fn fs_main(in: WebcamVertexOut) -> @location(0) vec4<f32> {
 
     let radius = min(max(u.roundness_px, 0.0), min(half_size.x, half_size.y));
     let center = u.origin + half_size;
-    let fill_dist = sd_round_box(in.pixel_pos - center, half_size, radius);
-    let fill_alpha = clamp(1.0 - smoothstep(0.0, 1.35, fill_dist), 0.0, 1.0);
+    let coverage = box_coverage(in.pixel_pos - center, half_size, radius, false);
 
-    // The 2 px floor is a preview-canvas length, like `shadow_px` itself.
-    let shadow_offset_y = max(2.0 * u.render_scale, u.shadow_px * 0.18);
-    let shadow_dist = sd_round_box(
-        in.pixel_pos - (center + vec2<f32>(0.0, shadow_offset_y)),
-        half_size,
-        radius,
-    );
-    let shadow_extent = max(u.shadow_px * 1.65, 1.0);
-    let shadow_alpha = (1.0 - smoothstep(0.0, shadow_extent, shadow_dist)) * 0.32;
-    let visible_shadow_alpha = shadow_alpha * (1.0 - fill_alpha) * u.opacity;
-
-    var composed_rgb = vec3<f32>(8.0 / 255.0, 10.0 / 255.0, 20.0 / 255.0) * visible_shadow_alpha;
-    var composed_alpha = visible_shadow_alpha;
-
-    if (fill_alpha > 0.0001) {
-        var webcam_uv = (in.pixel_pos - u.origin) / max(u.size, vec2<f32>(1.0, 1.0));
-        webcam_uv = clamp(webcam_uv, vec2<f32>(0.0, 0.0), vec2<f32>(1.0, 1.0));
-        if (u.mirror > 0.5) {
-            webcam_uv.x = 1.0 - webcam_uv.x;
-        }
-        let webcam_col = textureSample(webcam_tex, webcam_samp, webcam_uv).rgb;
-        let visible_fill_alpha = fill_alpha * u.opacity;
-        composed_rgb = composed_rgb + (webcam_col * visible_fill_alpha);
-        composed_alpha = composed_alpha + visible_fill_alpha;
+    var shadow_alpha = 0.0;
+    if (u.shadow_px > 0.0) {
+        // The 2 px floor is a preview-canvas length, like `shadow_px` itself.
+        let offset_y = max(2.0 * u.render_scale, u.shadow_px * 0.18);
+        shadow_alpha = WEBCAM_SHADOW_ALPHA * WEBCAM_FILL_ALPHA * u.opacity * rounded_box_shadow(
+            in.pixel_pos - center - vec2<f32>(0.0, offset_y),
+            half_size,
+            radius,
+            0.5 * u.shadow_px,
+            false
+        );
     }
+    let fill_alpha = WEBCAM_FILL_ALPHA * u.opacity * coverage;
+    let image_alpha = u.opacity * coverage;
 
-    if (composed_alpha <= 0.0001) {
+    var webcam_uv = clamp((in.pixel_pos - u.origin) / u.size, vec2<f32>(0.0), vec2<f32>(1.0));
+    if (u.mirror > 0.5) {
+        webcam_uv.x = 1.0 - webcam_uv.x;
+    }
+    let webcam_rgb = textureSample(webcam_tex, webcam_samp, webcam_uv).rgb;
+
+    // Premultiplied source-over: the shadow, the black fill, then the image.
+    var rgb = WEBCAM_SHADOW_RGB * shadow_alpha * (1.0 - fill_alpha);
+    var alpha = fill_alpha + shadow_alpha * (1.0 - fill_alpha);
+    rgb = webcam_rgb * image_alpha + rgb * (1.0 - image_alpha);
+    alpha = image_alpha + alpha * (1.0 - image_alpha);
+
+    if (alpha <= 0.0001) {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
-
-    return vec4<f32>(composed_rgb / composed_alpha, composed_alpha);
+    return vec4<f32>(rgb / alpha, alpha);
 }
 "#;
 
-pub(super) fn webcam_shader() -> &'static str {
-    WEBCAM_SHADER_BODY
+pub(super) fn webcam_shader() -> String {
+    format!("{ROUNDED_BOX_FUNCTIONS}{WEBCAM_SHADER_BODY}")
 }

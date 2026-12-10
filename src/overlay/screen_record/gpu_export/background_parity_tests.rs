@@ -10,17 +10,11 @@ use std::sync::atomic::AtomicBool;
 const SIZE: u32 = 64;
 
 fn scene_uniforms() -> CompositorUniforms {
-    let mut uniforms: CompositorUniforms = bytemuck::Zeroable::zeroed();
-    uniforms.output_size = [SIZE as f32, SIZE as f32];
+    let mut uniforms = CompositorUniforms::test_scene(SIZE, SIZE);
     // A small video in the bottom-right corner, away from every sample.
     uniforms.video_offset = [0.85, 0.85];
     uniforms.video_scale = [0.125, 0.125];
     uniforms.video_size = [8.0, 8.0];
-    uniforms.render_mode = 1.0;
-    uniforms.cursor_pos = [-100.0, -100.0];
-    uniforms.bg_zoom = 1.0;
-    uniforms.bg_anchor_x = 0.5;
-    uniforms.bg_anchor_y = 0.5;
     uniforms
 }
 

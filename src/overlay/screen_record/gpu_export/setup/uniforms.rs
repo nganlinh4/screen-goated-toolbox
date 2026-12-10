@@ -34,6 +34,7 @@ pub struct CompositorUniformParams {
     pub background_style: f32,
     pub bg_tex_w: f32,
     pub bg_tex_h: f32,
+    pub frame_scale: f32,
 }
 
 pub fn create_uniforms(params: CompositorUniformParams) -> CompositorUniforms {
@@ -71,6 +72,7 @@ pub fn create_uniforms(params: CompositorUniformParams) -> CompositorUniforms {
         background_style,
         bg_tex_w,
         bg_tex_h,
+        frame_scale,
     } = params;
     CompositorUniforms {
         video_offset: [video_offset.0, video_offset.1],
@@ -107,5 +109,57 @@ pub fn create_uniforms(params: CompositorUniformParams) -> CompositorUniforms {
         bg_params4,
         bg_params5,
         bg_params6,
+        frame_scale,
+        _pad: [0.0; 3],
+    }
+}
+
+#[cfg(test)]
+impl CompositorUniforms {
+    /// A neutral scene over a `width` x `height` output, for tests to adjust:
+    /// an opaque black linear background, the video covering the output, no
+    /// cursor, and the frame at one output pixel per preview pixel, as in an
+    /// unzoomed export at the preview's size. Every field is set here, so no
+    /// test inherits an all-zero value the shader treats as meaningful.
+    pub(crate) fn test_scene(width: u32, height: u32) -> Self {
+        const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+        let size = (width as f32, height as f32);
+        create_uniforms(CompositorUniformParams {
+            video_offset: (0.0, 0.0),
+            video_scale: (1.0, 1.0),
+            output_size: size,
+            video_size: size,
+            border_radius: 0.0,
+            shadow_offset: 0.0,
+            shadow_blur: 0.0,
+            shadow_opacity: 0.0,
+            gradient_color1: BLACK,
+            gradient_color2: BLACK,
+            gradient_color3: BLACK,
+            gradient_color4: BLACK,
+            gradient_color5: BLACK,
+            bg_params1: [0.0; 4],
+            bg_params2: [0.0; 4],
+            bg_params3: [0.0; 4],
+            bg_params4: [0.0; 4],
+            bg_params5: [0.0; 4],
+            bg_params6: [0.0; 4],
+            time: 0.0,
+            render_mode: 0.0,
+            // The shader skips a cursor left of x = -99.
+            cursor_pos: (-100.0, -100.0),
+            cursor_scale: 1.0,
+            cursor_opacity: 0.0,
+            cursor_type_id: 0.0,
+            cursor_rotation: 0.0,
+            cursor_shadow: 0.0,
+            use_background_texture: false,
+            bg_zoom: 1.0,
+            bg_anchor: (0.5, 0.5),
+            background_style: 0.0,
+            bg_tex_w: size.0,
+            bg_tex_h: size.1,
+            frame_scale: 1.0,
+        })
     }
 }

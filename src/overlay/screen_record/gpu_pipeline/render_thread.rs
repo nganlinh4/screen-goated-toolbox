@@ -3,9 +3,24 @@ use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D12 as d3d12;
 
+use super::super::gpu_export::{GpuCompositor, wgpu_d3d12_queue};
 use super::enter_mta;
 use super::shared_slots::{PendingSurface, SubmissionGuard, receive_or_end, recycle_completed};
 use super::types::{DecodeOutput, RenderOutput, RenderThreadContext};
+
+/// Stalls wgpu's DX12 queue until a decoder's D3D11 fence signal: its writes
+/// to the shared texture are then visible to the copy that follows.
+fn wait_on_render_queue(
+    compositor: &GpuCompositor,
+    fence: &d3d12::ID3D12Fence,
+    value: u64,
+    stream: &str,
+) -> Result<(), String> {
+    let queue = wgpu_d3d12_queue(compositor.device())
+        .ok_or_else(|| format!("DX12 queue unavailable for {stream} fence"))?;
+    unsafe { queue.Wait(fence, value) }
+        .map_err(|error| format!("DX12 {stream} fence wait failed: {error}"))
+}
 
 pub(super) fn run_render_thread(context: RenderThreadContext<'_>) -> Result<(), String> {
     let _com_scope = enter_mta()?;
@@ -110,19 +125,7 @@ pub(super) fn run_render_thread(context: RenderThreadContext<'_>) -> Result<(), 
                 // shared texture. The Wait acts as an implicit acquire barrier, invalidating
                 // DX12's L2 cache so subsequent reads get fresh VRAM data.
                 if let Some(fence) = dec_d3d12_fence {
-                    unsafe {
-                        let hal_dev = compositor
-                            .device()
-                            .as_hal::<wgpu::hal::api::Dx12>()
-                            .ok_or_else(|| {
-                                "DX12 queue unavailable for decoder fence".to_string()
-                            })?;
-                        let raw_queue: &d3d12::ID3D12CommandQueue =
-                            &*(hal_dev.raw_queue() as *const _);
-                        raw_queue
-                            .Wait(fence, fence_value)
-                            .map_err(|error| format!("DX12 decoder fence wait failed: {error}"))?;
-                    }
+                    wait_on_render_queue(compositor, fence, fence_value, "decoder")?;
                 }
 
                 surface.mark_submitted();
@@ -169,19 +172,7 @@ pub(super) fn run_render_thread(context: RenderThreadContext<'_>) -> Result<(), 
                     let mut surface =
                         PendingSurface::acquire(webcam_keyed_mutexes, ring_idx, cancel_flag)?;
                     if let Some(fence) = webcam_d3d12_fence {
-                        unsafe {
-                            let hal_dev = compositor
-                                .device()
-                                .as_hal::<wgpu::hal::api::Dx12>()
-                                .ok_or_else(|| {
-                                    "DX12 queue unavailable for webcam fence".to_string()
-                                })?;
-                            let raw_queue: &d3d12::ID3D12CommandQueue =
-                                &*(hal_dev.raw_queue() as *const _);
-                            raw_queue.Wait(fence, fence_value).map_err(|error| {
-                                format!("DX12 webcam fence wait failed: {error}")
-                            })?;
-                        }
+                        wait_on_render_queue(compositor, fence, fence_value, "webcam")?;
                     }
                     surface.mark_submitted();
                     compositor.copy_webcam_frame_from_shared(

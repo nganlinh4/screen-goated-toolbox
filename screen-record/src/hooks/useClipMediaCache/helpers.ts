@@ -13,7 +13,6 @@ import {
 import {
   getCompositionClip,
   getCompositionResolvedBackgroundConfig,
-  getCompositionAutoSourceClipId,
 } from "@/lib/projectComposition";
 import { writeBlobToTempMediaFile } from "@/lib/mediaServer";
 import { cloneBackgroundConfig } from "@/lib/backgroundConfig";
@@ -318,7 +317,8 @@ export interface LoadClipMediaCoreParams {
   setCurrentMicAudio: (url: string | null) => void;
   setCurrentWebcamVideo: (url: string | null) => void;
   setPreviewDuration: (d: number) => void;
-  setSegment: (s: VideoSegment | null | ((prev: VideoSegment | null) => VideoSegment | null)) => void;
+  /** Installs the clip's segment without recording a history entry. */
+  installSegment: (segment: VideoSegment | null) => void;
   setThumbnails: (t: string[]) => void;
   applyLoadedBackgroundConfig: (c: BackgroundConfig) => void;
   setWebcamConfig: (c: WebcamConfig) => void;
@@ -366,7 +366,7 @@ export async function loadClipMediaIntoEditorCore(
     setCurrentMicAudio,
     setCurrentWebcamVideo,
     setPreviewDuration,
-    setSegment,
+    installSegment,
     setThumbnails,
     applyLoadedBackgroundConfig,
     setWebcamConfig,
@@ -496,26 +496,20 @@ export async function loadClipMediaIntoEditorCore(
   if (!isLatestRequest()) return;
   // The media load can take longer than an edit or subtitle result. Install
   // the segment owned by the current project, not the snapshot at load start.
+  // Loading is not an edit: every setter below writes without history, so no
+  // undo entry can carry the previous clip's state onto this one.
   const currentClip = resolveCurrentClip();
   if (!currentClip) return;
   setPreviewDuration(
     Math.max(videoControllerRef.current?.duration ?? 0, clipPreviewDuration, currentClip.segment.trimEnd),
   );
-  setSegment(currentClip.segment);
+  installSegment(currentClip.segment);
   if (clipThumbnailPlaceholder) {
     setThumbnails(clipThumbnailPlaceholder);
   }
-  // In multi-clip, force non-source clips to "custom" canvas mode so they
-  // don't re-resolve auto canvas from their own video dimensions.
-  const bgToApply = cloneBackgroundConfig(resolvedBackground);
-  if (nextComposition && nextComposition.clips.length > 1) {
-    const autoSourceId = getCompositionAutoSourceClipId(nextComposition);
-    if (autoSourceId && clip.id !== autoSourceId && bgToApply.canvasMode === "auto") {
-      bgToApply.canvasMode = "custom";
-      bgToApply.autoCanvasSourceId = null;
-    }
-  }
-  applyLoadedBackgroundConfig(bgToApply);
+  // The resolver already places non-source clips on the shared sequence canvas,
+  // exactly as composition export does.
+  applyLoadedBackgroundConfig(cloneBackgroundConfig(resolvedBackground));
   setWebcamConfig(cloneWebcamConfig(clip.webcamConfig));
   setMousePositions(clip.mousePositions);
   setCurrentRecordingMode(clip.recordingMode ?? "withoutCursor");

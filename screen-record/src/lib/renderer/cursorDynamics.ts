@@ -1,4 +1,5 @@
 import { BackgroundConfig, MousePosition } from '@/types/video';
+import cursorTilt from '@/config/cursor-tilt.json';
 import { splitCursorRenderType, type CursorRenderKind } from './cursorModel';
 import {
   getCursorSmoothness,
@@ -284,18 +285,13 @@ export function processCursorPositions(
   return applyCursorTiltOffset(wiggled, backgroundConfig);
 }
 
-/** Only asymmetric pointer-like cursors get a static tilt offset.
- *  Text beam, crosshair, resize handles etc. are symmetric and stay upright. */
+/** Only asymmetric pointer-like cursors get a static tilt offset. The list is
+ *  shared with the Rust export (see cursor-tilt.json). */
 export function shouldCursorTilt(cursorType: string): boolean {
   const t = cursorType.toLowerCase();
-  // Older saved projects can carry legacy raw cursor names like `arrow` and `hand`
-  // instead of the newer normalized `default` / `pointer` forms.
   return (
-    t.startsWith('default') ||
-    t.startsWith('pointer') ||
-    t === 'arrow' ||
-    t === 'other' ||
-    t === 'hand'
+    cursorTilt.prefixes.some((prefix) => t.startsWith(prefix)) ||
+    cursorTilt.exact.includes(t)
   );
 }
 

@@ -1,10 +1,12 @@
 //! HTTP route handlers. Each runs on its own handler thread, so a long upload
 //! or probe never blocks playback requests.
 
+use std::path::Path;
 use std::time::Instant;
 
 use tiny_http::{Request, Response};
 
+use super::super::managed_files::{MediaRefusal, open_playable};
 use super::audio_import::{audio_import_extension, import_audio_into_managed};
 use super::body_io::{
     MAX_IMPORTED_AUDIO_BYTES, MAX_IMPORTED_VIDEO_BYTES, MAX_RESTORED_VIDEO_BYTES,
@@ -48,13 +50,23 @@ pub(super) fn handle(request: Request) {
             respond_text(request, 404, "File not found");
             return;
         }
+        // A leaked token must not read arbitrary files: only paths the one
+        // confinement rule allows are opened, and the stream reads that handle.
+        let media = match open_playable(Path::new(&media_path)) {
+            Ok(media) => media,
+            Err(refusal) => {
+                crate::log_info!("[MediaServer] refused a media request: {refusal:?}");
+                respond_text(request, MediaRefusal::HTTP_STATUS, "Forbidden media path");
+                return;
+            }
+        };
         let range = request
             .headers()
             .iter()
             .find(|h| h.field.to_string().eq_ignore_ascii_case("range"))
             .and_then(|h| h.value.as_str().strip_prefix("bytes="))
             .map(str::to_owned);
-        streaming::respond_media_file(request, &media_path, range.as_deref());
+        streaming::respond_media_file(request, media, range.as_deref());
     }
 }
 

@@ -11,7 +11,7 @@ mod gemini_translate_narration;
 pub(crate) use gemini_translate_narration::run_gt_narration_test_cli;
 mod hotkeys;
 mod job_registry;
-mod managed_files;
+pub(super) mod managed_files;
 pub mod media_server;
 mod narration;
 mod path_validation;
@@ -75,6 +75,9 @@ fn export_reply(
     result: Result<serde_json::Value, String>,
 ) -> Result<serde_json::Value, IpcRejection> {
     native_export::persist_export_result(&result);
+    if let Ok(value) = &result {
+        managed_files::grant_export_outputs(value);
+    }
     result.map_err(IpcRejection::export)
 }
 
@@ -205,7 +208,9 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
         "stage_export_data" => stage_export::handle_stage_export_data(&args),
         "load_cursor_anim_cache" => cursor_anim_cache::handle_load(&args),
         "save_cursor_anim_cache" => cursor_anim_cache::handle_save(&args),
-        "start_audio_download" => native_export::start_audio_download(args),
+        "start_audio_download" => {
+            native_export::start_audio_download(args).inspect(managed_files::grant_export_outputs)
+        }
         "get_export_capabilities" => Ok(native_export::get_export_capabilities()),
         "cancel_export" => {
             println!("[Cancel] IPC cancel_export received");
@@ -227,6 +232,7 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
         }
         "import_video_path" => {
             let path = args["path"].as_str().ok_or("Missing path")?;
+            managed_files::require_playable(std::path::Path::new(path))?;
             let trace_id = args["traceId"]
                 .as_str()
                 .unwrap_or("video-import-native-path");
@@ -238,6 +244,7 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
         }
         "import_audio_path" => {
             let path = args["path"].as_str().ok_or("Missing path")?;
+            managed_files::require_playable(std::path::Path::new(path))?;
             let trace_id = args["traceId"]
                 .as_str()
                 .unwrap_or("audio-import-native-path");
@@ -293,14 +300,25 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
             )?;
             Ok(serde_json::json!(result))
         }
-        "get_audio_waveform" => audio_waveform::handle_get_audio_waveform(&args),
+        "get_audio_waveform" => {
+            if let Some(path) = args["path"]
+                .as_str()
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+            {
+                managed_files::require_playable(std::path::Path::new(path))?;
+            }
+            audio_waveform::handle_get_audio_waveform(&args)
+        }
         "probe_video_metadata" => {
             let path = args["path"].as_str().ok_or("Missing path")?;
+            managed_files::require_playable(std::path::Path::new(path))?;
             let result = mf_decode::probe_video_metadata(path)?;
             Ok(serde_json::to_value(result).unwrap())
         }
         "show_in_folder" => {
             let path = args["path"].as_str().ok_or("Missing path")?;
+            managed_files::require_playable(std::path::Path::new(path))?;
             let explorer =
                 crate::system_command::explorer_executable().map_err(|e| e.to_string())?;
             std::process::Command::new(explorer)
@@ -370,6 +388,7 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
         "save_subtitle_srt" => subtitle_export::handle_save_subtitle_srt(&args),
         "copy_video_file_to_clipboard" => {
             let file_path = args["filePath"].as_str().ok_or("Missing filePath")?;
+            managed_files::require_playable(std::path::Path::new(file_path))?;
             raw_video::copy_video_file_to_clipboard(file_path)?;
             Ok(serde_json::Value::Null)
         }

@@ -5,12 +5,10 @@ use windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex;
 use windows::core::Interface;
 
 use super::super::d3d_interop::SharedVramBuffer;
+use super::super::gpu_export::wgpu_d3d12_device;
 use super::types::{DECODE_RING_SIZE, DecodeInputRing, GPU_RING_SIZE, GpuOutputRing};
 
 /// Import a shared D3D11 texture (NT handle) into wgpu as a DX12 texture.
-///
-/// Bridges windows 0.62 (our crate) <-> windows 0.58 (wgpu-hal) by reinterpreting
-/// COM pointers. Both versions are ABI-identical `#[repr(transparent)]` wrappers.
 pub(super) unsafe fn import_shared_handle_into_wgpu(
     device: &wgpu::Device,
     handle: HANDLE,
@@ -18,16 +16,12 @@ pub(super) unsafe fn import_shared_handle_into_wgpu(
     height: u32,
     usage: wgpu::TextureUsages,
 ) -> Result<wgpu::Texture, String> {
-    use windows::Win32::Graphics::Direct3D12 as d3d12;
-
-    let hal_dev = unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }
-        .ok_or_else(|| "No DX12 HAL device".to_string())?;
+    let d3d12_device = wgpu_d3d12_device(device).ok_or_else(|| "No DX12 HAL device".to_string())?;
 
     // Open the shared NT handle directly on wgpu-hal's DX12 device.
     let mut d3d12_resource: Option<d3d12::ID3D12Resource> = None;
     unsafe {
-        hal_dev
-            .raw_device()
+        d3d12_device
             .OpenSharedHandle(handle, &mut d3d12_resource)
             .map_err(|e| format!("OpenSharedHandle: {e}"))?;
     }
@@ -150,14 +144,9 @@ pub(super) fn try_create_decode_input_ring(
 
     // -- Create cross-API shared fence --
 
-    let d3d12_device: d3d12::ID3D12Device = unsafe {
-        let Some(hal_dev) = wgpu_device.as_hal::<wgpu::hal::api::Dx12>() else {
-            eprintln!("[Export] Failed to get ID3D12Device from wgpu");
-            return None;
-        };
-        let d12_ref = hal_dev.raw_device();
-        let d12_ptr: *const d3d12::ID3D12Device = d12_ref as *const _;
-        (*d12_ptr).clone()
+    let Some(d3d12_device) = wgpu_d3d12_device(wgpu_device) else {
+        eprintln!("[Export] Failed to get ID3D12Device from wgpu");
+        return None;
     };
 
     let d3d12_fence: d3d12::ID3D12Fence = match unsafe {

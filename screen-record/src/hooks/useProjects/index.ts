@@ -13,8 +13,8 @@ import {
 } from "@/types/video";
 import { cloneWebcamConfig } from "@/lib/webcam";
 import {
-  getMediaServerUrl,
   createAudioPlaceholderVideo,
+  importVideoPathToManagedMediaFile,
   importVideoToManagedMediaFile,
   isManagedImportedVideoPath,
   writeBlobToTempMediaFile,
@@ -267,24 +267,21 @@ export function useProjects(props: UseProjectsProps) {
         !isManagedImportedVideoPath(rawVideoPath)
       ) {
         try {
-          const response = await fetch(await getMediaServerUrl(rawVideoPath));
-          if (response.ok) {
-            const restored = await importVideoToManagedMediaFile(
-              await response.blob(),
-              `${project.name || "imported-video"}.mp4`,
-            );
-            rawVideoPath = restored.path;
-            if (project.segment) {
-              project.segment = {
-                ...project.segment,
-                deviceAudioAvailable: restored.hasAudio,
-              };
-            }
-            await projectManager.updateProject(projectId, {
-              ...project,
-              rawVideoPath,
-            });
+          // The media server only streams recorder-owned files, so an older
+          // project that still points at the user's original video is copied
+          // into managed storage natively instead of being fetched over HTTP.
+          const restored = await importVideoPathToManagedMediaFile(rawVideoPath);
+          rawVideoPath = restored.path;
+          if (project.segment) {
+            project.segment = {
+              ...project.segment,
+              deviceAudioAvailable: restored.hasAudio,
+            };
           }
+          await projectManager.updateProject(projectId, {
+            ...project,
+            rawVideoPath,
+          });
         } catch (e) {
           console.error("[ProjectLoad] Failed to normalize imported rawVideoPath:", e);
         }

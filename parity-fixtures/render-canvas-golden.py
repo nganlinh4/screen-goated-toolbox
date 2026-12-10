@@ -1,7 +1,12 @@
-"""Regenerates golden.json by drawing preview.html in headless Edge or Chrome.
+"""Regenerates a render fixture's golden.json by drawing its preview.html in
+headless Edge or Chrome.
 
 The Screen Recorder preview runs in WebView2, so a Chromium Canvas 2D is the
-reference the GPU export must match. Usage: python generate.py [browser.exe]
+reference the GPU export must match. Each render-* fixture's preview.html
+draws its scene and prints {"userAgent", "golden"} into <pre id="out">; the
+golden carries its own description, geometry and cases.
+
+Usage: python parity-fixtures/render-canvas-golden.py <fixture-dir> [browser.exe]
 """
 
 from __future__ import annotations
@@ -14,7 +19,6 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
 CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -29,7 +33,7 @@ def find_browser(explicit: str | None) -> str:
     raise SystemExit("no Edge or Chrome found; pass the browser path")
 
 
-def render(browser: str) -> dict:
+def render(browser: str, page: Path) -> dict:
     with tempfile.TemporaryDirectory() as profile:
         dom = subprocess.run(
             [
@@ -39,7 +43,7 @@ def render(browser: str) -> dict:
                 "--no-first-run",
                 f"--user-data-dir={profile}",
                 "--dump-dom",
-                (HERE / "preview.html").as_uri(),
+                page.as_uri(),
             ],
             capture_output=True,
             text=True,
@@ -48,29 +52,27 @@ def render(browser: str) -> dict:
         ).stdout
     match = re.search(r'<pre id="out">(.*?)</pre>', dom, re.S)
     if not match:
-        raise SystemExit("preview.html produced no output")
+        raise SystemExit(f"{page} produced no output")
     return json.loads(html.unescape(match.group(1)))
 
 
 def main() -> None:
-    browser = find_browser(sys.argv[1] if len(sys.argv) > 1 else None)
-    result = render(browser)
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    fixture = Path(sys.argv[1]).resolve()
+    browser = find_browser(sys.argv[2] if len(sys.argv) > 2 else None)
+    result = render(browser, fixture / "preview.html")
+    body = result["golden"]
     golden = {
         "version": 1,
-        "description": (
-            "Cursor drop shadow as the Canvas 2D preview draws it (cursorGraphics.ts): "
-            "a white square cursor, 22 cursor units wide at cursor scale 2, centred on "
-            "(64, 64) of a white 128 x 128 frame. Values are encoded grey levels along "
-            "row y=64, column x=64 and the diagonal, from 80 to 127. The GPU export test "
-            "gpu_export::cursor_shadow_parity_tests renders the same scene. Regenerate "
-            "with generate.py; never hand-edit numbers."
-        ),
+        "description": body.pop("description"),
         "browser": result["userAgent"],
-        "frame": {"size": 128, "cursorCenter": [64, 64], "cursorScale": 2, "halfSquare": 11},
-        "cases": result["cases"],
+        **body,
     }
-    (HERE / "golden.json").write_text(json.dumps(golden, indent=1) + "\n", encoding="utf-8")
-    print(f"wrote {len(golden['cases'])} cases with {browser}")
+    (fixture / "golden.json").write_text(
+        json.dumps(golden, indent=1) + "\n", encoding="utf-8", newline="\n"
+    )
+    print(f"wrote {len(golden['cases'])} cases to {fixture.name} with {browser}")
 
 
 if __name__ == "__main__":

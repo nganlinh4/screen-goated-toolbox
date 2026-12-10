@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
+import { shallowObjectEqual } from "@/hooks/appHistorySnapshot";
 import { equalBackgroundConfig } from "@/lib/backgroundConfig";
 import type {
   BackgroundConfig,
@@ -18,6 +19,18 @@ export interface EditorHistorySnapshot {
   currentRawVideoPath: string;
   currentRawMicAudioPath: string;
   currentRawWebcamVideoPath: string;
+  /**
+   * Clip the edit after this entry applied to. Stamped on entries as they
+   * enter the past/future stacks, so the restore can refuse to apply
+   * clip-local fields to a different clip.
+   */
+  clipId?: string | null;
+  /**
+   * The entry was taken while `clipId` was still loading: its clip-local
+   * fields (segment, background, webcam, duration, mode, raw paths) are the
+   * previous clip's, so a restore takes `clipId`'s state from the composition.
+   */
+  clipStatePending?: boolean;
 }
 
 type Setter<T> = (value: T | ((prev: T) => T)) => void;
@@ -26,6 +39,16 @@ type NullableSetter<T> = (value: T | null | ((prev: T | null) => T | null)) => v
 interface UseEditorHistoryParams {
   initialSnapshot: EditorHistorySnapshot;
   applySnapshot: (snapshot: EditorHistorySnapshot) => void;
+  /** The owning-clip stamp for an entry entering the past/future stacks. */
+  stampEntry?: () => Pick<EditorHistorySnapshot, "clipId" | "clipStatePending">;
+  /**
+   * Adjusts a snapshot about to be restored against the current state, for
+   * state that is observed at runtime rather than edited.
+   */
+  reconcileRestore?: (
+    target: EditorHistorySnapshot,
+    current: EditorHistorySnapshot,
+  ) => EditorHistorySnapshot;
   maxHistory?: number;
 }
 
@@ -54,21 +77,17 @@ function structurallyEqual(left: unknown, right: unknown): boolean {
     leftKeys.every((key) => structurallyEqual(left[key], right[key]));
 }
 
+/** Compares editor state; the owning-clip stamp is not part of it. */
 function snapshotsEqual(left: EditorHistorySnapshot, right: EditorHistorySnapshot) {
-  return structurallyEqual(left, right);
-}
-
-function shallowObjectEqual<T extends object>(left: T, right: T) {
-  if (left === right) return true;
-  const leftKeys = Object.keys(left) as Array<keyof T>;
-  const rightKeys = Object.keys(right) as Array<keyof T>;
-  return leftKeys.length === rightKeys.length &&
-    leftKeys.every((key) => Object.is(left[key], right[key]));
+  const unstamped = { clipId: undefined, clipStatePending: undefined };
+  return structurallyEqual({ ...left, ...unstamped }, { ...right, ...unstamped });
 }
 
 export function useEditorHistory({
   initialSnapshot,
   applySnapshot,
+  stampEntry,
+  reconcileRestore,
   maxHistory = 30,
 }: UseEditorHistoryParams) {
   // History entries share references with immutable editor state; nothing is cloned.
@@ -84,6 +103,12 @@ export function useEditorHistory({
   const [isBatching, setIsBatching] = useState(false);
 
   const getSnapshot = useCallback(() => snapshotRef.current, [snapshotRef]);
+  // Every entry that enters the past/future stacks is stamped with its clip.
+  const captureEntry = useCallback((): EditorHistorySnapshot =>
+    stampEntry
+      ? { ...snapshotRef.current, ...stampEntry() }
+      : snapshotRef.current,
+  [stampEntry, snapshotRef]);
 
   const replaceSnapshot = useCallback((patch: Partial<EditorHistorySnapshot>) => {
     snapshotRef.current = {
@@ -112,12 +137,12 @@ export function useEditorHistory({
     if (suppressHistoryRef.current > 0) return;
     if (batchDepthRef.current > 0) {
       if (!batchSnapshotRef.current) {
-        batchSnapshotRef.current = getSnapshot();
+        batchSnapshotRef.current = captureEntry();
       }
       return;
     }
-    pushPast(getSnapshot());
-  }, [getSnapshot, pushPast]);
+    pushPast(captureEntry());
+  }, [captureEntry, pushPast]);
 
   const withoutHistory = useCallback((fn: () => void) => {
     suppressHistoryRef.current += 1;
@@ -132,10 +157,10 @@ export function useEditorHistory({
     if (suppressHistoryRef.current > 0) return;
     batchDepthRef.current += 1;
     if (batchDepthRef.current === 1) {
-      batchSnapshotRef.current = getSnapshot();
+      batchSnapshotRef.current = captureEntry();
       setIsBatching(true);
     }
-  }, [getSnapshot]);
+  }, [captureEntry]);
 
   const commitBatch = useCallback(() => {
     if (batchDepthRef.current <= 0) return;
@@ -162,9 +187,10 @@ export function useEditorHistory({
     nextFuture: EditorHistorySnapshot[],
   ) => {
     setStacks(nextPast, nextFuture);
-    snapshotRef.current = target;
-    withoutHistory(() => applySnapshot(target));
-  }, [applySnapshot, setStacks, snapshotRef, withoutHistory]);
+    const restored = reconcileRestore ? reconcileRestore(target, snapshotRef.current) : target;
+    snapshotRef.current = restored;
+    withoutHistory(() => applySnapshot(restored));
+  }, [applySnapshot, reconcileRestore, setStacks, snapshotRef, withoutHistory]);
 
   // Undo/redo inside an open gesture batch (Ctrl+Z mid-drag) first closes the
   // part of the gesture already made as its own step. The batch stays open and
@@ -182,15 +208,15 @@ export function useEditorHistory({
     const past = pastRef.current;
     if (past.length === 0) return;
     const previous = past[past.length - 1];
-    restore(previous, past.slice(0, -1), [getSnapshot(), ...futureRef.current]);
-  }, [getSnapshot, restore, settleOpenBatch]);
+    restore(previous, past.slice(0, -1), [captureEntry(), ...futureRef.current]);
+  }, [captureEntry, restore, settleOpenBatch]);
 
   const redo = useCallback(() => {
     settleOpenBatch();
     const future = futureRef.current;
     if (future.length === 0) return;
-    restore(future[0], [...pastRef.current, getSnapshot()], future.slice(1));
-  }, [getSnapshot, restore, settleOpenBatch]);
+    restore(future[0], [...pastRef.current, captureEntry()], future.slice(1));
+  }, [captureEntry, restore, settleOpenBatch]);
 
   const setSegment: NullableSetter<VideoSegment> = useCallback((value) => {
     const previous = snapshotRef.current.segment;

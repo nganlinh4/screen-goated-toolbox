@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+<body>
+<pre id="out"></pre>
+<script>
+// Draws the preview's webcam overlay (drawFrameWebcam.ts) in the browser's
+// own Canvas 2D: the rounded rect filled with rgba(0,0,0,0.14) under an
+// rgba(8,10,20,0.32) drop shadow, then a white webcam image clipped to it,
+// all at the layer opacity, over a flat background. Lengths are output
+// pixels, as the export bake sends them (preview lengths times the render
+// scale `scale`), so the 2 px shadow-offset floor becomes 2 * scale.
+// Regenerate golden.json with
+// `python parity-fixtures/render-canvas-golden.py parity-fixtures/render-webcam-shadow`.
+const SIZE = 200;
+const WEBCAM = { x: 50, y: 40, width: 100, height: 80 };
+// Every line starts this many pixels inside the webcam, across its edge.
+const INSIDE = 6;
+const CASES = [
+  { name: 'soft_rounded_on_white', shadow: 24, roundness: 16, opacity: 1, background: 255, scale: 1 },
+  { name: 'fractional_offset_square_on_grey', shadow: 30, roundness: 0, opacity: 1, background: 200, scale: 1 },
+  { name: 'translucent_on_grey', shadow: 18, roundness: 24, opacity: 0.6, background: 128, scale: 1 },
+  { name: 'offset_floor_at_scale_2', shadow: 12, roundness: 12, opacity: 1, background: 255, scale: 2 },
+  { name: 'no_shadow_on_grey', shadow: 0, roundness: 8, opacity: 1, background: 160, scale: 1 },
+];
+
+function render(testCase) {
+  const image = document.createElement('canvas');
+  image.width = WEBCAM.width;
+  image.height = WEBCAM.height;
+  const imageCtx = image.getContext('2d');
+  imageCtx.fillStyle = '#fff';
+  imageCtx.fillRect(0, 0, WEBCAM.width, WEBCAM.height);
+
+  const frame = document.createElement('canvas');
+  frame.width = SIZE;
+  frame.height = SIZE;
+  const ctx = frame.getContext('2d', { alpha: false });
+  const bg = testCase.background;
+  ctx.fillStyle = `rgb(${bg}, ${bg}, ${bg})`;
+  ctx.fillRect(0, 0, SIZE, SIZE);
+
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = testCase.opacity;
+  if (testCase.shadow > 0) {
+    ctx.shadowColor = 'rgba(8, 10, 20, 0.32)';
+    ctx.shadowBlur = testCase.shadow;
+    ctx.shadowOffsetY = Math.max(2 * testCase.scale, testCase.shadow * 0.18);
+  }
+  ctx.beginPath();
+  ctx.roundRect(WEBCAM.x, WEBCAM.y, WEBCAM.width, WEBCAM.height, Math.max(0, testCase.roundness));
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+  ctx.fill();
+  ctx.clip();
+  ctx.shadowColor = 'transparent';
+  ctx.shadowBlur = 0;
+  ctx.shadowOffsetY = 0;
+  ctx.drawImage(image, WEBCAM.x, WEBCAM.y, WEBCAM.width, WEBCAM.height);
+  ctx.restore();
+
+  // Green, which the export test reads too; the shadow tints blue slightly.
+  const pixels = ctx.getImageData(0, 0, SIZE, SIZE).data;
+  const level = (x, y) => pixels[(y * SIZE + x) * 4 + 1];
+  const right = WEBCAM.x + WEBCAM.width - INSIDE;
+  const bottom = WEBCAM.y + WEBCAM.height - INSIDE;
+  const middleY = WEBCAM.y + WEBCAM.height / 2;
+  const middleX = WEBCAM.x + WEBCAM.width / 2;
+  const range = (from, to) => [...Array(to - from).keys()].map((i) => from + i);
+  return {
+    ...testCase,
+    row: { y: middleY, x0: right, values: range(right, SIZE).map((x) => level(x, middleY)) },
+    column: { x: middleX, y0: bottom, values: range(bottom, SIZE).map((y) => level(middleX, y)) },
+    diagonal: {
+      x0: right,
+      y0: bottom,
+      values: range(0, SIZE - Math.max(right, bottom)).map((i) => level(right + i, bottom + i)),
+    },
+  };
+}
+
+document.getElementById('out').textContent = JSON.stringify({
+  userAgent: navigator.userAgent,
+  golden: {
+    description:
+      'Webcam overlay as the Canvas 2D preview draws it (drawFrameWebcam.ts): a white 100 x 80 '
+      + 'webcam at (50, 40) of a 200 x 200 canvas with a flat background, its rounded rect '
+      + 'filled with rgba(0,0,0,0.14) under an rgba(8,10,20,0.32) shadow of blur `shadow` and '
+      + 'vertical offset max(2 * scale, shadow * 0.18), the image clipped to it, all at '
+      + '`opacity`. Lengths are output pixels; `scale` is the render scale. Values are encoded '
+      + `green levels from ${INSIDE} px inside the webcam outward: rightward on its middle row, `
+      + 'downward on its middle column, and diagonally through its bottom-right corner. The GPU '
+      + 'export test gpu_export::frame_parity_tests renders the same scene. Regenerate with '
+      + 'parity-fixtures/render-canvas-golden.py; never hand-edit numbers.',
+    webcam: { size: SIZE, ...WEBCAM },
+    cases: CASES.map(render),
+  },
+});
+</script>
+</body>
+</html>

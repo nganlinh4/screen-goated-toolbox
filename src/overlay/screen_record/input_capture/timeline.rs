@@ -30,9 +30,11 @@ pub fn set_timeline_origin(origin: Instant) {
     *ORIGIN.lock() = Some(origin);
 }
 
-/// Ends the session's origin once its events have been handed out.
+/// Ends the session's origin, published or fallback, once its events have
+/// been handed out, so no later session measures from this one's start.
 pub(super) fn clear_timeline_origin() {
     *ORIGIN.lock() = None;
+    *CAPTURE_START.lock() = None;
 }
 
 pub(super) fn seconds_on_timeline(stamp_ns: u64) -> f64 {

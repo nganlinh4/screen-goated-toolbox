@@ -15,6 +15,21 @@ fn http(port: u16, request: &str) -> String {
 }
 
 #[test]
+fn media_urls_name_the_literal_loopback_address_the_server_binds() {
+    let host: std::net::IpAddr = MEDIA_SERVER_HOST
+        .parse()
+        .expect("a host name such as localhost may resolve to an address the server never bound");
+    assert!(host.is_loopback());
+    let port = start_global_media_server().unwrap();
+    let url = media_url(port, "a&b", r"C:\clips\take 1.mp4");
+    assert_eq!(
+        url,
+        format!("http://{MEDIA_SERVER_HOST}:{port}/?path=C%3A%5Cclips%5Ctake%201.mp4&token=a%26b")
+    );
+    TcpStream::connect((host, port)).expect("server listens on the URL's address");
+}
+
+#[test]
 fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
     let port = start_global_media_server().unwrap();
     assert_eq!(
@@ -32,6 +47,7 @@ fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
         u64::from_ne_bytes(random)
     ));
     std::fs::write(&media, vec![7u8; 1000]).unwrap();
+    super::super::managed_files::grant_picked_file(&media);
 
     // An upload whose body never finishes arriving.
     let mut upload = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -67,4 +83,40 @@ fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
 
     drop(upload);
     std::fs::remove_file(media).unwrap();
+}
+
+#[test]
+fn a_token_holder_cannot_read_files_the_recorder_does_not_own() {
+    let port = start_global_media_server().unwrap();
+    let token = MEDIA_SERVER_TOKEN.get().unwrap().clone();
+    let mut random = [0u8; 8];
+    getrandom::fill(&mut random).unwrap();
+    let secret = std::env::temp_dir().join(format!(
+        "sgt-media-secret-{}-{}.mp4",
+        std::process::id(),
+        u64::from_ne_bytes(random)
+    ));
+    std::fs::write(&secret, b"credentials").unwrap();
+    let get = |path: &str| {
+        http(
+            port,
+            &format!(
+                "GET /?path={}&token={token} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                urlencoding::encode(path)
+            ),
+        )
+    };
+
+    let secret_path = secret.to_string_lossy().into_owned();
+    for path in [
+        secret_path.clone(),
+        format!("{secret_path}::$DATA"),
+        format!("{}\\..\\{}", recordings_dir().display(), "settings.json"),
+        format!("{secret_path}.missing"),
+    ] {
+        let response = get(&path);
+        assert!(response.starts_with("HTTP/1.1 403"), "{path}: {response}");
+        assert!(!response.contains("credentials"), "{response}");
+    }
+    std::fs::remove_file(secret).unwrap();
 }

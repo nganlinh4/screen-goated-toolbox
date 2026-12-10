@@ -95,30 +95,10 @@ fn write_test_clip(path: &std::path::Path, frames: u32, audio_sec: f64) {
     encoder.finalize().unwrap();
 }
 
-struct TestDir(std::path::PathBuf);
-
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn test_dir() -> TestDir {
-    let mut random = [0u8; 8];
-    getrandom::fill(&mut random).unwrap();
-    let path = std::env::temp_dir().join(format!(
-        "sgt-native-stitch-{}-{}",
-        std::process::id(),
-        u64::from_ne_bytes(random)
-    ));
-    std::fs::create_dir_all(&path).unwrap();
-    TestDir(path)
-}
-
 #[test]
 #[ignore = "requires Media Foundation H.264/AAC encoding on a D3D11 device"]
 fn stitch_reports_progress_and_stops_on_cancel() {
-    let dir = test_dir();
+    let dir = crate::overlay::screen_record::gpu_pipeline::test_media::test_dir("native-stitch");
     let clip_path = dir.0.join("clip.mp4");
     write_test_clip(&clip_path, 60, 2.1);
     let clips = [

@@ -40,7 +40,7 @@ fn finished_recording_survives_a_worker_restart_without_persisting_media_credent
     std::fs::write(&video, b"owned-video").unwrap();
     let result = serde_json::json!({
         "recordingId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "videoFilePath":video,
-        "videoUrl":"http://localhost:1/?token=temporary-media-credential",
+        "videoUrl":"http://127.0.0.1:1/?token=temporary-media-credential",
         "deviceAudioUrl":"temporary-media-credential", "mouseData":[], "inputEvents":[],
     });
     store.ready(&result).unwrap();

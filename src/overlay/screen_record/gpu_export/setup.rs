@@ -10,6 +10,12 @@ use super::shader::{compositor_shader, overlay_shader, webcam_shader};
 pub use uniforms::{CompositorUniformParams, create_uniforms};
 
 pub(super) const OUTPUT_TEXTURE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
+/// The output's non-sRGB view. Layers the Canvas preview composites on
+/// encoded sRGB values (overlays, the webcam, motion-blur averaging) blend
+/// through it so the hardware blend runs on those same values.
+pub(super) const ENCODED_OUTPUT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+/// The baked overlay atlas keeps its encoded Canvas values for that blend.
+pub(super) const OVERLAY_ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -324,9 +330,9 @@ fn create_shared_gpu_context() -> Result<SharedGpuContext, String> {
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some("fs_accumulate"),
             targets: &[Some(wgpu::ColorTargetState {
-                format: OUTPUT_TEXTURE_FORMAT,
+                format: ENCODED_OUTPUT_FORMAT,
                 blend: Some(wgpu::BlendState {
                     color: wgpu::BlendComponent {
                         src_factor: wgpu::BlendFactor::Constant,
@@ -434,7 +440,7 @@ fn create_shared_gpu_context() -> Result<SharedGpuContext, String> {
             module: &overlay_shader_module,
             entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
-                format: OUTPUT_TEXTURE_FORMAT,
+                format: ENCODED_OUTPUT_FORMAT,
                 blend: Some(wgpu::BlendState {
                     color: wgpu::BlendComponent {
                         src_factor: wgpu::BlendFactor::One,
@@ -491,7 +497,7 @@ fn create_shared_gpu_context() -> Result<SharedGpuContext, String> {
             module: &webcam_shader_module,
             entry_point: Some("fs_main"),
             targets: &[Some(wgpu::ColorTargetState {
-                format: OUTPUT_TEXTURE_FORMAT,
+                format: ENCODED_OUTPUT_FORMAT,
                 blend: Some(wgpu::BlendState::ALPHA_BLENDING),
                 write_mask: wgpu::ColorWrites::ALL,
             })],

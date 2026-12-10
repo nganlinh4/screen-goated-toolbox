@@ -1,7 +1,7 @@
 {
  "version": 1,
- "description": "Cursor drop shadow as the Canvas 2D preview draws it (cursorGraphics.ts): a white square cursor, 22 cursor units wide at cursor scale 2, centred on (64, 64) of a white 128 x 128 frame. Values are encoded grey levels along row y=64, column x=64 and the diagonal, from 80 to 127. The GPU export test gpu_export::cursor_shadow_parity_tests renders the same scene. Regenerate with generate.py; never hand-edit numbers.",
- "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0",
+ "description": "Cursor drop shadow as the Canvas 2D preview draws it (cursorGraphics.ts): a white square cursor, 22 cursor units wide at cursor scale 2, centred on (64, 64) of a white 128 x 128 frame. Values are encoded grey levels along row y=64, column x=64 and the diagonal, from 80 to 127. The GPU export test gpu_export::cursor_shadow_parity_tests renders the same scene. Regenerate with parity-fixtures/render-canvas-golden.py; never hand-edit numbers.",
+ "browser": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
  "frame": {
   "size": 128,
   "cursorCenter": [

@@ -463,6 +463,11 @@ pub struct BackgroundConfig {
     pub motion_blur_pan: f64,
     #[serde(default = "default_true")]
     pub background_zoom_with_video: bool,
+    /// Output pixels per preview pixel, sent with the frame lengths above
+    /// (`scaleBackgroundFrameForRender`); scales the frame's fixed 1 px
+    /// outline and half-pixel path inset.
+    #[serde(default = "default_render_scale")]
+    pub render_scale: f64,
     // Cursor physics / appearance fields used by the Rust path generator
     #[serde(default)]
     pub cursor_pack: Option<String>,
@@ -516,6 +521,16 @@ fn default_opacity() -> f64 {
 
 fn default_render_scale() -> f64 {
     1.0
+}
+
+/// Output pixels per preview pixel (`resolveRenderScale` in renderScale.ts),
+/// or 1 when a payload carries no usable one.
+pub fn usable_render_scale(scale: f64) -> f64 {
+    if scale.is_finite() && scale > 0.0 {
+        scale.clamp(0.05, 20.0)
+    } else {
+        1.0
+    }
 }
 
 fn default_half() -> f64 {
