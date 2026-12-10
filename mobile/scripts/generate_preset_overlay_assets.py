@@ -71,7 +71,9 @@ def generate_text_input_assets(styles: Path, icons: Path, output: Path) -> None:
 
 def generate(args: argparse.Namespace) -> None:
     output = args.output / "preset_overlay"
-    output.mkdir(parents=True, exist_ok=True)
+    # Start empty so an asset renamed or removed at its source never ships stale.
+    shutil.rmtree(output, ignore_errors=True)
+    output.mkdir(parents=True)
     if getattr(args, "text_input_source", None):
         generate_text_input_assets(args.text_input_source, args.icons_source, output)
     selection_source = getattr(args, "selection_source", None)
