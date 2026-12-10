@@ -168,7 +168,7 @@ class AccessibilityToolHandlersTest {
         val backend = FakeAccessibilityBackend(AccessibilityObservationFrame(protected))
 
         val click = handleClickAt(JOB, jsonArgs("cell" to 1), testConsequentialCheckpoint(), backend)
-        val drag = handleDrag(JOB, jsonArgs("from_cell" to 1, "to_cell" to 2), backend)
+        val drag = handleDrag(JOB, jsonArgs("from_cell" to 1, "to_cell" to 2), testConsequentialCheckpoint(), backend)
         val scroll = handleScroll(JOB, jsonArgs("direction" to "down"), backend)
 
         listOf(click, drag, scroll).forEach { execution ->
@@ -189,6 +189,7 @@ class AccessibilityToolHandlersTest {
         val drag = handleDrag(
             JOB,
             jsonArgs("from_cell" to 1, "to_cell" to 2),
+            testConsequentialCheckpoint(),
             backend,
         )
         val scroll = handleScroll(

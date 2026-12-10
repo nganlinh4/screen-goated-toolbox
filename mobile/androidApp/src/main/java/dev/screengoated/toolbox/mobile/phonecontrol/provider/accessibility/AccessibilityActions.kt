@@ -201,7 +201,7 @@ internal suspend fun dispatchAccessibilityClick(
         CLICK_DURATION_MS,
         gestureBounds(x, y, x, y),
         expectedVisualRevision,
-        PointerActivation(x, y),
+        listOf(PointerActivation(x, y)),
     )
 }
 
@@ -235,7 +235,7 @@ internal suspend fun dispatchAccessibilitySwipe(
         durationMs,
         gestureBounds(fromX, fromY, toX, toY),
         expectedVisualRevision,
-        activation = null,
+        activations = dragPointerActivations(kind, fromX, fromY, toX, toY),
     )
 }
 
@@ -295,7 +295,7 @@ internal suspend fun performAccessibilityGlobalAction(
     }
 }
 
-/** Pointer gestures never carry a confirmation; [activation] marks a tap for the consequential hit test. */
+/** Pointer gestures never carry a confirmation; [activations] marks tap or drag points for the consequential hit test. */
 private suspend fun dispatchGesture(
     provider: PhoneControlAccessibilityProvider,
     lease: AccessibilitySurfaceLease,
@@ -304,7 +304,7 @@ private suspend fun dispatchGesture(
     durationMs: Long,
     affectedBounds: TargetBounds,
     expectedVisualRevision: Long?,
-    activation: PointerActivation?,
+    activations: List<PointerActivation>,
 ): AccessibilityProviderResult<AccessibilityGestureOutcome> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && lease.displayId != Display.DEFAULT_DISPLAY) {
         return AccessibilityProviderResult.Failure(
@@ -326,7 +326,7 @@ private suspend fun dispatchGesture(
             kind,
             confirmed = false,
             affectedBounds = affectedBounds,
-            activation = activation,
+            activations = activations,
         )?.let { return@onServiceMain it }
         val builder = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))

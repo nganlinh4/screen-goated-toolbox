@@ -127,7 +127,7 @@ internal fun validateSurfaceMutationLease(
     kind: AccessibilityMutationKind,
     confirmed: Boolean,
     affectedBounds: TargetBounds?,
-    activation: PointerActivation? = null,
+    activations: List<PointerActivation> = emptyList(),
 ): AccessibilityProviderResult.Failure? {
     if (observation == null ||
         observation.generation != lease.observationGeneration ||
@@ -188,7 +188,7 @@ internal fun validateSurfaceMutationLease(
             return staleSurfaceMutation("A higher surface can intercept this input geometry.")
         }
     }
-    activation?.let { point ->
+    for (point in activations) {
         observation.consequentialPointerFailure(lease, point)?.let { return it }
     }
     return authorityFailure(lease.authority, kind, confirmed)

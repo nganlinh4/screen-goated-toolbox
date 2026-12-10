@@ -92,6 +92,7 @@ internal suspend fun handleClickAt(
 internal suspend fun handleDrag(
     job: PhoneControlToolJobContext,
     args: JsonObject,
+    checkpoint: ConsequentialCheckpoint,
     backend: AccessibilityToolBackend = AndroidAccessibilityToolBackend,
     elevatedInput: ElevatedPointerInput = NoElevatedPointerInput,
 ): PhoneControlToolExecution {
@@ -123,23 +124,20 @@ internal suspend fun handleDrag(
         AccessibilityMutationKind.POINTER_ACTIVATE,
         grid.visualRevision,
     )
-    return pointerExecution(
-        job,
-        "drag",
-        routePointerInput(accessibility, { backend.observationGeneration }) {
-            elevatedInput.swipe(
-                job,
-                lease,
-                fromPoint.first,
-                fromPoint.second,
-                toPoint.first,
-                toPoint.second,
-                550L,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                grid.visualRevision,
-            )
-        },
-    )
+    val routed = routePointerInput(accessibility, { backend.observationGeneration }) {
+        elevatedInput.swipe(
+            job,
+            lease,
+            fromPoint.first,
+            fromPoint.second,
+            toPoint.first,
+            toPoint.second,
+            550L,
+            AccessibilityMutationKind.POINTER_ACTIVATE,
+            grid.visualRevision,
+        )
+    }
+    return pointerExecution(job, "drag", checkpoint.pointerOutcome(job, "drag", routed))
 }
 
 internal suspend fun handleScroll(

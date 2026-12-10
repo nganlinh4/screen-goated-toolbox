@@ -326,7 +326,16 @@ impl Brain {
                 if !self.dry
                     && let Some(browser_target) = browser_target
                 {
-                    browser_drag(browser_target, from, to, ctx, cancel)
+                    browser_drag(
+                        browser_target,
+                        from,
+                        to,
+                        ctx,
+                        cancel,
+                        &mut |tab_id, document_id, css| {
+                            self.browser_point_checkpoint(tab_id, document_id, css, "drag_target")
+                        },
+                    )
                 } else {
                     match drag_in_view(self.view, from, to, ctx, cancel) {
                         Ok((f, t)) => {
@@ -338,9 +347,17 @@ impl Brain {
                                     "error": error.to_string(),
                                 });
                             }
-                            self.view = f.view;
                             let (fsx, fsy) = f.screen_point();
                             let (tsx, tsy) = t.screen_point();
+                            if !self.dry
+                                && let Err(refusal) = self.screen_points_checkpoint(
+                                    &[(fsx, fsy), (tsx, tsy)],
+                                    "drag_target",
+                                )
+                            {
+                                return refusal;
+                            }
+                            self.view = f.view;
                             self.last_click = Some((tsx, tsy));
                             self.click_before = session::capture_region_fp(tsx, tsy, VC_HALF);
                             append_click(

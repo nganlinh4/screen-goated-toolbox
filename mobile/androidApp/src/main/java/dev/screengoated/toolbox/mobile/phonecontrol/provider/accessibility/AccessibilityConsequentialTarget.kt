@@ -27,8 +27,20 @@ internal data class AccessibilityConsequentialTarget(
     val label: String?,
 )
 
-/** A single-point pointer activation (a tap) at screen coordinates. */
+/** A single pointer contact point checked against the observed tree before dispatch. */
 internal data class PointerActivation(val x: Float, val y: Float)
+
+internal fun dragPointerActivations(
+    kind: AccessibilityMutationKind,
+    fromX: Float,
+    fromY: Float,
+    toX: Float,
+    toY: Float,
+): List<PointerActivation> = if (kind == AccessibilityMutationKind.POINTER_ACTIVATE) {
+    listOf(PointerActivation(fromX, fromY), PointerActivation(toX, toY))
+} else {
+    emptyList()
+}
 
 internal fun AccessibilityElement.consequentialTarget(): AccessibilityConsequentialTarget =
     AccessibilityConsequentialTarget(

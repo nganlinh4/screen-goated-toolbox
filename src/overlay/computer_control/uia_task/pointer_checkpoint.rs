@@ -93,6 +93,19 @@ impl Brain {
         }
     }
 
+    /// Check each physical screen point of a multi-point gesture (such as a drag)
+    /// against the same consequential-control gate before dispatching input.
+    pub(super) fn screen_points_checkpoint(
+        &mut self,
+        points: &[(i32, i32)],
+        route: &'static str,
+    ) -> Result<(), Value> {
+        for &point in points {
+            self.screen_point_checkpoint(None, point, route)?;
+        }
+        Ok(())
+    }
+
     /// Gate a direct-input tool before dispatch: `click_here` is a pointer
     /// click at the live cursor; typed text and key chords are raw keys.
     pub(super) fn direct_input_checkpoint(&mut self, tool: &'static str) -> Result<(), Value> {

@@ -59,7 +59,8 @@ internal class AndroidPhoneControlHandlerExecutor(
         PhoneControlHandler.WAIT -> handleWait(job, arguments)
         PhoneControlHandler.TYPE_TEXT -> providers.typeText(job, arguments)
         PhoneControlHandler.SCROLL -> handleScroll(job, arguments, elevatedInput = elevatedPointer)
-        PhoneControlHandler.DRAG -> handleDrag(job, arguments, elevatedInput = elevatedPointer)
+        PhoneControlHandler.DRAG ->
+            handleDrag(job, arguments, consequential, elevatedInput = elevatedPointer)
         PhoneControlHandler.DRAG_TARGET -> grounding.dragTarget(job, arguments)
         PhoneControlHandler.KEY_COMBINATION -> providers.keyCombination(job, arguments)
         PhoneControlHandler.OPEN_URL -> providers.openUrl(job, arguments)

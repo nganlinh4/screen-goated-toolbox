@@ -112,7 +112,7 @@ impl Brain {
         self.execute_guarded_pointer("scroll", guarded_args, cancel)
     }
 
-    fn dispatch_grid_drag(&self, args: &Value, cancel: &Arc<AtomicBool>) -> Value {
+    fn dispatch_grid_drag(&mut self, args: &Value, cancel: &Arc<AtomicBool>) -> Value {
         let from = super::index_arg(args, "from_cell").and_then(|cell| self.grid.center_norm(cell));
         let to = super::index_arg(args, "to_cell").and_then(|cell| self.grid.center_norm(cell));
         let (Some((from_x, from_y)), Some((to_x, to_y))) = (from, to) else {
@@ -120,6 +120,14 @@ impl Brain {
         };
         let (from_screen_x, from_screen_y) = self.view.to_screen_px(from_x, from_y);
         let (to_screen_x, to_screen_y) = self.view.to_screen_px(to_x, to_y);
+        if !self.dry
+            && let Err(refusal) = self.screen_points_checkpoint(
+                &[(from_screen_x, from_screen_y), (to_screen_x, to_screen_y)],
+                "drag",
+            )
+        {
+            return refusal;
+        }
         let (x, y) = executor::screen_to_norm(from_screen_x, from_screen_y);
         let (dest_x, dest_y) = executor::screen_to_norm(to_screen_x, to_screen_y);
         self.execute_guarded_pointer(

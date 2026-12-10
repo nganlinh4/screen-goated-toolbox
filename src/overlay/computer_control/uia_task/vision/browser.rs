@@ -211,12 +211,25 @@ pub(in crate::overlay::computer_control::uia_task) fn browser_click(
     target.tag(result)
 }
 
+fn check_browser_points(
+    tab_id: i64,
+    document_id: &str,
+    points: &[(f64, f64)],
+    checkpoint: &mut PointCheckpoint<'_>,
+) -> Result<(), Value> {
+    for &css in points {
+        checkpoint(tab_id, document_id, css)?;
+    }
+    Ok(())
+}
+
 pub(in crate::overlay::computer_control::uia_task) fn browser_drag(
     target: BrowserVisionTarget,
     from: &str,
     to: &str,
     ctx: &str,
     cancel: &AtomicBool,
+    checkpoint: &mut PointCheckpoint<'_>,
 ) -> Value {
     let (from_point, to_point) = match locate_drag_css(&target, from, to, ctx, cancel) {
         Ok(value) => value,
@@ -256,6 +269,19 @@ pub(in crate::overlay::computer_control::uia_task) fn browser_drag(
             "effect_may_have_occurred": false,
             "error": error.to_string(),
         }));
+    }
+    let BrowserVisionTarget::Exact {
+        tab_id,
+        document_id,
+        ..
+    } = &target;
+    if let Err(refusal) = check_browser_points(
+        *tab_id,
+        document_id,
+        &[(from_point.x, from_point.y), (to_point.x, to_point.y)],
+        checkpoint,
+    ) {
+        return target.tag(refusal);
     }
     let result = match target.drag(from_point.x, from_point.y, to_point.x, to_point.y, cancel) {
         Ok(()) => json!({
@@ -405,5 +431,59 @@ mod tests {
         };
         assert_eq!(browser_vision_target(None, Some(&source)).unwrap(), None);
         assert!(browser_vision_target(None, None).is_err());
+    }
+
+    #[test]
+    fn browser_drag_checkpoint_checks_both_endpoints_and_short_circuits() {
+        use super::check_browser_points;
+        use serde_json::json;
+        let mut visited = Vec::new();
+        let res = check_browser_points(
+            7,
+            "doc-1",
+            &[(10.0, 20.0), (30.0, 40.0)],
+            &mut |tab, doc, css| {
+                visited.push((tab, doc.to_string(), css));
+                Ok(())
+            },
+        );
+        assert!(res.is_ok());
+        assert_eq!(visited.len(), 2);
+
+        visited.clear();
+        let err = check_browser_points(
+            7,
+            "doc-1",
+            &[(10.0, 20.0), (30.0, 40.0)],
+            &mut |tab, doc, css| {
+                visited.push((tab, doc.to_string(), css));
+                if css == (10.0, 20.0) {
+                    Err(json!({"code": "ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED"}))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED");
+        assert_eq!(visited.len(), 1);
+
+        visited.clear();
+        let err = check_browser_points(
+            7,
+            "doc-1",
+            &[(10.0, 20.0), (30.0, 40.0)],
+            &mut |tab, doc, css| {
+                visited.push((tab, doc.to_string(), css));
+                if css == (30.0, 40.0) {
+                    Err(json!({"code": "ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED"}))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err["code"], "ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED");
+        assert_eq!(visited.len(), 2);
     }
 }

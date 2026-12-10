@@ -1792,10 +1792,11 @@ limits them to computers.
   (`ERR_CONSEQUENTIAL_USER_REPLY_REQUIRED`) is a terminal blocker, so the model
   speaks its question and the user's reply continues the goal.
 - Routes without a confirmation field (coordinate, vision, mark and other
-  pointer clicks) that resolve to a consequential target refuse, record the
-  same block and direct the model to the semantic action with `confirm:true`
-  after the user's reply. When the target under an OS-level pointer cannot be
-  placed on a page that has a consequential control, the click is refused
+  pointer clicks, plus `drag` and `drag_target` start/end points) that resolve
+  to a consequential target refuse, record the same block and direct the model
+  to the semantic action with `confirm:true` after the user's reply. When the
+  target under an OS-level pointer cannot be placed on a page that has a
+  consequential control, the click or drag is refused
   (`ERR_CONSEQUENTIAL_POINTER_UNPLACED`) rather than guessed.
 - Arbitrary page script cannot be bound to a target. While a block recorded in
   the current user turn is unresolved on a browser tab, `browser_eval`, raw
@@ -2166,9 +2167,10 @@ effect receipt, terminal completion, audio ownership, and typed failure rules.
   - Android browser tools have no CDP click or key route, so no browser pointer
     probe exists. The same-turn hold covers `browser_eval`, accepting a
     `browser_dialog`, and raw text/key input to the blocked package/surface.
-  - Only single-point taps are hit-tested against the observed tree (the
-    smallest clickable element containing the point). Swipes, drags and
-    long-presses do not raise the checkpoint.
+  - Single-point taps and drag endpoints (`drag`, `drag_target` `from` and `to`)
+    are hit-tested against the observed tree (the smallest clickable element
+    containing each point). Scrolls and long-presses do not raise the
+    checkpoint.
   - `ERR_CONSEQUENTIAL_POINTER_UNPLACED` is raised only when a truncated capture
     contains no element under the tap on a surface that has a consequential
     control. Android has no screen-to-document mapping step that can fail.

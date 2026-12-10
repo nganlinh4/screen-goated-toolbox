@@ -35,7 +35,7 @@ class AccessibilityPointerCheckpointTest {
                 AccessibilityMutationKind.POINTER_ACTIVATE,
                 confirmed = true,
                 affectedBounds = TargetBounds(30, 20, 31, 21),
-                activation = PointerActivation(30f, 20f),
+                activations = listOf(PointerActivation(30f, 20f)),
             )?.code,
         )
     }
@@ -69,6 +69,54 @@ class AccessibilityPointerCheckpointTest {
         assertNull(tap(routineOnly, requireNotNull(routineOnly.surfaceLease(DISPLAY, WINDOW_ID)), 100f, 300f))
     }
 
+    @Test
+    fun dragRefusesWhenEitherEndpointHitsAConsequentialControlButScrollDoesNot() {
+        val captured = observation(listOf(ROW, TITLE, REPLY))
+        val lease = requireNotNull(captured.surfaceLease(DISPLAY, WINDOW_ID))
+
+        val fromRisky = validateSurfaceMutationLease(
+            captured,
+            GENERATION,
+            lease,
+            AccessibilityMutationKind.POINTER_ACTIVATE,
+            confirmed = false,
+            affectedBounds = TargetBounds(30, 20, 170, 20),
+            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 30f, 20f, 170f, 20f),
+        )
+        val toRisky = validateSurfaceMutationLease(
+            captured,
+            GENERATION,
+            lease,
+            AccessibilityMutationKind.POINTER_ACTIVATE,
+            confirmed = false,
+            affectedBounds = TargetBounds(30, 20, 170, 20),
+            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 170f, 20f, 30f, 20f),
+        )
+        val bothRoutine = validateSurfaceMutationLease(
+            captured,
+            GENERATION,
+            lease,
+            AccessibilityMutationKind.POINTER_ACTIVATE,
+            confirmed = false,
+            affectedBounds = TargetBounds(160, 20, 180, 30),
+            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 160f, 20f, 180f, 30f),
+        )
+        val scrollOverRisky = validateSurfaceMutationLease(
+            captured,
+            GENERATION,
+            lease,
+            AccessibilityMutationKind.NAVIGATION_GESTURE,
+            confirmed = false,
+            affectedBounds = TargetBounds(30, 20, 170, 20),
+            activations = dragPointerActivations(AccessibilityMutationKind.NAVIGATION_GESTURE, 30f, 20f, 170f, 20f),
+        )
+
+        assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, fromRisky?.code)
+        assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, toRisky?.code)
+        assertNull(bothRoutine)
+        assertNull(scrollOverRisky)
+    }
+
     private fun tap(
         captured: AccessibilityObservation,
         lease: AccessibilitySurfaceLease,
@@ -81,7 +129,7 @@ class AccessibilityPointerCheckpointTest {
         AccessibilityMutationKind.POINTER_ACTIVATE,
         confirmed = false,
         affectedBounds = TargetBounds(x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1),
-        activation = PointerActivation(x, y),
+        activations = listOf(PointerActivation(x, y)),
     )
 
     private fun observation(

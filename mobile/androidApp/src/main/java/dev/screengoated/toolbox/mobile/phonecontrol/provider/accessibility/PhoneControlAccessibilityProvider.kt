@@ -432,7 +432,7 @@ internal object PhoneControlAccessibilityProvider {
         kind: AccessibilityMutationKind,
         confirmed: Boolean,
         affectedBounds: TargetBounds?,
-        activation: PointerActivation? = null,
+        activations: List<PointerActivation> = emptyList(),
     ): AccessibilityProviderResult.Failure? {
         val observation = synchronized(lock) {
             latestCapture?.observation?.takeIf { current ->
@@ -446,7 +446,7 @@ internal object PhoneControlAccessibilityProvider {
             kind,
             confirmed,
             affectedBounds,
-            activation,
+            activations,
         )
     }
 

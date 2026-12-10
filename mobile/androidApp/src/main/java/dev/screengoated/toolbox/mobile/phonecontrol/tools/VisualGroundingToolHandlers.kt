@@ -153,11 +153,13 @@ internal class VisualGroundingToolHandlers(
                     expectedVisualRevision = from.frame.identity.visualRevision,
                 )
             }
+            val checked = checkpoint.pointerOutcome(job, "drag_target", action)
             visualPointerExecution(
                 job,
                 "drag_target",
-                action,
+                checked.input,
                 buildJsonObject {
+                    checked.data.forEach { (key, value) -> put(key, value) }
                     putEndpoint("from", from)
                     putEndpoint("to", to)
                     put("target_location_ms", maxOf(from.groundingMs, to.groundingMs))

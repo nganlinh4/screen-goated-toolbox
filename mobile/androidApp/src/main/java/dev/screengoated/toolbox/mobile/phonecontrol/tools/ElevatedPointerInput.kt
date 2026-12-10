@@ -11,6 +11,7 @@ import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.Acces
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilitySurfaceLease
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PhoneControlAccessibilityProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PointerActivation
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.dragPointerActivations
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandProviderRegistry
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandResult
@@ -117,8 +118,8 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
             )
         }
         return PhoneControlOverlayExclusion.forPoint(x, y) {
-            val activation = PointerActivation(x, y).takeIf { holdMs == null }
-            execute(job, lease, kind, bounds, expectedVisualRevision, args, activation)
+            val activations = listOfNotNull(PointerActivation(x, y).takeIf { holdMs == null })
+            execute(job, lease, kind, bounds, expectedVisualRevision, args, activations)
         }
     }
 
@@ -152,7 +153,7 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
                 toY.roundToInt().toString(),
                 durationMs.toString(),
             ),
-            activation = null,
+            activations = dragPointerActivations(kind, fromX, fromY, toX, toY),
         )
     }
 
@@ -163,7 +164,7 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
         affectedBounds: TargetBounds,
         expectedVisualRevision: Long?,
         args: List<String>,
-        activation: PointerActivation?,
+        activations: List<PointerActivation>,
     ): PointerInputOutcome? {
         val provider = selectedProvider() ?: return null
         val availability = provider.awaitReady(context)
@@ -176,7 +177,7 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
             kind,
             confirmed = false,
             affectedBounds = affectedBounds,
-            activation = activation,
+            activations = activations,
         )?.let(::accessibilityGuardOutcome)?.let { return it }
         val result = provider.executeAuthorized(
             context = context,
