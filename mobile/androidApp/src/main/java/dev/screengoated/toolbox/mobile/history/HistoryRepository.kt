@@ -35,6 +35,7 @@ class HistoryRepository internal constructor(
 
     init {
         queue.trySend(Change.Prune)
+        queue.trySend(Change.SweepLegacyMedia)
         if (!deferStartupPrune) startupReady.complete(Unit)
         scope.launch {
             startupReady.await()
@@ -160,6 +161,8 @@ class HistoryRepository internal constructor(
             Change.Prune -> {
                 if (current.items.size > current.maxItems) commit(current.items.take(current.maxItems))
             }
+            // Startup only: a failed load or retention commit leaves the sweep unauthorized.
+            Change.SweepLegacyMedia -> if (current.storageError == null) persistence.sweepLegacyMedia(current.items)
             is Change.Settings -> {
                 if (writeResult { persistence.saveSettings(change.value) } != HistoryWriteResult.COMMITTED) return
                 publishState { it.copy(maxItems = change.value.maxItems, storageError = null) }
@@ -196,7 +199,7 @@ class HistoryRepository internal constructor(
         val verified = writeResult { verifyCommitted(); HistoryWriteResult.COMMITTED }
         if (verified != HistoryWriteResult.COMMITTED) return verified
         publishState { it.copy(items = immutableItems(items), storageError = null) }
-        previous.filter { old -> items.none { it.mediaPath == old.mediaPath } }.forEach(persistence::removeMedia)
+        previous.filter { old -> !historyMediaReferenced(items, old.mediaPath) }.forEach(persistence::removeMedia)
         return result
     }
 
@@ -221,6 +224,7 @@ class HistoryRepository internal constructor(
         data class Settings(val value: HistorySettings) : Change
         data object Clear : Change
         data object Prune : Change
+        data object SweepLegacyMedia : Change
         data object Reject : Change
     }
 }

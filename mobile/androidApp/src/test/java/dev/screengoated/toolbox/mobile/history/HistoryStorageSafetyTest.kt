@@ -106,7 +106,7 @@ class HistoryStorageSafetyTest {
     }
 
     @Test
-    fun mediaCleanupRetainsChangedUnprovenAndEscapingTargets() {
+    fun mediaCleanupRetainsChangedAndEscapingTargetsButRemovesUnprovenFiles() {
         val root = temporaryFolder.newFolder()
         val directory = File(root, "media").apply { mkdirs() }
         val outside = File(root, "outside.txt").apply { writeText("outside") }
@@ -121,9 +121,7 @@ class HistoryStorageSafetyTest {
         File(directory, name).writeText("source")
         io.replaceIdentity(File(directory, name).path)
         media.remove(item)
-        assertTrue(File(directory, name).exists())
-        media.remove(item.copy(mediaProof = null))
-        assertTrue(File(directory, name).exists())
+        assertTrue("A replaced proved file must be retained", File(directory, name).exists())
         for (path in listOf("../outside.txt", outside.absolutePath, "nested/file.txt", "file:stream", "..")) {
             val escaped = item.copy(mediaPath = path, mediaProof = null)
             assertNull(historyMediaFile(directory, escaped, identity))
@@ -134,5 +132,7 @@ class HistoryStorageSafetyTest {
         media.remove(item.copy(mediaPath = ownedName, mediaProof = ownedProof))
         assertTrue(!File(directory, ownedName).exists())
         assertTrue(File(directory, name).exists())
+        media.remove(item.copy(mediaProof = null))
+        assertTrue("An unproven regular file is removed as legacy media", !File(directory, name).exists())
     }
 }

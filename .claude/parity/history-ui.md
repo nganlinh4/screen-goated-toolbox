@@ -8,6 +8,8 @@
 - Supporting state/logic:
   - `src/history.rs`
   - `src/history/worker.rs`
+  - `src/history/media_names.rs`
+  - `src/history/media_removal.rs`
   - `src/gui/app/types.rs`
 - UI/output owners:
   - `src/gui/settings_ui/history.rs`
@@ -50,10 +52,31 @@
     Descriptor handoff is admitted against that snapshot atomically with state
     publication, after file verification and without holding the state lock while
     reading file contents.
-  - Clear-all removes committed cards. Cleanup removes only unreferenced backing
-    files whose stored identity, length and digest still match. Legacy files
-    without ownership proof, changed files and unreferenced unknown files remain.
-    A replacement after an identity observation must never be deleted, including
+  - Clear-all removes committed cards. Cleanup then considers each removed
+    item's backing file only when its name passes the leaf and type-extension
+    rules and no committed item names it, comparing names without ASCII case
+    (Windows and Android shared storage fold case). A proved file is removed
+    only while its stored identity, length and digest still match; changed
+    files remain. An item saved before media proofs carries none: its file is
+    removed when that name, opened in the history media directory without
+    following links or reparse points, is a regular file, and the removal acts
+    on the opened object. Windows deletes through the checked handle; Android
+    retires it through the slot below, using the identity and content it just
+    observed in place of a proof. Directories, links, reparse points, non-leaf
+    names and unreferenced unknown files remain.
+  - Startup reclaims media that versions before media proofs orphaned. Only
+    after the database loads and the startup retention commit succeeds, the
+    persistence worker removes unreferenced entries whose names only a
+    pre-proof writer produced: `img_*.png`, `audio_*.wav` or `text_*.txt`,
+    where `*` is `yyyyMMdd_HHmmss_` then nine digits (Windows) or three digits
+    with an optional `_` and decimal id of at most 19 digits (Android), ASCII
+    digits and lowercase only. Current writers append `_<pid>_<sequence>`
+    (Windows) or use a UUID (Android), so in-flight creations and proved
+    files, including preserved replacements, never match, and the sweep needs
+    no marker or age gate; it runs at every successful startup. Each candidate
+    passes the unproven-removal gate above. Android lists candidate names by
+    path and removes each through retained directory descriptors.
+  - A replacement after an identity observation must never be deleted, including
     when it contains identical bytes. A media open must bind the object that was
     checked; a path returned after the check does not establish that binding.
     Android moves the entry using retained directory descriptors into a unique
@@ -134,16 +157,33 @@
   - `parity-fixtures/history-ui/loaded-identity.json`
   - `parity-fixtures/history-ui/media-names.json`
   - `parity-fixtures/history-ui/media-types.json`
+  - `parity-fixtures/history-ui/legacy-media.json`
   - `parity-fixtures/history-ui/startup-ownership.json`
 - Platform-specific tests:
   - Windows `src/history/state_machine_tests.rs` replays the applicable shared
     state-machine cases through the persistence worker, database reload and
     backing-file reads. Android-only legacy settings migration remains Android
     coverage. Search replay calls the same predicate as the native History UI.
+  - `media-namespace-races.json` is replayed on Windows by
+    `src/history/media_namespace_race_tests.rs` (removal gate and open
+    resolver) and on Android by `HistoryMediaNamespaceRaceParityTest`. The
+    retirement-slot, FileProvider descriptor/grant and open-proof preparation
+    cases are Android-only mechanisms and are skipped on Windows.
+  - `legacy-media.json` is replayed on Windows by
+    `src/history/legacy_media_tests.rs` and on Android by
+    `HistoryLegacyMediaParityTest`, both through the persistence worker and
+    startup. A host that cannot create a symbolic link replays the link case
+    with a directory junction on Windows and skips it on Android.
   - Android repository/filter tests
   - Android producer-hook tests for preset and live-save paths
 
 ## Deviations
+- Windows opens media through the shell, which takes a file name. Before the
+  launch it re-checks a proved file's identity, length and digest through one
+  handle and holds that handle, refusing writers, deletion and renames, through
+  the launch call. A replacement made after the launch returns, before the
+  viewer reads the file, is not bound; Android hands the viewer the verified
+  descriptor itself.
 - Android records live-translate history as committed text segments because its runtime does not persist reusable WAV blobs like the Windows audio-history path.
 - Android settings and database replacements commit separately. A committed
   retention setting may remain selected when pruning the database fails; loaded

@@ -250,9 +250,12 @@
         "old-8",
         "old-9"
       ],
-      "expectedDeletedMediaPaths": [],
-      "expectedRetainedMediaPaths": [
+      "expectedDeletedMediaPaths": [
         "text_pruned.txt"
+      ],
+      "expectedRetainedMediaPaths": [
+        "text_newest.txt",
+        "text_old_9.txt"
       ]
     },
     {
@@ -294,7 +297,7 @@
       "expectedCount": 0
     },
     {
-      "name": "clear_all_preserves_unproven_orphan_media_files",
+      "name": "clear_all_preserves_unknown_unreferenced_media_files",
       "orphanMediaFiles": [
         "orphan_text.txt",
         "orphan_image.png"

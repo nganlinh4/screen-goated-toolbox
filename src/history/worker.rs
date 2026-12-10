@@ -1,15 +1,15 @@
 //! Ordered history persistence. Slow media and database I/O never holds the UI cache lock.
 
 use super::{
-    HistoryAction, HistoryItem, HistoryType, MediaProof, MediaRef, history_media_leaf, notify_ui,
-    run_history_action, save_db_at,
+    HistoryAction, HistoryItem, HistoryType, MediaProof, MediaRef, notify_ui, run_history_action,
+    save_db_at,
 };
 use chrono::Local;
 use image::{ImageEncoder, RgbaImage};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::io::{self, Write};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,13 +17,17 @@ use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_GENERIC_READ, FILE_GENERIC_WRITE, FileDispositionInfo, GetFileInformationByHandle,
-    SetFileInformationByHandle,
+    BY_HANDLE_FILE_INFORMATION, DELETE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+    GetFileInformationByHandle,
 };
 
+#[path = "media_removal.rs"]
+mod media_removal;
 #[path = "transactions.rs"]
 mod transactions;
+
+pub(super) use media_removal::hold_verified_media;
+use media_removal::{delete_through, remove_unreferenced, sweep_legacy_orphans};
 
 static MEDIA_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -88,19 +92,10 @@ impl PendingMedia {
 
 impl Drop for PendingMedia {
     fn drop(&mut self) {
-        if !self.committed {
-            let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-            let result = unsafe {
-                SetFileInformationByHandle(
-                    HANDLE(self.file.as_raw_handle()),
-                    FileDispositionInfo,
-                    std::ptr::from_ref(&disposition).cast(),
-                    std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-                )
-            };
-            if let Err(error) = result {
-                crate::log_info!("[history] failed to retire an uncommitted media file: {error}");
-            }
+        if !self.committed
+            && let Err(error) = delete_through(&self.file)
+        {
+            crate::log_info!("[history] failed to retire an uncommitted media file: {error}");
         }
     }
 }
@@ -180,6 +175,11 @@ fn process_queue_with(
 ) {
     max_items = max_items.clamp(10, 200);
     prune_with(&cache, max_items, media_dir, &failed, &mut persist);
+    // A failed startup commit leaves storage uncertain and mutations disabled;
+    // the sweep runs only from a loaded and persisted snapshot.
+    if !failed.load(Ordering::Acquire) {
+        sweep_legacy_orphans(media_dir, &cache);
+    }
     while let Ok(action) = rx.recv() {
         let cancelled = match &action {
             HistoryAction::SaveImage { cancel_token, .. }
@@ -366,65 +366,6 @@ fn prune_with(
     }
 }
 
-fn remove_unreferenced(directory: &Path, cache: &Mutex<Vec<HistoryItem>>, paths: &[MediaRef]) {
-    for media in paths {
-        let filename = &media.filename;
-        if !history_media_leaf(filename) {
-            continue;
-        }
-        if cache
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .iter()
-            .any(|item| item.media_path == *filename)
-        {
-            continue;
-        }
-        if let Some(proof) = &media.proof {
-            let _ = remove_verified_file(&directory.join(filename), proof);
-        }
-    }
-}
-
-fn remove_verified_file(path: &Path, proof: &MediaProof) -> io::Result<()> {
-    let mut file = OpenOptions::new()
-        .read(true)
-        .access_mode(FILE_GENERIC_READ.0 | DELETE.0)
-        .share_mode(0)
-        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
-        .open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file()
-        || metadata.file_attributes() & 0x400 != 0
-        || metadata.len() != proof.bytes
-        || file_identity(&file)? != proof.file_identity
-    {
-        return Err(io::Error::other("history media identity changed"));
-    }
-    let mut hash = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    loop {
-        let count = file.read(&mut buffer)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&proof.sha256) {
-        return Err(io::Error::other("history media content changed"));
-    }
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-    unsafe {
-        SetFileInformationByHandle(
-            HANDLE(file.as_raw_handle()),
-            FileDispositionInfo,
-            std::ptr::from_ref(&disposition).cast(),
-            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    }
-    .map_err(io::Error::other)
-}
-
 #[cfg(test)]
 #[path = "worker_tests.rs"]
 mod tests;
@@ -440,3 +381,11 @@ mod media_creation_tests;
 #[cfg(test)]
 #[path = "state_machine_tests.rs"]
 mod state_machine_tests;
+
+#[cfg(test)]
+#[path = "media_namespace_race_tests.rs"]
+mod media_namespace_race_tests;
+
+#[cfg(test)]
+#[path = "legacy_media_tests.rs"]
+mod legacy_media_tests;

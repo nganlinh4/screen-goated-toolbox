@@ -1,7 +1,7 @@
 use image::{ImageBuffer, Rgba};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
@@ -43,6 +43,7 @@ struct MediaProof {
 #[derive(Clone)]
 struct MediaRef {
     filename: String,
+    item_type: HistoryType,
     proof: Option<MediaProof>,
 }
 
@@ -50,6 +51,7 @@ impl From<&HistoryItem> for MediaRef {
     fn from(item: &HistoryItem) -> Self {
         Self {
             filename: item.media_path.clone(),
+            item_type: item.item_type.clone(),
             proof: item.media_proof.clone(),
         }
     }
@@ -81,6 +83,41 @@ enum HistoryAction {
     Prune(usize),
 }
 
+/// An open admitted against the committed snapshot, not yet checked on disk.
+pub(crate) struct MediaOpen {
+    path: PathBuf,
+    proof: Option<MediaProof>,
+}
+
+impl MediaOpen {
+    /// Confirms a proved file is still the object history wrote and holds it,
+    /// refusing writers, deletion and renames, until the launch. Legacy media
+    /// without a proof cannot be checked and opens by name.
+    pub(crate) fn verify(self) -> std::io::Result<VerifiedMedia> {
+        let held = match &self.proof {
+            Some(proof) => Some(worker::hold_verified_media(&self.path, proof)?),
+            None => None,
+        };
+        Ok(VerifiedMedia {
+            path: self.path,
+            _held: held,
+        })
+    }
+}
+
+/// Media checked for opening. The shell receives a name, so the hold covers
+/// the check through the launch call; a viewer reads the file after that.
+pub(crate) struct VerifiedMedia {
+    path: PathBuf,
+    _held: Option<std::fs::File>,
+}
+
+impl VerifiedMedia {
+    pub(crate) fn launch(self) -> std::io::Result<()> {
+        open::that(&self.path)
+    }
+}
+
 pub struct HistoryManager {
     tx: Sender<HistoryAction>,
     items: Arc<Mutex<Vec<HistoryItem>>>,
@@ -90,39 +127,10 @@ pub struct HistoryManager {
     clear_epoch: Arc<AtomicU64>,
 }
 
+mod media_names;
 mod worker;
 
-fn history_media_leaf(name: &str) -> bool {
-    if name.trim().is_empty()
-        || name == "."
-        || name == ".."
-        || name
-            .chars()
-            .any(|character| matches!(character, '/' | '\\' | ':') || (character as u32) < 32)
-    {
-        return false;
-    }
-    let mut components = Path::new(name).components();
-    matches!(
-        (components.next(), components.next()),
-        (Some(Component::Normal(_)), None)
-    )
-}
-
-fn history_media_name_matches(item_type: &HistoryType, name: &str) -> bool {
-    if !history_media_leaf(name) {
-        return false;
-    }
-    let expected = match item_type {
-        HistoryType::Image => "png",
-        HistoryType::Audio => "wav",
-        HistoryType::Text => "txt",
-    };
-    Path::new(name)
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
-}
+use media_names::history_media_name_matches;
 
 impl HistoryManager {
     pub fn new(max_items: usize) -> Self {
@@ -190,7 +198,10 @@ impl HistoryManager {
             .clone()
     }
 
-    pub(crate) fn media_path_for(&self, directory: &Path, item: &HistoryItem) -> Option<PathBuf> {
+    /// Admits an open of `item`'s media against the current committed
+    /// snapshot. This is cheap and holds the state lock only for the lookup;
+    /// the file itself is checked by [`MediaOpen::verify`], off the UI thread.
+    pub(crate) fn media_open_for(&self, directory: &Path, item: &HistoryItem) -> Option<MediaOpen> {
         if self.persistence_failed()
             || !history_media_name_matches(&item.item_type, &item.media_path)
         {
@@ -201,7 +212,10 @@ impl HistoryManager {
         if matches.next() != Some(item) || matches.next().is_some() {
             return None;
         }
-        Some(directory.join(&item.media_path))
+        Some(MediaOpen {
+            path: directory.join(&item.media_path),
+            proof: item.media_proof.clone(),
+        })
     }
 
     pub fn persistence_failed(&self) -> bool {
@@ -397,46 +411,6 @@ mod cancellation_tests {
     use super::*;
 
     #[test]
-    fn shared_media_name_cases_reject_non_leaf_paths() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../parity-fixtures/history-ui/media-names.json"
-        ))
-        .unwrap();
-        assert_eq!(fixture["schema_version"], 1);
-        for case in fixture["cases"].as_array().unwrap() {
-            assert_eq!(
-                history_media_leaf(case["value"].as_str().unwrap()),
-                case["valid"].as_bool().unwrap(),
-                "{}",
-                case["name"].as_str().unwrap()
-            );
-        }
-    }
-
-    #[test]
-    fn shared_media_type_cases_reject_wrong_file_types() {
-        let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../parity-fixtures/history-ui/media-types.json"
-        ))
-        .unwrap();
-        assert_eq!(fixture["schema_version"], 1);
-        for case in fixture["cases"].as_array().unwrap() {
-            let item_type = match case["type"].as_str().unwrap() {
-                "IMAGE" => HistoryType::Image,
-                "AUDIO" => HistoryType::Audio,
-                "TEXT" => HistoryType::Text,
-                _ => panic!("unknown media type"),
-            };
-            assert_eq!(
-                history_media_name_matches(&item_type, case["name"].as_str().unwrap()),
-                case["valid"].as_bool().unwrap(),
-                "{}",
-                case["name"].as_str().unwrap()
-            );
-        }
-    }
-
-    #[test]
     fn media_open_requires_one_unchanged_current_item() {
         let item = HistoryItem {
             id: 7,
@@ -456,23 +430,25 @@ mod cancellation_tests {
             clear_epoch: Arc::new(AtomicU64::new(0)),
         };
         let directory = Path::new("history_media");
-        assert_eq!(
-            history.media_path_for(directory, &item),
-            Some(directory.join("source.txt"))
-        );
+        let admitted = |item: &HistoryItem| {
+            history
+                .media_open_for(directory, item)
+                .map(|open| open.path)
+        };
+        assert_eq!(admitted(&item), Some(directory.join("source.txt")));
         let mut stale = item.clone();
         stale.text = "stale".into();
-        assert_eq!(history.media_path_for(directory, &stale), None);
+        assert_eq!(admitted(&stale), None);
         let mut executable = item.clone();
         executable.media_path = "source.txt.exe".into();
         *history.items.lock().unwrap() = vec![executable.clone()];
-        assert_eq!(history.media_path_for(directory, &executable), None);
+        assert_eq!(admitted(&executable), None);
         *history.items.lock().unwrap() = vec![item.clone()];
         history.items.lock().unwrap().push(stale);
-        assert_eq!(history.media_path_for(directory, &item), None);
+        assert_eq!(admitted(&item), None);
         history.items.lock().unwrap().pop();
         history.persistence_failed.store(true, Ordering::Release);
-        assert_eq!(history.media_path_for(directory, &item), None);
+        assert_eq!(admitted(&item), None);
     }
 
     #[test]

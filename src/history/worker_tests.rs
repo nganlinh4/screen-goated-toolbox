@@ -1,3 +1,4 @@
+use super::media_removal::remove_verified_file;
 use super::*;
 use std::fs;
 use std::sync::mpsc;
@@ -136,7 +137,7 @@ fn clear_during_media_preparation_never_resurrects_the_older_save() {
 }
 
 #[test]
-fn only_unchanged_proven_media_is_removed() {
+fn proved_media_is_removed_only_unchanged_and_unproven_media_as_legacy() {
     let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
         "sgt-history-proof-test-{}-{id}",
@@ -156,16 +157,22 @@ fn only_unchanged_proven_media_is_removed() {
     assert!(remove_verified_file(&path, &proof).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"original");
     let cache = Mutex::new(Vec::new());
-    remove_unreferenced(
-        &directory,
-        &cache,
-        &[MediaRef {
-            filename: path.file_name().unwrap().to_string_lossy().into_owned(),
-            proof: None,
-        }],
+    let removed = |proof: Option<MediaProof>| MediaRef {
+        filename: path.file_name().unwrap().to_string_lossy().into_owned(),
+        item_type: HistoryType::Text,
+        proof,
+    };
+    remove_unreferenced(&directory, &cache, &[removed(Some(proof.clone()))]);
+    assert!(path.exists(), "a replaced proved file must be retained");
+    cache.lock().unwrap().push(item(9, &removed(None).filename));
+    remove_unreferenced(&directory, &cache, &[removed(None)]);
+    assert!(path.exists(), "a still-referenced file must be retained");
+    cache.lock().unwrap().clear();
+    remove_unreferenced(&directory, &cache, &[removed(None)]);
+    assert!(
+        !path.exists(),
+        "a removed item's unproven regular file is deleted"
     );
-    assert!(path.exists(), "legacy or unproven media must be retained");
-    fs::remove_file(&path).unwrap();
     let mut fresh = write_bytes(&directory, "text", "txt", b"owned").unwrap();
     let fresh_path = directory.join(&fresh.filename);
     let fresh_proof = fresh.proof.clone().unwrap();

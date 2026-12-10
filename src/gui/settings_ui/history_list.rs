@@ -218,8 +218,13 @@ fn render_row_actions(
         };
         if ui.button(btn_text).clicked() {
             let config_dir = crate::paths::app_runtime_config_dir().join("history_media");
-            if let Some(path) = history_manager.media_path_for(&config_dir, item) {
-                let _ = open::that(path);
+            if let Some(media) = history_manager.media_open_for(&config_dir, item) {
+                // Checking a proved file reads all of it; keep that off the UI thread.
+                std::thread::spawn(move || {
+                    if let Ok(verified) = media.verify() {
+                        let _ = verified.launch();
+                    }
+                });
             }
         }
     }

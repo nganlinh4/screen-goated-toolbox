@@ -52,7 +52,7 @@ class DeferredHistoryStartupTest {
         repository.completeDeferredStartup()
         advanceUntilIdle()
         assertEquals(10, repository.state.value.items.size)
-        assertTrue(File(media, "11.txt").exists())
+        assertTrue("Pruned unproven media is removed after bootstrap", !File(media, "11.txt").exists())
     }
 
     @Test

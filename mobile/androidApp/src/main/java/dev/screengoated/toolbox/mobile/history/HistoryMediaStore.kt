@@ -49,4 +49,14 @@ internal class HistoryMediaStore(
     fun remove(item: HistoryItem) {
         runCatching { retireHistoryMedia(fileIo, directory.toPath(), item) }
     }
+
+    /**
+     * Reclaims files that versions before media proofs orphaned. The listing only names
+     * candidates; each one is reopened through retained directory descriptors.
+     */
+    fun sweepLegacy(committed: List<HistoryItem>) {
+        directory.list().orEmpty()
+            .filter { historyLegacyMediaName(it) && !historyMediaReferenced(committed, it) }
+            .forEach { name -> runCatching { retireHistoryMediaEntry(fileIo, directory.toPath(), name, proof = null) } }
+    }
 }

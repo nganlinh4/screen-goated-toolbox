@@ -317,10 +317,10 @@ class HistoryModelsTest {
     }
 
     @Test
-    fun clearAllPreservesUnprovenOrphanMediaFilesFromFixture() = runTest {
+    fun clearAllPreservesUnknownUnreferencedMediaFilesFromFixture() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val repository = createRepository(dispatcher)
-        val case = fixtureCase("clear_all_preserves_unproven_orphan_media_files")
+        val case = fixtureCase("clear_all_preserves_unknown_unreferenced_media_files")
         val mediaDir = repository.mediaDirectory()
 
         case.getValue("orphanMediaFiles").jsonArray.forEach { fileName ->

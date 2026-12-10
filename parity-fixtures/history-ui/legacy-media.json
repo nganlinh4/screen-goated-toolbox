@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "names": [
+    {"name": "img_20250102_030405_123456700.png", "legacy": true},
+    {"name": "audio_20250102_030405_000000000.wav", "legacy": true},
+    {"name": "text_20250102_030405_999999999.txt", "legacy": true},
+    {"name": "text_20250102_030405_123.txt", "legacy": true},
+    {"name": "img_20250102_030405_123_1735787045123.png", "legacy": true},
+    {"name": "audio_20250102_030405_007_1.wav", "legacy": true},
+    {"name": "img_20250102_030405_123456700_4242_7.png", "legacy": false},
+    {"name": "0b4c5a1e-7d1f-4c39-9f43-1a2b3c4d5e6f.png", "legacy": false},
+    {"name": "img_20250102_030405_123456700.wav", "legacy": false},
+    {"name": "IMG_20250102_030405_123456700.PNG", "legacy": false},
+    {"name": "text_20250102_030405_12345670.txt", "legacy": false},
+    {"name": "text_2025012_030405_123456700.txt", "legacy": false},
+    {"name": "text_20250102_03045_123456700.txt", "legacy": false},
+    {"name": "text_20250102_030405_1234.txt", "legacy": false},
+    {"name": "text_20250102_030405_123_.txt", "legacy": false},
+    {"name": "text_20250102_030405_123_-1.txt", "legacy": false},
+    {"name": "text_20250102_030405_123_12345678901234567890.txt", "legacy": false},
+    {"name": "text_20250102_030405_١٢٣.txt", "legacy": false},
+    {"name": "text_20250102_030405_123456700.txt.exe", "legacy": false},
+    {"name": "../text_20250102_030405_123456700.txt", "legacy": false},
+    {"name": "orphan_text.txt", "legacy": false}
+  ],
+  "cases": [
+    {
+      "name": "delete_removes_unproven_regular_file",
+      "stored": [
+        {"id": 1, "itemType": "TEXT", "text": "keep", "mediaPath": "text_20250102_030405_000000100.txt"},
+        {"id": 2, "itemType": "TEXT", "text": "drop", "mediaPath": "text_20250102_030405_000000200.txt"}
+      ],
+      "operation": {"type": "delete", "id": 2},
+      "expected_deleted": ["text_20250102_030405_000000200.txt"],
+      "expected_retained": ["text_20250102_030405_000000100.txt"]
+    },
+    {
+      "name": "clear_all_removes_unproven_regular_files",
+      "stored": [
+        {"id": 3, "itemType": "IMAGE", "text": "image", "mediaPath": "img_20250102_030405_000000300.png"},
+        {"id": 4, "itemType": "AUDIO", "text": "audio", "mediaPath": "audio_20250102_030405_123_1735787045123.wav"},
+        {"id": 5, "itemType": "TEXT", "text": "current shape", "mediaPath": "text_20250102_030405_000000500_4242_7.txt"}
+      ],
+      "operation": {"type": "clear_all"},
+      "expected_deleted": [
+        "img_20250102_030405_000000300.png",
+        "audio_20250102_030405_123_1735787045123.wav",
+        "text_20250102_030405_000000500_4242_7.txt"
+      ],
+      "expected_retained": []
+    },
+    {
+      "name": "cleanup_refuses_wrong_type_extension",
+      "stored": [
+        {"id": 6, "itemType": "TEXT", "text": "wrong type", "mediaPath": "text_wrong_type.png"}
+      ],
+      "operation": {"type": "clear_all"},
+      "expected_deleted": [],
+      "expected_retained": ["text_wrong_type.png"]
+    },
+    {
+      "name": "cleanup_refuses_non_leaf_names",
+      "stored": [
+        {"id": 7, "itemType": "TEXT", "text": "parent", "mediaPath": "../outside.txt"},
+        {"id": 8, "itemType": "TEXT", "text": "nested", "mediaPath": "nested/text_20250102_030405_000000800.txt"}
+      ],
+      "operation": {"type": "clear_all"},
+      "expected_deleted": [],
+      "expected_retained": ["../outside.txt", "nested/text_20250102_030405_000000800.txt"]
+    },
+    {
+      "name": "cleanup_refuses_directory",
+      "stored": [
+        {"id": 9, "itemType": "TEXT", "text": "directory", "mediaPath": "text_20250102_030405_000000900.txt", "entry": "directory"}
+      ],
+      "operation": {"type": "delete", "id": 9},
+      "expected_deleted": [],
+      "expected_retained": ["text_20250102_030405_000000900.txt"]
+    },
+    {
+      "name": "cleanup_refuses_link_or_reparse_point",
+      "stored": [
+        {"id": 10, "itemType": "TEXT", "text": "link", "mediaPath": "text_20250102_030405_000001000.txt", "entry": "link"}
+      ],
+      "operation": {"type": "delete", "id": 10},
+      "expected_deleted": [],
+      "expected_retained": ["text_20250102_030405_000001000.txt"]
+    },
+    {
+      "name": "startup_sweeps_unreferenced_legacy_files_only",
+      "stored": [
+        {"id": 11, "itemType": "TEXT", "text": "referenced", "mediaPath": "text_20250102_030405_000001100.txt"},
+        {"id": 12, "itemType": "IMAGE", "text": "referenced in another case", "mediaPath": "IMG_20250102_030405_000001200.PNG", "entry": "missing"}
+      ],
+      "files": [
+        "img_20250102_030405_000001200.png",
+        "img_20250102_030405_000001300.png",
+        "audio_20250102_030405_123_1735787045123.wav",
+        "text_20250102_030405_123.txt",
+        "img_20250102_030405_000001400_4242_7.png",
+        "0b4c5a1e-7d1f-4c39-9f43-1a2b3c4d5e6f.png",
+        "orphan_text.txt"
+      ],
+      "directories": ["text_20250102_030405_000001500.txt"],
+      "expected_deleted": [
+        "img_20250102_030405_000001300.png",
+        "audio_20250102_030405_123_1735787045123.wav",
+        "text_20250102_030405_123.txt"
+      ],
+      "expected_retained": [
+        "text_20250102_030405_000001100.txt",
+        "img_20250102_030405_000001200.png",
+        "img_20250102_030405_000001400_4242_7.png",
+        "0b4c5a1e-7d1f-4c39-9f43-1a2b3c4d5e6f.png",
+        "orphan_text.txt",
+        "text_20250102_030405_000001500.txt"
+      ]
+    },
+    {
+      "name": "startup_sweep_skipped_after_failed_load",
+      "startup": "load_failed",
+      "files": ["img_20250102_030405_000001600.png"],
+      "expected_deleted": [],
+      "expected_retained": ["img_20250102_030405_000001600.png"]
+    },
+    {
+      "name": "startup_sweep_skipped_after_failed_retention_commit",
+      "startup": "retention_commit_failed",
+      "files": ["img_20250102_030405_000001700.png"],
+      "expected_deleted": [],
+      "expected_retained": ["img_20250102_030405_000001700.png"]
+    }
+  ]
+}

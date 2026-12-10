@@ -58,6 +58,8 @@ internal class HistoryPersistence internal constructor(
 
     override fun removeMedia(item: HistoryItem) = media.remove(item)
 
+    override fun sweepLegacyMedia(committed: List<HistoryItem>) = media.sweepLegacy(committed)
+
     override fun mediaFile(item: HistoryItem): File? = historyMediaFile(paths.mediaDir, item, fileIdentity)
 
     override fun mediaProofForOpen(item: HistoryItem): HistoryMediaProof? =
