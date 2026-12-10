@@ -23,6 +23,10 @@ pub(in super::super) struct FinalTranscriptionsContext<'a> {
     pub(in super::super) clock: &'a dyn StreamClock,
 }
 
+const TAIL_INITIAL_MS: u64 = 1_200;
+const TAIL_EXTENSION_MS: u64 = 700;
+const TAIL_MAX_MS: u64 = 5_000;
+
 pub(in super::super) fn wait_for_final_transcriptions(context: FinalTranscriptionsContext<'_>) {
     let FinalTranscriptionsContext {
         session,
@@ -34,9 +38,9 @@ pub(in super::super) fn wait_for_final_transcriptions(context: FinalTranscriptio
         abort_signal,
         clock,
     } = context;
-    let mut conclude_end = clock.now() + Duration::from_millis(1200);
-    let max_stop_time = clock.now() + Duration::from_millis(5000);
-    let extension = Duration::from_millis(700);
+    let mut conclude_end = clock.now() + Duration::from_millis(TAIL_INITIAL_MS);
+    let max_stop_time = clock.now() + Duration::from_millis(TAIL_MAX_MS);
+    let extension = Duration::from_millis(TAIL_EXTENSION_MS);
 
     println!("[GeminiLiveStream] Waiting for tail...");
 
@@ -128,6 +132,22 @@ mod tests {
                 limit
             ),
             limit
+        );
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../parity-fixtures/gemini-live-session/dictation-reconnect.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            fixture["tailWait"]["initialMs"].as_u64(),
+            Some(super::TAIL_INITIAL_MS)
+        );
+        assert_eq!(
+            fixture["tailWait"]["extensionMs"].as_u64(),
+            Some(super::TAIL_EXTENSION_MS)
+        );
+        assert_eq!(
+            fixture["tailWait"]["maxMs"].as_u64(),
+            Some(super::TAIL_MAX_MS)
         );
     }
 }

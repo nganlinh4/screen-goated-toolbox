@@ -46,6 +46,28 @@ class GeminiLiveDictationStreamTest {
         cases.forEach(::replay)
     }
 
+    @Test
+    fun postStopTailWaitMatchesSharedWindowsContract() = runTest {
+        val tail = fixture().getValue("tailWait").jsonObject
+        assertEquals(tail.getValue("initialMs").jsonPrimitive.long, GeminiLiveDictationStream.FINAL_INITIAL_MS)
+        assertEquals(tail.getValue("extensionMs").jsonPrimitive.long, GeminiLiveDictationStream.FINAL_EXTENSION_MS)
+        assertEquals(tail.getValue("maxMs").jsonPrimitive.long, GeminiLiveDictationStream.FINAL_MAX_MS)
+        assertEquals(1_200L, GeminiLiveDictationStream.extendDictationTailDeadline(1_200L, 100L, 5_000L))
+        assertEquals(1_700L, GeminiLiveDictationStream.extendDictationTailDeadline(1_200L, 1_000L, 5_000L))
+        assertEquals(5_000L, GeminiLiveDictationStream.extendDictationTailDeadline(1_200L, 4_900L, 5_000L))
+
+        val silentLink = ScriptedLink(JsonObject(emptyMap()), ArrayList())
+        val stream = GeminiLiveDictationStream(
+            dedicated = true,
+            transcript = GeminiLiveInputTranscript(true, TranscriptionDelivery(), StringBuilder(), StringBuilder(), {}, {}),
+            firstLink = silentLink,
+            open = { _, _ -> error("finish must not reopen") },
+            nowMs = { testScheduler.currentTime },
+        )
+        stream.finish()
+        assertEquals(GeminiLiveDictationStream.FINAL_INITIAL_MS, testScheduler.currentTime)
+    }
+
     private fun replay(case: JsonObject) = runTest {
         val name = case.string("name")
         val expect = case.getValue("expect").jsonObject

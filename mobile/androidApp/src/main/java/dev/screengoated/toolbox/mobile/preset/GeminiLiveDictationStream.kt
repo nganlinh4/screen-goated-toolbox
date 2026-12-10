@@ -300,16 +300,16 @@ internal class GeminiLiveDictationStream(
     private fun applyTranscript(text: String, isFinal: Boolean): Boolean =
         transcript.apply(final = text.takeIf { isFinal }, interim = text.takeUnless { isFinal })
 
-    /** Waits for the last finals: long while nothing is final yet, briefly after each final. */
+    /** Matches Windows `stream_loop/tail.rs`: bounded post-stop wait for trailing transcripts. */
     private suspend fun awaitFinals(live: DictationLink) {
         val startMs = nowMs()
-        var untilMs = startMs + if (transcript.text.isEmpty()) FINAL_WAIT_MS else FINAL_EXTENSION_MS
-        val maxMs = startMs + FINAL_WAIT_MS
+        var untilMs = startMs + FINAL_INITIAL_MS
+        val maxMs = startMs + FINAL_MAX_MS
         while (nowMs() < minOf(untilMs, maxMs)) {
             when (val event = live.events.poll()) {
                 null -> delay(TAIL_POLL_MS)
                 is LiveSocketEvent.Transcript -> if (applyTranscript(event.text, event.isFinal)) {
-                    untilMs = nowMs() + FINAL_EXTENSION_MS
+                    untilMs = extendDictationTailDeadline(untilMs, nowMs(), maxMs)
                 }
                 // The session ended; the text committed so far is the result.
                 is LiveSocketEvent.Error, is LiveSocketEvent.Closed -> return
@@ -318,10 +318,14 @@ internal class GeminiLiveDictationStream(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TICK_MS = 10L
         const val TAIL_POLL_MS = 50L
-        const val FINAL_WAIT_MS = 15_000L
-        const val FINAL_EXTENSION_MS = 2_000L
+        const val FINAL_INITIAL_MS = 1_200L
+        const val FINAL_EXTENSION_MS = 700L
+        const val FINAL_MAX_MS = 5_000L
+
+        fun extendDictationTailDeadline(currentMs: Long, nowMs: Long, maxMs: Long): Long =
+            maxOf(currentMs, nowMs + FINAL_EXTENSION_MS).coerceAtMost(maxMs)
     }
 }

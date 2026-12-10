@@ -1,5 +1,10 @@
 {
   "_comment": "Preset Gemini Live dictation across dropped sessions. Windows (run_streaming_loop in src/api/audio/gemini_live/stream_loop.rs) is canonical and replays every case in stream_loop/loop_tests/fixture_tests.rs; Android replays them in GeminiLiveDictationStreamTest. A case is one dictation of runForMs of captured audio (16 numbered, never silent, samples per ms) that the user then stops. model is dedicated (SMART live-transcribe: one revisable document per provider session) or general (a native-audio Live model whose finals append). sessions[0] scripts the first session and sessions[n] the nth reopen; reopens past the list follow laterOpens, else open a quiet session. A session's events are read one poll at a time: a server frame (final transcript, resumption handle with resumable defaulting to true, goAway), {idle: n} for n empty polls (the loop's own pacing runs between them), or a peer close; sendsBeforeFailure makes that session refuse audio after n accepted sends. openError makes that reopen fail with the message. expect: reopenHandles, the handle each reopen was given (null opens a fresh session), or at least minReopens; committed, the finalized text when the stream ends; failure null when the user's stop ended the stream, else failureKind (the classified code) or failureMessage (the exact text) of what ended it early; noAudioLost, audio sent plus what is still queued equals what was captured, in capture order; minElapsedMs of virtual time. See .claude/parity/gemini-live-session.md.",
+  "tailWait": {
+    "initialMs": 1200,
+    "extensionMs": 700,
+    "maxMs": 5000
+  },
   "cases": [
     {
       "name": "dropped_session_resumes_and_keeps_committed_text",

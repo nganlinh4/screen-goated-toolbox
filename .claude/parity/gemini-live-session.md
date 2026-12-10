@@ -65,7 +65,14 @@
   ends it with the last real cause. Either way the classified failure notice
   shows once, capture stops, and the committed text becomes the result (with
   none, the recording closes without one); the stream never falls back to
-  finite transcription. Windows names the Audio Understanding preset type in
+  finite transcription. After the user stops streaming dictation, both
+  platforms flush queued audio, end input, and wait `1,200 ms` initially for
+  trailing transcript updates, extending with
+  `min(max(current, now + 700 ms), start + 5,000 ms)` on each applied update
+  until the deadline expires or the session ends (`tailWait` in
+  `dictation-reconnect.json`). Android's recorded-WAV upload path
+  (`transcribeWithGeminiLiveInput`) keeps its longer response wait because
+  audio is sent faster than real time. Windows names the Audio Understanding preset type in
   that notice; Android names the preset, as its other preset notices do. The
   cases are in
   [dictation-reconnect.json](../../parity-fixtures/gemini-live-session/dictation-reconnect.json),
