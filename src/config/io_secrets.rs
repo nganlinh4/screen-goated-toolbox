@@ -13,9 +13,6 @@
 use crate::config::Config;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use windows::Win32::Security::Cryptography::{
-    CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-};
 
 const SEALED_PREFIX: &str = "dpapi:v1:";
 
@@ -34,15 +31,9 @@ fn secret_fields(config: &mut Config) -> [(&'static str, &mut String); 4] {
 }
 
 /// Stored values that could not be unsealed when the config was read, by
-/// position in `secret_fields`.
-#[derive(Debug, Default)]
-#[cfg_attr(feature = "recorder-worker", allow(dead_code))]
-pub(super) struct UnreadableKeys([Option<String>; 4]);
-
-#[cfg(not(feature = "recorder-worker"))]
-impl UnreadableKeys {
-    const NONE: Self = Self([None, None, None, None]);
-}
+/// position in `secret_fields`. The recorder worker never saves, so it drops
+/// them after loading.
+pub(super) type UnreadableKeys = [Option<String>; 4];
 
 pub(super) struct Unsealed {
     /// A key was stored as legacy plaintext, so the caller should re-save
@@ -67,9 +58,11 @@ pub(super) fn unseal_api_keys(config: &mut Config) -> Unsealed {
             Ok(plaintext) => *value = plaintext,
             Err(reason) => {
                 crate::log_info!(
-                    "[config] WARNING: stored {field} could not be decrypted for this                      Windows user ({reason}); it must be entered again here, and the                      stored value is kept until it is"
+                    "[config] WARNING: stored {field} could not be decrypted for this \
+                     Windows user ({reason}); it must be entered again here, and the \
+                     stored value is kept until it is"
                 );
-                unsealed.unreadable.0[index] = Some(std::mem::take(value));
+                unsealed.unreadable[index] = Some(std::mem::take(value));
             }
         }
     }
@@ -79,7 +72,7 @@ pub(super) fn unseal_api_keys(config: &mut Config) -> Unsealed {
 /// What the config read at startup could not unseal; every save consults it.
 #[cfg(not(feature = "recorder-worker"))]
 static UNREADABLE_AT_LOAD: std::sync::Mutex<UnreadableKeys> =
-    std::sync::Mutex::new(UnreadableKeys::NONE);
+    std::sync::Mutex::new([None, None, None, None]);
 
 #[cfg(not(feature = "recorder-worker"))]
 pub(super) fn keep_unreadable_for_saves(keys: UnreadableKeys) {
@@ -109,7 +102,7 @@ pub(super) fn sealed_for_disk(
     let mut sealed = config.clone();
     for (index, (field, value)) in secret_fields(&mut sealed).into_iter().enumerate() {
         if value.is_empty() {
-            if let Some(stored) = &unreadable.0[index] {
+            if let Some(stored) = &unreadable[index] {
                 value.clone_from(stored);
             }
             continue;
@@ -117,74 +110,22 @@ pub(super) fn sealed_for_disk(
         let encoded = seal(value.as_bytes())
             .map_err(|e| std::io::Error::other(format!("could not encrypt {field}: {e}")))?;
         *value = format!("{SEALED_PREFIX}{encoded}");
-        unreadable.0[index] = None;
+        unreadable[index] = None;
     }
     Ok(sealed)
 }
 
-fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
-    CRYPT_INTEGER_BLOB {
-        cbData: bytes.len() as u32,
-        pbData: bytes.as_ptr().cast_mut(),
-    }
-}
-
-/// Copy a DPAPI output blob and release the buffer the system allocated.
-fn take_output(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
-    if out.pbData.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: on success DPAPI returns `cbData` readable bytes at `pbData`,
-    // allocated with LocalAlloc; they are copied before being freed once.
-    unsafe {
-        let _guard = crate::win_raii::LocalMemGuard::new(out.pbData.cast());
-        std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec()
-    }
-}
-
 #[cfg(not(feature = "recorder-worker"))]
 fn seal(plaintext: &[u8]) -> windows::core::Result<String> {
-    use windows::Win32::Security::Cryptography::CryptProtectData;
-    let input = blob(plaintext);
-    let entropy = blob(ENTROPY);
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: the input and entropy blobs borrow slices that outlive the call,
-    // and `out` is only read after DPAPI reports success.
-    unsafe {
-        CryptProtectData(
-            &input,
-            windows::core::PCWSTR::null(),
-            Some(&entropy),
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut out,
-        )?;
-    }
-    Ok(BASE64.encode(take_output(out)))
+    crate::crypto::dpapi::seal(plaintext, ENTROPY).map(|sealed| BASE64.encode(sealed))
 }
 
 fn unseal(encoded: &str) -> Result<String, String> {
     let sealed = BASE64
         .decode(encoded.trim())
         .map_err(|e| format!("invalid encoding: {e}"))?;
-    let input = blob(&sealed);
-    let entropy = blob(ENTROPY);
-    let mut out = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: as in `seal`; `sealed` and `ENTROPY` outlive the call.
-    unsafe {
-        CryptUnprotectData(
-            &input,
-            None,
-            Some(&entropy),
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut out,
-        )
-        .map_err(|e| e.message())?;
-    }
-    String::from_utf8(take_output(out)).map_err(|_| "decrypted value is not text".to_string())
+    let plaintext = crate::crypto::dpapi::unseal(&sealed, ENTROPY).map_err(|e| e.message())?;
+    String::from_utf8(plaintext).map_err(|_| "decrypted value is not text".to_string())
 }
 
 #[cfg(all(test, not(feature = "recorder-worker")))]

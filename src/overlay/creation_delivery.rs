@@ -216,30 +216,7 @@ pub fn commit(mut delivery: PublishedDelivery) -> Result<(), String> {
             });
             save_store(&path, &store)?;
         }
-        advance_delivery(
-            &path,
-            &mut store,
-            &dispatch_id,
-            |record, artifact, protected_paths| {
-                crate::overlay::generation_history::record_delivery(
-                    &record.product,
-                    &record.dispatch_id,
-                    &record.source_path,
-                    &record.output_path,
-                    companion::metadata(record),
-                    artifact,
-                    protected_paths,
-                )
-                .map(|_| ())
-            },
-            |record| {
-                crate::overlay::creation_intent_journal::clear_required(
-                    &record.product,
-                    &record.job_id,
-                )
-            },
-            save_store,
-        )
+        advance_delivery(&path, &mut store, &dispatch_id)
     })();
     if result.is_err() {
         schedule_reconciliation(product);
@@ -318,17 +295,35 @@ pub fn reconcile_product(product: &str) -> Result<HashSet<String>, String> {
 mod reservations;
 pub(crate) use reservations::*;
 
+/// Records a published delivery in generation history. The first attempt and
+/// every replay share it, so a companion download stays bound to its entry.
+fn record_history(
+    record: &DeliveryRecord,
+    artifact: &crate::overlay::generation_history::DeliveryArtifactIdentity,
+    protected_paths: &HashSet<String>,
+) -> Result<(), String> {
+    crate::overlay::generation_history::record_delivery(
+        &record.product,
+        &record.dispatch_id,
+        &record.source_path,
+        &record.output_path,
+        companion::metadata(record),
+        artifact,
+        protected_paths,
+    )
+    .map(|_| ())
+}
+
+fn clear_intent(record: &DeliveryRecord) -> Result<(), String> {
+    crate::overlay::creation_intent_journal::clear_required(&record.product, &record.job_id)
+}
+
+/// Moves one saved delivery through its remaining stages. Both the first
+/// attempt and reconciliation after a failure or restart run this path.
 fn advance_delivery(
     path: &Path,
     store: &mut DeliveryStore,
     dispatch_id: &str,
-    mut record_history: impl FnMut(
-        &DeliveryRecord,
-        &crate::overlay::generation_history::DeliveryArtifactIdentity,
-        &HashSet<String>,
-    ) -> Result<(), String>,
-    mut clear_intent: impl FnMut(&DeliveryRecord) -> Result<(), String>,
-    mut save: impl FnMut(&Path, &DeliveryStore) -> Result<(), String>,
 ) -> Result<(), String> {
     let index = store
         .entries
@@ -349,7 +344,7 @@ fn advance_delivery(
         cleanup_record_staging(&record)?;
         store.entries.remove(index);
         cancellation::retire(store, dispatch_id);
-        save(path, store)?;
+        save_store(path, store)?;
         return Err("Creation delivery was cancelled.".to_string());
     }
     if store.entries[index].stage != DeliveryStage::HistoryCommitted {
@@ -381,7 +376,7 @@ fn advance_delivery(
                 .as_mut()
                 .expect("companion is present")
                 .file_identity = Some(identity);
-            save(path, store)?;
+            save_store(path, store)?;
         }
         if let Some(companion) = &store.entries[index].companion {
             companion::publish(companion)?;
@@ -391,7 +386,7 @@ fn advance_delivery(
                 Ok(_) => {}
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     store.entries[index].publication_file_identity = None;
-                    save(path, store)?;
+                    save_store(path, store)?;
                 }
                 Err(_) => {
                     return Err("Creation publication receipt is unavailable.".to_string());
@@ -402,20 +397,20 @@ fn advance_delivery(
             let reservation = publication::create_receipt(&store.entries[index])?;
             store.entries[index].publication_file_identity =
                 Some(reservation.identity().to_string());
-            save(path, store)?;
+            save_store(path, store)?;
             // Hold the receipt open until its identity is durably saved.
             drop(reservation);
         }
         let record = store.entries[index].clone();
         publication::prepare(&record)?;
         store.entries[index].stage = DeliveryStage::PublicationPrepared;
-        save(path, store)?;
+        save_store(path, store)?;
     }
     if store.entries[index].stage == DeliveryStage::PublicationPrepared {
         let record = store.entries[index].clone();
         let published = publication::publish_prepared(&record)?;
         store.entries[index].stage = DeliveryStage::Published;
-        save(path, store)?;
+        save_store(path, store)?;
         drop(published);
     }
     if store.entries[index].stage == DeliveryStage::Published {
@@ -435,7 +430,7 @@ fn advance_delivery(
             .collect();
         record_history(&record, published.artifact(), &protected_paths)?;
         store.entries[index].stage = DeliveryStage::HistoryCommitted;
-        save(path, store)?;
+        save_store(path, store)?;
         drop(published);
     }
     let record = store.entries[index].clone();
@@ -443,7 +438,7 @@ fn advance_delivery(
     cleanup_record_staging(&record)?;
     publication::cleanup_receipt(&record)?;
     store.entries.remove(index);
-    save(path, store)
+    save_store(path, store)
 }
 
 fn cleanup_delivery_staging(

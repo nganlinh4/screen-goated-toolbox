@@ -95,10 +95,11 @@ pub(crate) fn refresh_now() -> Result<u64> {
 }
 
 fn refresh_now_locked() -> Result<u64> {
+    // Only a strictly newer catalog can change anything once one is active.
     let minimum = ACTIVE
         .read()
         .ok()
-        .and_then(|catalog| catalog.as_ref().map(|catalog| catalog.sequence))
+        .and_then(|catalog| catalog.as_ref().map(|catalog| catalog.sequence + 1))
         .unwrap_or(0);
     let candidate = network::fetch_highest_compatible(minimum)?;
     cache::store(&candidate.name, &candidate.catalog, &candidate.signature)?;

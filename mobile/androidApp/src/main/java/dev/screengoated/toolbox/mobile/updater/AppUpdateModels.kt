@@ -24,6 +24,8 @@ interface AppUpdateController {
     fun checkForUpdates()
     fun consumeNotification(notice: AppUpdateNotice?): String? = null
     fun startUpdate(launcher: ActivityResultLauncher<IntentSenderRequest>): Boolean = false
+    /** Receives the result code of the consent screen opened by [startUpdate]. */
+    fun onUpdateFlowResult(resultCode: Int) = Unit
     fun completeUpdate(): Boolean = false
 }
 

@@ -15,6 +15,7 @@ from typing import Any, Iterator
 from component_release_github import (
     download_asset,
     ensure_staging_release,
+    existing_release_assets,
     gh,
     release_assets,
     run,
@@ -176,11 +177,12 @@ def empty_index(repository: str) -> dict[str, Any]:
 
 
 def load_staging_index(repository: str) -> dict[str, Any]:
-    try:
-        assets = release_assets(repository, STAGING_TAG)
-    except subprocess.CalledProcessError:
-        return empty_index(repository)
-    if INDEX_ASSET not in assets:
+    # Only a confirmed missing release or index asset means "nothing staged".
+    # Any other failure must stop the caller: stage and discard rewrite the
+    # shared index from this value, so a false empty would drop every other
+    # contract's candidate.
+    assets = existing_release_assets(repository, STAGING_TAG)
+    if assets is None or INDEX_ASSET not in assets:
         return empty_index(repository)
     with tempfile.TemporaryDirectory(prefix="sgt-staging-index-") as directory:
         path = Path(directory, INDEX_ASSET)

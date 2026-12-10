@@ -5,7 +5,8 @@
 //! the runtime data root. A crash or power loss mid-install leaves those
 //! multi-GB trees behind forever, so startup removes the ones whose owning
 //! process is gone. External tools resume and reconcile themselves and are
-//! deliberately not listed here.
+//! deliberately not listed here. The same background pass then resumes any
+//! recorded prune of superseded versions (see `prune`).
 
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
@@ -59,6 +60,8 @@ pub(crate) fn reconcile_interrupted_installs_in_background() {
                     crate::log_info!("[Components] Interrupted-install maintenance failed: {error}")
                 }
             }
+            // Prunes of superseded versions that a crash or exit interrupted.
+            super::prune::resume_recorded();
         });
     if let Err(error) = spawned {
         crate::log_info!("[Components] Interrupted-install maintenance did not start: {error}");

@@ -167,27 +167,7 @@ pub(super) fn advance_saved_delivery(
             .as_ref()
             .map(|companion| companion.output_path.as_str()),
     )?;
-    super::advance_delivery(
-        path,
-        store,
-        dispatch_id,
-        |record, artifact, protected_paths| {
-            crate::overlay::generation_history::record_delivery(
-                &record.product,
-                &record.dispatch_id,
-                &record.source_path,
-                &record.output_path,
-                record.metadata.clone(),
-                artifact,
-                protected_paths,
-            )
-            .map(|_| ())
-        },
-        |record| {
-            crate::overlay::creation_intent_journal::clear_required(&record.product, &record.job_id)
-        },
-        super::save_store,
-    )
+    super::advance_delivery(path, store, dispatch_id)
 }
 
 pub(super) fn pending_job_ids(store: &DeliveryStore, product: &str) -> HashSet<String> {

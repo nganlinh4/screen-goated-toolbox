@@ -11,6 +11,24 @@ use serde_json::{Map, Value};
 
 use super::Config;
 
+/// Former key names still found in config files, as `(old, current)`. A file
+/// holding only the old key loads it as the current field; when both exist
+/// the current key wins. The next save writes only the current name.
+const RENAMED_FIELDS: &[(&str, &str)] = &[
+    // Translation Gummy settings written by v5.0.0.
+    ("bilingual_relay", "translation_gummy"),
+];
+
+fn adopt_renamed_fields(object: &mut Map<String, Value>) {
+    for (old, current) in RENAMED_FIELDS {
+        if let Some(value) = object.remove(*old)
+            && !object.contains_key(*current)
+        {
+            object.insert((*current).to_owned(), value);
+        }
+    }
+}
+
 fn replace_field<T, E>(object: &mut Map<String, Value>, name: &str, target: &mut T) -> Result<(), E>
 where
     T: DeserializeOwned,
@@ -30,6 +48,7 @@ impl<'de> Deserialize<'de> for Config {
         D: Deserializer<'de>,
     {
         let mut object = Map::<String, Value>::deserialize(deserializer)?;
+        adopt_renamed_fields(&mut object);
         let mut config = Self::default();
 
         macro_rules! field {
@@ -140,6 +159,30 @@ mod tests {
                 .unwrap()
                 .contains_key("graphics_mode")
         );
+    }
+
+    #[test]
+    fn legacy_bilingual_relay_settings_load_as_translation_gummy() {
+        let legacy = r#"{"bilingual_relay":{"first":{"language":"French"},
+            "second":{"language":"Japanese","tone":"casual"},"guide_seen":true}}"#;
+        let decoded: Config = serde_json::from_str(legacy).unwrap();
+
+        assert_eq!(decoded.translation_gummy.first.language, "French");
+        assert_eq!(decoded.translation_gummy.second.language, "Japanese");
+        assert_eq!(decoded.translation_gummy.second.tone, "casual");
+        assert!(decoded.translation_gummy.guide_seen);
+        let saved = serde_json::to_value(decoded).unwrap();
+        assert!(saved.get("bilingual_relay").is_none());
+        assert_eq!(saved["translation_gummy"]["first"]["language"], "French");
+    }
+
+    #[test]
+    fn current_translation_gummy_key_wins_over_legacy_name() {
+        let both = r#"{"translation_gummy":{"first":{"language":"German"}},
+            "bilingual_relay":{"first":{"language":"French"}}}"#;
+        let decoded: Config = serde_json::from_str(both).unwrap();
+
+        assert_eq!(decoded.translation_gummy.first.language, "German");
     }
 
     #[test]

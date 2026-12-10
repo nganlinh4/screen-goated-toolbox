@@ -290,7 +290,9 @@ fn finish_staging(delivery: &ExternalToolDelivery, stage: &Path) -> Result<()> {
             target.display()
         )
     })?;
-    validate_install_fast(delivery)
+    validate_install_fast(delivery)?;
+    crate::component_registry::prune::schedule(delivery.id, delivery.version);
+    Ok(())
 }
 
 fn legacy_bin_dir() -> PathBuf {

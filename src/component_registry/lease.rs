@@ -84,6 +84,8 @@ impl Drop for ComponentLease {
         };
         if last_local_lease {
             start_pending_watcher(&self.id);
+            #[cfg(not(feature = "recorder-worker"))]
+            super::prune::wake(&self.id);
         }
     }
 }
@@ -185,6 +187,15 @@ pub(super) fn finish_removal(id: &str, clear_pending: bool) {
     }
 }
 
+/// Drops a removal request that will not run. An active removal or exclusive
+/// mutation keeps its own reservation.
+pub(super) fn withdraw_removal(id: &str) {
+    let mut state = LEASES.lock().unwrap_or_else(|value| value.into_inner());
+    if !state.removals_in_progress.contains(id) {
+        state.pending_removals.remove(id);
+    }
+}
+
 pub(super) fn start_pending_watcher(id: &str) {
     let minimum = std::time::Duration::from_millis(200);
     let mut state = WATCHERS.lock().unwrap_or_else(|value| value.into_inner());
@@ -244,10 +255,7 @@ fn watch_pending_removals() {
                     return Ok(None);
                 }
                 if !pending.contains(&id) {
-                    let mut leases = LEASES.lock().unwrap_or_else(|value| value.into_inner());
-                    if !leases.removals_in_progress.contains(&id) {
-                        leases.pending_removals.remove(&id);
-                    }
+                    withdraw_removal(&id);
                     WATCHERS
                         .lock()
                         .unwrap_or_else(|value| value.into_inner())

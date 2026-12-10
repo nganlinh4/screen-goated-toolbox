@@ -8,6 +8,7 @@
 //!                 └─ UserFailure ──────► "Failed to install {name}" + cause hint
 //!  removal error ─┬─ RemovalBlocked ─► "Failed to remove {name}" + what to remove or close first
 //!                 │   (files kept) ──► "{name} removed" + where the user's files stayed
+//!                 │   (not removed) ─► "{name} was not fully removed" + where its files stayed
 //!                 └─ UserFailure ────► "Failed to remove {name}" + cause hint
 //! ```
 
@@ -82,6 +83,15 @@ fn removal_notice(name: &str, error: &anyhow::Error, lang: &str) -> RemovalNotic
             badge.component_removed_fmt.replace("{name}", name),
             badge
                 .component_kept_files_fmt
+                .replace("{folder}", &folder.display().to_string()),
+        ),
+        Some(RemovalBlocked::NotRemoved { folder, .. }) => (
+            false,
+            badge
+                .component_not_fully_removed_fmt
+                .replace("{name}", name),
+            badge
+                .component_kept_unremoved_fmt
                 .replace("{folder}", &folder.display().to_string()),
         ),
         Some(RemovalBlocked::InUse { .. }) => (
@@ -179,14 +189,31 @@ mod tests {
             "Files you changed were kept in C:/components/yt-dlp-x64."
         );
 
+        // Removal that kept a whole version or the folder never says "removed".
+        let not_removed = anyhow::Error::new(RemovalBlocked::NotRemoved {
+            id: "yt-dlp-x64".into(),
+            folder: "C:/components/yt-dlp-x64".into(),
+            count: 1,
+        });
+        let notice = removal_notice("yt-dlp", &not_removed, "en");
+        assert!(!notice.removed);
+        assert_eq!(notice.title, "yt-dlp was not fully removed");
+        assert_eq!(
+            notice.hint,
+            "Files that could not be removed safely were kept in C:/components/yt-dlp-x64."
+        );
+
         let in_use = anyhow::Error::new(RemovalBlocked::InUse { id: "x".into() });
         assert_eq!(
             removal_failure_line("FFmpeg", &in_use, "en"),
             "FFmpeg is in use. Close apps using it and try again."
         );
         for lang in ["en", "ko", "vi"] {
-            for error in [&required, &kept, &in_use] {
+            let removed = removal_notice("Part", &kept, lang).title;
+            assert_ne!(removal_notice("Part", &not_removed, lang).title, removed);
+            for error in [&required, &kept, &not_removed, &in_use] {
                 let notice = removal_notice("Part", error, lang);
+                assert!(notice.title.contains("Part") && !notice.title.contains('{'));
                 assert!(notice.hint.contains("Part") || notice.hint.contains("C:/"));
                 assert!(!notice.hint.contains('{'), "{lang}: {}", notice.hint);
                 assert!(!notice.hint.contains("vc14"), "{lang}: {}", notice.hint);

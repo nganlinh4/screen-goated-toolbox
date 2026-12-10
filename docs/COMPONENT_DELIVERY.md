@@ -14,9 +14,14 @@ versioned asset on the
 release. That release is append-only: never replace or delete an asset that a
 released host can reference.
 Signed component discovery enumerates the stable release's paginated asset API,
-bounded per response and by elapsed time. Unrelated historical packages do not
-consume a fixed catalog-entry allowance. Catalog size, digest, signature, and
-host-compatibility checks still apply before activation.
+bounded per response. One discovery round is bounded in elapsed time across
+enumeration and downloads, and in how many candidate catalogs it downloads.
+Once a catalog is active, only strictly newer sequences are candidates. A
+candidate whose download fails is skipped for that round; an immutable
+candidate that cannot activate on this host (digest, signature, or host range)
+is not downloaded again in the same session. Unrelated historical packages do
+not consume a fixed catalog-entry allowance. Catalog size, digest, signature,
+and host-compatibility checks still apply before activation.
 
 Mutable branches, nightly aliases, floating model revisions, and guessed URLs
 are not executable delivery contracts. HTTPS provides transport; the signed
@@ -176,8 +181,21 @@ version into trust.
 If update discovery is offline or unavailable, an already selected verified
 contract remains authoritative. A newly selected package is never published
 into its version directory until its archive and complete installed inventory
-pass verification. Old version directories remain available for safe rollback
-and are removed only through ordinary managed removal.
+pass verification. After a verified publish, superseded version directories are
+pruned in the background: the published version and the most recently
+published previous one (by receipt write time) stay as the rollback target.
+Pruning waits while the component is leased, in use, being installed, or
+pending removal (which then removes every version itself). It never touches a
+version whose receipt cannot be read or names another component or version,
+and it deletes through the same receipt-verified path as removal, so modified
+and unrecorded files stay with their receipt. The prune is recorded before it
+starts and cleared only when it finishes, so a crash or exit resumes it at the
+next start; a transient failure retries later. Versions that updates kept
+before pruning existed are found at startup: a component with more than two
+version directories and no recorded prune gets one recorded against its newest
+verifiable version, and the same rules apply. One removal pass deletes a
+bounded number of version directories and reports the rest as kept files; the
+next request continues with them.
 
 External process tools follow the same rule. Windows owns `yt-dlp-x64`,
 `ffmpeg-x64`, and `deno-x64` separately, holds every executable and notice file
@@ -202,6 +220,20 @@ Removal rejects new leases, cancels or drains installation, and becomes pending
 until active leases end. A native library that cannot unload remains pending
 until process restart.
 
+A pending removal always ends in a state the user can act on: removed, required
+by named installed components, or files kept at a reported path. A request that
+installed dependents block is answered immediately and never becomes pending;
+a persisted pending removal waits behind dependents only while each of them is
+itself pending removal. Only transient I/O failures (a file another process
+holds open or locked, a folder still listing an entry whose deletion is
+pending) keep a removal pending: the waiting request retries its bounded pass
+until its wait ends, and the background keeps retrying with backoff. A
+permanent failure, such as access denied, a read-only or unsafe entry, or an
+unreadable or mismatched receipt, cannot change by itself, so it ends the
+removal with the affected version or component folder preserved and reported
+as not fully removed. A version folder whose receipt is already gone is
+deleted only when empty.
+
 Removal first stops or cancels the owning feature and waits for its processes
 and leases to finish. It then deletes regular, non-reparse files listed in a
 valid ownership receipt only when their size and digest still match. Missing
@@ -221,16 +253,23 @@ before the session opens.
 
 Repair atomically moves an invalid managed version into a visible recovery
 directory and records its exact inventory. Downloaded Tools reports the reason
-and recovery path. Routine recovery cleanup removes only record-declared
-regular files whose size and digest still match. A recovery directory is an
-already-invalid copy, not an installed component, so an explicit, confirmed
-Clean All also removes its changed record-declared regular files; reparse and
-unknown bytes remain visible and preserved. Installed components never take
-this exception.
+and recovery path. Each record carries an HMAC tag keyed by a random
+per-installation secret in local app data, sealed with DPAPI for the current
+Windows user, so cleanup authority survives restarts; a record that is edited,
+untagged, or from another profile is listed with its files preserved. A bare
+key written by an earlier build is sealed and atomically replaced on first use.
+A key that cannot be unsealed is never trusted and is replaced, so records it
+tagged stay unverified with their files preserved; a key file that cannot be
+opened leaves every record unverified until it can. Routine recovery cleanup
+removes only record-declared regular files whose size and digest still match. A
+recovery directory is an already-invalid copy, not an installed component, so
+an explicit, confirmed Clean All also removes its changed record-declared
+regular files; reparse and unknown bytes remain visible and preserved.
+Installed components never take this exception.
 
 Shared dependencies are removed only when no installed component or active
-lease references them. Interrupted installs and pending removals are reconciled
-on startup without triggering a download.
+lease references them. Interrupted installs, pending removals, and recorded
+prunes are reconciled on startup without triggering a download.
 
 Each registry mutation releases the cross-process mutation guard before
 resuming unrelated pending removals. Waiting for one component's active lease

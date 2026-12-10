@@ -4,8 +4,6 @@ use std::collections::HashMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-#[cfg(not(feature = "recorder-worker"))]
-use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
@@ -16,6 +14,8 @@ use super::receipt::{
     ComponentReceipt, OwnedComponentFile, RECEIPT_NAME, is_reparse_point, validate_relative_path,
 };
 
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod authentication;
 #[cfg(not(feature = "recorder-worker"))]
 mod cleanup;
 #[cfg(not(feature = "recorder-worker"))]
@@ -31,9 +31,6 @@ const MAX_RECORD_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const MAX_REASON_CHARS: usize = 2048;
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-#[cfg(not(feature = "recorder-worker"))]
-static AUTHENTICATED: LazyLock<Mutex<HashMap<PathBuf, String>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -44,6 +41,21 @@ struct Record {
     directory: String,
     reason: String,
     files: Vec<Snapshot>,
+    /// Proof that this installation wrote the record; see `authentication`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    authentication: Option<String>,
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl Record {
+    /// The record's canonical JSON without its tag, which the tag covers.
+    fn unsigned_body(&self) -> Result<Vec<u8>> {
+        let mut value = serde_json::to_value(self)?;
+        if let Some(object) = value.as_object_mut() {
+            object.remove("authentication");
+        }
+        Ok(serde_json::to_vec(&value)?)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -165,14 +177,16 @@ fn quarantine(
     let directory = format!("{version}-{timestamp}-{}-{sequence}", std::process::id());
     let target = parent.join(&directory);
     let sidecar = parent.join(format!("{directory}{SUFFIX}"));
-    let record = Record {
+    let mut record = Record {
         schema_version: 1,
         id: id.to_owned(),
         version: version.to_owned(),
         directory,
         reason: reason.chars().take(MAX_REASON_CHARS).collect(),
         files,
+        authentication: None,
     };
+    record.authentication = sign(&record)?;
     let body = serde_json::to_vec(&record)?;
     if body.len() as u64 > MAX_RECORD_BYTES {
         bail!("component recovery metadata exceeds its limit");
@@ -186,16 +200,21 @@ fn quarantine(
     drop(file);
     // A sidecar with no directory remains visible if the move fails.
     no_replace_move(source, &target)?;
-    #[cfg(not(feature = "recorder-worker"))]
-    AUTHENTICATED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(sidecar, format!("{:x}", Sha256::digest(&body)));
     crate::log_info!(
         "[Components] preserved invalid {id} at {}",
         target.display()
     );
     Ok(())
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+fn sign(record: &Record) -> Result<Option<String>> {
+    Ok(authentication::sign(&record.unsigned_body()?))
+}
+
+#[cfg(feature = "recorder-worker")]
+fn sign(_record: &Record) -> Result<Option<String>> {
+    Ok(None)
 }
 
 struct Inventory<'a> {
@@ -363,186 +382,4 @@ fn recovery_root() -> PathBuf {
 }
 
 #[cfg(all(test, not(feature = "recorder-worker")))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn failed_publish_preserves_quarantine_and_cleanup_preserves_modified_bytes() {
-        let _mutation = super::super::acquire_mutation_guard().unwrap();
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let id = format!("recovery-test-{unique}");
-        let parent = super::super::ensure_component_parent(&id).unwrap();
-        let old = parent.join("old");
-        let selected = parent.join("new");
-        std::fs::create_dir(&old).unwrap();
-        std::fs::create_dir(&selected).unwrap();
-        std::fs::write(old.join("data"), b"old").unwrap();
-        std::fs::write(selected.join("data"), b"modified").unwrap();
-        std::fs::write(selected.join("unknown"), b"user data").unwrap();
-        std::fs::create_dir(selected.join("empty")).unwrap();
-        let expected = [OwnedComponentFile {
-            path: "data".into(),
-            size_bytes: 8,
-            sha256: format!("{:x}", Sha256::digest(b"expected")),
-        }];
-        super::super::write_receipt(
-            &selected,
-            &ComponentReceipt {
-                schema_version: 1,
-                id: id.clone(),
-                version: "new".into(),
-                architecture: "x64".into(),
-                dependencies: Vec::new(),
-                files: expected.to_vec(),
-            },
-        )
-        .unwrap();
-        let mut lease = super::super::acquire(&id).unwrap();
-        let exclusive = super::super::lease::upgrade_to_exclusive(&mut lease).unwrap();
-        let missing_stage = parent.join("missing-stage");
-        assert!(
-            publish_verified(&id, "new", &expected, "invalid", &missing_stage, &exclusive).is_err()
-        );
-        assert_eq!(std::fs::read(old.join("data")).unwrap(), b"old");
-        assert!(!selected.exists());
-        drop(exclusive);
-        let entry = cleanup::list()
-            .unwrap()
-            .into_iter()
-            .find(|entry| {
-                entry
-                    .path
-                    .parent()
-                    .and_then(Path::file_name)
-                    .and_then(|name| name.to_str())
-                    == Some(id.as_str())
-            })
-            .unwrap();
-        assert!(entry.can_clean);
-        let sidecar = entry.path.with_file_name(format!(
-            "{}{}",
-            entry.path.file_name().unwrap().to_str().unwrap(),
-            SUFFIX
-        ));
-        let original = std::fs::read(&sidecar).unwrap();
-        let record: Record = serde_json::from_slice(&original).unwrap();
-        assert!(
-            record
-                .files
-                .iter()
-                .any(|file| file.path == Path::new("empty") && file.directory)
-        );
-        std::fs::write(&sidecar, b"tampered").unwrap();
-        assert!(cleanup::clean(&entry).is_err());
-        assert_eq!(
-            std::fs::read(entry.path.join("unknown")).unwrap(),
-            b"user data"
-        );
-        std::fs::write(&sidecar, &original).unwrap();
-        let saved = AUTHENTICATED.lock().unwrap().remove(&sidecar).unwrap();
-        assert!(cleanup::clean(&entry).is_err());
-        assert_eq!(std::fs::read(entry.path.join("data")).unwrap(), b"modified");
-        AUTHENTICATED.lock().unwrap().insert(sidecar.clone(), saved);
-        let outcome = cleanup::clean(&entry).unwrap();
-        assert!(!outcome.preserved_paths.is_empty());
-        assert_eq!(std::fs::read(entry.path.join("data")).unwrap(), b"modified");
-        assert_eq!(
-            std::fs::read(entry.path.join("unknown")).unwrap(),
-            b"user data"
-        );
-        assert!(entry.path.join("empty").is_dir());
-
-        let outcome = cleanup::purge(&entry).unwrap();
-        assert!(!outcome.preserved_paths.is_empty());
-        assert!(!entry.path.join("data").exists());
-        assert_eq!(
-            std::fs::read(entry.path.join("unknown")).unwrap(),
-            b"user data"
-        );
-        std::fs::remove_file(entry.path.join("unknown")).unwrap();
-        std::fs::remove_dir(entry.path.join("empty")).unwrap();
-        std::fs::remove_dir(&entry.path).unwrap();
-        std::fs::remove_file(sidecar).unwrap();
-        std::fs::remove_dir(entry.path.parent().unwrap()).unwrap();
-        std::fs::remove_file(old.join("data")).unwrap();
-        std::fs::remove_dir(old).unwrap();
-        std::fs::remove_dir(parent).unwrap();
-    }
-
-    #[test]
-    fn move_does_not_replace_existing_target() {
-        let root = std::env::temp_dir().join(format!(
-            "sgt-move-test-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        let source = root.join("source");
-        let target = root.join("target");
-        std::fs::create_dir(&source).unwrap();
-        std::fs::create_dir(&target).unwrap();
-        std::fs::write(target.join("data"), b"existing").unwrap();
-        assert!(no_replace_move(&source, &target).is_err());
-        assert_eq!(std::fs::read(target.join("data")).unwrap(), b"existing");
-        std::fs::remove_file(target.join("data")).unwrap();
-        std::fs::remove_dir(target).unwrap();
-        std::fs::remove_dir(source).unwrap();
-        std::fs::remove_dir(root).unwrap();
-    }
-
-    #[test]
-    fn missing_invalid_or_mismatched_receipt_never_authorizes_inventory() {
-        let root = std::env::temp_dir().join(format!(
-            "sgt-recovery-proof-{}-{}",
-            std::process::id(),
-            SEQUENCE.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir(&root).unwrap();
-        std::fs::write(root.join("payload"), b"expected").unwrap();
-        let expected = OwnedComponentFile {
-            path: "payload".into(),
-            size_bytes: 8,
-            sha256: format!("{:x}", Sha256::digest(b"expected")),
-        };
-        let owned = HashMap::from([(expected.path.clone(), &expected)]);
-        let receipt = ComponentReceipt {
-            schema_version: 1,
-            id: "different-component".into(),
-            version: "1.0.0".into(),
-            architecture: "x64".into(),
-            dependencies: Vec::new(),
-            files: vec![expected.clone()],
-        };
-        for body in [
-            None,
-            Some(b"invalid".to_vec()),
-            Some(serde_json::to_vec(&receipt).unwrap()),
-        ] {
-            if let Some(body) = body {
-                std::fs::write(root.join(RECEIPT_NAME), body).unwrap();
-            }
-            assert!(validated_receipt_hash(&root, "expected-component", "1.0.0", &owned).is_err());
-            let mut inventory = Inventory {
-                root: &root,
-                owned: &owned,
-                receipt_hash: None,
-                files: Vec::new(),
-                bytes: 0,
-                count: 0,
-            };
-            inventory.walk(&root, 0).unwrap();
-            assert!(
-                inventory
-                    .files
-                    .iter()
-                    .all(|file| !file.owned && !file.declared)
-            );
-        }
-        std::fs::remove_file(root.join(RECEIPT_NAME)).unwrap();
-        std::fs::remove_file(root.join("payload")).unwrap();
-        std::fs::remove_dir(root).unwrap();
-    }
-}
+mod tests;

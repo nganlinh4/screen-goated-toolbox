@@ -1,4 +1,6 @@
+use super::dependents::dependents_under;
 use super::*;
+use crate::component_registry::ComponentReceipt;
 use sha2::{Digest, Sha256};
 
 fn receipt_for(id: &str, bytes: &[u8]) -> ComponentReceipt {

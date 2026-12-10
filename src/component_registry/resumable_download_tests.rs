@@ -11,6 +11,34 @@ fn payload() -> Vec<u8> {
     (0..300_000_u32).map(|value| (value % 251) as u8).collect()
 }
 
+/// Copies a whole body through `fetch` from byte 0 and checks its digest, as
+/// a resuming caller does.
+fn copy_all(
+    fetch: &mut BodyFetcher<'_>,
+    output: &mut dyn Write,
+    size: u64,
+    expected: &str,
+    wait: &dyn Fn(Duration) -> bool,
+) -> Result<()> {
+    let first = fetch(0)?;
+    let hash = copy_from(
+        first,
+        fetch,
+        output,
+        0,
+        Sha256::new(),
+        size,
+        &AtomicBool::new(false),
+        &|_| {},
+        wait,
+    )?;
+    ensure!(
+        format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected),
+        "delivered content differs from its pinned digest"
+    );
+    Ok(())
+}
+
 /// A reader that yields `remaining` bytes, then fails like a stalled socket
 /// (or ends cleanly once the data is exhausted).
 struct Stalling {
@@ -47,13 +75,11 @@ fn stalled_body_resumes_from_the_received_offset_and_verifies_once() {
         }))
     };
     let mut output = Vec::new();
-    copy_resuming(
+    copy_all(
         &mut fetch,
         &mut output,
         data.len() as u64,
         &digest(&data),
-        &AtomicBool::new(false),
-        &|_| {},
         &|_| true,
     )
     .unwrap();
@@ -72,13 +98,11 @@ fn resume_budget_is_bounded_without_progress() {
         }
         Ok(Box::new(Cursor::new(data[..1_000].to_vec())))
     };
-    let error = copy_resuming(
+    let error = copy_all(
         &mut fetch,
         &mut Vec::new(),
         data.len() as u64,
         &digest(&data),
-        &AtomicBool::new(false),
-        &|_| {},
         &|_| true,
     )
     .unwrap_err();
@@ -140,14 +164,18 @@ fn truncated_http_body_resumes_with_a_range_request() {
         .unwrap();
         second.write_all(&served[split..]).unwrap();
     });
+    let mut fetch = |offset: u64| -> Result<Box<dyn Read>> {
+        let body = open_body(&url, offset, size as u64, None)?;
+        ensure!(body.offset == offset, "server did not resume at {offset}");
+        Ok(body.reader)
+    };
     let mut output = Vec::new();
-    download_verified(
-        &url,
+    copy_all(
+        &mut fetch,
+        &mut output,
         size as u64,
         &digest(&data),
-        &mut output,
-        &AtomicBool::new(false),
-        &|_| {},
+        &|_| true,
     )
     .unwrap();
     server.join().unwrap();
@@ -178,13 +206,11 @@ fn a_reset_after_the_final_byte_completes_without_a_range_past_the_end() {
         ))))
     };
     let mut output = Vec::new();
-    copy_resuming(
+    copy_all(
         &mut fetch,
         &mut output,
         data.len() as u64,
         &digest(&data),
-        &AtomicBool::new(false),
-        &|_| {},
         &|_| true,
     )
     .unwrap();

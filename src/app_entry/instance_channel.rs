@@ -4,10 +4,12 @@
 //! request into its own activation queue before replying, so a launch at a
 //! different integrity level needs no access to that instance's private
 //! objects or TEMP directory, and success means the request was accepted.
+//! A launch sends nothing to a pipe another account owns.
 
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -15,7 +17,8 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE};
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile,
+    SECURITY_IDENTIFICATION, WriteFile,
 };
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
@@ -24,7 +27,7 @@ use windows::Win32::System::Pipes::{
 };
 use windows::core::PCWSTR;
 
-use super::instance_security::ObjectSecurity;
+use super::instance_security::{ObjectSecurity, ensure_owned_by};
 
 const MAGIC: &[u8] = b"SGT-ACTIVATION-1";
 const RESTORE: u8 = 0;
@@ -145,13 +148,21 @@ fn answer(handle: HANDLE, accept: &impl Fn(Option<PathBuf>) -> bool) -> Result<(
 }
 
 /// Hand a request to the running instance. The exchange runs on its own thread
-/// so an unresponsive owner cannot hold this launch past `timeout`.
-pub(super) fn deliver(pipe: &str, request: Vec<u8>, timeout: Duration) -> io::Result<()> {
+/// so an unresponsive owner cannot hold this launch past `timeout`. Nothing is
+/// written unless `owner_sid` owns the pipe, and the server may only identify
+/// this client, never impersonate it.
+pub(super) fn deliver(
+    pipe: &str,
+    owner_sid: &str,
+    request: Vec<u8>,
+    timeout: Duration,
+) -> io::Result<()> {
     let pipe = pipe.to_owned();
+    let owner_sid = owner_sid.to_owned();
     let deadline = Instant::now() + timeout;
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = sender.send(exchange(&pipe, &request, deadline));
+        let _ = sender.send(exchange(&pipe, &owner_sid, &request, deadline));
     });
     receiver.recv_timeout(timeout).unwrap_or_else(|_| {
         Err(io::Error::new(
@@ -161,9 +172,14 @@ pub(super) fn deliver(pipe: &str, request: Vec<u8>, timeout: Duration) -> io::Re
     })
 }
 
-fn exchange(pipe: &str, request: &[u8], deadline: Instant) -> io::Result<()> {
+fn exchange(pipe: &str, owner_sid: &str, request: &[u8], deadline: Instant) -> io::Result<()> {
     let mut file = loop {
-        match OpenOptions::new().read(true).write(true).open(pipe) {
+        match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .security_qos_flags(SECURITY_IDENTIFICATION.0)
+            .open(pipe)
+        {
             Ok(file) => break file,
             // The owner may still be between taking the mutex and serving.
             Err(error)
@@ -183,6 +199,7 @@ fn exchange(pipe: &str, request: &[u8], deadline: Instant) -> io::Result<()> {
             Err(error) => return Err(error),
         }
     };
+    ensure_owned_by(HANDLE(file.as_raw_handle()), owner_sid).map_err(io::Error::other)?;
     let mode = PIPE_READMODE_MESSAGE;
     unsafe { SetNamedPipeHandleState(HANDLE(file.as_raw_handle()), Some(&mode), None, None) }
         .map_err(io::Error::other)?;

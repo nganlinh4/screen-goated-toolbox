@@ -38,7 +38,9 @@ pub(super) fn resume_pending() -> Result<Vec<(String, RemovalOutcome)>> {
                     continue;
                 }
             };
-            if matches!(outcome, RemovalOutcome::RequiredBy(_)) {
+            // A `RequiredBy` removal that is still pending waits for its own
+            // pending dependents; one that was released is final.
+            if matches!(outcome, RemovalOutcome::RequiredBy(_)) && still_pending(&id) {
                 lease::start_pending_watcher(&id);
                 blocked.push((id, outcome));
             } else {
@@ -65,4 +67,8 @@ pub(super) fn retry_pending_removal(id: &str) -> Result<Option<RemovalOutcome>> 
     }
     let outcome = request_remove_with_policy(id, false, true)?;
     Ok(Some(outcome))
+}
+
+fn still_pending(id: &str) -> bool {
+    pending::list().map_or(true, |pending| pending.iter().any(|entry| entry == id))
 }

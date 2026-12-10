@@ -3,12 +3,13 @@
 //!
 //! ```text
 //!  RemovalOutcome::RequiredBy ──────► RequiredBy  ─► "{name} is needed by {other}. Remove {other} first."
-//!  RemovalOutcome::PreservedModified ► FilesKept   ─► "{name} removed" + "Files you changed were kept in …"
+//!  RemovalOutcome::PreservedModified ┬► FilesKept  ─► "{name} removed" + "Files you changed were kept in …"
+//!   (a whole version or the folder) └► NotRemoved ─► "{name} was not fully removed" + "Files that could not be removed safely …"
 //!  still in use after waiting ──────► InUse       ─► "{name} is in use. Close apps using it and try again."
 //! ```
 
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::RemovalOutcome;
 
@@ -19,6 +20,14 @@ pub(crate) enum RemovalBlocked {
     /// Its recorded files are gone; files the user changed or added were
     /// left in `folder`.
     FilesKept {
+        id: String,
+        folder: PathBuf,
+        count: usize,
+    },
+    /// Some or all of it stayed in `folder`: removal kept a whole version, or
+    /// the whole folder, that it could not safely delete (an unreadable,
+    /// foreign or missing receipt, a stopped pass), so the part is not gone.
+    NotRemoved {
         id: String,
         folder: PathBuf,
         count: usize,
@@ -38,6 +47,11 @@ impl fmt::Display for RemovalBlocked {
             Self::FilesKept { id, folder, count } => write!(
                 f,
                 "{id} kept {count} unrecorded or modified path(s) in {}",
+                folder.display()
+            ),
+            Self::NotRemoved { id, folder, count } => write!(
+                f,
+                "{id} was not fully removed; {count} path(s) stayed in {}",
                 folder.display()
             ),
             Self::InUse { id } => write!(
@@ -60,14 +74,30 @@ impl RemovalOutcome {
                 id: id.to_string(),
                 dependents: dependents.iter().map(|id| display_name(id)).collect(),
             },
-            Self::PreservedModified(paths) => RemovalBlocked::FilesKept {
-                id: id.to_string(),
-                folder: super::super::components_root().join(id),
-                count: paths.len(),
-            },
+            Self::PreservedModified(paths) => {
+                let folder = super::super::components_root().join(id);
+                let count = paths.len();
+                let id = id.to_string();
+                if keeps_whole_unit(&folder, &paths) {
+                    RemovalBlocked::NotRemoved { id, folder, count }
+                } else {
+                    RemovalBlocked::FilesKept { id, folder, count }
+                }
+            }
         };
         Err(blocked.into())
     }
+}
+
+/// Removal reports a whole unit it did not delete by its folder: the
+/// component folder (a stopped pass, versions left for a later pass) or a
+/// version folder (an unreadable, foreign or missing receipt). Anything
+/// deeper is a file the user changed or added, kept after that version's own
+/// files were deleted.
+fn keeps_whole_unit(folder: &Path, paths: &[PathBuf]) -> bool {
+    paths
+        .iter()
+        .any(|path| path == folder || path.parent() == Some(folder))
 }
 
 /// The catalog's name for a component id; the id itself when unlisted.
@@ -108,5 +138,35 @@ mod tests {
         };
         assert!(folder.ends_with("yt-dlp-x64"));
         assert_eq!(*count, 2);
+    }
+
+    #[test]
+    fn a_kept_version_or_component_folder_is_never_reported_as_removed() {
+        let folder = super::super::super::components_root().join("yt-dlp-x64");
+        let user_files = vec![folder.join("1.0").join("config.txt")];
+        let kept = RemovalOutcome::PreservedModified(user_files)
+            .into_result("yt-dlp-x64")
+            .unwrap_err();
+        assert!(matches!(
+            kept.downcast_ref(),
+            Some(RemovalBlocked::FilesKept { .. })
+        ));
+        // A stopped pass keeps the folder; an unverifiable receipt keeps its
+        // version. Neither may read as a finished removal.
+        for paths in [
+            vec![folder.clone()],
+            vec![folder.join("1.0"), folder.join("2.0").join("config.txt")],
+        ] {
+            let kept = RemovalOutcome::PreservedModified(paths)
+                .into_result("yt-dlp-x64")
+                .unwrap_err();
+            let Some(RemovalBlocked::NotRemoved {
+                folder: kept_in, ..
+            }) = kept.downcast_ref()
+            else {
+                panic!("{kept:#}");
+            };
+            assert_eq!(kept_in, &folder);
+        }
     }
 }

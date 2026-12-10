@@ -78,10 +78,10 @@ fn singleton_grants_only_the_token_user_and_labels_medium_no_write_up() {
     let name = format!("Local\\sgt-singleton-test-{}-{nonce}", std::process::id());
     let security = ObjectSecurity::for_mutex(&sid).unwrap();
 
-    let (_owner, existed) = create_singleton_mutex(&name, &security).unwrap();
+    let (_owner, existed) = create_singleton_mutex(&name, &security, &sid).unwrap();
     assert!(!existed);
     // A later launch opens the same object with only the granted rights.
-    let (_later, existed) = create_singleton_mutex(&name, &security).unwrap();
+    let (_later, existed) = create_singleton_mutex(&name, &security, &sid).unwrap();
     assert!(existed);
     // The previous full-access request is refused: the explicit DACL is applied.
     let full = unsafe { CreateMutexW(None, false, PCWSTR(wide(&name).as_ptr())) };
@@ -126,4 +126,31 @@ fn singleton_grants_only_the_token_user_and_labels_medium_no_write_up() {
         applied,
         sddl_text(PSECURITY_DESCRIPTOR(expected.0.as_mut_ptr()), information)
     );
+}
+
+#[test]
+fn an_existing_singleton_is_trusted_only_when_the_token_user_owns_it() {
+    let sid = current_user_sid().unwrap();
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("Local\\sgt-singleton-owner-{}-{nonce}", std::process::id());
+    let security = ObjectSecurity::for_mutex(&sid).unwrap();
+    let (owner, existed) = create_singleton_mutex(&name, &security, &sid).unwrap();
+    assert!(!existed);
+    // The descriptor names the token user as owner at every integrity level.
+    ensure_owned_by(HANDLE(owner.as_raw_handle()), &sid).unwrap();
+
+    // Seen from an account that did not create it, the same object is refused
+    // instead of being reported as that account's running instance.
+    let other_account = "S-1-5-21-1-2-3-1002";
+    assert_ne!(sid, other_account);
+    let error = create_singleton_mutex(&name, &security, other_account).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("another account"),
+        "{error:#}"
+    );
+    let (_later, existed) = create_singleton_mutex(&name, &security, &sid).unwrap();
+    assert!(existed);
 }

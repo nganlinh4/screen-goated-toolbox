@@ -46,72 +46,6 @@ pub(super) struct OpenedBody {
     pub(super) validators: BodyValidators,
 }
 
-/// Downloads `url` into `output`, resuming from the received offset after a
-/// read failure or early end of body, and verifies size and digest.
-// Kept for a returning offline engine's model downloads.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-    )
-)]
-pub(super) fn download_verified(
-    url: &str,
-    size: u64,
-    digest: &str,
-    output: &mut dyn Write,
-    cancelled: &AtomicBool,
-    progress: &dyn Fn(u64),
-) -> Result<()> {
-    let mut fetch = |offset: u64| fetch_from(url, offset, size);
-    copy_resuming(
-        &mut fetch,
-        output,
-        size,
-        digest,
-        cancelled,
-        progress,
-        &|delay| wait_unless_cancelled(delay, cancelled),
-    )
-}
-
-// Kept for a returning offline engine's model downloads.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-    )
-)]
-fn fetch_from(url: &str, offset: u64, size: u64) -> Result<Box<dyn Read>> {
-    fetch_exactly_from(url, offset, size, None)
-}
-
-/// Opens the body at exactly `offset`; a complete response to a range
-/// request is a failure here because earlier bytes were already written.
-// Kept for a returning offline engine's model downloads.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-    )
-)]
-pub(super) fn fetch_exactly_from(
-    url: &str,
-    offset: u64,
-    size: u64,
-    if_range: Option<&str>,
-) -> Result<Box<dyn Read>> {
-    let body = open_body(url, offset, size, if_range)?;
-    ensure!(
-        body.offset == offset,
-        "download server did not resume at byte {offset} (HTTP 200)"
-    );
-    Ok(body.reader)
-}
-
 /// Opens `url` at `offset` with a `Range` request, conditional on `if_range`
 /// when given. A complete `200` response restarts the body at byte 0.
 pub(super) fn open_body(
@@ -175,42 +109,6 @@ fn content_range_matches(value: &str, offset: u64, size: u64) -> bool {
     start.parse::<u64>().ok() == Some(offset)
         && end.parse::<u64>().ok() == size.checked_sub(1)
         && total.parse::<u64>().ok() == Some(size)
-}
-
-// Kept for a returning offline engine's model downloads.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-    )
-)]
-fn copy_resuming(
-    fetch: &mut BodyFetcher<'_>,
-    output: &mut dyn Write,
-    size: u64,
-    digest: &str,
-    cancelled: &AtomicBool,
-    progress: &dyn Fn(u64),
-    wait: &dyn Fn(Duration) -> bool,
-) -> Result<()> {
-    let reader = fetch(0)?;
-    let hash = copy_from(
-        reader,
-        fetch,
-        output,
-        0,
-        Sha256::new(),
-        size,
-        cancelled,
-        progress,
-        wait,
-    )?;
-    ensure!(
-        format!("{:x}", hash.finalize()).eq_ignore_ascii_case(digest),
-        "delivered content differs from its pinned digest"
-    );
-    Ok(())
 }
 
 /// Copies the body from `start` (whose earlier bytes are already in `hash`)

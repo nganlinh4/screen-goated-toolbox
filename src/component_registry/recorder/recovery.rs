@@ -1,8 +1,7 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::{Read as _, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
@@ -16,6 +15,7 @@ use super::{MAX_COMPONENT_FILES, RecorderDelivery, staging, version_root};
 use crate::component_registry::receipt::{
     RECEIPT_NAME, is_reparse_point, resolve_owned_path, validate_relative_path,
 };
+use crate::component_registry::recovery::authentication;
 
 const RECORD_SUFFIX: &str = ".recovery.json";
 const MAX_RECORD_BYTES: u64 = 2 * 1024 * 1024;
@@ -24,8 +24,6 @@ const MAX_RECOVERIES: usize = 128;
 const MAX_FILE_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
 static RECOVERY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-static AUTHENTICATED: LazyLock<Mutex<HashMap<PathBuf, String>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 #[derive(Debug)]
 pub(crate) struct CleanupOutcome {
@@ -42,6 +40,10 @@ struct RecoveryRecord {
     directory_name: String,
     reason: String,
     files: Vec<RecoveryFile>,
+    /// Proof that this installation wrote the record; see
+    /// `component_registry::recovery::authentication`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    authentication: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -97,7 +99,8 @@ pub(super) fn quarantine_invalid_reserved(
     if target.exists() || record_path.exists() {
         bail!("recorder recovery target already exists");
     }
-    let record = snapshot(delivery, &source, &directory_name, reason)?;
+    let mut record = snapshot(delivery, &source, &directory_name, reason)?;
+    record.authentication = authentication::sign(&serde_json::to_vec_pretty(&record)?);
     let body = serde_json::to_vec_pretty(&record)?;
     if body.len() as u64 > MAX_RECORD_BYTES {
         bail!("recorder recovery metadata is too large");
@@ -107,10 +110,6 @@ pub(super) fn quarantine_invalid_reserved(
         let _ = remove_exact_record(&record_path, &body);
         return Err(error);
     }
-    AUTHENTICATED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .insert(record_path, format!("{:x}", Sha256::digest(&body)));
     crate::log_info!(
         "[Components] preserved invalid {} bytes at {}",
         delivery.id,
@@ -249,16 +248,11 @@ fn clean_record(
     record_path: &Path,
     delete_recorded: bool,
 ) -> Result<CleanupOutcome> {
-    let record = read_record(record_path)?;
+    let mut record = read_record(record_path)?;
     validate_record(&record, id)?;
     let body = serde_json::to_vec_pretty(&record)?;
-    let digest = format!("{:x}", Sha256::digest(&body));
-    if !AUTHENTICATED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .get(record_path)
-        .is_some_and(|expected| expected == &digest)
-    {
+    let tag = record.authentication.take();
+    if !authentication::verify(&serde_json::to_vec_pretty(&record)?, tag.as_deref()) {
         bail!("recorder recovery ownership cannot be verified; files were preserved");
     }
     let expected_record_name = format!("{}{RECORD_SUFFIX}", record.directory_name);
@@ -408,6 +402,7 @@ fn snapshot(
         directory_name: directory_name.to_string(),
         reason: reason.chars().take(MAX_REASON_CHARS).collect(),
         files,
+        authentication: None,
     })
 }
 
@@ -530,6 +525,8 @@ mod tests {
             b"user-owned"
         );
 
+        // Cleanup authority survives a restart, which reloads the key.
+        authentication::forget_cached_key();
         let outcomes = clean_all().unwrap();
         let outcome = outcomes
             .iter()
@@ -563,6 +560,7 @@ mod tests {
             .unwrap();
 
         assert!(recovery.exists());
+        authentication::forget_cached_key();
         let outcomes = purge_all_recorded().unwrap();
         assert!(outcomes.iter().any(|outcome| outcome.path == recovery));
         assert!(!recovery.join("assets/app.js").exists());

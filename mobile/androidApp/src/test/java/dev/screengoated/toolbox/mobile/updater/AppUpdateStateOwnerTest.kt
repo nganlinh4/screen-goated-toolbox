@@ -87,8 +87,14 @@ class AppUpdateStateOwnerTest {
                     "start" -> {
                         val launch=owner.claimAction()
                         assertEquals(case.getString("name"),step.getBoolean("accepted"),launch!=null)
-                        if(launch!=null) owner.finishLaunch(launch,step.optBoolean("returned",true),"unavailable")
+                        if(launch!=null) {
+                            val returned=step.optBoolean("returned",true)
+                            owner.finishLaunch(launch,returned,"unavailable")
+                            val consent=step.optString("consent","accepted")
+                            if(returned && consent!="pending") owner.finishConsent(consent(consent),"unavailable")
+                        }
                     }
+                    "consent" -> owner.finishConsent(consent(step.getString("consent")),"unavailable")
                     "ready" -> owner.installState(AppUpdateStatus.DOWNLOADED)
                     "progress" -> owner.installState(AppUpdateStatus.DOWNLOADING)
                     "complete" -> {
@@ -108,6 +114,36 @@ class AppUpdateStateOwnerTest {
             }
             assertEquals(case.getString("name"),case.getString("status"),status)
         }
+    }
+
+    private fun consent(name: String)=when(name) {
+        "accepted"->AppUpdateConsent.ACCEPTED;"declined"->AppUpdateConsent.DECLINED;"failed"->AppUpdateConsent.FAILED
+        else->error("Unknown consent fixture value")
+    }
+
+    @Test fun declinedConsentReturnsAnActionableStateAndAsksForARequery() {
+        val owner=AppUpdateStateOwner<String>("1.0.0")
+        owner.finishCheck(requireNotNull(owner.beginCheck()),available(),"action")
+        owner.finishLaunch(requireNotNull(owner.claimAction()),true,"unavailable")
+        assertEquals(AppUpdateStatus.UPDATE_AVAILABLE,owner.state.value.status)
+        assertTrue(owner.finishConsent(AppUpdateConsent.DECLINED,"unavailable"))
+        assertEquals(AppUpdateStatus.IDLE,owner.state.value.status)
+        assertFalse(owner.finishConsent(AppUpdateConsent.DECLINED,"unavailable"))
+        assertNotNull(owner.beginCheck())
+    }
+
+    @Test fun acceptedConsentStartsTheDownloadAndFailedConsentIsRetryable() {
+        val accepted=AppUpdateStateOwner<String>("1.0.0")
+        accepted.finishCheck(requireNotNull(accepted.beginCheck()),available(),"action")
+        accepted.finishLaunch(requireNotNull(accepted.claimAction()),true,"unavailable")
+        assertFalse(accepted.finishConsent(AppUpdateConsent.ACCEPTED,"unavailable"))
+        assertEquals(AppUpdateStatus.DOWNLOADING,accepted.state.value.status)
+        val failed=AppUpdateStateOwner<String>("1.0.0")
+        failed.finishCheck(requireNotNull(failed.beginCheck()),available(),"action")
+        failed.finishLaunch(requireNotNull(failed.claimAction()),true,"unavailable")
+        assertFalse(failed.finishConsent(AppUpdateConsent.FAILED,"unavailable"))
+        assertEquals(AppUpdateStatus.ERROR,failed.state.value.status);assertEquals("unavailable",failed.state.value.errorMessage)
+        assertNotNull(failed.beginCheck())
     }
 
     @Test fun completionFailureKeepsTheDownloadedUpdateRetryable() {

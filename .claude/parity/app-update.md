@@ -91,6 +91,13 @@
       The launch action reports the SDK's actual acceptance boolean. A declined
       launch or thrown failure returns false;absence of an exception alone does
       not prove that the flexible update flow started.
+      An opened consent screen keeps `UpdateAvailable` until its activity result
+      or an install event decides. `RESULT_OK` moves to `Downloading`;
+      `RESULT_CANCELED` (declined or backed out, which emits no install event)
+      returns to `Idle` and re-queries Play, because the consumed update info
+      cannot open the flow again;any other result is an `Error` with retry. An
+      install event or a fresh check retires the pending consent, so a late result
+      cannot undo it.
     - `full` (sideload) flavor: signed-manifest driven
       (`androidApp/src/full/.../updater/AppUpdateRepository.kt`). A manifest must
       use the stable channel, a strictly newer normalized version, the exact
@@ -138,6 +145,10 @@
 
 ## Deviations
 - Windows performs an in-place executable update and can request restart.
+  The update stages a versioned executable beside the running one. After the
+  verified restart handoff, the successor moves an authorized startup
+  registration to itself and deletes the superseded executable once nothing
+  registered can launch it (`src/updater/succession.rs`, `docs/DEVELOPMENT.md`).
 - Android cannot mirror Windows' in-place executable replacement, so update delivery diverges by flavor:
   - `play` flavor uses Google Play In-App Updates (flexible flow): the update downloads in-app and `completeUpdate()` restarts to apply it. This is the closest Android analog to Windows' in-place update; release notes are owned by Play rather than mirrored from GitHub.
   - `full` (sideload) flavor opens the exact signed `.apk` asset for a user-driven

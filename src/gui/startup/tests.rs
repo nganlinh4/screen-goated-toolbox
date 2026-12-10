@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod succession;
+
 struct Fake {
     normal: bool,
     registry_error: bool,
@@ -66,6 +68,7 @@ fn outcome(preferences: Preferences) -> Outcome {
         running: true,
         issue: None,
         success: true,
+        release_superseded: false,
     }
 }
 fn forbidden() -> Outcome {
@@ -138,7 +141,13 @@ fn rejected_and_uncertain_changes_preserve_preferences_and_running_state() {
 fn reconciliation_migrates_observed_normal_registration_before_coordinated_repair() {
     let mut backend = Fake::new();
     backend.normal = true;
-    let after = reconcile::reconcile(&mut backend, preferences(), Path::new("current.exe"), false);
+    let after = reconcile::reconcile(
+        &mut backend,
+        preferences(),
+        Path::new("current.exe"),
+        false,
+        None,
+    );
     assert!(after.preferences.normal && !after.preferences.elevated && after.running);
     assert_eq!(after.preferences.authorized, "current.exe");
     assert_eq!(backend.observations, ["", "current.exe"]);
@@ -150,7 +159,13 @@ fn reconciliation_selects_elevation_when_both_providers_are_observed() {
     let mut backend = Fake::new();
     backend.normal = true;
     backend.task = Reconciled::Enabled;
-    let after = reconcile::reconcile(&mut backend, preferences(), Path::new("current.exe"), false);
+    let after = reconcile::reconcile(
+        &mut backend,
+        preferences(),
+        Path::new("current.exe"),
+        false,
+        None,
+    );
     assert!(after.running && after.preferences.elevated);
     assert_eq!(
         backend.changes,
@@ -174,6 +189,7 @@ fn unknown_or_retired_elevation_never_triggers_unprivileged_automatic_repair() {
             before.clone(),
             Path::new("current.exe"),
             false,
+            None,
         );
         assert!(backend.changes.is_empty());
         assert_eq!(after.preferences, before);
@@ -184,41 +200,8 @@ fn unknown_or_retired_elevation_never_triggers_unprivileged_automatic_repair() {
     backend.task = Reconciled::Unknown;
     let mut before = preferences();
     before.elevated = true;
-    reconcile::reconcile(&mut backend, before, Path::new("current.exe"), true);
+    reconcile::reconcile(&mut backend, before, Path::new("current.exe"), true, None);
     assert!(backend.changes.is_empty());
-}
-
-#[test]
-fn takeover_requires_confirmed_previous_copy_absence_and_advances_only_after_success() {
-    for missing in [false, true] {
-        for success in [false, true] {
-            let mut backend = Fake::new();
-            backend.missing = missing;
-            backend.change_issue = (!success).then_some(Issue::UncertainState);
-            let before = Preferences {
-                normal: true,
-                elevated: false,
-                tray: true,
-                authorized: "other.exe".into(),
-            };
-            let after = reconcile::reconcile(
-                &mut backend,
-                before.clone(),
-                Path::new("current.exe"),
-                false,
-            );
-            assert_eq!(backend.changes.len(), usize::from(missing));
-            assert_eq!(after.running, missing && success);
-            assert_eq!(
-                after.preferences.authorized,
-                if missing && success {
-                    "current.exe"
-                } else {
-                    "other.exe"
-                }
-            );
-        }
-    }
 }
 
 #[test]
@@ -228,7 +211,7 @@ fn registry_error_is_retained_when_existing_elevation_needs_no_transition() {
     backend.task = Reconciled::Enabled;
     let mut before = preferences();
     before.elevated = true;
-    let after = reconcile::reconcile(&mut backend, before, Path::new("current.exe"), true);
+    let after = reconcile::reconcile(&mut backend, before, Path::new("current.exe"), true, None);
     assert!(after.running && backend.changes.is_empty());
     assert_eq!(after.issue, Some(Issue::OperationFailed));
 }

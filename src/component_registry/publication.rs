@@ -19,9 +19,9 @@ pub(super) fn publish_verified(
     }
     match std::fs::symlink_metadata(&target) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            super::recovery::no_replace_move(stage, &target)
+            super::recovery::no_replace_move(stage, &target)?;
         }
-        Err(error) => Err(error.into()),
+        Err(error) => return Err(error.into()),
         Ok(_) => {
             let exclusive = upgrade_to_exclusive(lease)?;
             super::recovery::publish_verified(
@@ -31,7 +31,10 @@ pub(super) fn publish_verified(
                 "component integrity validation failed",
                 stage,
                 &exclusive,
-            )
+            )?;
         }
     }
+    #[cfg(not(feature = "recorder-worker"))]
+    super::prune::schedule(id, version);
+    Ok(())
 }

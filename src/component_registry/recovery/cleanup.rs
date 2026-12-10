@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Result, bail};
 use sha2::{Digest as _, Sha256};
 
-use super::{
-    AUTHENTICATED, MAX_ENTRIES, MAX_REASON_CHARS, MAX_RECORD_BYTES, Record, SUFFIX, recovery_root,
-};
+use super::{MAX_ENTRIES, MAX_REASON_CHARS, MAX_RECORD_BYTES, Record, SUFFIX, recovery_root};
 use crate::component_registry::receipt::{
     is_reparse_point, resolve_owned_path, validate_relative_path,
 };
@@ -55,10 +53,10 @@ pub(crate) fn list() -> Result<Vec<RecoveryEntry>> {
             };
             represented.insert(target.clone());
             match read_record(sidecar, id) {
-                Ok((record, hash))
+                Ok((record, _))
                     if target.file_name().and_then(|name| name.to_str())
                         == Some(record.directory.as_str())
-                        && authenticated(sidecar, &hash.1) =>
+                        && authenticated(&record) =>
                 {
                     result.push(RecoveryEntry {
                         path: target,
@@ -126,7 +124,7 @@ fn clean_inner(entry: &RecoveryEntry, purge_changed: bool) -> Result<RecoveryOut
         .ok_or_else(|| anyhow::anyhow!("component recovery id is invalid"))?;
     let (record, record_hash) = read_record(sidecar, id)?;
     if entry.path.file_name().and_then(|name| name.to_str()) != Some(record.directory.as_str())
-        || !authenticated(sidecar, &record_hash.1)
+        || !authenticated(&record)
     {
         bail!("component recovery sidecar does not match its directory");
     }
@@ -264,12 +262,12 @@ fn sidecar_target(path: &Path) -> Option<PathBuf> {
     Some(path.with_file_name(name))
 }
 
-fn authenticated(path: &Path, hash: &str) -> bool {
-    AUTHENTICATED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .get(path)
-        .is_some_and(|expected| expected == hash)
+/// Only a record this installation tagged authorizes cleanup, including
+/// after a restart; anything else keeps its files.
+fn authenticated(record: &Record) -> bool {
+    record
+        .unsigned_body()
+        .is_ok_and(|body| super::authentication::verify(&body, record.authentication.as_deref()))
 }
 
 fn unknown(path: PathBuf) -> RecoveryEntry {

@@ -1,17 +1,49 @@
 //! Coordinate replacement startup with the exact process that requested it.
 
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 use windows::Win32::Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    WaitForSingleObject,
 };
+use windows::core::PWSTR;
 
 pub(super) const PARENT_MARKER: &str = "SGT_WEBVIEW2_RESTART_PARENT";
 // Keep the existing environment key as the replacement startup contract.
 const WAIT_TIMEOUT_MS: u32 = 30_000;
+const MAX_IMAGE_PATH_UNITS: usize = 32_768;
+
+static REPLACED_EXECUTABLE: OnceLock<PathBuf> = OnceLock::new();
+
+/// The executable image of the exact process this one replaced, read from
+/// that live process before waiting for it to exit. `None` when this launch
+/// was no handoff or the predecessor exited before it could be identified.
+pub(crate) fn replaced_executable() -> Option<&'static Path> {
+    REPLACED_EXECUTABLE.get().map(PathBuf::as_path)
+}
+
+fn image_path(process: HANDLE) -> Option<PathBuf> {
+    let mut buffer = vec![0_u16; MAX_IMAGE_PATH_UNITS];
+    let mut length = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut length,
+        )
+    }
+    .ok()?;
+    buffer.truncate(length as usize);
+    Some(PathBuf::from(OsString::from_wide(&buffer)))
+}
 
 fn creation_time(process: HANDLE) -> Result<u64> {
     let mut created = FILETIME::default();
@@ -41,7 +73,9 @@ fn parse_marker(marker: &str) -> Result<(u32, u64)> {
     Ok((pid, created))
 }
 
-fn wait_for_parent(pid: u32, expected_creation: u64, timeout_ms: u32) -> Result<()> {
+/// Waits for the exact parent to exit and returns its executable image when
+/// that process was still identifiable.
+fn wait_for_parent(pid: u32, expected_creation: u64, timeout_ms: u32) -> Result<Option<PathBuf>> {
     let raw = match unsafe {
         OpenProcess(
             PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -52,17 +86,19 @@ fn wait_for_parent(pid: u32, expected_creation: u64, timeout_ms: u32) -> Result<
         Ok(handle) => handle,
         // Windows reports ERROR_INVALID_PARAMETER for a PID that no longer
         // exists. Access denial or any other uncertainty must fail closed.
-        Err(error) if error.code().0 as u32 == 0x80070057 => return Ok(()),
+        Err(error) if error.code().0 as u32 == 0x80070057 => return Ok(None),
         Err(error) => return Err(error).context("open restart parent"),
     };
     let process = unsafe { OwnedHandle::from_raw_handle(raw.0) };
     let handle = HANDLE(process.as_raw_handle());
     if creation_time(handle)? != expected_creation {
         // The original process has exited and Windows has reused its PID.
-        return Ok(());
+        return Ok(None);
     }
+    // Read before waiting: the image is attributed to the verified process.
+    let image = image_path(handle);
     match unsafe { WaitForSingleObject(handle, timeout_ms) } {
-        WAIT_OBJECT_0 => Ok(()),
+        WAIT_OBJECT_0 => Ok(image),
         WAIT_TIMEOUT => bail!("previous application instance did not exit"),
         _ => bail!("could not wait for previous application instance"),
     }
@@ -79,7 +115,10 @@ pub(crate) fn await_previous_process() -> Result<()> {
         .to_str()
         .context("invalid restart parent marker encoding")?;
     let (pid, created) = parse_marker(marker)?;
-    wait_for_parent(pid, created, WAIT_TIMEOUT_MS)
+    if let Some(image) = wait_for_parent(pid, created, WAIT_TIMEOUT_MS)? {
+        let _ = REPLACED_EXECUTABLE.set(image);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -103,7 +142,11 @@ mod tests {
         let pid = std::process::id();
         let created = creation_time(unsafe { GetCurrentProcess() }).unwrap();
         assert!(wait_for_parent(pid, created, 0).is_err());
-        assert!(wait_for_parent(pid, created.wrapping_add(1), 0).is_ok());
+        // A reused PID belongs to another process: nothing is attributed to it.
+        assert_eq!(
+            wait_for_parent(pid, created.wrapping_add(1), 0).unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -176,7 +219,14 @@ mod tests {
         waiter.join().unwrap();
         reader.join().unwrap();
         assert!(waited_for_exit);
-        assert!(result.is_ok());
+        // The image of the verified process is reported once it has exited.
+        let image = result
+            .unwrap()
+            .expect("the live parent image is identified");
+        assert_eq!(
+            image.canonicalize().unwrap(),
+            std::env::current_exe().unwrap().canonicalize().unwrap()
+        );
         assert!(status.success());
     }
 }

@@ -38,33 +38,16 @@ impl<'a> FileSpec<'a> {
     }
 }
 
+/// Archive bounds. Every entry must be a declared regular file; directory
+/// entries are refused.
 pub(super) struct Policy {
     pub(super) max_entries: usize,
     pub(super) size: u64,
-    pub(super) directories: Directories,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Directories {
-    Forbidden,
-    #[cfg(any(test, not(feature = "recorder-worker")))]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-        )
-    )]
-    Empty,
 }
 
 impl Policy {
     pub(super) fn files(max_entries: usize, size: u64) -> Self {
-        Self {
-            max_entries,
-            size,
-            directories: Directories::Forbidden,
-        }
+        Self { max_entries, size }
     }
 }
 
@@ -90,40 +73,6 @@ impl<R: Read> Member<'_, '_, R> {
         self.verified = true;
         Ok(())
     }
-
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-        )
-    )]
-    pub(super) fn retain_verified(&mut self, path: &Path) -> Result<bool> {
-        ensure!(!self.verified, "archive member was already verified");
-        let file = match super::native_file::open_regular(path) {
-            Ok(file) => file,
-            Err(error)
-                if error
-                    .downcast_ref::<std::io::Error>()
-                    .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
-            {
-                return Ok(false);
-            }
-            Err(error) => return Err(error),
-        };
-        if file.metadata()?.len() != self.size {
-            return Ok(false);
-        }
-        self.verified = verified_copy::matches(
-            file,
-            &mut std::io::sink(),
-            self.size,
-            self.digest,
-            self.cancelled,
-            &|_| {},
-        )?;
-        Ok(self.verified)
-    }
 }
 
 pub(super) fn extract<R: Read + Seek>(
@@ -143,12 +92,10 @@ pub(super) fn extract<R: Read + Seek>(
         !archive.is_empty() && archive.len() <= policy.max_entries,
         "archive entry count is invalid"
     );
-    if matches!(policy.directories, Directories::Forbidden) {
-        ensure!(
-            archive.len() == files.len(),
-            "archive inventory count differs"
-        );
-    }
+    ensure!(
+        archive.len() == files.len(),
+        "archive inventory count differs"
+    );
     let mut names = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut selected = Vec::with_capacity(archive.len());
@@ -163,38 +110,24 @@ pub(super) fn extract<R: Read + Seek>(
             !entry.encrypted() && !entry.is_symlink() && entry.external_attributes() & 0x400 == 0,
             "archive contains an encrypted or non-regular entry"
         );
-        let name = std::str::from_utf8(entry.name_raw())?;
-        let directory = entry.is_dir();
-        let relative = if directory {
-            name.strip_suffix('/').unwrap_or(name)
-        } else {
-            name
-        };
+        ensure!(
+            !entry.is_dir(),
+            "archive contains an unexpected directory entry"
+        );
+        let relative = std::str::from_utf8(entry.name_raw())?;
         canonical_archive_path(Path::new(relative))?;
         let key = WindowsPath::new(Path::new(relative));
         ensure!(
             names
-                .insert(key, (directory, Path::new(relative).to_path_buf()))
+                .insert(key, Path::new(relative).to_path_buf())
                 .is_none(),
             "archive has aliased entries"
         );
         let mode = entry.unix_mode().unwrap_or(0) & 0o170000;
         ensure!(
-            mode == 0 || mode == if directory { 0o040000 } else { 0o100000 },
+            mode == 0 || mode == 0o100000,
             "archive contains a non-regular entry"
         );
-        if directory {
-            ensure!(
-                !matches!(policy.directories, Directories::Forbidden) && entry.size() == 0,
-                "archive contains an unexpected directory entry"
-            );
-            ensure!(
-                !expected.contains_key(&WindowsPath::new(Path::new(relative))),
-                "archive uses a declared file as a directory"
-            );
-            selected.push(None);
-            continue;
-        }
         let file_index = *expected
             .get(&WindowsPath::new(Path::new(relative)))
             .ok_or_else(|| anyhow::anyhow!("archive contains an undeclared file"))?;
@@ -205,30 +138,25 @@ pub(super) fn extract<R: Read + Seek>(
                 && seen.insert(file_index),
             "archive member differs from its pinned inventory"
         );
-        selected.push(Some(file_index));
+        selected.push(file_index);
     }
     ensure!(
         seen.len() == files.len(),
         "archive is missing declared files"
     );
-    for (_, path) in names.values() {
+    for path in names.values() {
         for parent in path
             .ancestors()
             .skip(1)
             .filter(|p| !p.as_os_str().is_empty())
         {
             ensure!(
-                !names
-                    .get(&WindowsPath::new(parent))
-                    .is_some_and(|(directory, _)| !directory),
+                !names.contains_key(&WindowsPath::new(parent)),
                 "archive file is also a directory parent"
             );
         }
     }
     for (index, file_index) in selected.into_iter().enumerate() {
-        let Some(file_index) = file_index else {
-            continue;
-        };
         ensure!(
             !cancelled.load(Ordering::Acquire),
             "archive extraction cancelled"

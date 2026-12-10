@@ -7,6 +7,7 @@ mod parity_fixture;
 #[cfg(test)]
 mod restart_tests;
 mod staging;
+mod succession;
 
 use anyhow::{Context, Result, bail};
 use std::fs::File;
@@ -17,6 +18,7 @@ use std::path::PathBuf;
 
 pub use controller::Updater;
 pub use lifecycle::UpdateEvent;
+pub(crate) use succession::{retire_superseded, superseded_executable};
 
 const MAX_INSTALLER_BYTES: u64 = 1024 * 1024 * 1024;
 

@@ -402,11 +402,9 @@ pub struct Config {
     #[serde(default = "default_screen_record_window_size")]
     pub screen_record_window_size: (i32, i32),
 
-    /// Settings for the Translation Gummy mini app.
-    #[serde(
-        default = "default_translation_gummy_settings",
-        alias = "bilingual_relay"
-    )]
+    /// Settings for the Translation Gummy mini app. Files from v5.0.0 store
+    /// them as `bilingual_relay`; `deserialize.rs` adopts that name.
+    #[serde(default = "default_translation_gummy_settings")]
     pub translation_gummy: TranslationGummySettings,
 
     /// Settings for the in-place Screen Translate mini app.

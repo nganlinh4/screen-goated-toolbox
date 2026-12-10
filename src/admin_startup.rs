@@ -64,6 +64,11 @@ pub(crate) fn previous_copy_is_missing(path: &str) -> bool {
     matches!(protection::reference_exists(Path::new(path)), Ok(false))
 }
 
+/// Whether two absolute startup paths name the same location.
+pub(crate) fn same_startup_path(left: &Path, right: &Path) -> bool {
+    same_path(left, right)
+}
+
 fn remember<T>(result: &Result<T>) {
     let issue = result.as_ref().err().map(|error| {
         if error

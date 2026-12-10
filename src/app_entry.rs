@@ -1,4 +1,5 @@
 mod arguments;
+mod elevated_environment;
 mod headless;
 mod replay;
 mod reset_webview;
@@ -53,6 +54,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         }
         return Ok(ExitCode::SUCCESS);
     }
+    elevated_environment::remove_untrusted_browser_overrides();
     crate::component_registry::embedded_catalog();
 
     if crate::initialization::setup_console_utf8() {
@@ -108,13 +110,11 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         crate::app_activation::start_listener();
     }
     let _computer_control_api = if primary_instance.owns_activation {
-        match crate::overlay::computer_control::ExternalControlServerGuard::start() {
-            Ok(server) => Some(server),
-            Err(error) => {
+        crate::overlay::computer_control::ExternalControlServerGuard::start_unless_elevated()
+            .unwrap_or_else(|error| {
                 crate::log_info!("[ComputerControlApi] Startup failed: {error:#}");
                 None
-            }
-        }
+            })
     } else {
         None
     };

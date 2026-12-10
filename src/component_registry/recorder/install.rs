@@ -114,6 +114,7 @@ fn install_delivery(
             }
         }
         validate_install(delivery)?;
+        crate::component_registry::prune::schedule(delivery.id, delivery.version);
         // A failed install keeps the received archive for the next attempt.
         persisted_download::discard_leftovers(delivery.id);
         Ok(())

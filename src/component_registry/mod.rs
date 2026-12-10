@@ -24,6 +24,8 @@ mod native_file;
 mod owned_tree;
 mod pending;
 mod persisted_download;
+#[cfg(not(feature = "recorder-worker"))]
+mod prune;
 mod publication;
 mod receipt;
 #[cfg(not(feature = "recorder-worker"))]

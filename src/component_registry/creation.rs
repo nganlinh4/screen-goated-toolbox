@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow};
 
 use super::ComponentLease;
 use super::receipt::{
@@ -90,20 +90,17 @@ pub(crate) fn open_runtime() -> Result<RuntimeUse> {
     let lease = super::acquire(COMPONENT_ID)?;
     validation::validate_install(delivery)?;
     let root = version_root(delivery)?;
-    let relative = Path::new(RUNTIME_PATH);
-    let expected = expected_file(delivery, relative)?;
-    let path = resolve_owned_path(&root, relative)?;
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt as _;
-        options.share_mode(0x0000_0001);
-    }
-    let file = options.open(&path)?;
-    if !file_matches(&path, &owned_file(expected))? {
-        bail!("installed Creation engine failed integrity verification");
-    }
+    let expected = expected_file(delivery, Path::new(RUNTIME_PATH))?;
+    let path = resolve_owned_path(&root, Path::new(RUNTIME_PATH))?;
+    // Hash the bytes on the write-denied handle that stays open until the
+    // engine exits, so a cached verification never authorizes a launch.
+    let file = super::native_file::lock_verified(
+        &root,
+        RUNTIME_PATH,
+        expected.size_bytes,
+        expected.sha256,
+        "installed Creation engine failed integrity verification",
+    )?;
     Ok(RuntimeUse {
         path,
         _file: file,

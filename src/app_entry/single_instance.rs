@@ -69,7 +69,7 @@ pub(super) fn acquire(args: &StartupArgs, bypass_existing: bool) -> InstanceOutc
         .map_err(|error| anyhow::anyhow!("{error:#}"))
         .and_then(|(names, sid)| {
             let security = ObjectSecurity::for_mutex(sid)?;
-            instance_security::create_singleton_mutex(&names.mutex, &security)
+            instance_security::create_singleton_mutex(&names.mutex, &security, sid)
                 .map(|(mutex, existed)| (SingleInstanceGuard { _mutex: mutex }, existed))
         });
     let _existing_guard = match decide_mutex(created, bypass_existing) {
@@ -88,14 +88,14 @@ pub(super) fn acquire(args: &StartupArgs, bypass_existing: bool) -> InstanceOutc
         MutexDecision::Unavailable(error) => return coordination_unavailable(error),
         MutexDecision::Existing(guard) => guard,
     };
-    let Ok((names, _)) = &coordination else {
+    let Ok((names, sid)) = &coordination else {
         return coordination_unavailable(anyhow::anyhow!("singleton names are unavailable"));
     };
 
     let delivery = args
         .validated_process_with_sgt_file()
         .and_then(|path| instance_channel::encode_request(path.as_deref()))
-        .and_then(|request| instance_channel::deliver(&names.pipe, request, HANDOFF_TIMEOUT));
+        .and_then(|request| instance_channel::deliver(&names.pipe, sid, request, HANDOFF_TIMEOUT));
     match delivery {
         Ok(()) => InstanceOutcome::SecondaryNotified,
         Err(error) => {

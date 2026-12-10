@@ -44,7 +44,7 @@ internal fun AppUpdateSection(
         .appUpdateController
     val updateFlowLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
-    ) { }
+    ) { result -> updateController.onUpdateFlowResult(result.resultCode) }
 
     val accent = when (state.status) {
         AppUpdateStatus.UPDATE_AVAILABLE, AppUpdateStatus.DOWNLOADED -> MaterialTheme.colorScheme.primary

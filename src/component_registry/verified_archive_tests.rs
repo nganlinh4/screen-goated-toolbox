@@ -49,7 +49,10 @@ fn maps_members_by_inventory_instead_of_archive_order() {
 #[test]
 fn checks_the_whole_namespace_before_any_output() {
     let hash = digest(b"x");
-    let files = [FileSpec::same(Path::new("a"), 1, &hash)];
+    let files = [
+        FileSpec::same(Path::new("a"), 1, &hash),
+        FileSpec::same(Path::new("b"), 1, &hash),
+    ];
     for name in [
         "A",
         "unexpected",
@@ -63,16 +66,11 @@ fn checks_the_whole_namespace_before_any_output() {
         "a/../b",
     ] {
         let mut calls = 0;
-        let policy = Policy {
-            max_entries: 8,
-            size: 1,
-            directories: Directories::Empty,
-        };
         assert!(
             extract(
                 Cursor::new(zip(&[("a", b"x"), (name, b"x")])),
                 &files,
-                policy,
+                Policy::files(8, 2),
                 &AtomicBool::new(false),
                 |_, _| {
                     calls += 1;
@@ -145,7 +143,7 @@ fn rejects_inventory_aliases_parent_collisions_and_incorrect_limits() {
 }
 
 #[test]
-fn empty_directories_are_explicit_and_cannot_alias_files() {
+fn directory_entries_are_refused() {
     let hash = digest(b"x");
     let files = [FileSpec::same(Path::new("a/file"), 1, &hash)];
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -157,40 +155,7 @@ fn empty_directories_are_explicit_and_cannot_alias_files() {
         .unwrap();
     writer.write_all(b"x").unwrap();
     let archive = writer.finish().unwrap().into_inner();
-    assert!(run(archive.clone(), &files, Policy::files(8, 1)).is_err());
-    run(
-        archive,
-        &files,
-        Policy {
-            max_entries: 8,
-            size: 1,
-            directories: Directories::Empty,
-        },
-    )
-    .unwrap();
-    let files = [FileSpec::same(Path::new("a"), 1, &hash)];
-    for directory in ["a/", "a/child/", "A/child/"] {
-        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        writer
-            .start_file("a", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        writer.write_all(b"x").unwrap();
-        writer
-            .add_directory(directory, zip::write::SimpleFileOptions::default())
-            .unwrap();
-        assert!(
-            run(
-                writer.finish().unwrap().into_inner(),
-                &files,
-                Policy {
-                    max_entries: 8,
-                    size: 1,
-                    directories: Directories::Empty
-                }
-            )
-            .is_err()
-        );
-    }
+    assert!(run(archive, &files, Policy::files(8, 1)).is_err());
 }
 
 #[test]
@@ -336,54 +301,6 @@ fn cancellation_stops_before_output_and_between_copy_chunks() {
 }
 
 #[test]
-fn resume_rehashes_the_existing_regular_file_before_skipping_archive_content() {
-    let unique = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!(
-        "sgt-archive-resume-{}-{unique}",
-        std::process::id()
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let target = root.join("a");
-    let hash = digest(b"x");
-    let files = [FileSpec::same(Path::new("a"), 1, &hash)];
-    extract(
-        Cursor::new(zip(&[("a", b"x")])),
-        &files,
-        Policy::files(8, 1),
-        &AtomicBool::new(false),
-        |_, member| {
-            assert!(!member.retain_verified(&target)?);
-            member.copy_to(&mut std::io::sink(), &|_| {})
-        },
-    )
-    .unwrap();
-    for bytes in [b"y", b"x"] {
-        std::fs::write(&target, bytes).unwrap();
-        let mut retained = false;
-        extract(
-            Cursor::new(zip(&[("a", b"x")])),
-            &files,
-            Policy::files(8, 1),
-            &AtomicBool::new(false),
-            |_, member| {
-                retained = member.retain_verified(&target)?;
-                if !retained {
-                    member.copy_to(&mut std::io::sink(), &|_| {})?;
-                }
-                Ok(())
-            },
-        )
-        .unwrap();
-        assert_eq!(retained, bytes == b"x");
-    }
-    std::fs::remove_file(target).unwrap();
-    std::fs::remove_dir(root).unwrap();
-}
-
-#[test]
 #[ignore = "requires explicitly provided delivery inventory fixtures"]
 fn provided_inventories_match_archive_namespace_policy() {
     #[derive(serde::Deserialize)]
@@ -405,11 +322,7 @@ fn provided_inventories_match_archive_namespace_policy() {
             .iter()
             .map(|file| FileSpec::same(&file.path, file.size_bytes, &file.sha256))
             .collect::<Vec<_>>();
-        let policy = Policy {
-            max_entries: 200_000,
-            size: document.installed_size_bytes,
-            directories: Directories::Empty,
-        };
+        let policy = Policy::files(200_000, document.installed_size_bytes);
         validate_inventory(&files, &policy).unwrap();
         eprintln!("validated {} declared payload files", files.len());
     }

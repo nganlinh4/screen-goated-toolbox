@@ -45,6 +45,8 @@ pub(super) struct Outcome {
     pub running: bool,
     pub issue: Option<Issue>,
     pub success: bool,
+    /// The superseded executable backs no registration and may be retired.
+    pub release_superseded: bool,
 }
 
 pub(super) fn failed(preferences: Preferences, running: bool, issue: Issue) -> Outcome {
@@ -53,6 +55,7 @@ pub(super) fn failed(preferences: Preferences, running: bool, issue: Issue) -> O
         running,
         issue: Some(issue),
         success: false,
+        release_superseded: false,
     }
 }
 
@@ -76,15 +79,25 @@ pub(super) fn change(
         running: !matches!(mode, Mode::Off),
         issue: None,
         success: true,
+        release_superseded: false,
     }
 }
 
+/// Repairs startup for this executable. `superseded` is the copy a verified
+/// update handoff replaced (see `updater::superseded_executable`): when it is
+/// the authorized copy, this successor inherits its authority even though the
+/// file still exists. Any other copy is taken over only once it is confirmed
+/// absent.
 pub(super) fn reconcile(
     backend: &mut impl Backend,
     mut preferences: Preferences,
     path: &Path,
     administrator: bool,
+    superseded: Option<&Path>,
 ) -> Outcome {
+    let is_superseded = |authorized: &str| {
+        superseded.is_some_and(|old| admin_startup::same_startup_path(old, Path::new(authorized)))
+    };
     let registry = backend.normal_enabled(&preferences.authorized);
     let normal = registry.as_ref().copied().unwrap_or(false);
     if normal && !preferences.normal && !preferences.elevated {
@@ -104,16 +117,19 @@ pub(super) fn reconcile(
             preferences.adopt(path);
         }
     }
+    let successor = is_superseded(&preferences.authorized);
     let authorized = preferences.authorized.is_empty()
         || path
             .to_str()
             .is_some_and(|path| path == preferences.authorized)
+        || successor
         || backend.previous_missing(&preferences.authorized);
     let mut running = if preferences.elevated {
         elevated
     } else {
         normal && preferences.normal
     };
+    let mut transitioned = false;
     if authorized {
         let mode = if preferences.elevated {
             ((!elevated || normal) && (administrator || elevated) && state != Reconciled::Unknown)
@@ -127,6 +143,7 @@ pub(super) fn reconcile(
                     preferences.adopt(path);
                     running = true;
                     issue = None;
+                    transitioned = true;
                 }
                 Err(error) => {
                     issue = Some(
@@ -142,10 +159,27 @@ pub(super) fn reconcile(
             }
         }
     }
+    // With startup off, the successor inherits authority no registration uses.
+    let unregistered = !normal && matches!(state, Reconciled::Missing | Reconciled::Disabled);
+    if successor
+        && !transitioned
+        && issue.is_none()
+        && unregistered
+        && !preferences.normal
+        && !preferences.elevated
+    {
+        preferences.adopt(path);
+    }
+    // A registration that could still launch the superseded copy keeps it.
+    let release_superseded = superseded.is_some()
+        && issue.is_none()
+        && (transitioned || !matches!(state, Reconciled::OtherCopy | Reconciled::Unknown))
+        && !is_superseded(&preferences.authorized);
     Outcome {
         preferences,
         running,
         issue,
         success: true,
+        release_superseded,
     }
 }

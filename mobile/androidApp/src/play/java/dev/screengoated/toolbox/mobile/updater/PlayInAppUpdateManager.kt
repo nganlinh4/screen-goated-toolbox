@@ -19,7 +19,8 @@ import kotlinx.coroutines.flow.StateFlow
  * (canonical), so this is the documented Android-only divergence — see
  * `.claude/parity/app-update.md`.
  *
- * The flexible flow is used: tapping "Update" launches Play's own download UI, the
+ * The flexible flow is used: tapping "Update" launches Play's consent screen. Its
+ * result ([onUpdateFlowResult]) or an install event moves the section on; the
  * download progresses in the background (tracked by [InstallStateUpdatedListener]),
  * and once downloaded the user taps "Restart to Update" to apply it.
  */
@@ -92,6 +93,15 @@ class PlayInAppUpdateManager(
         }
         owner.finishLaunch(launch,accepted,"Play update failed")
         return accepted
+    }
+
+    /**
+     * Play reports declining or backing out of consent only through this result; no
+     * install event follows. A declined launch re-queries Play because the consumed
+     * [AppUpdateInfo] cannot open the flow again.
+     */
+    override fun onUpdateFlowResult(resultCode: Int) {
+        if (owner.finishConsent(playConsentOutcome(resultCode),"Play update failed")) checkForUpdates()
     }
 
     /** Apply a downloaded flexible update (restarts the app). */

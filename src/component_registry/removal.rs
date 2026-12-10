@@ -6,28 +6,38 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, bail};
 
 use super::catalog::validate_identifier;
-use super::receipt::{ComponentReceipt, RECEIPT_NAME, is_reparse_point};
+use super::receipt::{RECEIPT_NAME, is_reparse_point};
 
 pub(super) mod attention;
 #[cfg(any(test, not(feature = "recorder-worker")))]
 mod blocked;
+mod dependents;
 mod guard;
 #[cfg(all(test, not(feature = "recorder-worker")))]
 mod pending_tests;
 mod replay;
+#[cfg(all(test, not(feature = "recorder-worker")))]
+mod terminal_tests;
 mod transaction;
+use dependents::installed_dependents;
 use transaction::request_remove_with_policy;
 
 #[cfg(any(test, not(feature = "recorder-worker")))]
 pub(crate) use blocked::RemovalBlocked;
+pub(super) use guard::is_transient;
 
 static REMOVAL_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 const MAX_EMPTY_DIRECTORY_SCAN: usize = 4_096;
 const MAX_EMPTY_DIRECTORY_DEPTH: usize = 32;
+/// Versions one removal pass deletes; a request reports the rest as remaining.
+pub(super) const MAX_VERSIONS_PER_REMOVAL: usize = 32;
 #[cfg(any(test, not(feature = "recorder-worker")))]
 const REMOVAL_WAIT_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(any(test, not(feature = "recorder-worker")))]
 const REMOVAL_WAIT_INTERVAL: Duration = Duration::from_millis(20);
+/// Longest pause between foreground passes retrying a transient failure.
+#[cfg(any(test, not(feature = "recorder-worker")))]
+const TRANSIENT_RETRY_MAX_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum RemovalOutcome {
@@ -43,18 +53,29 @@ pub(crate) fn request_remove(id: &str) -> Result<RemovalOutcome> {
     request_remove_inner(id, true)
 }
 
+/// Waits up to `REMOVAL_WAIT_TIMEOUT` for the removal to finish. Leases and
+/// transient I/O failures (see `guard::is_transient`) keep it pending, so each
+/// bounded pass is retried until then; afterwards the removal stays pending
+/// and the background watcher keeps retrying it.
 #[cfg(any(test, not(feature = "recorder-worker")))]
 pub(crate) fn request_remove_and_wait(id: &str) -> Result<RemovalOutcome> {
     let deadline = Instant::now() + REMOVAL_WAIT_TIMEOUT;
+    let mut transient_delay = REMOVAL_WAIT_INTERVAL;
     loop {
-        let outcome = request_remove_inner(id, false)?;
-        if !matches!(outcome, RemovalOutcome::Pending) {
-            return Ok(outcome);
-        }
+        let delay = match request_remove_inner(id, false) {
+            Ok(RemovalOutcome::Pending) => REMOVAL_WAIT_INTERVAL,
+            Ok(outcome) => return Ok(outcome),
+            Err(error) if is_transient(&error) => {
+                crate::log_info!("[Components] removal of {id} will retry: {error:#}");
+                transient_delay = (transient_delay * 2).min(TRANSIENT_RETRY_MAX_INTERVAL);
+                transient_delay
+            }
+            Err(error) => return Err(error),
+        };
         if Instant::now() >= deadline {
             return Err(RemovalBlocked::InUse { id: id.to_string() }.into());
         }
-        std::thread::sleep(REMOVAL_WAIT_INTERVAL);
+        std::thread::sleep(delay);
     }
 }
 
@@ -70,35 +91,57 @@ fn run_reserved_removal(id: &str, replay: bool) -> Result<RemovalOutcome> {
             .lock()
             .unwrap_or_else(|value| value.into_inner());
         remove_now(id)
-            .inspect(|outcome| {
+            .or_else(|error| preserve_after_permanent_failure(id, error))
+            .and_then(|outcome| {
                 if matches!(outcome, RemovalOutcome::Removed | RemovalOutcome::Missing) {
                     super::persisted_download::discard_leftovers(id);
                 }
-            })
-            .and_then(|outcome| {
-                if !replay || !matches!(outcome, RemovalOutcome::RequiredBy(_)) {
+                let waiting = replay && waits_for_pending_dependents(&outcome)?;
+                if !waiting {
                     finish_pending(id, &outcome)?;
                 }
-                Ok(outcome)
+                Ok((outcome, waiting))
             })
     };
-    let outcome = match result {
-        Ok(outcome) => outcome,
+    match result {
+        Ok((outcome, waiting)) => {
+            super::lease::finish_removal(id, !waiting);
+            Ok(outcome)
+        }
         Err(error) => {
             super::lease::finish_removal(id, false);
-            return Err(error);
+            Err(error)
         }
+    }
+}
+
+/// A replayed removal stays pending behind its dependents only while every
+/// one of them is itself pending removal; otherwise the dependents decide and
+/// the request ends as `RequiredBy`, releasing its hold on new leases.
+fn waits_for_pending_dependents(outcome: &RemovalOutcome) -> Result<bool> {
+    let RemovalOutcome::RequiredBy(dependents) = outcome else {
+        return Ok(false);
     };
-    let finished = (!replay || !matches!(outcome, RemovalOutcome::RequiredBy(_)))
-        && matches!(
-            outcome,
-            RemovalOutcome::Missing
-                | RemovalOutcome::Removed
-                | RemovalOutcome::RequiredBy(_)
-                | RemovalOutcome::PreservedModified(_)
-        );
-    super::lease::finish_removal(id, finished);
-    Ok(outcome)
+    let pending = super::pending::list()?;
+    Ok(dependents
+        .iter()
+        .all(|dependent| pending.contains(dependent)))
+}
+
+/// A transient failure (a file another process holds open, a folder still
+/// listing an entry whose deletion is pending) is retried while the removal
+/// stays pending. Anything else, from access denied to registry state that
+/// does not match, will not change by itself, so the removal ends with the
+/// component folder reported as not fully removed instead of blocking the
+/// component forever. Nothing is deleted on this path.
+fn preserve_after_permanent_failure(id: &str, error: anyhow::Error) -> Result<RemovalOutcome> {
+    if is_transient(&error) {
+        return Err(error);
+    }
+    crate::log_info!("[Components] removal of {id} kept its files: {error:#}");
+    Ok(RemovalOutcome::PreservedModified(vec![
+        super::components_root().join(id),
+    ]))
 }
 
 #[cfg(all(test, not(feature = "recorder-worker")))]
@@ -151,8 +194,13 @@ pub(super) fn remove_now(id: &str) -> Result<RemovalOutcome> {
         bail!("component root is not a regular directory");
     }
     let mut preserved = Vec::new();
-    for version in bounded_directories(&component_root, 32)? {
-        remove_version(&version, id, &mut preserved)?;
+    let (versions, more_versions) = directories_up_to(&component_root, MAX_VERSIONS_PER_REMOVAL)?;
+    for version in versions {
+        remove_version_or_keep(&version, id, &mut preserved)?;
+    }
+    if more_versions {
+        // The rest stay for the next request; the outcome says files remain.
+        preserved.push(component_root.clone());
     }
     if preserved.is_empty() {
         match guard::delete_directory(&component_root) {
@@ -228,98 +276,6 @@ pub(crate) fn clean_all(excluded: &[&str]) -> Result<Vec<(String, RemovalOutcome
     Ok(outcomes)
 }
 
-fn installed_dependents(id: &str) -> Result<Vec<String>> {
-    dependents_under(&super::components_root(), id)
-}
-
-/// Lists installed components that depend on `id`. A component whose own
-/// state cannot be read only counts as a dependent when the catalog says it
-/// may depend on `id`; it never blocks unrelated removals.
-fn dependents_under(root: &Path, id: &str) -> Result<Vec<String>> {
-    let Some(metadata) = metadata_if_present(root)? else {
-        return Ok(Vec::new());
-    };
-    if !metadata.is_dir() || is_reparse_point(&metadata) {
-        bail!("component registry root is not a regular directory");
-    }
-    let mut dependents = Vec::new();
-    for component_root in bounded_directories(root, 256)? {
-        let Some(component_id) = component_directory_id(&component_root) else {
-            continue;
-        };
-        if component_id == id {
-            continue;
-        }
-        let depends = installed_component_depends_on(&component_root, &component_id, id)
-            .unwrap_or_else(|error| {
-                crate::log_info!(
-                    "[Components] could not read {component_id} while checking dependents of {id}: {error:#}"
-                );
-                catalog_declares_dependency(&component_id, id)
-            });
-        if depends {
-            dependents.push(component_id);
-        }
-    }
-    dependents.sort();
-    Ok(dependents)
-}
-
-fn installed_component_depends_on(
-    component_root: &Path,
-    component_id: &str,
-    id: &str,
-) -> Result<bool> {
-    let mut unreadable = None;
-    for version_root in bounded_directories(component_root, 32)? {
-        let receipt = match ComponentReceipt::read(&version_root.join(RECEIPT_NAME)) {
-            Ok(receipt)
-                if receipt.id == component_id
-                    && version_root.file_name().and_then(|name| name.to_str())
-                        == Some(receipt.version.as_str()) =>
-            {
-                receipt
-            }
-            Ok(_) => {
-                unreadable = Some(anyhow::anyhow!(
-                    "component receipt does not match its directory"
-                ));
-                continue;
-            }
-            Err(error) => {
-                unreadable = Some(error);
-                continue;
-            }
-        };
-        // A readable version that needs `id` decides the answer even when a
-        // sibling version is unreadable.
-        if receipt
-            .dependencies
-            .iter()
-            .any(|dependency| dependency == id)
-        {
-            return Ok(true);
-        }
-    }
-    match unreadable {
-        Some(error) => Err(error),
-        None => Ok(false),
-    }
-}
-
-fn catalog_declares_dependency(component_id: &str, id: &str) -> bool {
-    super::embedded_catalog()
-        .components
-        .iter()
-        .any(|component| {
-            component.id == component_id
-                && component
-                    .dependencies
-                    .iter()
-                    .any(|dependency| dependency == id)
-        })
-}
-
 fn component_directory_id(component_root: &Path) -> Option<String> {
     let name = component_root.file_name().and_then(|name| name.to_str());
     match name.filter(|name| validate_identifier(name).is_ok()) {
@@ -334,6 +290,44 @@ fn component_directory_id(component_root: &Path) -> Option<String> {
     }
 }
 
+/// Deletes one superseded version of `id` through the same receipt-verified
+/// path as removal, for pruning after an update, and returns what it kept.
+/// The caller holds the registry mutation guard and an exclusive reservation
+/// of `id`. A transient failure is returned so the caller retries later.
+#[cfg(not(feature = "recorder-worker"))]
+pub(super) fn remove_superseded_version(id: &str, version_root: &Path) -> Result<Vec<PathBuf>> {
+    let _guard = REMOVAL_LOCK
+        .lock()
+        .unwrap_or_else(|value| value.into_inner());
+    let mut preserved = Vec::new();
+    remove_version_or_keep(version_root, id, &mut preserved)?;
+    Ok(preserved)
+}
+
+/// Removes one version. A transient failure is returned so the pass is
+/// retried; a permanent one keeps the whole version and reports it, so the
+/// outcome says the component was not fully removed.
+fn remove_version_or_keep(
+    version_root: &Path,
+    expected_id: &str,
+    preserved: &mut Vec<PathBuf>,
+) -> Result<()> {
+    match remove_version(version_root, expected_id, preserved) {
+        Ok(()) => Ok(()),
+        Err(error) if is_transient(&error) => Err(error),
+        Err(error) => {
+            crate::log_info!(
+                "[Components] kept {} after a permanent failure: {error:#}",
+                version_root.display()
+            );
+            if !preserved.iter().any(|path| path == version_root) {
+                preserved.push(version_root.to_path_buf());
+            }
+            Ok(())
+        }
+    }
+}
+
 fn remove_version(
     version_root: &Path,
     expected_id: &str,
@@ -341,12 +335,33 @@ fn remove_version(
 ) -> Result<()> {
     let root_guards = guard::lock_directory(version_root)?;
     let receipt_path = version_root.join(RECEIPT_NAME);
-    let (receipt, receipt_handle, receipt_body) = guard::read_receipt(&receipt_path)?;
-    if receipt.id != expected_id {
-        bail!("component receipt id does not match its directory");
-    }
-    if version_root.file_name().and_then(|name| name.to_str()) != Some(receipt.version.as_str()) {
-        bail!("component receipt version does not match its directory");
+    let (receipt, receipt_handle, receipt_body) = match guard::read_receipt(&receipt_path) {
+        Ok(read) => read,
+        // The receipt is deleted last, so its folder can outlive it when the
+        // process stops or another handle keeps the folder open.
+        Err(error) if guard::is_not_found(&error) => {
+            drop(root_guards);
+            return remove_receiptless_version(version_root, preserved);
+        }
+        Err(error) if guard::is_io_error(&error) => return Err(error),
+        Err(error) => {
+            crate::log_info!(
+                "[Components] preserving {} with an unreadable receipt: {error:#}",
+                version_root.display()
+            );
+            preserved.push(version_root.to_path_buf());
+            return Ok(());
+        }
+    };
+    if receipt.id != expected_id
+        || version_root.file_name().and_then(|name| name.to_str()) != Some(receipt.version.as_str())
+    {
+        crate::log_info!(
+            "[Components] preserving {}: its receipt names another component or version",
+            version_root.display()
+        );
+        preserved.push(version_root.to_path_buf());
+        return Ok(());
     }
     let preserved_before = preserved.len();
     for owned in &receipt.files {
@@ -383,7 +398,25 @@ fn remove_version(
     Ok(())
 }
 
-fn metadata_if_present(path: &Path) -> Result<Option<std::fs::Metadata>> {
+/// Without a receipt nothing in the folder is provably owned, so only an
+/// empty folder is deleted; anything inside it is preserved and reported.
+fn remove_receiptless_version(version_root: &Path, preserved: &mut Vec<PathBuf>) -> Result<()> {
+    if std::fs::read_dir(version_root)?.next().is_some() {
+        preserved.push(version_root.to_path_buf());
+        return Ok(());
+    }
+    match guard::delete_directory(version_root) {
+        Ok(()) => Ok(()),
+        Err(_) if metadata_if_present(version_root)?.is_none() => Ok(()),
+        Err(error) if guard::is_directory_not_empty(&error) => {
+            preserved.push(version_root.to_path_buf());
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+pub(super) fn metadata_if_present(path: &Path) -> Result<Option<std::fs::Metadata>> {
     match std::fs::symlink_metadata(path) {
         Ok(metadata) => Ok(Some(metadata)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -426,11 +459,17 @@ fn prune_empty_directories(
 }
 
 fn bounded_directories(root: &Path, maximum: usize) -> Result<Vec<PathBuf>> {
+    let (directories, more) = directories_up_to(root, maximum)?;
+    if more {
+        bail!("component registry contains too many directories");
+    }
+    Ok(directories)
+}
+
+/// Up to `maximum` real subdirectories of `root`, and whether more exist.
+pub(super) fn directories_up_to(root: &Path, maximum: usize) -> Result<(Vec<PathBuf>, bool)> {
     let mut result = Vec::new();
     for entry in std::fs::read_dir(root)? {
-        if result.len() >= maximum {
-            bail!("component registry contains too many directories");
-        }
         let path = entry?.path();
         let metadata = std::fs::symlink_metadata(&path)?;
         if !metadata.is_dir() || is_reparse_point(&metadata) {
@@ -440,9 +479,12 @@ fn bounded_directories(root: &Path, maximum: usize) -> Result<Vec<PathBuf>> {
             );
             continue;
         }
+        if result.len() >= maximum {
+            return Ok((result, true));
+        }
         result.push(path);
     }
-    Ok(result)
+    Ok((result, false))
 }
 
 fn remove_empty_parents(mut parent: Option<&Path>, stop: &Path) -> Result<()> {

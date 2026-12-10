@@ -139,7 +139,7 @@ fn the_owner_ignores_requests_planted_in_the_retired_temp_queue() {
         .unwrap_or_else(|error| error.into_inner());
     let target = std::env::temp_dir().join(unique("planted-target"));
     std::fs::write(&target, b"target").unwrap();
-    let queue_name = format!("sgt-activation-{}", super::current_exe_namespace_suffix());
+    let queue_name = format!("sgt-activation-{}", super::install_namespace_suffix());
     let mut planted = Vec::new();
     for root in [std::env::temp_dir(), crate::paths::app_temp_dir()] {
         let queue = root.join(&queue_name);

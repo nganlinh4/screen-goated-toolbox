@@ -149,7 +149,29 @@ def release(repository: str, tag: str) -> dict[str, Any]:
 
 
 def release_assets(repository: str, tag: str) -> dict[str, dict[str, Any]]:
-    value = release(repository, tag)
+    return _list_assets(repository, tag, release(repository, tag))
+
+
+def existing_release_assets(repository: str, tag: str) -> dict[str, dict[str, Any]] | None:
+    """Return the assets of the release at `tag`, or None only when GitHub
+    confirms that the reachable repository has no release for that tag.
+
+    Every other failure (rate limit, network, auth, a missing repository)
+    propagates, so a caller never mistakes an outage for an empty release.
+    """
+    try:
+        value = release(repository, tag)
+    except subprocess.CalledProcessError as error:
+        if "(HTTP 404)" not in (error.stderr or ""):
+            raise
+        # GitHub answers 404 for an unknown or inaccessible repository too;
+        # only a readable repository makes the missing tag authoritative.
+        gh("api", f"repos/{repository}")
+        return None
+    return _list_assets(repository, tag, value)
+
+
+def _list_assets(repository: str, tag: str, value: dict[str, Any]) -> dict[str, dict[str, Any]]:
     release_id = value.get("id")
     if not isinstance(release_id, int):
         raise ValueError(f"GitHub release {tag} has no numeric id")

@@ -12,6 +12,65 @@ pub(super) fn is_io_error(error: &anyhow::Error) -> bool {
         .any(|cause| cause.is::<std::io::Error>() || cause.is::<windows::core::Error>())
 }
 
+/// Win32 errors that clear by themselves: another process holds the file open
+/// or locked, a folder still lists an entry whose deletion is pending, or the
+/// system is briefly out of resources.
+const TRANSIENT_WIN32_ERRORS: [u32; 13] = [
+    4,    // ERROR_TOO_MANY_OPEN_FILES
+    8,    // ERROR_NOT_ENOUGH_MEMORY
+    14,   // ERROR_OUTOFMEMORY
+    21,   // ERROR_NOT_READY
+    32,   // ERROR_SHARING_VIOLATION
+    33,   // ERROR_LOCK_VIOLATION
+    121,  // ERROR_SEM_TIMEOUT
+    145,  // ERROR_DIR_NOT_EMPTY
+    170,  // ERROR_BUSY
+    995,  // ERROR_OPERATION_ABORTED
+    1224, // ERROR_USER_MAPPED_FILE
+    1450, // ERROR_NO_SYSTEM_RESOURCES
+    1460, // ERROR_TIMEOUT
+];
+
+/// Whether a removal failure may clear by itself, so the removal stays pending
+/// and a later bounded pass retries it. Everything else is permanent: access
+/// denied, a read-only or unsafe entry, a receipt or tree that does not match,
+/// or any other state that will not change without the user.
+pub(crate) fn is_transient(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+            return match error.raw_os_error() {
+                Some(code) => TRANSIENT_WIN32_ERRORS.contains(&(code as u32)),
+                None => matches!(
+                    error.kind(),
+                    std::io::ErrorKind::Interrupted
+                        | std::io::ErrorKind::TimedOut
+                        | std::io::ErrorKind::WouldBlock
+                        | std::io::ErrorKind::ResourceBusy
+                        | std::io::ErrorKind::ExecutableFileBusy
+                        | std::io::ErrorKind::DirectoryNotEmpty
+                        | std::io::ErrorKind::OutOfMemory
+                ),
+            };
+        }
+        cause
+            .downcast_ref::<windows::core::Error>()
+            .is_some_and(|error| {
+                // HRESULT_FROM_WIN32 keeps the Win32 code in its low word.
+                let code = error.code().0 as u32;
+                code & 0xFFFF_0000 == 0x8007_0000
+                    && TRANSIENT_WIN32_ERRORS.contains(&(code & 0xFFFF))
+            })
+    })
+}
+
+pub(super) fn is_not_found(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    })
+}
+
 pub(super) fn is_directory_not_empty(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause
@@ -207,6 +266,66 @@ fn mark_for_deletion(_file: &std::fs::File) -> Result<()> {
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_failures_that_clear_by_themselves_are_transient() {
+        let io = |code: i32| anyhow::Error::new(std::io::Error::from_raw_os_error(code));
+        let hresult = |code: u32| {
+            anyhow::Error::new(windows::core::Error::from_hresult(windows::core::HRESULT(
+                code as i32,
+            )))
+        };
+        for transient in [
+            io(32),
+            io(33),
+            io(145),
+            hresult(0x8007_0020),
+            hresult(0x8007_0091),
+        ] {
+            assert!(is_transient(&transient.context("remove component")));
+        }
+        let permanent = [
+            io(5),
+            io(19),
+            hresult(0x8007_0005),
+            hresult(0x8000_4005),
+            anyhow::anyhow!("component receipt does not match its directory"),
+            anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        ];
+        for error in permanent {
+            assert!(!is_transient(&error), "{error:#}");
+        }
+        assert!(is_transient(&anyhow::Error::new(std::io::Error::from(
+            std::io::ErrorKind::ResourceBusy
+        ))));
+    }
+
+    #[test]
+    fn deleting_a_read_only_recorded_file_fails_permanently() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "sgt-readonly-guard-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("data");
+        std::fs::write(&path, b"managed").unwrap();
+        let owned = OwnedComponentFile {
+            path: "data".into(),
+            size_bytes: 7,
+            sha256: format!("{:x}", Sha256::digest(b"managed")),
+        };
+        let error = crate::atomic_json::while_read_only(&path, || {
+            delete_file(&path, Expected::Owned(&owned)).unwrap_err()
+        });
+        assert!(is_io_error(&error) && !is_transient(&error), "{error:#}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"managed");
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn large_receipt_is_readable_and_locked_through_removal() {

@@ -56,21 +56,50 @@ fn the_owner_acknowledges_only_admitted_requests() {
     std::fs::write(&file, b"input").unwrap();
     let missing = file.with_extension("missing");
     let timeout = Duration::from_secs(10);
-    deliver(&pipe, encode_request(None).unwrap(), timeout).unwrap();
-    deliver(&pipe, encode_request(Some(&file)).unwrap(), timeout).unwrap();
-    assert!(deliver(&pipe, encode_request(Some(&missing)).unwrap(), timeout).is_err());
-    assert!(deliver(&pipe, b"not an activation".to_vec(), timeout).is_err());
+    deliver(&pipe, &sid, encode_request(None).unwrap(), timeout).unwrap();
+    deliver(&pipe, &sid, encode_request(Some(&file)).unwrap(), timeout).unwrap();
+    assert!(
+        deliver(
+            &pipe,
+            &sid,
+            encode_request(Some(&missing)).unwrap(),
+            timeout
+        )
+        .is_err()
+    );
+    assert!(deliver(&pipe, &sid, b"not an activation".to_vec(), timeout).is_err());
     assert_eq!(*received.lock().unwrap(), vec![None, Some(file.clone())]);
     std::fs::remove_file(&file).unwrap();
 
     let refusing = format!(r"\\.\pipe\{}", unique("refusing"));
     start_server(&refusing, &security, |_| false).unwrap();
-    assert!(deliver(&refusing, encode_request(None).unwrap(), timeout).is_err());
+    assert!(deliver(&refusing, &sid, encode_request(None).unwrap(), timeout).is_err());
+
+    // A pipe owned by any other account receives nothing and proves nothing.
+    let squatted = format!(r"\\.\pipe\{}", unique("squatted"));
+    let squatted_requests = Arc::new(Mutex::new(Vec::new()));
+    let squatted_sink = Arc::clone(&squatted_requests);
+    start_server(&squatted, &security, move |request| {
+        squatted_sink.lock().unwrap().push(request);
+        true
+    })
+    .unwrap();
+    let other_account = "S-1-5-21-1-2-3-1002";
+    assert_ne!(sid, other_account);
+    let refused = deliver(
+        &squatted,
+        other_account,
+        encode_request(None).unwrap(),
+        timeout,
+    );
+    assert!(refused.unwrap_err().to_string().contains("another account"));
+    assert!(squatted_requests.lock().unwrap().is_empty());
 
     let started = Instant::now();
     let absent = format!(r"\\.\pipe\{}", unique("absent"));
     let error = deliver(
         &absent,
+        &sid,
         encode_request(None).unwrap(),
         Duration::from_millis(300),
     );

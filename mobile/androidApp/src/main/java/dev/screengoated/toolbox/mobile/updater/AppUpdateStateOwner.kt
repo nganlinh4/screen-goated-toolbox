@@ -17,6 +17,9 @@ internal class AppUpdateCheck
 internal class AppUpdateCompletion
 internal class AppUpdateLaunch<Action : Any>(val value: Action)
 
+/** The user's answer on the platform's update consent screen. */
+internal enum class AppUpdateConsent { ACCEPTED, DECLINED, FAILED }
+
 internal class AppUpdateStateOwner<Action : Any>(currentVersion: String) {
     private val mutableState=MutableStateFlow(AppUpdateUiState(currentVersion=currentVersion))
     val state: StateFlow<AppUpdateUiState> = mutableState.asStateFlow()
@@ -25,6 +28,7 @@ internal class AppUpdateStateOwner<Action : Any>(currentVersion: String) {
     private val gate=Any()
     private var checking: AppUpdateCheck?=null
     private var launching: AppUpdateLaunch<Action>?=null
+    private var consenting: AppUpdateLaunch<Action>?=null
     private var completing: AppUpdateCompletion?=null
 
     fun beginAutoCheck(): AppUpdateCheck? = synchronized(gate) {
@@ -36,7 +40,7 @@ internal class AppUpdateStateOwner<Action : Any>(currentVersion: String) {
     fun beginCheck(): AppUpdateCheck? = synchronized(gate) {
         if (launching!=null || mutableState.value.status in setOf(AppUpdateStatus.CHECKING,
                 AppUpdateStatus.DOWNLOADING,AppUpdateStatus.DOWNLOADED,AppUpdateStatus.INSTALLING)) return@synchronized null
-        cachedAction=null
+        cachedAction=null;consenting=null
         val check=AppUpdateCheck()
         checking=check
         mutableState.value=mutableState.value.copy(status=AppUpdateStatus.CHECKING,errorMessage=null,notification=null,actionUrl=null)
@@ -62,7 +66,7 @@ internal class AppUpdateStateOwner<Action : Any>(currentVersion: String) {
         val current=mutableState.value
         if (current.status in setOf(AppUpdateStatus.DOWNLOADED,AppUpdateStatus.INSTALLING) && status==AppUpdateStatus.DOWNLOADING ||
             current.status==AppUpdateStatus.INSTALLING && status==AppUpdateStatus.DOWNLOADED) return@synchronized
-        checking=null;cachedAction=null;launching=null
+        checking=null;cachedAction=null;launching=null;consenting=null
         if (status==AppUpdateStatus.ERROR && current.status in setOf(AppUpdateStatus.DOWNLOADED,AppUpdateStatus.INSTALLING)) {
             completing=null
             mutableState.value=current.copy(status=AppUpdateStatus.DOWNLOADED,errorMessage=errorMessage,notification=null,actionUrl=null)
@@ -72,17 +76,41 @@ internal class AppUpdateStateOwner<Action : Any>(currentVersion: String) {
     }
 
     fun claimAction(): AppUpdateLaunch<Action>? = synchronized(gate) {
-        if (state.value.status!=AppUpdateStatus.UPDATE_AVAILABLE || launching!=null) return@synchronized null
+        if (state.value.status!=AppUpdateStatus.UPDATE_AVAILABLE || launching!=null || consenting!=null) return@synchronized null
         val action=cachedAction ?: return@synchronized null
         cachedAction=null
         AppUpdateLaunch(action).also { launching=it }
     }
 
+    /**
+     * Records whether the consent screen opened. An opened screen keeps the update
+     * available until [finishConsent] or an install event reports what the user chose.
+     */
     fun finishLaunch(launch: AppUpdateLaunch<Action>, accepted: Boolean, error: String) = synchronized(gate) {
         if (launching!==launch) return@synchronized
         launching=null
-        mutableState.value=state.value.copy(status=if(accepted) AppUpdateStatus.DOWNLOADING else AppUpdateStatus.ERROR,
-            errorMessage=error.takeUnless { accepted },notification=null,actionUrl=null)
+        if (accepted) {
+            consenting=launch
+            mutableState.value=state.value.copy(notification=null,actionUrl=null)
+        } else {
+            mutableState.value=state.value.copy(status=AppUpdateStatus.ERROR,errorMessage=error,notification=null,actionUrl=null)
+        }
+    }
+
+    /**
+     * Applies the consent screen's result. Returns true when the user declined, so the
+     * caller re-queries: the consumed update action cannot be launched a second time.
+     */
+    fun finishConsent(consent: AppUpdateConsent, error: String): Boolean = synchronized(gate) {
+        if (consenting==null || state.value.status!=AppUpdateStatus.UPDATE_AVAILABLE) return@synchronized false
+        consenting=null
+        val (status,message)=when (consent) {
+            AppUpdateConsent.ACCEPTED -> AppUpdateStatus.DOWNLOADING to null
+            AppUpdateConsent.DECLINED -> AppUpdateStatus.IDLE to null
+            AppUpdateConsent.FAILED -> AppUpdateStatus.ERROR to error
+        }
+        mutableState.value=state.value.copy(status=status,errorMessage=message,notification=null,actionUrl=null)
+        consent==AppUpdateConsent.DECLINED
     }
 
     fun beginCompletion(): AppUpdateCompletion? = synchronized(gate) {

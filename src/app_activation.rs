@@ -70,36 +70,38 @@ pub(crate) fn single_instance_mutex_name_wide() -> Vec<u16> {
 }
 
 fn namespaced_object_name(base: &str) -> Vec<u16> {
-    format!("Global\\{base}-{}", current_exe_namespace_suffix())
+    format!("Global\\{base}-{}", install_namespace_suffix())
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect()
 }
 
-fn current_exe_namespace_suffix() -> String {
-    let path = std::env::current_exe()
+/// One instance per installation directory, not per executable file: an update
+/// stages a versioned executable beside the current one, and every version in
+/// that directory must coordinate with the others. Separate checkouts and
+/// install locations keep separate instances.
+fn install_namespace_suffix() -> String {
+    let executable = std::env::current_exe()
         .ok()
-        .and_then(|path| path.canonicalize().ok().or(Some(path)))
-        .map(|path| {
-            path.to_string_lossy()
-                .replace('/', "\\")
-                .to_ascii_lowercase()
-        })
-        .unwrap_or_else(|| "unknown".to_string());
-    let state = crate::paths::runtime_state_root().map(|root| {
-        std::path::absolute(&root)
-            .unwrap_or(root)
-            .to_string_lossy()
-            .replace('/', "\\")
-            .to_ascii_lowercase()
-    });
-    namespace_suffix(&path, state.as_deref())
+        .map(|path| path.canonicalize().unwrap_or(path));
+    let state =
+        crate::paths::runtime_state_root().map(|root| std::path::absolute(&root).unwrap_or(root));
+    namespace_suffix(executable.as_deref(), state.as_deref())
 }
 
-fn namespace_suffix(path: &str, state_root: Option<&str>) -> String {
+fn normalized(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase()
+}
+
+fn namespace_suffix(executable: Option<&Path>, state_root: Option<&Path>) -> String {
+    let directory = executable
+        .and_then(Path::parent)
+        .map_or_else(|| "unknown".to_string(), normalized);
     let mut hasher = Sha256::new();
-    hasher.update(path.as_bytes());
-    if let Some(root) = state_root {
+    hasher.update(directory.as_bytes());
+    if let Some(root) = state_root.map(normalized) {
         hasher.update([0]);
         hasher.update(root.as_bytes());
     }
@@ -241,16 +243,34 @@ pub(crate) fn reserve_restart_admission() -> io::Result<admission::AdmissionGuar
 #[cfg(test)]
 mod tests {
     use super::{namespace_suffix, namespaced_object_name};
+    use std::path::Path;
+
+    fn suffix(executable: &str, state_root: Option<&str>) -> String {
+        namespace_suffix(Some(Path::new(executable)), state_root.map(Path::new))
+    }
 
     #[test]
     fn isolated_roots_have_distinct_activation_namespaces() {
         let executable = r"c:\app\sgt.exe";
-        let production = namespace_suffix(executable, None);
-        let first = namespace_suffix(executable, Some(r"c:\isolated-a"));
-        let second = namespace_suffix(executable, Some(r"c:\isolated-b"));
+        let production = suffix(executable, None);
+        let first = suffix(executable, Some(r"c:\isolated-a"));
+        let second = suffix(executable, Some(r"c:\isolated-b"));
         assert_ne!(production, first);
         assert_ne!(first, second);
-        assert_eq!(first, namespace_suffix(executable, Some(r"c:\isolated-a")));
+        assert_eq!(first, suffix(executable, Some(r"C:/Isolated-A")));
+    }
+
+    #[test]
+    fn every_version_in_one_install_directory_shares_one_instance() {
+        let current = suffix(r"C:\Apps\SGT\ScreenGoatedToolbox_v1.0.0.exe", None);
+        assert_eq!(
+            current,
+            suffix(r"c:\apps\sgt\ScreenGoatedToolbox_v1.1.0.exe", None)
+        );
+        assert_ne!(
+            current,
+            suffix(r"C:\Downloads\ScreenGoatedToolbox_v1.0.0.exe", None)
+        );
     }
 
     #[test]

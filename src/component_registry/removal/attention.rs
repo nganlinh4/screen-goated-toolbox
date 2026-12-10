@@ -94,23 +94,16 @@ fn set_at(path: &Path, id: &str, preserved: bool) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(feature = "recorder-worker"))]
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "offline-engine shell: no engine downloads models today; see docs/OFFLINE-ENGINES.md"
-    )
-)]
-pub(crate) fn is_preserved(id: &str) -> Result<bool> {
-    validate_identifier(id)?;
-    let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
-    Ok(read(&path())?.preserved_component_ids.contains(id))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reads the on-disk record each time, as a fresh process does.
+    #[cfg(not(feature = "recorder-worker"))]
+    fn is_preserved(id: &str) -> bool {
+        let _guard = LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        read(&path()).unwrap().preserved_component_ids.contains(id)
+    }
 
     #[test]
     fn preserved_outcome_survives_reload_and_success_clears_only_that_component() {
@@ -156,11 +149,9 @@ mod tests {
                 .unwrap()
                 .contains(&id)
         );
-        assert!(is_preserved(&id).unwrap());
-        // Reads deserialize the on-disk record each time, as a fresh process does.
-        assert!(read(&path()).unwrap().preserved_component_ids.contains(&id));
+        assert!(is_preserved(&id));
         super::super::finish_pending(&id, &super::super::RemovalOutcome::Missing).unwrap();
-        assert!(!is_preserved(&id).unwrap());
+        assert!(!is_preserved(&id));
     }
 
     #[cfg(not(feature = "recorder-worker"))]
@@ -198,7 +189,7 @@ mod tests {
             let pending = crate::component_registry::pending::list()
                 .unwrap()
                 .contains(&id);
-            let preserved = is_preserved(&id).unwrap();
+            let preserved = is_preserved(&id);
             if !pending && preserved {
                 break;
             }

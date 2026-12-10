@@ -19,11 +19,16 @@ pub use webview_capability::{
 };
 
 #[cfg(windows)]
-pub(crate) use restart::await_previous_process;
+pub(crate) use restart::{await_previous_process, replaced_executable};
 
 #[cfg(not(windows))]
 pub(crate) fn await_previous_process() -> Result<()> {
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn replaced_executable() -> Option<&'static Path> {
+    None
 }
 
 #[cfg(not(windows))]

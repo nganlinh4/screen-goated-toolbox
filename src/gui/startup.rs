@@ -135,7 +135,20 @@ impl Startup {
                     let mut backend = reconcile::Native { path: path.clone() };
                     match kind {
                         Kind::Reconcile(administrator) => {
-                            reconcile::reconcile(&mut backend, preferences, &path, administrator)
+                            let superseded = crate::updater::superseded_executable();
+                            let outcome = reconcile::reconcile(
+                                &mut backend,
+                                preferences,
+                                &path,
+                                administrator,
+                                superseded.as_deref(),
+                            );
+                            if outcome.release_superseded
+                                && let Some(superseded) = superseded
+                            {
+                                crate::updater::retire_superseded(superseded);
+                            }
+                            outcome
                         }
                         Kind::Change(mode) => {
                             reconcile::change(&mut backend, preferences, running, mode, &path)

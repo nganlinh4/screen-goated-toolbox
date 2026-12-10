@@ -18,29 +18,16 @@ pub(super) fn copy_verified(
     cancelled: &AtomicBool,
     progress: &dyn Fn(u64),
 ) -> Result<()> {
-    ensure!(
-        matches(reader, output, size, digest, cancelled, progress)?,
-        "delivered content differs from its pinned digest"
-    );
-    Ok(())
-}
-
-pub(super) fn matches(
-    reader: impl Read,
-    output: &mut dyn Write,
-    size: u64,
-    digest: &str,
-    cancelled: &AtomicBool,
-    progress: &dyn Fn(u64),
-) -> Result<bool> {
-    stream_matches(
+    let matched = stream_matches(
         reader,
         output,
         size,
         digest,
         &|| cancelled.load(Ordering::Acquire),
         progress,
-    )
+    )?;
+    ensure!(matched, "delivered content differs from its pinned digest");
+    Ok(())
 }
 
 /// Streams `reader` into `output` and reports whether exactly `size` bytes
