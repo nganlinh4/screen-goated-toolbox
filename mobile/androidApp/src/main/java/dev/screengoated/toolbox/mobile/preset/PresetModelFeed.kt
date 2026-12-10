@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.preset
 
 import dev.screengoated.toolbox.mobile.componentupdate.verifyP256Signature
 import java.security.MessageDigest
+import java.time.Instant
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,10 +44,21 @@ internal object PresetModelFeed {
     private val mutableState = MutableStateFlow(ModelFeedSnapshot())
     val state: StateFlow<ModelFeedSnapshot> = mutableState.asStateFlow()
 
-    fun current(): AvailabilityFeed? = mutableState.value.feed
+    /**
+     * The published feed while it may still steer routing. Freshness is checked on
+     * every read, because a process keeps its feed for as long as refreshes fail.
+     */
+    fun current(now: Instant = Instant.now()): AvailabilityFeed? =
+        mutableState.value.feed?.takeIf { it.isCurrentAt(now) }
 
     fun publish(feed: AvailabilityFeed?) {
         mutableState.value = ModelFeedSnapshot(feed, mutableState.value.revision + 1)
+    }
+
+    /** Retracts an aged-out feed so observers of [state] rebuild without it. */
+    fun withholdExpired(now: Instant = Instant.now()) {
+        val feed = mutableState.value.feed ?: return
+        if (!feed.isCurrentAt(now)) publish(null)
     }
 
     fun controlFor(provider: PresetModelProvider, fullName: String): FeedReasoningControl? {
@@ -126,6 +138,9 @@ internal fun validateAvailabilityFeed(feed: AvailabilityFeed) {
     require(feed.schemaVersion in SUPPORTED_SCHEMAS)
     require(feed.controlVersion == CONTROL_VERSION)
     require(feed.provider == "nvidia")
+    require(feed.publishedAt() != null) {
+        "Availability feed publication time is not RFC 3339: ${feed.generatedAt}"
+    }
     if (feed.schemaVersion == 1) {
         require(feed.models.isEmpty())
     } else {

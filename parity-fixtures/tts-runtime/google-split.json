@@ -1,0 +1,142 @@
+{
+  "_comment": "Google Translate TTS text splitting. The translate_tts endpoint rejects `q` values longer than about 200 characters, so a request is spoken as ordered pieces of at most maxChars Unicode code points: trim, cut after the last sentence end (. ! ? 。 ！ ？ or newline) inside the window, else at its last whitespace (Unicode White_Space, never at the window start), else hard-cut at maxChars; trim each piece and drop empty ones. `text` is the concatenation of each [part, repeatCount]. Windows (src/api/tts/worker/worker_google.rs split_google_tts_text) is canonical and replays it in split_matches_the_shared_fixture; Android replays it in GoogleTtsTextSplitterParityTest. See .claude/parity/tts-runtime.md.",
+  "maxChars": 200,
+  "cases": [
+    {
+      "name": "short_text_is_trimmed_single_piece",
+      "parts": [
+        [
+          "  Hello world.  ",
+          1
+        ]
+      ],
+      "expect": [
+        "Hello world."
+      ]
+    },
+    {
+      "name": "whitespace_only_is_empty",
+      "parts": [
+        [
+          "   \n\t ",
+          1
+        ]
+      ],
+      "expect": []
+    },
+    {
+      "name": "exactly_limit_is_single_piece",
+      "parts": [
+        [
+          "a",
+          200
+        ]
+      ],
+      "expect": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "long_paragraph_splits_at_sentence_ends",
+      "parts": [
+        [
+          "This sentence is about forty characters. ",
+          12
+        ]
+      ],
+      "expect": [
+        "This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters.",
+        "This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters.",
+        "This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters. This sentence is about forty characters."
+      ]
+    },
+    {
+      "name": "sentence_end_wins_over_later_space",
+      "parts": [
+        [
+          "One. ",
+          1
+        ],
+        [
+          "two three four five six seven eight nine ten ",
+          5
+        ]
+      ],
+      "expect": [
+        "One.",
+        "two three four five six seven eight nine ten two three four five six seven eight nine ten two three four five six seven eight nine ten two three four five six seven eight nine ten two three four five",
+        "six seven eight nine ten"
+      ]
+    },
+    {
+      "name": "cjk_sentence_marks_and_newline",
+      "parts": [
+        [
+          "今日はいい天気ですね。",
+          12
+        ],
+        [
+          "\n次の行！",
+          30
+        ]
+      ],
+      "expect": [
+        "今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。今日はいい天気ですね。\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！",
+        "次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！\n次の行！"
+      ]
+    },
+    {
+      "name": "falls_back_to_last_space",
+      "parts": [
+        [
+          "word ",
+          80
+        ]
+      ],
+      "expect": [
+        "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+        "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+      ]
+    },
+    {
+      "name": "no_break_space_is_whitespace",
+      "parts": [
+        [
+          "word ",
+          80
+        ]
+      ],
+      "expect": [
+        "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word",
+        "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word"
+      ]
+    },
+    {
+      "name": "unbroken_run_hard_splits",
+      "parts": [
+        [
+          "가",
+          450
+        ]
+      ],
+      "expect": [
+        "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+        "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가",
+        "가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가가"
+      ]
+    },
+    {
+      "name": "supplementary_characters_count_as_one",
+      "parts": [
+        [
+          "😀",
+          250
+        ]
+      ],
+      "expect": [
+        "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+        "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+      ]
+    }
+  ]
+}

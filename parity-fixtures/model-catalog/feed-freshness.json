@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "maxAgeHours": 24,
+  "publicationTimes": [
+    {"text": "2026-10-18T00:00:00Z", "instant": "2026-10-18T00:00:00Z"},
+    {"text": "2026-10-18t00:00:00z", "instant": "2026-10-18T00:00:00Z"},
+    {"text": "2026-10-18 00:00:00Z", "instant": "2026-10-18T00:00:00Z"},
+    {"text": "2026-10-18T09:00:00+09:00", "instant": "2026-10-18T00:00:00Z"},
+    {"text": "2026-10-17T20:30:00-03:30", "instant": "2026-10-18T00:00:00Z"},
+    {"text": "2026-10-18T00:00:00.123456789123Z", "instant": "2026-10-18T00:00:00.123456789Z"},
+    {"text": "not a time", "instant": null},
+    {"text": "2026-10-18", "instant": null},
+    {"text": "2026-10-18T00:00Z", "instant": null},
+    {"text": "2026-10-18T00:00:00", "instant": null},
+    {"text": "2026-10-18T00:00:00+0900", "instant": null},
+    {"text": "2026-10-18T00:00:00+24:00", "instant": null},
+    {"text": "2026-10-18T24:00:00Z", "instant": null},
+    {"text": "2026-02-30T00:00:00Z", "instant": null},
+    {"text": "2026-10-18T00:00:00.Z", "instant": null},
+    {"text": " 2026-10-18T00:00:00Z", "instant": null}
+  ],
+  "current": [
+    {"name": "fresh", "generatedAt": "2026-10-18T00:00:00Z", "now": "2026-10-18T02:00:00Z", "current": true},
+    {"name": "exactly_at_limit", "generatedAt": "2026-10-18T00:00:00Z", "now": "2026-10-19T00:00:00Z", "current": true},
+    {"name": "one_second_past_limit", "generatedAt": "2026-10-18T00:00:00Z", "now": "2026-10-19T00:00:01Z", "current": false},
+    {"name": "offset_publication_at_limit", "generatedAt": "2026-10-18T09:00:00+09:00", "now": "2026-10-19T00:00:00Z", "current": true},
+    {"name": "offset_publication_past_limit", "generatedAt": "2026-10-18T09:00:00+09:00", "now": "2026-10-19T00:00:01Z", "current": false},
+    {"name": "week_old_cache", "generatedAt": "2026-10-11T00:00:00Z", "now": "2026-10-18T00:00:00Z", "current": false},
+    {"name": "unparseable", "generatedAt": "not a time", "now": "2026-10-18T00:00:00Z", "current": false}
+  ],
+  "refresh": [
+    {"name": "replay_older_than_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T00:00:00Z", "cached": "2026-10-18T02:00:00Z", "accepted": false},
+    {"name": "expired_without_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-16T00:00:00Z", "cached": null, "accepted": false},
+    {"name": "expired_but_newer_than_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-16T00:00:00Z", "cached": "2026-10-15T00:00:00Z", "accepted": false},
+    {"name": "newer_than_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T02:17:00Z", "cached": "2026-10-18T02:00:00Z", "accepted": true},
+    {"name": "same_publication", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T02:00:00Z", "cached": "2026-10-18T02:00:00Z", "accepted": true},
+    {"name": "replaces_expired_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T02:00:00Z", "cached": "2026-10-11T00:00:00Z", "accepted": true},
+    {"name": "fresh_without_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T00:00:00Z", "cached": null, "accepted": true},
+    {"name": "offset_form_of_cached_instant", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T11:00:00+09:00", "cached": "2026-10-18T02:00:00Z", "accepted": true},
+    {"name": "offset_form_older_than_cache", "now": "2026-10-18T03:00:00Z", "candidate": "2026-10-18T10:59:59+09:00", "cached": "2026-10-18T02:00:00Z", "accepted": false}
+  ]
+}

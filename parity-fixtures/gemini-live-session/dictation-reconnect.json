@@ -1,0 +1,95 @@
+{
+  "_comment": "Preset Gemini Live dictation across dropped sessions. Windows (run_streaming_loop in src/api/audio/gemini_live/stream_loop.rs) is canonical and replays every case in stream_loop/loop_tests/fixture_tests.rs; Android replays them in GeminiLiveDictationStreamTest. A case is one dictation of runForMs of captured audio (16 numbered, never silent, samples per ms) that the user then stops. model is dedicated (SMART live-transcribe: one revisable document per provider session) or general (a native-audio Live model whose finals append). sessions[0] scripts the first session and sessions[n] the nth reopen; reopens past the list follow laterOpens, else open a quiet session. A session's events are read one poll at a time: a server frame (final transcript, resumption handle with resumable defaulting to true, goAway), {idle: n} for n empty polls (the loop's own pacing runs between them), or a peer close; sendsBeforeFailure makes that session refuse audio after n accepted sends. openError makes that reopen fail with the message. expect: reopenHandles, the handle each reopen was given (null opens a fresh session), or at least minReopens; committed, the finalized text when the stream ends; failure null when the user's stop ended the stream, else failureKind (the classified code) or failureMessage (the exact text) of what ended it early; noAudioLost, audio sent plus what is still queued equals what was captured, in capture order; minElapsedMs of virtual time. See .claude/parity/gemini-live-session.md.",
+  "cases": [
+    {
+      "name": "dropped_session_resumes_and_keeps_committed_text",
+      "model": "dedicated",
+      "runForMs": 2000,
+      "sessions": [
+        {"events": [{"final": "hello there", "resumption": "h1"}, {"idle": 5}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]},
+        {"events": [{"final": "again"}]}
+      ],
+      "expect": {"reopenHandles": ["h1"], "committed": "hello there again", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "general_model_appends_finals_across_sessions",
+      "model": "general",
+      "runForMs": 2000,
+      "sessions": [
+        {"events": [{"final": "Hello"}, {"idle": 3}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]},
+        {"events": [{"final": " world."}]}
+      ],
+      "expect": {"reopenHandles": [null], "committed": "Hello world.", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "refused_send_replays_unsent_audio_first",
+      "model": "dedicated",
+      "runForMs": 3000,
+      "sessions": [{"sendsBeforeFailure": 5, "events": []}],
+      "expect": {"reopenHandles": [null], "committed": "", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "go_away_rotates_with_the_latest_resumable_handle",
+      "model": "dedicated",
+      "runForMs": 2000,
+      "sessions": [
+        {"events": [{"final": "hello", "resumption": "h1"}, {"resumption": "not-resumable", "resumable": false}, {"goAway": true}]}
+      ],
+      "expect": {"reopenHandles": ["h1"], "committed": "hello", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "rejected_resumption_falls_back_to_a_fresh_session",
+      "model": "dedicated",
+      "runForMs": 2000,
+      "sessions": [
+        {"events": [{"resumption": "expired"}, {"idle": 2}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]},
+        {"openError": "Session resumption handle is invalid."},
+        {"events": [{"final": "fresh"}]}
+      ],
+      "expect": {"reopenHandles": ["expired", null], "committed": "fresh", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "quota_close_ends_the_stream_without_reconnecting",
+      "model": "dedicated",
+      "runForMs": 60000,
+      "sessions": [
+        {"events": [{"final": "before quota"}, {"idle": 30}, {"close": {"code": 1011, "reason": "You exceeded your current quota."}}]}
+      ],
+      "expect": {"reopenHandles": [], "committed": "before quota", "failureKind": "quota_exhausted"}
+    },
+    {
+      "name": "exhausted_reopens_report_the_last_failure_and_keep_committed_text",
+      "model": "dedicated",
+      "runForMs": 600000,
+      "sessions": [
+        {"events": [{"final": "kept"}, {"idle": 1}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]}
+      ],
+      "laterOpens": {"openError": "network unreachable"},
+      "expect": {"reopenHandles": [null, null, null, null, null, null], "committed": "kept", "failureMessage": "network unreachable", "noAudioLost": true, "minElapsedMs": 8235}
+    },
+    {
+      "name": "sessions_that_deliver_keep_reconnecting",
+      "model": "dedicated",
+      "runForMs": 5000,
+      "sessions": [
+        {"events": [{"final": "ok"}, {"idle": 1}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]}
+      ],
+      "laterOpens": {"events": [{"final": "ok"}, {"idle": 1}, {"close": {"code": 1011, "reason": "Internal error encountered."}}]},
+      "expect": {"minReopens": 7, "failure": null}
+    },
+    {
+      "name": "general_model_cycles_silence_without_losing_audio",
+      "model": "general",
+      "runForMs": 25000,
+      "sessions": [{"events": []}],
+      "expect": {"reopenHandles": [], "committed": "", "failure": null, "noAudioLost": true}
+    },
+    {
+      "name": "general_model_unanswered_flush_reconnects_once",
+      "model": "general",
+      "runForMs": 31000,
+      "sessions": [{"events": []}],
+      "expect": {"reopenHandles": [null], "committed": "", "failure": null, "noAudioLost": true}
+    }
+  ]
+}

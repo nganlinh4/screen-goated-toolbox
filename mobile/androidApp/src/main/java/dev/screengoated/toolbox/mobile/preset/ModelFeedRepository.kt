@@ -6,6 +6,7 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +37,7 @@ internal class ModelFeedRepository(
         loadCache()?.let(PresetModelFeed::publish)
         scope.launch {
             while (isActive) {
+                PresetModelFeed.withholdExpired()
                 if (cacheIsStale()) {
                     runCatching(::refresh).onFailure { error ->
                         android.util.Log.i(LOG_TAG, "Availability refresh skipped", error)
@@ -51,6 +53,7 @@ internal class ModelFeedRepository(
         val signature = fetch(SIGNATURE_URL, SIGNATURE_BYTES)
         require(signature.size == SIGNATURE_BYTES)
         val feed = parseVerifiedAvailabilityFeed(publicPoint, payload, signature)
+        acceptFeedRefresh(feed, loadCache(), Instant.now())
         writeCache(payload, signature)
         PresetModelFeed.publish(feed)
         android.util.Log.i(

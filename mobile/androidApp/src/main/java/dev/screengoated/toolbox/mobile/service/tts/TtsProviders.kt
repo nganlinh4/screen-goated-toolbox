@@ -8,6 +8,7 @@ import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveConnectedSession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReadySession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.isTransient
@@ -303,17 +304,17 @@ internal class GeminiTtsProvider(
     ) {
         session.use {
             var firstAudioLogged = false
-            // Windows bounds a generation at 90 s after the text is sent; a socket
-            // that stays open without finishing the turn must not stall the queue.
-            val deadlineAt = textSentAt + GEMINI_TTS_GENERATION_TIMEOUT_MS
+            // A socket that falls silent must not stall the queue; a streaming one is never cut off.
+            val watch = GeminiTtsResponseWatch(textSentAt)
             while (!isStale()) {
-                if (elapsedRealtime() >= deadlineAt) {
-                    logTiming("  GENERATION TIMED OUT$warmLabel: ${elapsedRealtime() - startedAt}ms")
-                    sink.offer(ProviderAudioEvent.Error(GEMINI_TTS_TIMEOUT_MESSAGE))
+                watch.timedOut(elapsedRealtime())?.let { timeout ->
+                    logTiming("  RESPONSE TIMED OUT$warmLabel: ${elapsedRealtime() - startedAt}ms")
+                    sink.offer(timeout)
                     return
                 }
                 when (val result = session.receive(timeoutMs = 250L)) {
                     is GeminiLiveReceiveResult.Frame -> {
+                        watch.messageReceived(elapsedRealtime())
                         result.frame.audioParts.forEach { inlineData ->
                             val pcmData = runCatching {
                                 Base64.getDecoder().decode(inlineData.data)
@@ -346,13 +347,13 @@ internal class GeminiTtsProvider(
                     }
 
                     is GeminiLiveReceiveResult.Closed -> {
-                        sink.offer(ProviderAudioEvent.End)
+                        logTiming("  CLOSED BEFORE TURN COMPLETE$warmLabel: code=${result.code}")
+                        sink.offer(geminiTtsPrematureCloseEvent(result.code, result.reason))
                         return
                     }
 
-                    is GeminiLiveReceiveResult.Unparsed,
-                    GeminiLiveReceiveResult.TimedOut,
-                    -> Unit
+                    is GeminiLiveReceiveResult.Unparsed -> watch.messageReceived(elapsedRealtime())
+                    GeminiLiveReceiveResult.TimedOut -> Unit
                 }
             }
         }
@@ -423,11 +424,22 @@ internal class GeminiTtsProvider(
     }
 }
 
-internal const val GEMINI_TTS_GENERATION_TIMEOUT_MS = 90_000L
-internal const val GEMINI_TTS_TIMEOUT_MESSAGE = "Gemini TTS generation timed out."
-
 private class TtsSetupRetiredException : CancellationException("TTS session retired")
 
+/**
+ * A close before `turnComplete` truncates the clip, so it is a failure. The
+ * close stays the typed cause (quota, rejected key, outage); a close without a
+ * close frame is a dropped connection. Port of Windows `premature_close_error`
+ * (src/api/tts/worker/gemini.rs).
+ */
+internal fun geminiTtsPrematureCloseEvent(code: Int?, reason: String?): ProviderAudioEvent.Error {
+    val report = GeminiLiveReport.close(code, reason)
+    val detail = report?.text ?: "Gemini Live connection closed without a close frame"
+    return ProviderAudioEvent.Error(
+        message = "Gemini TTS connection closed before turn completion: $detail",
+        kind = (report?.kind ?: FailureKind.OFFLINE).takeUnless { it == FailureKind.OTHER },
+    )
+}
 
 private fun GeminiLiveSessionFailure.toTtsMessage(): String = when (this) {
     GeminiLiveSessionFailure.OpenTimedOut -> "Gemini TTS websocket failed to open."

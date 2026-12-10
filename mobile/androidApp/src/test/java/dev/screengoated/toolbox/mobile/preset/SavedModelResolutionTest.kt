@@ -30,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -138,7 +139,7 @@ class SavedModelResolutionTest {
         val repo = repository(store, AtomicInteger(), StandardTestDispatcher(testScheduler))
         runCurrent()
         assertFalse(requireNotNull(repo.getResolvedPreset(selected.id)).executionCapability.supported)
-        PresetModelFeed.publish(AvailabilityFeed(2, 1, 1, "nvidia", "2026-01-01T00:00:00Z", listOf(
+        PresetModelFeed.publish(AvailabilityFeed(2, 1, 1, "nvidia", Instant.now().toString(), listOf(
             FeedModel(endpoint, null, "text", 100, 1.0, 1),
         )))
         runCurrent()

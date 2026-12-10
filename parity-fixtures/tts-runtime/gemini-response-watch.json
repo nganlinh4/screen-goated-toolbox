@@ -1,0 +1,48 @@
+{
+  "_comment": "Gemini Live TTS response watch. The text is sent at 0 ms. Until the first server message the request may wait firstResponseTimeoutMs; after any message (audio or not) it may wait idleTimeoutMs since the latest one; a response that keeps streaming has no total cap. A wait that has run out fails the request with the given message and failureKind. Events run in order: messageAtMs delivers one server message; checkAtMs asks whether the wait has run out (timeout null means it has not); streamEveryMs delivers a message every streamEveryMs from 0 through untilMs, first checking that the wait has not run out. Windows (src/api/tts/worker/gemini.rs ResponseWatch) is canonical and replays it in response_watch_matches_the_shared_fixture; Android replays it in GeminiTtsDeadlineTest through GeminiTtsResponseWatch. See .claude/parity/tts-runtime.md.",
+  "firstResponseTimeoutMs": 20000,
+  "idleTimeoutMs": 15000,
+  "failureKind": "timeout",
+  "cases": [
+    {
+      "name": "unanswered_request_fails_after_the_first_response_wait",
+      "events": [
+        {"checkAtMs": 19999, "timeout": null},
+        {"checkAtMs": 20000, "timeout": "Gemini TTS timed out after 20s waiting for a response"}
+      ]
+    },
+    {
+      "name": "started_response_fails_after_the_idle_wait",
+      "events": [
+        {"messageAtMs": 3000},
+        {"checkAtMs": 17999, "timeout": null},
+        {"checkAtMs": 18000, "timeout": "Gemini TTS timed out after 15s waiting for the rest of the audio"}
+      ]
+    },
+    {
+      "name": "late_first_message_switches_to_the_idle_wait",
+      "events": [
+        {"messageAtMs": 19999},
+        {"checkAtMs": 34998, "timeout": null},
+        {"checkAtMs": 34999, "timeout": "Gemini TTS timed out after 15s waiting for the rest of the audio"}
+      ]
+    },
+    {
+      "name": "every_message_restarts_the_idle_wait",
+      "events": [
+        {"messageAtMs": 1000},
+        {"messageAtMs": 14000},
+        {"checkAtMs": 28999, "timeout": null},
+        {"checkAtMs": 29000, "timeout": "Gemini TTS timed out after 15s waiting for the rest of the audio"}
+      ]
+    },
+    {
+      "name": "streaming_response_has_no_total_cap",
+      "events": [
+        {"streamEveryMs": 14000, "untilMs": 700000},
+        {"checkAtMs": 714999, "timeout": null},
+        {"checkAtMs": 715000, "timeout": "Gemini TTS timed out after 15s waiting for the rest of the audio"}
+      ]
+    }
+  ]
+}

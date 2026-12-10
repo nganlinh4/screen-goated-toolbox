@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service.tts
 
+import dev.screengoated.toolbox.mobile.model.MobileTtsSpeedPreset
 import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import okhttp3.OkHttpClient
 import okhttp3.Call
@@ -230,49 +231,29 @@ internal class GoogleTranslateTtsProvider(
     private val languageDetector: DeviceLanguageDetector,
     private val mp3Decoder: Mp3Decoder,
 ) {
+    /** Speaks [TtsRequest.text] as ordered pieces under the endpoint limit, into one sink. */
     fun stream(
         request: TtsRequest,
         isStale: () -> Boolean,
         sink: LinkedBlockingDeque<ProviderAudioEvent>,
     ) {
         val languageCode = languageDetector.detectIso639_1(request.text)
-        val encodedText = URLEncoder.encode(request.text, StandardCharsets.UTF_8.name())
-        val url =
-            "https://translate.google.com/translate_tts?ie=UTF-8&q=$encodedText&tl=$languageCode&client=tw-ob"
-
-        val httpRequest = Request.Builder()
-            .url(url)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            )
-            .build()
-
+        val ttsSpeed = googleTtsSpeed(request)
         runCatching {
-            val call = httpClient.newCall(httpRequest)
-            val handoff = TtsHttpResponseHandoff()
-            val submitted = dispatchTtsPayload(request, isStale) {
-                call.enqueue(handoff)
-                true
-            }
-            if (submitted == null) return
-            var received = false
-            val mp3Bytes = try {
-                handoff.await(isStale).also { received = it != null }
-            } finally {
-                handoff.abandon()
-                if (!received) call.cancel()
-            } ?: return
-            if (isStale()) return
-            // Audio that arrived but can't be played is an unusable answer, not a lost connection.
-            val pcm = runCatching { mp3Decoder.decodeToMonoPcm24k(mp3Bytes) }.getOrNull()
-            if (isStale()) return
-            if (pcm == null || pcm.isEmpty()) {
-                sink.offer(ProviderAudioEvent.Error("Google TTS audio decode failed.", FailureKind.BAD_RESPONSE))
-                return
-            }
-            chunkBytes(pcm, CHUNK_BYTES).forEach { chunk ->
-                sink.offer(ProviderAudioEvent.PcmData(chunk))
+            for (piece in splitGoogleTtsText(request.text)) {
+                val url = googleTtsUrl(piece, languageCode, ttsSpeed)
+                val mp3Bytes = fetchPiece(request, url, isStale) ?: return
+                if (isStale()) return
+                // Audio that arrived but can't be played is an unusable answer, not a lost connection.
+                val pcm = runCatching { mp3Decoder.decodeToMonoPcm24k(mp3Bytes) }.getOrNull()
+                if (isStale()) return
+                if (pcm == null || pcm.isEmpty()) {
+                    sink.offer(ProviderAudioEvent.Error("Google TTS audio decode failed.", FailureKind.BAD_RESPONSE))
+                    return
+                }
+                chunkBytes(pcm, CHUNK_BYTES).forEach { chunk ->
+                    sink.offer(ProviderAudioEvent.PcmData(chunk))
+                }
             }
             sink.offer(ProviderAudioEvent.End)
         }.onFailure { error ->
@@ -280,9 +261,60 @@ internal class GoogleTranslateTtsProvider(
         }
     }
 
+    /** Downloads one piece's MP3, or null when the request went stale first. */
+    private fun fetchPiece(
+        request: TtsRequest,
+        url: String,
+        isStale: () -> Boolean,
+    ): ByteArray? {
+        val httpRequest = Request.Builder()
+            .url(url)
+            .header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            )
+            .build()
+        val call = httpClient.newCall(httpRequest)
+        val handoff = TtsHttpResponseHandoff()
+        dispatchTtsPayload(request, isStale) {
+            call.enqueue(handoff)
+            true
+        } ?: return null
+        var received = false
+        return try {
+            handoff.await(isStale).also { received = it != null }
+        } finally {
+            handoff.abandon()
+            if (!received) call.cancel()
+        }
+    }
+
     private companion object {
         private const val CHUNK_BYTES = 24_000
     }
+}
+
+/**
+ * The endpoint's own speed: Slow asks for `0.75`, anything else `1`. Realtime
+ * speech always asks for `1`, because its speed is the player's. The player
+ * does not stretch this audio again. Windows: `google_tts_speed`
+ * (src/api/tts/worker/worker_google.rs); shared cases in
+ * parity-fixtures/tts-runtime/google-speed.json.
+ */
+internal fun googleTtsSpeed(request: TtsRequest): String =
+    if (request.requestMode != TtsRequestMode.REALTIME &&
+        request.settingsSnapshot.speedPreset == MobileTtsSpeedPreset.SLOW
+    ) {
+        "0.75"
+    } else {
+        "1"
+    }
+
+/** One translate_tts request, in the Windows parameter order. */
+internal fun googleTtsUrl(piece: String, languageCode: String, ttsSpeed: String): String {
+    val encodedText = URLEncoder.encode(piece, StandardCharsets.UTF_8.name())
+    return "https://translate.google.com/translate_tts?ie=UTF-8&q=$encodedText&tl=$languageCode" +
+        "&ttsspeed=$ttsSpeed&client=tw-ob"
 }
 
 /** Owns response reading until cancellation or delivery of the complete body. */

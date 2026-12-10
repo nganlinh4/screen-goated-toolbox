@@ -51,11 +51,14 @@ internal const val MIN_SPEECH_LIKE_RATIO = 0.18f
 internal const val STRICT_MIN_SPEECH_LIKE_RATIO = 0.32f
 internal const val STRICT_MIN_SPEECH_CONFIDENCE = 0.38f
 internal const val VAD_HEALTH_INTERVAL_MS = 2_000L
+private const val PCM16_FULL_SCALE = Short.MAX_VALUE.toFloat()
 
+/** Frame RMS normalized by [Short.MAX_VALUE], as Windows `calculate_rms` does. */
 internal fun rms(samples: ShortArray): Float {
+    if (samples.isEmpty()) return 0f
     var sum = 0.0
     for (sample in samples) {
-        val normalized = sample / 32768.0
+        val normalized = sample / PCM16_FULL_SCALE.toDouble()
         sum += normalized * normalized
     }
     return sqrt(sum / samples.size).toFloat()
@@ -138,7 +141,7 @@ internal fun isSpeechLikeFrame(frame: ShortArray, frameRms: Float): Boolean {
     var peak = 0f
     var zeroCrossings = 0
     for (index in frame.indices) {
-        peak = maxOf(peak, kotlin.math.abs(frame[index] / 32768f))
+        peak = maxOf(peak, kotlin.math.abs(frame[index] / PCM16_FULL_SCALE))
         if (index > 0) {
             val prev = frame[index - 1]
             val current = frame[index]

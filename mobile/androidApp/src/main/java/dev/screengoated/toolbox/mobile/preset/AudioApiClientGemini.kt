@@ -1,17 +1,15 @@
 package dev.screengoated.toolbox.mobile.preset
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
-import dev.screengoated.toolbox.mobile.shared.live.buildGeminiLiveSetup
+import dev.screengoated.toolbox.mobile.shared.live.TranscriptionDelivery
 import dev.screengoated.toolbox.mobile.shared.live.geminiLiveWebSocketRequest
 import dev.screengoated.toolbox.mobile.shared.live.parseGeminiLiveServerFrame
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.service.GeminiTranscribeVocabulary
+import dev.screengoated.toolbox.mobile.service.LiveSetupFailure
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,11 +18,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -126,81 +119,76 @@ internal suspend fun AudioApiClient.transcribeWithGeminiLiveInput(
     }
 }
 
-internal suspend fun AudioApiClient.openGeminiLiveInputSession(
+/**
+ * Opens preset streaming dictation: the first session must open (its failure
+ * is thrown), after which a dropped session is replaced without losing audio
+ * or committed text. [onStreamFailed] receives what ended the stream early.
+ */
+internal suspend fun AudioApiClient.openGeminiLiveDictation(
     model: PresetModelDescriptor,
     apiKey: String,
     onChunk: (String) -> Unit,
-    onInterim: (String) -> Unit = {},
-    manualActivity: Boolean = false,
+    onInterim: (String) -> Unit,
+    onStreamFailed: (Throwable) -> Unit,
+): AudioStreamingSession {
+    if (apiKey.isBlank()) throw IOException("NO_API_KEY:google")
+    val dedicated = isDedicatedLiveTranscribe(model.fullName)
+    val vocabulary = transcriptionVocabulary()
+    val open: DictationOpener = { handle, stopped ->
+        GeminiLiveDictationSocket.open(
+            httpClient,
+            apiKey,
+            geminiLiveInputSetup(model.fullName, manualActivity = false, vocabulary, handle),
+            stopped,
+        )
+    }
+    val first = try {
+        requireNotNull(open(null) { false })
+    } catch (refused: LiveSetupFailure) {
+        throw refused.cause ?: refused
+    }
+    val transcript = GeminiLiveInputTranscript(dedicated, TranscriptionDelivery(), StringBuilder(), StringBuilder(), onInterim, onChunk)
+    val stream = GeminiLiveDictationStream(dedicated, transcript, first, open, android.os.SystemClock::elapsedRealtime)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    var failure: Throwable? = null
+    val loop = scope.launch { failure = stream.run()?.also(onStreamFailed) }
+    return object : AudioStreamingSession {
+        override suspend fun appendPcm16Chunk(chunk: ShortArray) = stream.append(chunk)
+
+        override suspend fun finish(): AudioStreamingTranscriptResult {
+            stream.stop()
+            loop.join()
+            return AudioStreamingTranscriptResult(transcript = stream.finish(), endedEarly = failure != null)
+        }
+
+        override fun cancel() {
+            stream.cancel()
+            scope.cancel()
+        }
+    }
+}
+
+private suspend fun AudioApiClient.openGeminiLiveInputSession(
+    model: PresetModelDescriptor,
+    apiKey: String,
+    onChunk: (String) -> Unit,
+    manualActivity: Boolean,
 ): AudioStreamingSession {
     if (apiKey.isBlank()) throw IOException("NO_API_KEY:google")
     val events = LinkedBlockingDeque<GeminiLiveInputEvent>()
     val setupReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     val transcript = StringBuilder()
     val finalTranscript = StringBuilder()
-    val delivery = dev.screengoated.toolbox.mobile.shared.live.TranscriptionDelivery()
+    val delivery = TranscriptionDelivery()
     val closed = AtomicBoolean(false)
-    val dedicatedTranscribe = GeneratedLiveModelCatalog.endpointProfile(model.fullName)?.protocol == "live-transcribe"
+    val dedicatedTranscribe = isDedicatedLiveTranscribe(model.fullName)
     val inputBoundary = GeminiLiveInputTurnBoundary(dedicatedTranscribe, android.os.SystemClock::elapsedRealtime)
-    val vocabulary = transcriptionVocabulary()
+    val setupPayload = geminiLiveInputSetup(model.fullName, manualActivity, transcriptionVocabulary())
     val socket = httpClient.newWebSocket(
         geminiLiveWebSocketRequest(apiKey),
         object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                val endpoint = GeneratedLiveModelCatalog.endpointProfile(model.fullName)
-                val extensions = if (dedicatedTranscribe) {
-                    buildJsonObject {
-                        put("sessionResumption", buildJsonObject {})
-                    }
-                } else if (manualActivity) {
-                    buildJsonObject {
-                        put("realtimeInputConfig", buildJsonObject {
-                            put("automaticActivityDetection", buildJsonObject { put("disabled", true) })
-                        })
-                    }
-                } else if (endpoint?.automaticActivityDetectionDefault == true) {
-                    buildJsonObject {
-                        put(
-                            "realtimeInputConfig",
-                            buildJsonObject {
-                                put(
-                                    "automaticActivityDetection",
-                                    buildJsonObject {
-                                        put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
-                                        put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
-                                        put("prefixPaddingMs", 80)
-                                        put("silenceDurationMs", 320)
-                                    },
-                                )
-                                put("turnCoverage", "TURN_INCLUDES_ONLY_ACTIVITY")
-                            },
-                        )
-                    }
-                } else {
-                    JsonObject(emptyMap())
-                }
-                webSocket.send(
-                    buildGeminiLiveSetup(
-                        GeminiLiveSetupSpec(
-                            apiModel = model.fullName,
-                            responseModalities = if (dedicatedTranscribe) listOf("TEXT") else listOf("AUDIO"),
-                            mediaResolution = if (dedicatedTranscribe) null else GeminiLiveMediaResolution.LOW,
-                            transcriptionMode = GeminiLiveTranscriptionMode.INPUT,
-                            inputAudioTranscriptionConfig = if (dedicatedTranscribe) {
-                                buildJsonObject {
-                                    put("languageCodes", buildJsonArray {})
-                                    put("mode", "SMART")
-                                    put("customVocabulary", buildJsonArray {
-                                        vocabulary.forEach { add(JsonPrimitive(it)) }
-                                    })
-                                }
-                            } else {
-                                buildJsonObject {}
-                            },
-                            setupExtensions = extensions,
-                        ),
-                    ).toString(),
-                )
+                webSocket.send(setupPayload)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -212,7 +200,6 @@ internal suspend fun AudioApiClient.openGeminiLiveInputSession(
                     transcript = transcript,
                     finalTranscript = finalTranscript,
                     onChunk = onChunk,
-                    onInterim = onInterim,
                     dedicatedTranscribe = dedicatedTranscribe,
                     delivery = delivery,
                 )
@@ -227,7 +214,6 @@ internal suspend fun AudioApiClient.openGeminiLiveInputSession(
                     transcript = transcript,
                     finalTranscript = finalTranscript,
                     onChunk = onChunk,
-                    onInterim = onInterim,
                     dedicatedTranscribe = dedicatedTranscribe,
                     delivery = delivery,
                 )
@@ -312,18 +298,8 @@ internal suspend fun AudioApiClient.openGeminiLiveInputSession(
                         null -> kotlinx.coroutines.delay(50)
                     }
                 }
-                if (dedicatedTranscribe) {
-                    synchronized(delivery) {
-                        val settled = delivery.finishPending()
-                        if (settled.isNotEmpty()) onChunk(settled)
-                        finalTranscript.clear()
-                        finalTranscript.append(delivery.committed)
-                    }
-                }
-                return AudioStreamingTranscriptResult(
-                    transcript = finalTranscript.toString(),
-                    producedRealtimePaste = false,
-                )
+                val result = GeminiLiveInputTranscript(dedicatedTranscribe, delivery, transcript, finalTranscript, {}, onChunk)
+                return AudioStreamingTranscriptResult(transcript = result.finish())
             } finally {
                 inputBoundary.cancel()
                 closeSocketIfNeeded(socket, closed)
@@ -416,7 +392,7 @@ internal fun handleGeminiLiveMessage(
     transcript: StringBuilder,
     finalTranscript: StringBuilder,
     dedicatedTranscribe: Boolean = false,
-    delivery: dev.screengoated.toolbox.mobile.shared.live.TranscriptionDelivery? = null,
+    delivery: TranscriptionDelivery? = null,
     onInterim: (String) -> Unit = {},
     onChunk: (String) -> Unit,
 ) {
@@ -433,45 +409,9 @@ internal fun handleGeminiLiveMessage(
             return
         }
 
-        require(!dedicatedTranscribe || delivery != null)
-        if (dedicatedTranscribe && delivery != null) {
-            synchronized(delivery) {
-                if (delivery.finished) return
-                val final = frame.inputTranscript
-                val interim = frame.interimInputTranscript
-                // SMART finals replace the whole session document; destinations
-                // revise the session text as one draft until the stop commits it.
-                if (final != null) {
-                    delivery.update(final, true)
-                    transcript.clear()
-                    transcript.append(delivery.committed)
-                    finalTranscript.clear()
-                    finalTranscript.append(delivery.committed)
-                    onInterim(delivery.sessionText())
-                    events.remove(GeminiLiveInputEvent.FinalTranscript)
-                    events.offer(GeminiLiveInputEvent.FinalTranscript)
-                } else if (interim != null && delivery.update(interim, false)) {
-                    onInterim(delivery.sessionText())
-                }
-            }
-            return
-        }
-
-        frame.interimInputTranscript?.takeIf { frame.inputTranscript == null && it.isNotBlank() }?.let { interim ->
-            val prefix = transcript.toString()
-            onInterim(if (prefix.isNotEmpty() && !prefix.last().isWhitespace() && !interim.first().isWhitespace()) {
-                " $interim"
-            } else if (prefix.isEmpty()) interim.trimStart() else interim)
-        }
-
-        val text = frame.inputTranscript.orEmpty()
-        if (text.isNotBlank()) {
-            val delta = appendTranscriptSegment(transcript, text, dedicatedTranscribe)
-            if (delta.isNotEmpty()) {
-                finalTranscript.clear()
-                finalTranscript.append(transcript)
-                onChunk(delta)
-            }
+        val finalArrived = GeminiLiveInputTranscript(dedicatedTranscribe, delivery, transcript, finalTranscript, onInterim, onChunk)
+            .apply(frame.inputTranscript, frame.interimInputTranscript)
+        if (finalArrived) {
             events.remove(GeminiLiveInputEvent.FinalTranscript)
             events.offer(GeminiLiveInputEvent.FinalTranscript)
         }
@@ -486,17 +426,6 @@ private fun shortArrayToLittleEndianBytes(samples: ShortArray): ByteArray {
         bytes[offset++] = ((sample.toInt() shr 8) and 0xFF).toByte()
     }
     return bytes
-}
-
-private fun appendTranscriptSegment(transcript: StringBuilder, text: String, dedicatedTranscribe: Boolean): String {
-    val delta = when {
-        transcript.isEmpty() -> text.trimStart()
-        !dedicatedTranscribe && text.startsWith(transcript.toString()) -> text.removePrefix(transcript.toString())
-        transcript.last().isWhitespace() || text.first().isWhitespace() -> text
-        else -> " $text"
-    }
-    transcript.append(delta)
-    return delta
 }
 
 private fun AudioApiClient.transcriptionVocabulary(): List<String> {

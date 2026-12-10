@@ -245,3 +245,42 @@ fn discovery_is_projected_once_per_loaded_feed() {
     let refreshed = Arc::new(published);
     assert!(!Arc::ptr_eq(&first, &memo.for_feed(&refreshed)));
 }
+
+#[test]
+fn feed_freshness_matches_the_shared_platform_fixture() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/parity-fixtures/model-catalog/feed-freshness.json"
+    )))
+    .unwrap();
+    assert_eq!(
+        fixture["maxAgeHours"].as_i64(),
+        Some(super::super::MAX_FEED_AGE_HOURS)
+    );
+    for case in fixture["publicationTimes"].as_array().unwrap() {
+        let text = case["text"].as_str().unwrap();
+        let expected = case["instant"].as_str().map(instant);
+        assert_eq!(feed_generated_at(text).published_at(), expected, "{text}");
+    }
+    for case in fixture["current"].as_array().unwrap() {
+        let feed = feed_generated_at(case["generatedAt"].as_str().unwrap());
+        let now = instant(case["now"].as_str().unwrap());
+        assert_eq!(
+            feed.is_current_at(now),
+            case["current"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+    for case in fixture["refresh"].as_array().unwrap() {
+        let candidate = feed_generated_at(case["candidate"].as_str().unwrap());
+        let cached = case["cached"].as_str().map(feed_generated_at);
+        let now = instant(case["now"].as_str().unwrap());
+        assert_eq!(
+            accept_refresh(&candidate, cached.as_ref(), now).is_ok(),
+            case["accepted"].as_bool().unwrap(),
+            "{}",
+            case["name"]
+        );
+    }
+}

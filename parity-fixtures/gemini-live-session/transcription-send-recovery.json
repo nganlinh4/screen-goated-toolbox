@@ -1,5 +1,5 @@
 {
-  "canonical_windows_files": ["src/api/realtime_audio/transcription/main_loop.rs", "src/api/realtime_audio/transcription/reconnect.rs"],
+  "canonical_windows_files": ["src/api/realtime_audio/transcription/main_loop.rs", "src/api/realtime_audio/transcription/reconnect.rs", "src/api/audio/live_reconnect.rs"],
   "maxReconnectAttempts": 6,
   "maxPendingSamples": 960000,
   "attempts": [
@@ -18,5 +18,72 @@
     {"capacity":5,"queue":[3,4],"unattempted":[1,2],"newer":[5],"expected":[1,2,3,4,5],"dropped":0},
     {"capacity":5,"queue":[3,4,5],"unattempted":[1,2],"newer":[6],"expected":[2,3,4,5,6],"dropped":1},
     {"capacity":3,"queue":[],"unattempted":[],"newer":[1,2,3,4],"expected":[2,3,4],"dropped":1}
+  ],
+  "healthySessionMs": 30000,
+  "_reconnectBudget": "One failure streak spans opens that fail and sessions that open then fail. The budget starts with a session opened at 0 ms. nextOpen returns the wait before the next open (the first open of a streak is immediate, later ones use attempts[n-1].delayMs) or null once maxReconnectAttempts opens are spent; opened records a replacement session; delivered marks results from the current session. A session connected for healthySessionMs (inclusive) or one that delivered results ends the streak.",
+  "reconnectBudget": [
+    {
+      "name": "opensThatFailOutrightShareTheStreak",
+      "steps": [
+        {"op":"nextOpen","atMs":1000,"waitMs":0},
+        {"op":"nextOpen","atMs":1100,"waitMs":277},
+        {"op":"nextOpen","atMs":1500,"waitMs":580},
+        {"op":"nextOpen","atMs":2700,"waitMs":1133},
+        {"op":"nextOpen","atMs":4000,"waitMs":2186},
+        {"op":"nextOpen","atMs":7000,"waitMs":4059},
+        {"op":"nextOpen","atMs":12000,"waitMs":null}
+      ]
+    },
+    {
+      "name": "sessionsThatOpenThenFailShareTheStreak",
+      "steps": [
+        {"op":"nextOpen","atMs":1000,"waitMs":0},
+        {"op":"opened","atMs":1500},
+        {"op":"nextOpen","atMs":2500,"waitMs":277},
+        {"op":"opened","atMs":3000},
+        {"op":"nextOpen","atMs":4000,"waitMs":580},
+        {"op":"opened","atMs":5000},
+        {"op":"nextOpen","atMs":6000,"waitMs":1133},
+        {"op":"opened","atMs":8000},
+        {"op":"nextOpen","atMs":9000,"waitMs":2186},
+        {"op":"opened","atMs":12000},
+        {"op":"nextOpen","atMs":13000,"waitMs":4059},
+        {"op":"opened","atMs":18000},
+        {"op":"nextOpen","atMs":19000,"waitMs":null}
+      ]
+    },
+    {
+      "name": "deliveredResultsEndTheStreak",
+      "steps": [
+        {"op":"nextOpen","atMs":1000,"waitMs":0},
+        {"op":"opened","atMs":1200},
+        {"op":"nextOpen","atMs":2000,"waitMs":277},
+        {"op":"opened","atMs":2500},
+        {"op":"delivered"},
+        {"op":"nextOpen","atMs":4000,"waitMs":0},
+        {"op":"opened","atMs":4100},
+        {"op":"nextOpen","atMs":5000,"waitMs":277}
+      ]
+    },
+    {
+      "name": "aSessionConnectedThirtySecondsEndsTheStreak",
+      "steps": [
+        {"op":"nextOpen","atMs":1000,"waitMs":0},
+        {"op":"opened","atMs":1100},
+        {"op":"nextOpen","atMs":2000,"waitMs":277},
+        {"op":"opened","atMs":2400},
+        {"op":"nextOpen","atMs":32399,"waitMs":580},
+        {"op":"opened","atMs":33000},
+        {"op":"nextOpen","atMs":63000,"waitMs":0}
+      ]
+    },
+    {
+      "name": "failedOpensAfterAHealthySessionKeepCounting",
+      "steps": [
+        {"op":"nextOpen","atMs":30000,"waitMs":0},
+        {"op":"nextOpen","atMs":90000,"waitMs":277},
+        {"op":"nextOpen","atMs":200000,"waitMs":580}
+      ]
+    }
   ]
 }

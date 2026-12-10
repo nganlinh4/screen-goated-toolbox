@@ -100,3 +100,48 @@ fn shared_cancellation_ownership_cases() {
         assert_eq!(outcome, case["effect"].as_str().unwrap(), "{event}");
     }
 }
+
+/// Replays the shared stop-ownership case decided by download cancellation.
+/// The close and publication cases replay in `overlay::realtime_webview`.
+#[test]
+fn shared_session_stop_ownership_download_cancel_case() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../parity-fixtures/live-translate/session-stop-ownership.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let event = case["event"].as_str().unwrap();
+        match event {
+            "replacement_during_download_cancel" => {}
+            "replacement_during_stop_join"
+            | "old_cleanup_after_replacement"
+            | "stop_before_delayed_start"
+            | "current_session_stops" => continue,
+            _ => panic!("unwired session stop ownership case {event}"),
+        }
+        // Session 7 dispatched the cancellation; session 8 replaced it before
+        // the cancellation reached the publication boundary. Production's
+        // cancel effect stops whichever session signal is current.
+        let publication = Mutex::new(());
+        let engine = AtomicU64::new(0);
+        let options = AtomicU64::new(0);
+        let changed = AtomicBool::new(false);
+        let replacement_stopped = AtomicBool::new(false);
+        commit_download_cancel(
+            &publication,
+            &engine,
+            &options,
+            &changed,
+            || super::renderer_cancel_is_current(7, 3, 8, 3, false),
+            || replacement_stopped.store(true, Ordering::SeqCst),
+            || {},
+        );
+        let result = if replacement_stopped.load(Ordering::SeqCst) || changed.load(Ordering::SeqCst)
+        {
+            "replacement_retired"
+        } else {
+            "replacement_preserved"
+        };
+        assert_eq!(result, case["result"].as_str().unwrap(), "{event}");
+    }
+}

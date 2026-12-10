@@ -11,6 +11,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+mod fixture_tests;
+
 const DEDICATED_MODEL: &str = "gemini-3.5-transcribe-live";
 const SAMPLES_PER_MS: usize = 16;
 
@@ -438,6 +440,72 @@ fn exhausted_reconnects_report_the_last_error_after_virtual_backoff() {
     assert!(run.elapsed > Duration::from_secs(1), "{:?}", run.elapsed);
     // The unsent seed audio is handed back for the caller's tail, not dropped.
     assert_eq!(run.leftover, run.captured);
+}
+
+fn closes_with_internal_error(
+    id: usize,
+    wire: &Rc<RefCell<Wire>>,
+    transcript: bool,
+) -> FakeSession {
+    let mut session = FakeSession::new(id, wire);
+    if transcript {
+        session
+            .polls
+            .push_back(frame(|frame| frame.input_transcript = Some("ok".into())));
+        // Lets the loop's own pacing run before the close arrives.
+        session.polls.push_back(Ok(LivePoll::Idle));
+    }
+    session.polls.push_back(Ok(LivePoll::PeerClosed(Some(
+        crate::api::gemini_live::ready_session::LiveCloseInfo {
+            code: 1011,
+            reason: "Internal error encountered.".into(),
+        },
+    ))));
+    session
+}
+
+#[test]
+fn sessions_that_open_then_close_share_one_bounded_backoff() {
+    let mut scenario = Scenario::new(DEDICATED_MODEL, Duration::from_secs(600));
+    scenario.first = Box::new(|wire| closes_with_internal_error(0, wire, false));
+    scenario.reopen = Box::new(|id, wire| Ok(closes_with_internal_error(id, wire, false)));
+    let run = scenario.run();
+
+    let error = run
+        .result
+        .as_ref()
+        .expect("a close storm must end the stream");
+    assert!(error.to_string().contains("Internal error"), "{error}");
+    assert_eq!(
+        run.wire.borrow().reopen_handles.len(),
+        LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS as usize
+    );
+    let backoff: u64 = (0..LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS - 1)
+        .map(|attempt| {
+            crate::api::gemini_live::lifecycle::LiveBackoffPolicy::default().delay_ms(attempt)
+        })
+        .sum();
+    assert!(
+        run.elapsed >= Duration::from_millis(backoff),
+        "{:?}",
+        run.elapsed
+    );
+    run.assert_no_audio_lost();
+}
+
+#[test]
+fn sessions_that_deliver_results_keep_reconnecting() {
+    let mut scenario = Scenario::new(DEDICATED_MODEL, Duration::from_secs(5));
+    scenario.first = Box::new(|wire| closes_with_internal_error(0, wire, true));
+    scenario.reopen = Box::new(|id, wire| Ok(closes_with_internal_error(id, wire, true)));
+    let run = scenario.run();
+
+    assert!(run.result.is_none());
+    assert!(
+        run.wire.borrow().reopen_handles.len() > LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS as usize,
+        "{}",
+        run.wire.borrow().reopen_handles.len()
+    );
 }
 
 #[test]

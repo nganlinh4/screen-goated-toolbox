@@ -1,0 +1,95 @@
+{
+  "_comment": "Locks the Gemini S2S client segmenter: when a segment opens (speech frame, with up to PREROLL_SAMPLES of audio ending with that frame), when it cuts (END_SILENCE_FRAMES of silence once it holds TARGET_SEGMENT_SAMPLES, or at MAX_SEGMENT_SAMPLES), and how the noise floor learns. Stream: each block is `frames` frames of a square wave alternating +amplitude/-amplitude by global sample index (even index positive), then `tailSamples` of the same wave at `tailAmplitude`. Feed whole FRAME_SAMPLES frames, then finish with the partial remainder. Each expected segment's samples must equal the stream slice [startSample, startSample + sampleCount). Thresholds compare within 1e-5. Windows (src/api/realtime_audio/s2s/vad.rs VadSegmenter) is canonical; Android replays it in S2sVadSegmenterParityTest. See .claude/parity/gemini-s2s-vad.md.",
+  "cases": [
+    {
+      "name": "first_speech_frame_enters_once_after_preroll",
+      "frames": [
+        { "amplitude": 30, "frames": 5 },
+        { "amplitude": 3000, "frames": 35 },
+        { "amplitude": 30, "frames": 5 }
+      ],
+      "expect": {
+        "speechStarts": 1,
+        "segments": [{ "startSample": 5600, "sampleCount": 63200, "speechFrames": 35 }],
+        "noiseFloor": 0.003436,
+        "speechThreshold": 0.012
+      }
+    },
+    {
+      "name": "short_pauses_before_target_do_not_cut",
+      "frames": [
+        { "amplitude": 229, "frames": 30 },
+        { "amplitude": 1638, "frames": 15 },
+        { "amplitude": 229, "frames": 3 },
+        { "amplitude": 1638, "frames": 15 },
+        { "amplitude": 229, "frames": 3 },
+        { "amplitude": 1638, "frames": 15 },
+        { "amplitude": 229, "frames": 3 },
+        { "amplitude": 1638, "frames": 15 },
+        { "amplitude": 229, "frames": 5 }
+      ],
+      "expect": {
+        "speechStarts": 2,
+        "segments": [
+          { "startSample": 45600, "sampleCount": 60000, "speechFrames": 30 },
+          { "startSample": 105600, "sampleCount": 57600, "speechFrames": 30 }
+        ],
+        "noiseFloor": 0.00576,
+        "speechThreshold": 0.012672
+      }
+    },
+    {
+      "name": "noise_floor_rises_with_ambient_level",
+      "frames": [
+        { "amplitude": 229, "frames": 100 },
+        { "amplitude": 426, "frames": 1 },
+        { "amplitude": 229, "frames": 10 }
+      ],
+      "expect": {
+        "speechStarts": 0,
+        "segments": [],
+        "noiseFloor": 0.006638,
+        "speechThreshold": 0.014603
+      }
+    },
+    {
+      "name": "continuous_speech_cuts_at_max",
+      "frames": [{ "amplitude": 3000, "frames": 60 }],
+      "expect": {
+        "speechStarts": 2,
+        "segments": [
+          { "startSample": 0, "sampleCount": 80000, "speechFrames": 50 },
+          { "startSample": 80000, "sampleCount": 16000, "speechFrames": 10 }
+        ],
+        "noiseFloor": 0.004,
+        "speechThreshold": 0.012
+      }
+    },
+    {
+      "name": "partial_tail_joins_open_segment",
+      "frames": [{ "amplitude": 3000, "frames": 12 }],
+      "tailAmplitude": 3000,
+      "tailSamples": 800,
+      "expect": {
+        "speechStarts": 1,
+        "segments": [{ "startSample": 0, "sampleCount": 20000, "speechFrames": 12 }],
+        "noiseFloor": 0.004,
+        "speechThreshold": 0.012
+      }
+    },
+    {
+      "name": "segment_shorter_than_min_is_dropped",
+      "frames": [
+        { "amplitude": 0, "frames": 3 },
+        { "amplitude": 3000, "frames": 4 },
+        { "amplitude": 0, "frames": 3 }
+      ],
+      "expect": {
+        "speechStarts": 1,
+        "segments": [],
+        "noiseFloor": 0.003543,
+        "speechThreshold": 0.012
+      }
+    }
+  ]
+}

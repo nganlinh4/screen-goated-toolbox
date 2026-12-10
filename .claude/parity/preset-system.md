@@ -13,7 +13,8 @@
   identified by localized text. Android tries `ACTION_COPY` on the focused node,
   then a platform `android:id/copy` control. Existing application selections,
   including WebView selections, remain the clipboard source. The shared cases
-  are in `parity-fixtures/preset-system/selection-copy.json`.
+  are in `parity-fixtures/preset-system/selection-copy.json`; Windows replays
+  them in `copy_probe_parity_tests.rs`.
 
 - Windows built-ins are canonical seed data. Android persists user overrides by preset ID; restore removes the override.
   `parity-fixtures/preset-system/default-presets.json` is generated from
@@ -57,8 +58,8 @@
 - The fast text-arena seed uses Groq GPT-OSS 20B. Groq Qwen 3.8 leads the
   general image chain after returning all ten ordinary OCR cases on
   2026-11-23. Gemini 3.5 Flash Lite and Gemini 3 Flash are next. The text chain
-  starts with Qwen 3.8, then Groq GPT-OSS 120B and 20B, and includes Particle-1
-  and Ling 3.2 Flash as OpenRouter fallbacks. The shared retry fixture records the exact order
+  starts with Qwen 3.8, then Groq GPT-OSS 120B and 20B, and ends with Particle-1
+  as its OpenRouter fallback. The shared retry fixture records the exact order
   and default IDs. Existing saved choices follow normal reset/adoption behavior.
 - The Windows one-time post-update recommendation prompt compares the staged
   preset models, priority chains, and recommended-provider defaults. Applying
@@ -134,7 +135,7 @@
   touch dragging,IME focus,and native window lifetime remain platform adapters.
 - Permission-gated image/audio paths fail before capture, explain the required Android permission, and preserve retry state.
 - Finite audio recordings stop and submit at the ten-minute capture limit with a visible notice, retaining all accepted audio. Continuous transcription may continue beyond that limit, but omits the entire audio attachment rather than presenting a partial recording. Android uses temporary storage while capturing and releases it when the session ends.
-- If live transcription fails while a complete recording remains available, capture falls back to a finite recording; if the recording has already been omitted, capture fails promptly instead of continuing without a recoverable result. A live setup backlog may not silently discard input.
+- Once streaming dictation is running, a dropped session reconnects within the shared budget, replaying queued audio and keeping committed text; a failure it cannot recover shows the classified notice and finishes with the committed text, never a finite fallback (see "Preset streaming dictation" in `gemini-live-session.md`). Android deviation: Android starts capture while the first session is still opening (Windows opens the session first and reports a failed open without recording). If that first open fails while a complete recording remains available, Android falls back to a finite recording; if the recording has already been omitted, capture fails promptly instead of continuing without a recoverable result. A live setup backlog may not silently discard input.
 - Android audio input previews read the current result's owned audio through a per-window capability, with seeking and native download; replacement, navigation, and closure revoke access. The result document does not contain an encoded copy of the recording.
 - Android audio permission recovery uses a non-exported activity and resumes only the exact pending capture request after permission succeeds; exported launcher intents cannot start or resume capture. A stale or denied recovery never starts another session. The request belongs to its overlay controller and original input window, if any; stop, replacement, or input closure invalidates its continuation, and dictation returns to that same input window. A delayed permission result may only reach an already-live owner and cannot restart the overlay service.
 - Image presets support continuous relaunch. Holding a text-input preset opens a persistent editor: submitting clears and refocuses it without changing the saved preset. Holding a selected-text preset retains the canonical Windows selection badge; tapping captures a fresh selection, and Stop disarms further captures. Android uses explicit touch capture because desktop mouse-release monitoring has no equivalent. Each callback remains bound to the active invocation; a stopped or replaced invocation cannot submit late clipboard text.

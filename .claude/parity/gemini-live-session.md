@@ -25,8 +25,17 @@
   to 60 seconds while a connection attempt is blocked; merging applies the same
   replay limit. Recoverable disconnects retry with the shared backoff policy
   for at most six attempts; cancellation, source/model replacement, and fatal
-  setup errors stop retries. Exhaustion is visible rather than a normal finish.
-  Both platforms validate the retry schedule from
+  setup errors stop retries. Exhaustion is visible rather than a normal finish
+  and reports the last real cause: what ended the last session, or the last
+  failed open. The attempt count and backoff span sessions that open and then
+  fail again; the first open of a streak is immediate and later ones follow the
+  backoff schedule. They reset only once a session delivers results (content,
+  completion or interruption) or stays connected for 30 seconds (Windows:
+  `ReconnectBudget` in `src/api/audio/live_reconnect.rs`; Android:
+  `GeminiLiveReconnectBudget` in `mobile/shared`, driven by `reconnectLive` in
+  `service/LiveReconnect.kt`).
+  Both platforms validate the retry schedule and the `reconnectBudget` streak
+  cases from
   [transcription-send-recovery.json](../../parity-fixtures/gemini-live-session/transcription-send-recovery.json);
   its queue cases also cover Android's chunked-send adapter.
 - A failed resumed setup abandons that handle before fallback, so later
@@ -37,6 +46,31 @@
   frame callback to finish and delivers its queued transcript and resumption
   observations before reconnecting; callbacks admitted after retirement are
   rejected. Capture ending during setup or retry delay stops further retries.
+- Preset streaming dictation (Windows `run_streaming_loop` in
+  `src/api/audio/gemini_live/stream_loop.rs`; Android
+  `GeminiLiveDictationStream` in `preset/`) replaces a session that closes or
+  errors with a transient cause, refuses audio or a speech end, sends `goAway`
+  (dedicated models), reaches the 9-minute rotation at a speech gap (dedicated
+  models), or stays silent after a flush (general models), within the
+  reconnect budget above. Captured audio waits in one queue bounded to 60
+  seconds. Audio a refused send did not take goes back ahead of newer audio;
+  Android's OkHttp `send` returning false queued nothing, so unlike the
+  continuous-transcription rule above the refused chunk replays. After a
+  reconnect the queue replays at double rate (3,200 samples per 100 ms) before
+  normal sending resumes. A reconnect carries the latest resumable handle; a
+  rejected resume opens fresh. Final text is never lost: a dedicated model's
+  session text settles into the committed base when the next provider session
+  starts, and a general model's finals keep appending. A non-transient close or
+  server error (quota, rejected key) ends the stream at once; a spent budget
+  ends it with the last real cause. Either way the classified failure notice
+  shows once, capture stops, and the committed text becomes the result (with
+  none, the recording closes without one); the stream never falls back to
+  finite transcription. Windows names the Audio Understanding preset type in
+  that notice; Android names the preset, as its other preset notices do. The
+  cases are in
+  [dictation-reconnect.json](../../parity-fixtures/gemini-live-session/dictation-reconnect.json),
+  replayed by Windows `stream_loop/loop_tests/fixture_tests.rs` and Android
+  `GeminiLiveDictationStreamTest`.
 - Dedicated live transcription uses `SMART` in every preset and Live Translate setup, including reconnects. Each final is the full provider-session document (not a segment); interims preview only the current phrase. Neither implies committed-prefix stability. Batch transcription is a separate contract.
 - Local transcription speech boundaries use the shared noise-relative activity contract in `parity-fixtures/preset-system/microphone-activity.json`; PCM amplitude is unchanged.
 

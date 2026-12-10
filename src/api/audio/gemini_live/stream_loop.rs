@@ -95,14 +95,17 @@ where
     let mut dedicated_vad = crate::api::gemini_transcribe::HybridVad::default();
     let mut connection_started = clock.now();
     let mut resumption_handle: Option<String> = None;
+    let mut budget = crate::api::audio::live_reconnect::ReconnectBudget::new(clock.now());
 
     // Every transport failure (send, flush, read, retryable server error)
     // takes the same bounded reconnect path with unsent audio replayed first.
     macro_rules! reconnect_or_exit {
-        () => {
+        ($cause:expr) => {
             match try_reconnect(ReconnectContext {
                 session: &mut *session,
                 reopen: &mut *reopen,
+                budget: &mut budget,
+                cause: $cause,
                 audio_buffer,
                 silence_buffer: &mut silence_buffer,
                 audio_mode: &mut audio_mode,
@@ -141,7 +144,7 @@ where
             false,
             dedicated_vad.is_safe_gap(),
         ) {
-            reconnect_or_exit!();
+            reconnect_or_exit!(None);
         }
 
         match audio_mode {
@@ -239,7 +242,7 @@ where
             last_send = clock.now();
             if let Some(unsent) = unsent {
                 requeue_unsent(&mut silence_buffer, &unsent);
-                reconnect_or_exit!();
+                reconnect_or_exit!(None);
                 continue;
             }
         }
@@ -253,7 +256,7 @@ where
             )
             .is_err()
         {
-            reconnect_or_exit!();
+            reconnect_or_exit!(None);
             continue;
         }
 
@@ -262,6 +265,7 @@ where
                 Ok(LivePoll::Frame(frame)) => {
                     if frame.content_count() > 0 || frame.response_complete() || frame.interrupted {
                         recovery.reset();
+                        budget.session_delivered();
                     }
                     crate::api::gemini_transcribe::observe_resumption(
                         &mut resumption_handle,
@@ -299,7 +303,7 @@ where
                         }
                     }
                     if go_away {
-                        reconnect_or_exit!();
+                        reconnect_or_exit!(None);
                     }
                 }
                 Ok(LivePoll::PeerClosed(close)) => {
@@ -309,7 +313,7 @@ where
                     if !live_failure_is_transient(&cause) {
                         return Some(cause);
                     }
-                    reconnect_or_exit!();
+                    reconnect_or_exit!(Some(cause));
                 }
                 Ok(LivePoll::Idle) => {
                     consecutive_empty_reads += 1;
@@ -317,7 +321,7 @@ where
                         && consecutive_empty_reads >= EMPTY_READ_CHECK_COUNT
                         && recovery.should_reconnect(since(started).as_millis() as u64)
                     {
-                        reconnect_or_exit!();
+                        reconnect_or_exit!(None);
                     }
                     break;
                 }
@@ -326,14 +330,14 @@ where
                     if !live_report_is_transient(&report) {
                         return Some(anyhow::Error::new(report));
                     }
-                    reconnect_or_exit!();
+                    reconnect_or_exit!(Some(anyhow::Error::new(report)));
                 }
                 Ok(LivePoll::Unparsed { .. }) => {}
                 Err(e) => {
                     if !live_failure_is_transient(&e) {
                         return Some(e);
                     }
-                    reconnect_or_exit!();
+                    reconnect_or_exit!(Some(e));
                 }
             }
         }

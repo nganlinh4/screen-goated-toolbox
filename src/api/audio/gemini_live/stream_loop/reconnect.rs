@@ -1,4 +1,6 @@
-//! Bounded reconnect for the preset Gemini Live dictation stream.
+//! Bounded reconnect for the preset Gemini Live dictation stream. Pacing and
+//! the attempt budget come from [`ReconnectBudget`], which spans sessions that
+//! open and then fail again.
 
 use std::sync::{
     Arc, Mutex,
@@ -8,16 +10,18 @@ use std::time::{Duration, Instant};
 
 use super::AudioMode;
 use super::seam::{Reopen, StreamClock, StreamSession};
+use crate::api::audio::live_reconnect::{ReconnectBudget, open_failure_is_retryable};
 use crate::api::audio::retention::retain_pending;
-use crate::api::gemini_live::lifecycle::LiveBackoffPolicy;
-use crate::api::gemini_live::setup_failure::{
-    LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS, live_failure_is_transient,
-};
+use crate::api::gemini_live::ready_session::peer_close_error;
 use crate::api::gemini_live::transcription_recovery::TranscriptionRecovery;
 
 pub(super) struct ReconnectContext<'a, 'r, S> {
     pub session: &'a mut S,
     pub reopen: &'a mut Reopen<'r, S>,
+    pub budget: &'a mut ReconnectBudget,
+    /// What ended the current session, reported if the budget is spent;
+    /// `None` for a planned rotation.
+    pub cause: Option<anyhow::Error>,
     pub audio_buffer: &'a Arc<Mutex<Vec<i16>>>,
     pub silence_buffer: &'a mut Vec<i16>,
     pub audio_mode: &'a mut AudioMode,
@@ -50,32 +54,14 @@ pub(super) fn requeue_unsent(pending: &mut Vec<i16>, unsent: &[i16]) {
     retain_pending(pending, &newer);
 }
 
-/// What to do after a failed reconnect attempt (zero-based).
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum RetryVerdict {
-    RetryAfter(Duration),
-    GiveUp,
-}
-
-/// A rejected resumption handle is not fatal: the next attempt opens a fresh
-/// session without it.
-pub(super) fn retry_verdict(attempt: u32, error: &anyhow::Error, resumed: bool) -> RetryVerdict {
-    if (!resumed && !live_failure_is_transient(error))
-        || attempt + 1 >= LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS
-    {
-        return RetryVerdict::GiveUp;
-    }
-    RetryVerdict::RetryAfter(Duration::from_millis(
-        LiveBackoffPolicy::default().delay_ms(attempt),
-    ))
-}
-
 pub(super) fn try_reconnect<S: StreamSession>(
     context: ReconnectContext<'_, '_, S>,
 ) -> ReconnectOutcome {
     let ReconnectContext {
         session,
         reopen,
+        budget,
+        cause,
         audio_buffer,
         silence_buffer,
         audio_mode,
@@ -93,8 +79,26 @@ pub(super) fn try_reconnect<S: StreamSession>(
     let mut reconnect_buffer = std::mem::take(silence_buffer);
     session.close();
 
-    let mut attempt = 0;
+    let mut last_error = cause;
     loop {
+        if cancelled() {
+            retain_pending(silence_buffer, &reconnect_buffer);
+            return ReconnectOutcome::Cancelled;
+        }
+        let Some(wait) = budget.next_open(clock.now()) else {
+            retain_pending(silence_buffer, &reconnect_buffer);
+            // Sessions kept ending; report the last real cause.
+            return ReconnectOutcome::Failed(last_error.unwrap_or_else(|| peer_close_error(None)));
+        };
+        if !wait.is_zero() {
+            println!("[GeminiLiveStream] Reconnecting in {wait:?}...");
+        }
+        let deadline = clock.now() + wait;
+        while clock.now() < deadline && !cancelled() {
+            clock.sleep(
+                Duration::from_millis(20).min(deadline.saturating_duration_since(clock.now())),
+            );
+        }
         if cancelled() {
             retain_pending(silence_buffer, &reconnect_buffer);
             return ReconnectOutcome::Cancelled;
@@ -120,6 +124,7 @@ pub(super) fn try_reconnect<S: StreamSession>(
                 *consecutive_empty_reads = 0;
                 recovery.reset();
                 dedicated_vad.reset_connection();
+                budget.opened(clock.now());
                 return ReconnectOutcome::Reconnected;
             }
             Err(error) => error,
@@ -128,18 +133,12 @@ pub(super) fn try_reconnect<S: StreamSession>(
             retain_pending(silence_buffer, &reconnect_buffer);
             return ReconnectOutcome::Cancelled;
         }
-        let RetryVerdict::RetryAfter(wait) = retry_verdict(attempt, &error, resumed) else {
+        if !open_failure_is_retryable(&error, resumed) {
             retain_pending(silence_buffer, &reconnect_buffer);
             return ReconnectOutcome::Failed(error);
-        };
-        println!("[GeminiLiveStream] Reconnection failed: {error}. Retrying in {wait:?}...");
-        let deadline = clock.now() + wait;
-        while clock.now() < deadline && !cancelled() {
-            clock.sleep(
-                Duration::from_millis(20).min(deadline.saturating_duration_since(clock.now())),
-            );
         }
-        attempt += 1;
+        println!("[GeminiLiveStream] Reconnection failed: {error}");
+        last_error = Some(error);
     }
 }
 
@@ -154,53 +153,5 @@ mod tests {
         assert_eq!(pending, [1, 2, 3, 4]);
         requeue_unsent(&mut pending, &[]);
         assert_eq!(pending, [1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn reconnect_is_bounded_and_stops_on_fatal_setup_errors() {
-        let transient = anyhow::anyhow!("read Gemini Live setup response: connection reset");
-        assert_eq!(
-            retry_verdict(0, &transient, false),
-            RetryVerdict::RetryAfter(Duration::from_millis(
-                LiveBackoffPolicy::default().delay_ms(0)
-            ))
-        );
-        assert_eq!(
-            retry_verdict(LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS - 1, &transient, false),
-            RetryVerdict::GiveUp
-        );
-        let revoked = anyhow::Error::new(
-            crate::api::gemini_live::ready_session::LiveCloseInfo {
-                code: 1007,
-                reason: "API key not valid".into(),
-            }
-            .report(),
-        );
-        assert_eq!(retry_verdict(0, &revoked, false), RetryVerdict::GiveUp);
-        let quota = anyhow::Error::new(
-            crate::api::gemini_live::ready_session::LiveCloseInfo {
-                code: 1011,
-                reason: "You exceeded your current quota".into(),
-            }
-            .report(),
-        );
-        assert_eq!(retry_verdict(0, &quota, false), RetryVerdict::GiveUp);
-    }
-
-    #[test]
-    fn rejected_resumption_falls_back_to_a_fresh_session() {
-        let rejected = anyhow::Error::new(
-            crate::api::gemini_live::ready_session::LiveSetupServerError {
-                server: crate::api::gemini_live::ready_session::LiveServerError {
-                    message: "invalid session handle".into(),
-                    retryable: false,
-                },
-            },
-        );
-        assert_eq!(retry_verdict(0, &rejected, false), RetryVerdict::GiveUp);
-        assert!(matches!(
-            retry_verdict(0, &rejected, true),
-            RetryVerdict::RetryAfter(_)
-        ));
     }
 }

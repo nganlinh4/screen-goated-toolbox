@@ -71,6 +71,43 @@
   request content has been accepted.
 - Edge and Google Translate keep their provider-specific WebSocket/HTTP transports; Gemini Live
   lifecycle policy must not leak into those providers.
+- Gemini Live TTS succeeds only on `turnComplete`. A peer close before it
+  truncates the clip, so the request fails, keeping the close as its typed
+  cause (quota, rejected key, outage); a close without a close frame is a
+  dropped connection. Windows: `premature_close_error` in
+  `src/api/tts/worker/gemini.rs`; Android: `geminiTtsPrematureCloseEvent` in
+  `service/tts/TtsProviders.kt`.
+- Once the text is sent, a Gemini Live TTS response that has not started within
+  20 seconds, or a started response that receives no message for 15 seconds,
+  fails the request with a timeout cause so a silent connection cannot hold the
+  speech queue. Any server message, audio or not, counts. A response that keeps
+  streaming has no total cap. The timeout shows the classified failure notice
+  like any other failure. The shared cases are in
+  [gemini-response-watch.json](../../parity-fixtures/tts-runtime/gemini-response-watch.json),
+  replayed on Windows (`ResponseWatch` in `src/api/tts/worker/gemini.rs`) and
+  Android (`GeminiTtsResponseWatch` in `service/tts/GeminiTtsResponseWatch.kt`,
+  through `GeminiTtsDeadlineTest`).
+- Google Translate TTS speaks a request as ordered pieces of at most 200
+  Unicode code points, because translate_tts rejects longer `q` values. A
+  piece ends after the last sentence end inside the window, else at its last
+  whitespace, else at the hard limit; pieces stream in order into the one
+  request. The shared cases are in
+  [google-split.json](../../parity-fixtures/tts-runtime/google-split.json),
+  replayed on Windows (`worker_google.rs`) and Android
+  (`GoogleTtsTextSplitterParityTest`).
+- Google Translate TTS speed is the endpoint's `ttsspeed` parameter: the Slow
+  setting requests `0.75`, Normal requests `1` (Fast is coerced to Normal for
+  this provider). Realtime speech requests `1` because its speed belongs to the
+  player. A request profile (TTS Playground, narration) owns its speed; every
+  other non-realtime request follows the global TTS speed setting. The player
+  does not stretch a normal Google request again. The shared cases are in
+  [google-speed.json](../../parity-fixtures/tts-runtime/google-speed.json),
+  replayed on Windows (`google_tts_speed` in
+  `src/api/tts/worker/worker_google.rs`) and Android (`googleTtsSpeed` in
+  `service/tts/TtsEdgeGoogleProviders.kt`, through
+  `GoogleTranslateTtsRequestTest`). Android has no request profiles, so its
+  settings snapshot is always the global setting and it replays the cases
+  without a profile.
 - Edge prosody is encoded in SSML and must not be applied again by the shared player.
 - Edge synthesis has a bounded setup and network session through `turn.end`, a bounded encoded-audio
   buffer, and request-owned cancellation. Only a nonempty response terminated by

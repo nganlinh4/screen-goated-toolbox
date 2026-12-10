@@ -45,9 +45,6 @@ pub(crate) fn next_request_id_for_internal_use() -> u64 {
 
 /// Manages the persistent TTS WebSocket connection
 pub struct TtsManager {
-    /// Flag to indicate if the connection is ready
-    _is_ready: AtomicBool,
-
     /// Queue for Socket Workers: (Request + Generation, Output Channel)
     pub work_queue: Mutex<VecDeque<(QueuedRequest, mpsc::Sender<AudioEvent>)>>,
     /// Signal for Socket Workers
@@ -98,7 +95,6 @@ impl Default for TtsManager {
 impl TtsManager {
     pub fn new() -> Self {
         Self {
-            _is_ready: AtomicBool::new(false),
             work_queue: Mutex::new(VecDeque::new()),
             work_signal: Condvar::new(),
             #[cfg(not(feature = "recorder-worker"))]
@@ -126,12 +122,6 @@ impl TtsManager {
             is_playing: AtomicBool::new(false),
             shutdown: AtomicBool::new(false),
         }
-    }
-
-    /// Check if TTS is ready to accept requests
-    #[cfg(not(feature = "recorder-worker"))]
-    pub fn _is_ready(&self) -> bool {
-        self._is_ready.load(Ordering::SeqCst)
     }
 
     /// Request TTS for the given text. Appends to queue (sequential playback).

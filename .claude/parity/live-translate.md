@@ -26,27 +26,13 @@
 - A session stop or download-cancellation completion belongs to the session
   that initiated it. A delayed completion cannot clear, stop, hide or otherwise
   retire a replacement session. Shared cases are in
-  `parity-fixtures/live-translate/session-stop-ownership.json`.
-- A native-runtime install and its cancellation retain their own operation
-  identity until settlement. Late progress, completion and cancellation results
-  cannot alter or release a newer install. Cancelling before an install session
-  identifier arrives still cancels that session when it becomes available.
-  An already-installed platform result settles without waiting for a session
-  event, while preserving any newer operation.
-  A later cancellation also withdraws any retry queued during cancellation;
-  removal rejects new install requests until removal settles.
-  A retry awaiting a platform session reconciliation remains in a waiting state
-  until the reconciliation succeeds or reports a new error.
-  If the platform start outcome is unknown and no session ID is available,
-  cancellation preserves the visible error and the runtime lease.
-  A Play status-query result must not overwrite a later listener observation or
-  a newer query for the same install session.
-  A cancellation failure from an older attempt must not replace the state of a
-  newer cancellation attempt for the same session.
-  Install requests have independent owners: cancelling a live session releases
-  that session's requests without cancelling unrelated or independently requested
-  installs; an install may be cancelled when its final requester releases it.
-  Shared cases are in `parity-fixtures/live-translate/native-install-ownership.json`.
+  `parity-fixtures/live-translate/session-stop-ownership.json`, replayed on
+  Windows by `src/overlay/realtime_webview/wndproc.rs`,
+  `src/overlay/realtime_webview/publication_tests.rs` and
+  `src/api/realtime_audio/cancel_tests.rs`, and on Android by
+  `LiveSessionStopOwnershipTest`. The `replacement_during_download_cancel` case
+  is Windows-only: Android Live Translate has no in-overlay model download to
+  cancel.
 - Live overlay word-diff tokenization preserves every character and groups
   contiguous whitespace separately from non-whitespace on both platforms. The
   shared cases are in `parity-fixtures/live-translate/word-diff.json`.

@@ -24,7 +24,7 @@
   after completing all ten protocol-17 OCR levels at the interactive deadline.
   Gemini 3.5 Flash Lite and Gemini 3 Flash follow it after same-policy recovery.
   GPT-OSS 120B leads the GPT-OSS retry pair, and Particle-1 joins the text
-  catalog and precedes Ling 3.2 Flash in the text chain. The
+  catalog and chain. The
   [November 23 decision record](../../tests/catalog-benchmark/RESULTS-2026-11-23-PROTOCOL17.md)
   contains the evidence for both recommendations.
 - Built-in model IDs, endpoint profiles, localized names, quotas, search
@@ -84,6 +84,14 @@
   availability document, apply the same endpoint controls, and reject invalid,
   stale, incompatible, or unsigned documents without replacing the last valid
   cached feed.
+- Feed freshness: `generatedAt` must be an RFC 3339 time or the whole feed is
+  rejected. A feed steers routing only while at most 24 hours have passed since
+  `generatedAt`; both platforms check this on every read, so an aged-out cache
+  behaves exactly like no feed. A verified refresh that is already past that
+  limit, or older than the cached feed, is refused and leaves the cache and its
+  file time untouched. `parity-fixtures/model-catalog/feed-freshness.json` holds
+  the shared timestamp, age and refresh cases, replayed by
+  `src/model_feed/store_tests.rs` and Android `ModelFeedFreshnessTest`.
 - While Live owns a priority row, its latency prefix shows the current signed-feed
   p50 used by the adaptive formula. Turning Live off restores the durable catalog
   benchmark label; ranking and its visible explanation must never use different
@@ -236,8 +244,13 @@
 ## Fixtures
 
 - Shared fixture: [parity-fixtures/model-catalog/presentation.json](../../parity-fixtures/model-catalog/presentation.json)
-- Windows tests: model catalog lifecycle/presentation tests.
-- Android tests: `ModelCatalogPresentationParityTest`.
+- Windows tests: [model_config/tests.rs](../../src/model_config/tests.rs),
+  [model_feed/tests.rs](../../src/model_feed/tests.rs) and
+  [model_performance.rs](../../src/gui/model_performance.rs).
+- Android tests: [PresetRepositoryTest.kt](../../mobile/androidApp/src/test/java/dev/screengoated/toolbox/mobile/preset/PresetRepositoryTest.kt),
+  [TextApiClientTest.kt](../../mobile/androidApp/src/test/java/dev/screengoated/toolbox/mobile/preset/TextApiClientTest.kt) and
+  [ModelPerformancePrefixTest.kt](../../mobile/androidApp/src/test/java/dev/screengoated/toolbox/mobile/ui/ModelPerformancePrefixTest.kt).
+- Screen Recorder tests: [modelPerformance.test.ts](../../screen-record/tests/unit/modelPerformance.test.ts).
 
 ## Deviations
 

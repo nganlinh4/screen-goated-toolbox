@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.preset
 
 import java.io.File
+import java.time.Instant
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -205,7 +206,7 @@ class PresetModelFeedTest {
         controlVersion = 1,
         availabilityGateVersion = 1,
         provider = "nvidia",
-        generatedAt = "2026-08-23T00:00:00Z",
+        generatedAt = Instant.now().toString(),
         models = models.toList(),
     )
 

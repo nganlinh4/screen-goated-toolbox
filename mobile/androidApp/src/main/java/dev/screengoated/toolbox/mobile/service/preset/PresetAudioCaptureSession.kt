@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import dev.screengoated.toolbox.mobile.AppToastBus
+import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.capture.AudioCaptureController
 import dev.screengoated.toolbox.mobile.capture.ProjectionConsentInvalidException
 import dev.screengoated.toolbox.mobile.preset.AudioApiClient
@@ -255,10 +256,12 @@ internal class PresetAudioCaptureSession(
                 )
                 provisionalDelivery?.finish()
                 streamingPaste.invalidate()
-                if (capturedSamples.omitted && streamingTranscript?.transcript.isNullOrBlank()) {
+                // A stream that ended early already showed its cause; without text it closes, as on Windows.
+                val endedEarly = streamingTranscript?.endedEarly == true
+                if (capturedSamples.omitted && !endedEarly && streamingTranscript?.transcript.isNullOrBlank()) {
                     error("Streaming transcription unavailable and session exceeded the audio attachment limit")
                 }
-                if (wavBytes.size <= 44 && streamingTranscript?.transcript.isNullOrBlank()) {
+                if ((wavBytes.size <= 44 || endedEarly) && streamingTranscript?.transcript.isNullOrBlank()) {
                     onCancelled()
                 } else {
                     onRecordingComplete(
@@ -374,18 +377,14 @@ internal class PresetAudioCaptureSession(
 
     private fun showOverlay() {
         val screen = screenBoundsProvider()
-        val (width, height) = audioRecordingWindowDimensions(
-            screenWidth = screen.width(),
-            screenHeight = screen.height(),
-            density = density,
-        )
+        val (width, height) = defaultOverlaySize()
         val spec = PresetOverlayWindowSpec(
             width = width,
             height = height,
             x = screen.centerX() - width / 2,
             y = (screen.centerY() - height / 2).coerceAtLeast(dp(48)),
             focusable = false,
-            htmlContent = buildOverlayHtml(width = width, height = height),
+            htmlContent = buildOverlayHtml(),
             clipToOutline = false,
         )
         overlayWindow = PresetOverlayWindow(
@@ -401,18 +400,13 @@ internal class PresetAudioCaptureSession(
         }
     }
 
-    private fun buildOverlayHtml(
-        width: Int = overlayWindow?.currentBounds()?.width ?: audioRecordingWindowDimensions(
-            screenWidth = screenBoundsProvider().width(),
-            screenHeight = screenBoundsProvider().height(),
-            density = density,
-        ).first,
-        height: Int = overlayWindow?.currentBounds()?.height ?: audioRecordingWindowDimensions(
-            screenWidth = screenBoundsProvider().width(),
-            screenHeight = screenBoundsProvider().height(),
-            density = density,
-        ).second,
-    ): String {
+    private fun defaultOverlaySize(): Pair<Int, Int> = screenBoundsProvider().let { screen ->
+        audioRecordingWindowDimensions(screenWidth = screen.width(), screenHeight = screen.height(), density = density)
+    }
+
+    /** Sized to the open window, else to the size a new one gets. */
+    private fun buildOverlayHtml(): String {
+        val (width, height) = overlayWindow?.currentBounds()?.let { it.width to it.height } ?: defaultOverlaySize()
         return htmlBuilder.build(
             PresetAudioCaptureHtmlSettings(
                 uiLanguage = uiLanguage(),
@@ -437,10 +431,13 @@ internal class PresetAudioCaptureSession(
                         audioApiClient.openStreamingSession(
                             modelId = audioBlock.model,
                             _prompt = audioBlock.resolvePrompt(),
-                            apiKeys = apiKeys(),
+                            apiKeys = (context.applicationContext as SgtMobileApplication).appContainer.currentPresetApiKeys(),
                             uiLanguage = uiLanguage(),
                             onChunk = { chunk -> delivery?.finalSegment(chunk) },
                             onInterim = { chunk -> delivery?.interim(chunk) },
+                            onStreamFailed = { error ->
+                                scope.launch { if (captureGeneration == sessionGeneration) endStreamEarly(error) }
+                            },
                         )
                     },
                     install = { session -> streamingMutex.withLock {
@@ -483,6 +480,17 @@ internal class PresetAudioCaptureSession(
             state = if (paused) "paused" else "warmup"
             updateOverlay(rms = 0f)
         }
+    }
+
+    /**
+     * A stream that could not recover shows its classified cause, then ends
+     * capture so the text committed so far becomes the result. Windows:
+     * `report_audio_failure` after `run_streaming_loop`.
+     */
+    private fun endStreamEarly(error: Throwable) {
+        Log.w(TAG, "Streaming transcription ended early", error)
+        toastBus.show(liveUserFailure(error).message(uiLanguage(), activePreset?.preset?.nameEn))
+        stopAndSubmit()
     }
 
     private suspend fun appendStreamingChunk(chunk: ShortArray, generation: Long) = streamingMutex.withLock {
@@ -551,13 +559,7 @@ internal class PresetAudioCaptureSession(
     }
 
     private fun updateOverlay(rms: Float) {
-        val window = overlayWindow ?: return
-        val script = "window.updateState && window.updateState(${jsonQuote(state)}, ${rms.coerceIn(0f, 1f)});"
-        if (overlayReady) {
-            window.runScript(script)
-        } else {
-            window.runScript(script)
-        }
+        overlayWindow?.runScript("window.updateState && window.updateState(${jsonQuote(state)}, ${rms.coerceIn(0f, 1f)});")
     }
 
     private fun resolveRuntimeKind(resolvedPreset: ResolvedPreset): PresetAudioRuntimeKind {
@@ -574,17 +576,6 @@ internal class PresetAudioCaptureSession(
         } else {
             "recording"
         }
-    }
-
-    private fun apiKeys(): dev.screengoated.toolbox.mobile.preset.ApiKeys {
-        val appContainer = (context.applicationContext as dev.screengoated.toolbox.mobile.SgtMobileApplication).appContainer
-        return dev.screengoated.toolbox.mobile.preset.ApiKeys(
-            geminiKey = appContainer.repository.currentApiKey(),
-            groqKey = appContainer.repository.currentGroqApiKey(),
-            openRouterKey = appContainer.repository.currentOpenRouterApiKey(),
-            nvidiaKey = appContainer.repository.currentNvidiaApiKey(),
-            ollamaBaseUrl = appContainer.repository.currentOllamaUrl(),
-        )
     }
 
     private fun dp(value: Int): Int = (value * density).roundToInt()

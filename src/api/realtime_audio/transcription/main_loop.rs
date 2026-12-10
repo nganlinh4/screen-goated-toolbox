@@ -133,11 +133,16 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
     let mut reconnect_count = 0u32;
     let mut dedicated_transcript = DedicatedTranscriptState::default();
     let mut gap_notified = false;
+    let mut budget = crate::api::audio::live_reconnect::ReconnectBudget::new(Instant::now());
 
+    // `$cause` ended the session (`None` for a planned rotation); it is
+    // reported if sessions keep failing until the reconnect budget is spent.
     macro_rules! reconnect {
-        () => {{
+        ($cause:expr) => {{
             let connected = try_reconnect(ReconnectContext {
                 session: &mut session,
+                budget: &mut budget,
+                cause: $cause,
                 api_key: gemini_api_key,
                 model: gemini_live_model,
                 audio_buffer: &audio_buffer,
@@ -196,7 +201,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
             } else {
                 "rotation"
             };
-            if !reconnect!() {
+            if !reconnect!(None) {
                 break;
             }
             vocabulary_version = current_vocabulary_version;
@@ -305,7 +310,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
             }
             if send_failed {
                 show_audio_gap(&mut gap_notified);
-                if !reconnect!() {
+                if !reconnect!(None) {
                     break;
                 }
                 continue;
@@ -320,7 +325,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
             && session.end_audio_stream().is_err()
         {
             show_audio_gap(&mut gap_notified);
-            if !reconnect!() {
+            if !reconnect!(None) {
                 break;
             }
             continue;
@@ -335,6 +340,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                 }
                 if frame.content_count() > 0 || frame.response_complete() || frame.interrupted {
                     recovery.reset();
+                    budget.session_delivered();
                 }
                 crate::api::gemini_transcribe::observe_resumption(
                     &mut resumption_handle,
@@ -402,7 +408,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                         },
                     );
                 }
-                if should_rotate_for_go_away && !reconnect!() {
+                if should_rotate_for_go_away && !reconnect!(None) {
                     break;
                 }
             }
@@ -421,7 +427,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                     last_transcription_time.elapsed().as_millis(),
                     audio_mode.as_str()
                 );
-                if !reconnect!() {
+                if !reconnect!(Some(cause)) {
                     crate::log_info!("[RealtimeGeminiLiveHealth] reconnect-failed reason=close");
                     break;
                 }
@@ -452,7 +458,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                         samples_to_ms(active_samples_since_transcript),
                         audio_mode.as_str()
                     );
-                    if !reconnect!() {
+                    if !reconnect!(None) {
                         crate::log_info!(
                             "[RealtimeGeminiLiveHealth] reconnect-failed reason=no-results"
                         );
@@ -473,7 +479,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                     "[RealtimeGeminiLiveHealth] reconnect-start reason=server-error cause={report}"
                 );
                 show_audio_gap(&mut gap_notified);
-                if !reconnect!() {
+                if !reconnect!(Some(anyhow::Error::new(report))) {
                     break;
                 }
             }
@@ -489,7 +495,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
                         last_transcription_time.elapsed().as_millis(),
                         audio_mode.as_str()
                     );
-                    if !reconnect!() {
+                    if !reconnect!(Some(e)) {
                         crate::log_info!(
                             "[RealtimeGeminiLiveHealth] reconnect-failed reason=socket-error error={}",
                             error_str

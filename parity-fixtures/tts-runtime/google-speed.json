@@ -1,0 +1,12 @@
+{
+  "_comment": "Google Translate TTS `ttsspeed` value. A request profile (TTS Playground, narration) owns its speed; every other non-realtime request follows the global TTS speed setting; realtime speech without a profile asks for 1 because its speed belongs to the player. Only Slow changes the value (0.75); Fast is not offered for this provider and falls back to 1. profileSpeed null means the request has no profile. Windows (src/api/tts/worker/worker_google.rs google_tts_speed) is canonical and replays every case in speed_matches_the_shared_fixture. Android has no request profiles, so GoogleTranslateTtsRequestTest replays the cases without one through googleTtsSpeed. See .claude/parity/tts-runtime.md.",
+  "cases": [
+    {"name": "global_slow_asks_for_three_quarter_speed", "realtime": false, "profileSpeed": null, "globalSpeed": "Slow", "expect": "0.75"},
+    {"name": "global_normal_asks_for_unit_speed", "realtime": false, "profileSpeed": null, "globalSpeed": "Normal", "expect": "1"},
+    {"name": "fast_is_not_offered_and_falls_back_to_unit_speed", "realtime": false, "profileSpeed": null, "globalSpeed": "Fast", "expect": "1"},
+    {"name": "realtime_leaves_its_speed_to_the_player", "realtime": true, "profileSpeed": null, "globalSpeed": "Slow", "expect": "1"},
+    {"name": "realtime_normal_is_unit_speed", "realtime": true, "profileSpeed": null, "globalSpeed": "Normal", "expect": "1"},
+    {"name": "profile_slow_overrides_global_normal", "realtime": false, "profileSpeed": "Slow", "globalSpeed": "Normal", "expect": "0.75"},
+    {"name": "profile_normal_overrides_global_slow", "realtime": false, "profileSpeed": "Normal", "globalSpeed": "Slow", "expect": "1"}
+  ]
+}

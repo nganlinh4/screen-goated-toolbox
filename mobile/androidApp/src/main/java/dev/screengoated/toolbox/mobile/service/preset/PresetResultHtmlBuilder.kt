@@ -7,9 +7,27 @@ internal data class PresetResultHtmlSettings(
     val isDark: Boolean,
 )
 
-internal class PresetResultHtmlBuilder(
-    private val context: Context,
-) {
+/**
+ * The JavaScript port of AndroidX graphics-shapes behind the loading
+ * indicator, one asset per upstream source file in dependency order. Each part
+ * keeps the Apache-2.0 notice of the source it was ported from, and the parts
+ * are inlined into one script.
+ */
+internal val M3E_LOADING_LIBRARY_PARTS = listOf(
+    "m3e_loading_indicator_utils.js",
+    "m3e_loading_indicator_cubic.js",
+    "m3e_loading_indicator_float_mapping.js",
+    "m3e_loading_indicator_feature_mapper.js",
+    "m3e_loading_indicator_measured_polygon.js",
+    "m3e_loading_indicator_rounded_polygon.js",
+    "m3e_loading_indicator_morph.js",
+)
+
+internal class PresetResultHtmlBuilder(private val asset: (String) -> String) {
+    constructor(context: Context) : this({ name ->
+        context.assets.open("preset_overlay/$name").bufferedReader().use { it.readText() }
+    })
+
     private val markdownCss by lazy { asset("windows_markdown.css") }
     private val themeCssDark by lazy { asset("windows_markdown_theme_dark.css") }
     private val themeCssLight by lazy { asset("windows_markdown_theme_light.css") }
@@ -19,9 +37,7 @@ internal class PresetResultHtmlBuilder(
     private val gridLibJs by lazy { asset("windows_gridjs_lib.js") }
     private val resultDomPatch by lazy { asset("windows_result_dom_patch.js") }
     private val gridInitScript by lazy { asset("windows_gridjs_init.js") }
-    private val loadingLib by lazy {
-        asset("m3e_loading_indicator_1.js") + asset("m3e_loading_indicator_2.js")
-    }
+    private val loadingLib by lazy { M3E_LOADING_LIBRARY_PARTS.joinToString("") { asset(it) } }
     private val loadingInit by lazy { asset("m3e_loading_init.js") }
 
     fun build(settings: PresetResultHtmlSettings): String {
@@ -44,9 +60,5 @@ internal class PresetResultHtmlBuilder(
         return replacements.entries.fold(presetResultBaseHtmlTemplate()) { html, (token, value) ->
             html.replace("{{$token}}", value)
         }
-    }
-
-    private fun asset(name: String): String {
-        return context.assets.open("preset_overlay/$name").bufferedReader().use { it.readText() }
     }
 }

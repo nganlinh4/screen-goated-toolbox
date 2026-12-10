@@ -1,5 +1,227 @@
 use super::*;
 
+/// Noise floor a fresh gate assumes before it has heard any frame.
+const INITIAL_NOISE_FLOOR: f32 = 0.004;
+
+/// Adaptive speech gate: a frame is speech when its RMS clears a threshold
+/// that follows the learned noise floor.
+struct SpeechGate {
+    noise_floor: f32,
+}
+
+impl SpeechGate {
+    fn new() -> Self {
+        Self {
+            noise_floor: INITIAL_NOISE_FLOOR,
+        }
+    }
+
+    /// Classifies one frame, then learns the noise floor from it.
+    fn classify(&mut self, rms: f32) -> bool {
+        let speech_threshold = speech_threshold_for_noise(self.noise_floor);
+        let is_speech = rms >= speech_threshold || rms >= ABSOLUTE_SPEECH_RMS;
+        self.noise_floor = update_noise_floor(self.noise_floor, rms, speech_threshold, is_speech);
+        is_speech
+    }
+}
+
+/// A segment cut from the frame stream, before the send gate.
+pub(super) struct VadCut {
+    pub(super) samples: Vec<i16>,
+    /// Index of the segment's first sample in the stream pushed so far.
+    pub(super) start_sample: usize,
+    pub(super) speech_frames: usize,
+    pub(super) peak_rms: f32,
+}
+
+/// What one frame did to the segmenter.
+pub(super) enum VadStep {
+    /// The frame joined the preroll or the open segment.
+    Buffered,
+    /// The frame opened a segment.
+    SpeechStarted,
+    /// The frame closed a segment.
+    Cut(VadCut),
+}
+
+/// Frame-by-frame speech segmentation, shared by live capture and batch input
+/// so the two cannot drift. A segment opens on a speech frame with the audio
+/// just before it, and closes after `END_SILENCE_FRAMES` of silence once it
+/// holds `TARGET_SEGMENT_SAMPLES`, or at `MAX_SEGMENT_SAMPLES`.
+///
+/// Canonical for Android's `S2sVadSegmenter`; both replay
+/// `parity-fixtures/gemini-s2s-vad/segmentation.json`.
+pub(super) struct VadSegmenter {
+    gate: SpeechGate,
+    /// The most recent samples while no segment is open, current frame included.
+    preroll: VecDeque<i16>,
+    active: Vec<i16>,
+    active_start_sample: usize,
+    active_speech_frames: usize,
+    active_peak_rms: f32,
+    silence_frames: usize,
+    pushed_samples: usize,
+}
+
+impl VadSegmenter {
+    pub(super) fn new() -> Self {
+        Self {
+            gate: SpeechGate::new(),
+            preroll: VecDeque::new(),
+            active: Vec::new(),
+            active_start_sample: 0,
+            active_speech_frames: 0,
+            active_peak_rms: 0.0,
+            silence_frames: 0,
+            pushed_samples: 0,
+        }
+    }
+
+    pub(super) fn push_frame(&mut self, frame: &[i16]) -> VadStep {
+        let rms = calculate_rms(frame);
+        let is_speech = self.gate.classify(rms);
+        self.pushed_samples += frame.len();
+
+        if self.active.is_empty() {
+            // The preroll already ends with this frame, so a speech frame
+            // enters its segment exactly once, as the preroll's tail.
+            self.preroll.extend(frame);
+            let excess = self.preroll.len().saturating_sub(PREROLL_SAMPLES);
+            self.preroll.drain(..excess);
+            if !is_speech {
+                return VadStep::Buffered;
+            }
+            self.active_start_sample = self.pushed_samples - self.preroll.len();
+            self.active.extend(self.preroll.drain(..));
+            self.active_speech_frames = 1;
+            self.active_peak_rms = rms;
+            self.silence_frames = 0;
+            return VadStep::SpeechStarted;
+        }
+
+        self.active.extend(frame);
+        self.active_peak_rms = self.active_peak_rms.max(rms);
+        if is_speech {
+            self.active_speech_frames += 1;
+            self.silence_frames = 0;
+        } else {
+            self.silence_frames += 1;
+        }
+
+        let long_enough = self.active.len() >= MIN_SEGMENT_SAMPLES;
+        let target_hit = self.active.len() >= TARGET_SEGMENT_SAMPLES;
+        let max_hit = self.active.len() >= MAX_SEGMENT_SAMPLES;
+        let silence_hit = target_hit && self.silence_frames >= END_SILENCE_FRAMES;
+        if long_enough && (silence_hit || max_hit) {
+            VadStep::Cut(self.take_cut())
+        } else {
+            VadStep::Buffered
+        }
+    }
+
+    /// Ends the stream: `tail` is the final partial frame. The open segment
+    /// is returned when it is long enough to send.
+    pub(super) fn finish(mut self, tail: &[i16]) -> Option<VadCut> {
+        if !tail.is_empty() {
+            if self.active.is_empty() {
+                self.active_start_sample = self.pushed_samples;
+            }
+            self.active.extend(tail);
+        }
+        (self.active.len() >= MIN_SEGMENT_SAMPLES).then(|| self.take_cut())
+    }
+
+    /// Forgets audio heard before a playback epoch change; an open segment
+    /// keeps collecting.
+    #[cfg(not(feature = "recorder-worker"))]
+    fn clear_preroll(&mut self) {
+        self.preroll.clear();
+    }
+
+    /// Drops all buffered audio after a capture restart. The learned noise
+    /// floor describes the room, so it stays.
+    #[cfg(not(feature = "recorder-worker"))]
+    fn discard_audio(&mut self) {
+        self.preroll.clear();
+        self.active.clear();
+        self.active_speech_frames = 0;
+        self.active_peak_rms = 0.0;
+        self.silence_frames = 0;
+    }
+
+    fn take_cut(&mut self) -> VadCut {
+        self.silence_frames = 0;
+        VadCut {
+            samples: std::mem::take(&mut self.active),
+            start_sample: self.active_start_sample,
+            speech_frames: std::mem::take(&mut self.active_speech_frames),
+            peak_rms: std::mem::take(&mut self.active_peak_rms),
+        }
+    }
+}
+
+/// Hands cut segments that pass the adaptive send gate to the session workers.
+#[cfg(not(feature = "recorder-worker"))]
+struct SegmentQueue {
+    segment_senders: Vec<mpsc::Sender<Segment>>,
+    event_tx: mpsc::Sender<S2sEvent>,
+    adaptive_vad: Arc<Mutex<AdaptiveS2sVadState>>,
+    backlog: Arc<super::backlog::S2sBacklogRun>,
+    mode: S2sMode,
+    next_segment_id: u64,
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+impl SegmentQueue {
+    /// Queues `cut` unless the send gate skips it. Returns `false` when the
+    /// segment's worker is gone.
+    fn submit(&mut self, cut: VadCut, playback_epoch: Option<u64>) -> bool {
+        let queued_at = Instant::now();
+        let segment = Segment::new(
+            self.next_segment_id,
+            cut.samples,
+            cut.speech_frames,
+            cut.peak_rms,
+        );
+        let vad_snapshot = adaptive_vad_snapshot(&self.adaptive_vad);
+        if !is_segment_worth_sending(&segment, vad_snapshot) {
+            log_adaptive_vad_skip(&segment, vad_snapshot);
+            return true;
+        }
+        let worker = (segment.id as usize) % self.segment_senders.len();
+        let audio_ms = samples_to_ms(segment.samples.len());
+        let _ = self.event_tx.send(S2sEvent::Queued {
+            id: segment.id,
+            audio_ms,
+            queued_at,
+            playback_epoch,
+            backlog: self.backlog.lease(audio_ms),
+        });
+        eprintln!(
+            "[{}][Segment] queued id={} worker={} audio_ms={} samples={} speech_frames={} speech_ratio={:.2} speech_like_ratio={:.2} confidence={:.2} strictness={:.2} mean_rms={:.4} peak_rms={:.4} peak_sample={:.4} backlog_ms={}",
+            self.mode.log_tag(),
+            segment.id,
+            worker,
+            audio_ms,
+            segment.samples.len(),
+            segment.speech_frames,
+            segment_speech_ratio(&segment),
+            segment_speech_like_ratio(&segment),
+            segment_speech_confidence(&segment),
+            vad_snapshot.strictness,
+            segment.mean_rms,
+            segment.peak_rms,
+            segment_peak_sample(&segment),
+            s2s_backlog_ms()
+        );
+        if self.segment_senders[worker].send(segment).is_err() {
+            return false;
+        }
+        self.next_segment_id += 1;
+        true
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "VAD loop needs the audio buffer, stop signal, senders, overlay, and session/mode context"
@@ -19,14 +241,16 @@ pub(super) fn run_vad_loop(
     failures: &S2sFailureGate,
 ) -> Result<()> {
     let mut pending = Vec::<i16>::new();
-    let mut preroll = VecDeque::<i16>::new();
-    let mut active = Vec::<i16>::new();
+    let mut segmenter = VadSegmenter::new();
     let mut active_playback_epoch = None;
-    let mut active_speech_frames = 0usize;
-    let mut active_peak_rms = 0.0f32;
-    let mut segment_id = 0u64;
-    let mut silence_frames = 0usize;
-    let mut noise_floor = 0.004f32;
+    let mut queue = SegmentQueue {
+        segment_senders,
+        event_tx,
+        adaptive_vad,
+        backlog,
+        mode,
+        next_segment_id: 0,
+    };
     let mut input_epoch = capture.epoch();
 
     while !stop_signal.load(Ordering::Relaxed)
@@ -45,11 +269,7 @@ pub(super) fn run_vad_loop(
 
         if capture.needs_reopen() {
             pending.clear();
-            preroll.clear();
-            active.clear();
-            active_speech_frames = 0;
-            active_peak_rms = 0.0;
-            silence_frames = 0;
+            segmenter.discard_audio();
             capture.reopen()?;
             input_epoch = capture.epoch();
             continue;
@@ -58,7 +278,7 @@ pub(super) fn run_vad_loop(
         let current_epoch = crate::api::tts::TTS_MANAGER.realtime_epoch();
         if current_epoch != input_epoch {
             pending.clear();
-            preroll.clear();
+            segmenter.clear_preroll();
             if let Ok(mut guard) = capture.buffer().lock() {
                 guard.clear();
             }
@@ -85,7 +305,7 @@ pub(super) fn run_vad_loop(
         while pending.len() >= FRAME_SAMPLES {
             if crate::api::tts::TTS_MANAGER.realtime_epoch() != input_epoch {
                 pending.clear();
-                preroll.clear();
+                segmenter.clear_preroll();
                 break;
             }
             let frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
@@ -109,85 +329,15 @@ pub(super) fn run_vad_loop(
                 },
             );
 
-            let speech_threshold = speech_threshold_for_noise(noise_floor);
-            let is_speech = rms >= speech_threshold || rms >= ABSOLUTE_SPEECH_RMS;
-            noise_floor = update_noise_floor(noise_floor, rms, speech_threshold, is_speech);
-
-            if active.is_empty() {
-                preroll.extend(frame.iter().copied());
-                while preroll.len() > PREROLL_SAMPLES {
-                    preroll.pop_front();
+            match segmenter.push_frame(&frame) {
+                VadStep::Buffered => {}
+                VadStep::SpeechStarted => active_playback_epoch = capture.playback_epoch(),
+                VadStep::Cut(cut) => {
+                    if !queue.submit(cut, active_playback_epoch) {
+                        stop_signal.store(true, Ordering::SeqCst);
+                        break;
+                    }
                 }
-                if is_speech {
-                    active_playback_epoch = capture.playback_epoch();
-                    active.extend(preroll.drain(..));
-                    active.extend(frame);
-                    active_speech_frames = 1;
-                    active_peak_rms = rms;
-                    silence_frames = 0;
-                }
-                continue;
-            }
-
-            active.extend(frame);
-            active_peak_rms = active_peak_rms.max(rms);
-            if is_speech {
-                active_speech_frames += 1;
-            }
-            silence_frames = if is_speech { 0 } else { silence_frames + 1 };
-
-            let long_enough = active.len() >= MIN_SEGMENT_SAMPLES;
-            let target_hit = active.len() >= TARGET_SEGMENT_SAMPLES;
-            let max_hit = active.len() >= MAX_SEGMENT_SAMPLES;
-            let silence_hit = target_hit && silence_frames >= END_SILENCE_FRAMES;
-            if long_enough && (silence_hit || max_hit) {
-                let queued_at = Instant::now();
-                let samples = std::mem::take(&mut active);
-                let speech_frames = active_speech_frames;
-                let peak_rms = active_peak_rms;
-                active_speech_frames = 0;
-                active_peak_rms = 0.0;
-                let segment = Segment::new(segment_id, samples, speech_frames, peak_rms);
-                let worker = (segment.id as usize) % segment_senders.len();
-                let audio_ms = samples_to_ms(segment.samples.len());
-                let vad_snapshot = adaptive_vad_snapshot(&adaptive_vad);
-                if !is_segment_worth_sending(&segment, vad_snapshot) {
-                    log_adaptive_vad_skip(&segment, vad_snapshot);
-                    silence_frames = 0;
-                    preroll.clear();
-                    continue;
-                }
-                let _ = event_tx.send(S2sEvent::Queued {
-                    id: segment.id,
-                    audio_ms,
-                    queued_at,
-                    playback_epoch: active_playback_epoch,
-                    backlog: backlog.lease(audio_ms),
-                });
-                eprintln!(
-                    "[{}][Segment] queued id={} worker={} audio_ms={} samples={} speech_frames={} speech_ratio={:.2} speech_like_ratio={:.2} confidence={:.2} strictness={:.2} mean_rms={:.4} peak_rms={:.4} peak_sample={:.4} backlog_ms={}",
-                    mode.log_tag(),
-                    segment.id,
-                    worker,
-                    audio_ms,
-                    segment.samples.len(),
-                    segment.speech_frames,
-                    segment_speech_ratio(&segment),
-                    segment_speech_like_ratio(&segment),
-                    segment_speech_confidence(&segment),
-                    vad_snapshot.strictness,
-                    segment.mean_rms,
-                    segment.peak_rms,
-                    segment_peak_sample(&segment),
-                    s2s_backlog_ms()
-                );
-                if segment_senders[worker].send(segment).is_err() {
-                    stop_signal.store(true, Ordering::SeqCst);
-                    break;
-                }
-                segment_id += 1;
-                silence_frames = 0;
-                preroll.clear();
             }
         }
 
@@ -200,130 +350,25 @@ pub(super) fn run_vad_loop(
         && !AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
         && !TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
         && !LANGUAGE_CHANGE.load(Ordering::SeqCst)
-        && active.len() >= MIN_SEGMENT_SAMPLES
+        && let Some(cut) = segmenter.finish(&[])
     {
-        let worker = (segment_id as usize) % segment_senders.len();
-        let audio_ms = samples_to_ms(active.len());
-        let queued_at = Instant::now();
-        let segment = Segment::new(segment_id, active, active_speech_frames, active_peak_rms);
-        let vad_snapshot = adaptive_vad_snapshot(&adaptive_vad);
-        if !is_segment_worth_sending(&segment, vad_snapshot) {
-            log_adaptive_vad_skip(&segment, vad_snapshot);
-            return Ok(());
-        }
-        let _ = event_tx.send(S2sEvent::Queued {
-            id: segment_id,
-            audio_ms,
-            queued_at,
-            playback_epoch: active_playback_epoch,
-            backlog: backlog.lease(audio_ms),
-        });
-        eprintln!(
-            "[{}][Segment] queued id={} worker={} audio_ms={} samples={} speech_frames={} speech_ratio={:.2} speech_like_ratio={:.2} confidence={:.2} strictness={:.2} mean_rms={:.4} peak_rms={:.4} peak_sample={:.4} backlog_ms={}",
-            mode.log_tag(),
-            segment_id,
-            worker,
-            audio_ms,
-            segment.samples.len(),
-            segment.speech_frames,
-            segment_speech_ratio(&segment),
-            segment_speech_like_ratio(&segment),
-            segment_speech_confidence(&segment),
-            vad_snapshot.strictness,
-            segment.mean_rms,
-            segment.peak_rms,
-            segment_peak_sample(&segment),
-            s2s_backlog_ms()
-        );
-        let _ = segment_senders[worker].send(segment);
+        queue.submit(cut, active_playback_epoch);
     }
     Ok(())
 }
 
 pub(super) fn collect_vad_segments(samples: Vec<i16>) -> Vec<TimedSegment> {
-    let mut pending = samples;
-    let mut cursor_sample = 0usize;
-    let mut preroll = VecDeque::<(usize, i16)>::new();
-    let mut active = Vec::<i16>::new();
-    let mut active_start_sample = 0usize;
-    let mut active_speech_frames = 0usize;
-    let mut active_peak_rms = 0.0f32;
+    let mut segmenter = VadSegmenter::new();
     let mut segment_id = 0u64;
-    let mut silence_frames = 0usize;
-    let mut noise_floor = 0.004f32;
     let mut output = Vec::new();
-
-    while pending.len() >= FRAME_SAMPLES {
-        let frame_start = cursor_sample;
-        let frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
-        cursor_sample += frame.len();
-        let rms = calculate_rms(&frame);
-        let speech_threshold = speech_threshold_for_noise(noise_floor);
-        let is_speech = rms >= speech_threshold || rms >= ABSOLUTE_SPEECH_RMS;
-        noise_floor = update_noise_floor(noise_floor, rms, speech_threshold, is_speech);
-
-        if active.is_empty() {
-            preroll.extend(
-                frame
-                    .iter()
-                    .copied()
-                    .enumerate()
-                    .map(|(idx, sample)| (frame_start + idx, sample)),
-            );
-            while preroll.len() > PREROLL_SAMPLES {
-                preroll.pop_front();
-            }
-            if is_speech {
-                active_start_sample = preroll.front().map(|(idx, _)| *idx).unwrap_or(frame_start);
-                active.extend(preroll.drain(..).map(|(_, sample)| sample));
-                active_speech_frames = 1;
-                active_peak_rms = rms;
-                silence_frames = 0;
-            }
-            continue;
-        }
-
-        active.extend(frame);
-        active_peak_rms = active_peak_rms.max(rms);
-        if is_speech {
-            active_speech_frames += 1;
-        }
-        silence_frames = if is_speech { 0 } else { silence_frames + 1 };
-        let long_enough = active.len() >= MIN_SEGMENT_SAMPLES;
-        let target_hit = active.len() >= TARGET_SEGMENT_SAMPLES;
-        let max_hit = active.len() >= MAX_SEGMENT_SAMPLES;
-        let silence_hit = target_hit && silence_frames >= END_SILENCE_FRAMES;
-        if long_enough && (silence_hit || max_hit) {
-            push_timed_segment(
-                &mut output,
-                &mut segment_id,
-                std::mem::take(&mut active),
-                active_start_sample,
-                active_speech_frames,
-                active_peak_rms,
-            );
-            active_speech_frames = 0;
-            active_peak_rms = 0.0;
-            silence_frames = 0;
-            preroll.clear();
+    let (frames, tail) = samples.as_chunks::<FRAME_SAMPLES>();
+    for frame in frames {
+        if let VadStep::Cut(cut) = segmenter.push_frame(frame) {
+            push_timed_segment(&mut output, &mut segment_id, cut);
         }
     }
-
-    if !pending.is_empty() {
-        if active.is_empty() {
-            active_start_sample = cursor_sample;
-        }
-        active.extend(pending);
-    }
-    if active.len() >= MIN_SEGMENT_SAMPLES {
-        push_timed_segment(
-            &mut output,
-            &mut segment_id,
-            active,
-            active_start_sample,
-            active_speech_frames,
-            active_peak_rms,
-        );
+    if let Some(cut) = segmenter.finish(tail) {
+        push_timed_segment(&mut output, &mut segment_id, cut);
     }
     output
 }
@@ -389,23 +434,20 @@ pub(super) fn group_timed_segments(
     output
 }
 
-fn push_timed_segment(
-    output: &mut Vec<TimedSegment>,
-    segment_id: &mut u64,
-    samples: Vec<i16>,
-    start_sample: usize,
-    speech_frames: usize,
-    peak_rms: f32,
-) {
-    let segment = Segment::new(*segment_id, samples, speech_frames, peak_rms);
+fn push_timed_segment(output: &mut Vec<TimedSegment>, segment_id: &mut u64, cut: VadCut) {
+    let segment = Segment::new(*segment_id, cut.samples, cut.speech_frames, cut.peak_rms);
     *segment_id += 1;
     if !is_segment_worth_sending(&segment, AdaptiveS2sVadSnapshot::default()) {
         return;
     }
-    let end_sample = start_sample + segment.samples.len();
+    let end_sample = cut.start_sample + segment.samples.len();
     output.push(TimedSegment {
         segment,
-        start_sample,
+        start_sample: cut.start_sample,
         end_sample,
     });
 }
+
+#[cfg(all(test, not(feature = "recorder-worker")))]
+#[path = "vad_tests.rs"]
+mod tests;

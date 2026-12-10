@@ -21,12 +21,12 @@ pub(super) fn handle_google_tts(
     tx: std::sync::mpsc::Sender<AudioEvent>,
 ) {
     let text = request.req.text.clone();
-    let speed = request
-        .req
-        .profile
-        .as_ref()
-        .map(|profile| profile.google_speed.as_str())
-        .unwrap_or("Normal");
+    let tts_speed = google_tts_speed(&request.req, || {
+        crate::APP
+            .lock()
+            .map(|app| app.config.tts_speed.clone())
+            .unwrap_or_default()
+    });
 
     // Detect language for Google TTS TL parameter, unless a batched caller
     // already supplied a stable language hint.
@@ -41,8 +41,6 @@ pub(super) fn handle_google_tts(
     let tl = Language::from_639_3(&detected_code)
         .and_then(|l| l.to_639_1())
         .unwrap_or("en");
-    let tts_speed = if speed == "Slow" { "0.75" } else { "1" };
-
     for piece in split_google_tts_text(&text, GOOGLE_TTS_MAX_CHARS) {
         if request.is_cancelled(&manager) {
             break;
@@ -73,6 +71,24 @@ pub(super) fn handle_google_tts(
         }
     }
     let _ = tx.send(AudioEvent::End);
+}
+
+/// The endpoint's `ttsspeed` value. A request profile (TTS Playground,
+/// narration) owns its speed; other non-realtime requests follow the global
+/// TTS setting; realtime speech always asks for `1` because its speed belongs
+/// to the player. Only Slow changes the value; Fast is not offered for this
+/// provider and falls back to normal speed. Shared cases:
+/// parity-fixtures/tts-runtime/google-speed.json.
+fn google_tts_speed(
+    req: &super::super::types::TtsRequest,
+    app_speed: impl FnOnce() -> String,
+) -> &'static str {
+    let slow = match req.profile.as_ref() {
+        Some(profile) => profile.google_speed == "Slow",
+        None if req.is_realtime => false,
+        None => app_speed().trim() == "Slow",
+    };
+    if slow { "0.75" } else { "1" }
 }
 
 fn fetch_google_tts_mp3(text: &str, tl: &str, tts_speed: &str) -> anyhow::Result<Vec<u8>> {
@@ -153,8 +169,93 @@ fn split_google_tts_text(text: &str, max_chars: usize) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{http_failure, split_google_tts_text};
+    use super::{GOOGLE_TTS_MAX_CHARS, google_tts_speed, http_failure, split_google_tts_text};
+    use crate::api::tts::types::{TtsRequest, TtsRequestProfile};
     use crate::user_failure::{FailureKind, failure_kind};
+
+    fn request(is_realtime: bool, profile_speed: Option<&str>) -> TtsRequest {
+        TtsRequest {
+            _id: 1,
+            text: "hello".to_string(),
+            hwnd: 0,
+            is_realtime,
+            profile: profile_speed.map(|speed| TtsRequestProfile {
+                method: crate::config::TtsMethod::GoogleTranslate,
+                gemini_model: String::new(),
+                gemini_voice: String::new(),
+                gemini_speed: String::new(),
+                gemini_instruction: String::new(),
+                gemini_language_conditions: Vec::new(),
+                #[cfg(feature = "recorder-worker")]
+                gemini_parallel_requests: 1,
+                google_speed: speed.to_string(),
+                #[cfg(feature = "recorder-worker")]
+                edge_voice: String::new(),
+                edge_settings: Default::default(),
+                language_code_override: None,
+            }),
+        }
+    }
+
+    /// A profile owns its speed, other requests follow the global setting, and
+    /// realtime speech is never slowed by the endpoint. Android replays the
+    /// cases without a profile in `GoogleTranslateTtsRequestTest`.
+    #[test]
+    fn speed_matches_the_shared_fixture() {
+        // Source-relative: the recorder worker crate compiles this file too.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../parity-fixtures/tts-runtime/google-speed.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let request = request(
+                case["realtime"].as_bool().unwrap(),
+                case["profileSpeed"].as_str(),
+            );
+            let global = case["globalSpeed"].as_str().unwrap().to_string();
+            assert_eq!(
+                google_tts_speed(&request, || global),
+                case["expect"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    /// Android replays the same cases in `GoogleTtsTextSplitterParityTest`.
+    #[test]
+    fn split_matches_the_shared_fixture() {
+        // Source-relative: the recorder worker crate compiles this file too.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../parity-fixtures/tts-runtime/google-split.json"
+        ))
+        .unwrap();
+        let max_chars = usize::try_from(fixture["maxChars"].as_u64().unwrap()).unwrap();
+        assert_eq!(max_chars, GOOGLE_TTS_MAX_CHARS);
+        for case in fixture["cases"].as_array().unwrap() {
+            let text: String = case["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|part| {
+                    let count = usize::try_from(part[1].as_u64().unwrap()).unwrap();
+                    part[0].as_str().unwrap().repeat(count)
+                })
+                .collect();
+            let expected: Vec<&str> = case["expect"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|piece| piece.as_str().unwrap())
+                .collect();
+            assert_eq!(
+                split_google_tts_text(&text, max_chars),
+                expected,
+                "{}",
+                case["name"]
+            );
+        }
+    }
 
     #[test]
     fn refused_requests_classify_by_their_status() {

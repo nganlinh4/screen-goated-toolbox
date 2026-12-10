@@ -3,7 +3,10 @@ package dev.screengoated.toolbox.mobile.service.tts
 import dev.screengoated.toolbox.mobile.model.MobileEdgeTtsSettings
 import dev.screengoated.toolbox.mobile.model.MobileTtsMethod
 import dev.screengoated.toolbox.mobile.model.MobileTtsSpeedPreset
+import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveConnectedSession
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveContentPart
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveInlineData
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReadySession
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReceiveResult
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
@@ -43,6 +46,45 @@ class GeminiTtsProviderTest {
         val result = finishTtsPlayback(false, drain = { error("No audio to drain") }, stop = { stopped = true })
         assertEquals(TtsCompletionStatus.FAILED, result)
         assertTrue(stopped)
+    }
+
+    @Test
+    fun `close before turn complete fails with the close as its cause`() {
+        val audio = GeminiLiveServerFrame(
+            contentParts = listOf(
+                GeminiLiveContentPart(text = null, thought = false, inlineData = GeminiLiveInlineData("audio/pcm", "AAAA")),
+            ),
+        )
+        val ready = FakeReadySession(
+            mutableListOf(),
+            "text",
+            acceptText = true,
+            results = ArrayDeque(
+                listOf(
+                    GeminiLiveReceiveResult.Frame(audio, GeminiLiveWireFormat.TEXT),
+                    GeminiLiveReceiveResult.Closed(1011, "You exceeded your current quota"),
+                ),
+            ),
+        )
+        val provider = testProvider(ArrayDeque(listOf(FakeConnectedSession { _, _ -> ready })), mutableListOf())
+        val sink = LinkedBlockingDeque<ProviderAudioEvent>()
+
+        provider.stream(API_KEY, request(), isStale = { false }, sink = sink)
+
+        assertTrue(sink.poll() is ProviderAudioEvent.PcmData)
+        val failure = sink.poll() as ProviderAudioEvent.Error
+        assertTrue(sink.isEmpty())
+        assertTrue(failure.message, failure.message.contains("closed before turn completion"))
+        assertEquals(
+            FailureKind.QUOTA_EXHAUSTED,
+            ttsUserFailure(failure, MobileTtsMethod.GEMINI_LIVE).kind,
+        )
+    }
+
+    @Test
+    fun `close without a close frame is a dropped connection`() {
+        val failure = geminiTtsPrematureCloseEvent(code = null, reason = null)
+        assertEquals(FailureKind.OFFLINE, ttsUserFailure(failure, MobileTtsMethod.GEMINI_LIVE).kind)
     }
 
     @Test
@@ -318,6 +360,8 @@ class GeminiTtsProviderTest {
         private val trace: MutableList<String>,
         private val textMarker: String,
         private val acceptText: Boolean,
+        /** What the server sends after the text; a turnComplete frame by default. */
+        private val results: ArrayDeque<GeminiLiveReceiveResult>? = null,
     ) : GeminiLiveReadySession {
         var closeCount = 0
             private set
@@ -332,6 +376,7 @@ class GeminiTtsProviderTest {
         }
 
         override suspend fun receive(timeoutMs: Long?): GeminiLiveReceiveResult {
+            results?.let { return checkNotNull(it.pollFirst()) { "Unexpected extra receive" } }
             check(completionPending) { "Unexpected extra receive" }
             completionPending = false
             return GeminiLiveReceiveResult.Frame(

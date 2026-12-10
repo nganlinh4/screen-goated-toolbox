@@ -1,5 +1,5 @@
 use std::sync::{Arc, atomic::Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::super::manager::TtsManager;
 use super::super::types::{AudioEvent, GEMINI_PROVIDER, TtsFailure, TtsRequestProfile};
@@ -22,6 +22,52 @@ pub use narration_wav::synthesize_gemini_live_to_wav_cancel;
 /// Reports a failed request as Gemini's; the player shows the cause.
 fn fail(tx: &std::sync::mpsc::Sender<AudioEvent>, error: anyhow::Error) {
     fail_request(tx, TtsFailure::new(GEMINI_PROVIDER, error));
+}
+
+/// How long Gemini may take to start answering once the text is sent.
+const FIRST_RESPONSE_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long a started response may go without another message.
+const RESPONSE_IDLE_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Bounds the wait for Gemini's answer: a connection that falls silent fails
+/// the request instead of holding the speech queue, while a long response that
+/// keeps streaming is never cut off. Shared cases:
+/// parity-fixtures/tts-runtime/gemini-response-watch.json.
+struct ResponseWatch {
+    last_message: Instant,
+    answered: bool,
+}
+
+impl ResponseWatch {
+    fn new(now: Instant) -> Self {
+        Self {
+            last_message: now,
+            answered: false,
+        }
+    }
+
+    fn message_received(&mut self, now: Instant) {
+        self.last_message = now;
+        self.answered = true;
+    }
+
+    /// The timeout once the current wait has run out.
+    fn timed_out(&self, now: Instant) -> Option<anyhow::Error> {
+        let (limit, waiting_for) = if self.answered {
+            (RESPONSE_IDLE_TIMEOUT, "the rest of the audio")
+        } else {
+            (FIRST_RESPONSE_TIMEOUT, "a response")
+        };
+        (now.saturating_duration_since(self.last_message) >= limit).then(|| {
+            anyhow::Error::new(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!(
+                    "Gemini TTS timed out after {}s waiting for {waiting_for}",
+                    limit.as_secs()
+                ),
+            ))
+        })
+    }
 }
 
 pub(super) fn handle_gemini_tts(
@@ -148,15 +194,25 @@ pub(super) fn handle_gemini_tts(
     }
 
     // Read loop
+    let mut watch = ResponseWatch::new(Instant::now());
     loop {
         if cancelled() {
             let _ = session.close();
             let _ = tx.send(AudioEvent::End);
             break;
         }
+        if let Some(timeout) = watch.timed_out(Instant::now()) {
+            fail_request(
+                &tx,
+                TtsFailure::new(GEMINI_PROVIDER, timeout)
+                    .with_kind(crate::user_failure::FailureKind::Timeout),
+            );
+            break;
+        }
 
         match session.poll() {
             Ok(LivePoll::Frame(frame)) => {
+                watch.message_received(Instant::now());
                 let response_complete = frame.response_complete();
                 for audio_data in frame.audio_chunks {
                     if tx.send(AudioEvent::Data(audio_data)).is_err() {
@@ -177,7 +233,7 @@ pub(super) fn handle_gemini_tts(
                 fail(&tx, server_error(report));
                 break;
             }
-            Ok(LivePoll::Unparsed { .. }) => {}
+            Ok(LivePoll::Unparsed { .. }) => watch.message_received(Instant::now()),
             Ok(LivePoll::Idle) => {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -284,6 +340,55 @@ mod tests {
         assert!(!live_failure_is_transient(&setup(false)));
         assert!(live_failure_is_transient(&setup(true)));
         assert!(live_failure_is_transient(&anyhow::anyhow!("stale socket")));
+    }
+
+    /// A silent response times out but a streaming one does not. Android
+    /// replays the same cases in `GeminiTtsDeadlineTest`.
+    #[test]
+    fn response_watch_matches_the_shared_fixture() {
+        // Source-relative: the recorder worker crate compiles this file too.
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../parity-fixtures/tts-runtime/gemini-response-watch.json"
+        ))
+        .unwrap();
+        let ms = |value: &serde_json::Value| value.as_u64().unwrap();
+        assert_eq!(
+            Duration::from_millis(ms(&fixture["firstResponseTimeoutMs"])),
+            FIRST_RESPONSE_TIMEOUT
+        );
+        assert_eq!(
+            Duration::from_millis(ms(&fixture["idleTimeoutMs"])),
+            RESPONSE_IDLE_TIMEOUT
+        );
+        let kind = fixture["failureKind"].as_str().unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let name = &case["name"];
+            let sent = Instant::now();
+            let at = |offset: u64| sent + Duration::from_millis(offset);
+            let mut watch = ResponseWatch::new(sent);
+            for event in case["events"].as_array().unwrap() {
+                if let Some(time) = event["messageAtMs"].as_u64() {
+                    watch.message_received(at(time));
+                } else if let Some(every) = event["streamEveryMs"].as_u64() {
+                    let step = usize::try_from(every).unwrap();
+                    for time in (every..=ms(&event["untilMs"])).step_by(step) {
+                        assert!(watch.timed_out(at(time)).is_none(), "{name} at {time}");
+                        watch.message_received(at(time));
+                    }
+                } else {
+                    let time = ms(&event["checkAtMs"]);
+                    let timeout = watch.timed_out(at(time));
+                    assert_eq!(
+                        timeout.as_ref().map(ToString::to_string).as_deref(),
+                        event["timeout"].as_str(),
+                        "{name} at {time}"
+                    );
+                    if let Some(error) = timeout {
+                        assert_eq!(crate::user_failure::failure_kind(&error).code(), kind);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

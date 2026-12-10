@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.service
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveBackoffPolicy
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReconnectBudget
 import java.io.File
 import dev.screengoated.toolbox.mobile.shared.failure.FailureKind
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
@@ -24,7 +25,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import okhttp3.OkHttpClient
 import org.junit.Test
 
 class PendingLiveAudioTest {
@@ -64,7 +64,10 @@ class PendingLiveAudioTest {
     }
 
     @Test fun retryScheduleMatchesTheSharedContract() {
-        assertEquals(6, fixture.getValue("maxReconnectAttempts").jsonPrimitive.int)
+        assertEquals(
+            GeminiLiveReconnectBudget.LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS,
+            fixture.getValue("maxReconnectAttempts").jsonPrimitive.int,
+        )
         for (entry in fixture.getValue("attempts").jsonArray) {
             val attempt = entry.jsonObject
             assertEquals(attempt.getValue("delayMs").jsonPrimitive.int.toLong(),
@@ -75,24 +78,25 @@ class PendingLiveAudioTest {
     @Test fun rejectedResumptionIsClearedBeforeFallbackAndLaterReconnect() = runBlocking {
         val resumption = LiveResumption(fixture.getValue("rejectedHandle").jsonPrimitive.content)
         val submitted = mutableListOf<String?>()
-        val first = reconnectLive(resumption, 3, { false }, connect = { handle ->
+        val budget = GeminiLiveReconnectBudget(0)
+        val first = reconnectForTest(resumption, budget) { handle ->
             submitted += handle
             if (handle != null) throw LiveSetupFailure(GeminiLiveHttpFailure(400, IOException("rejected")))
             "connected"
-        }, pause = {})
+        }
         assertEquals("connected", first)
         assertEquals(listOf("expired-session", null), submitted)
         assertNull(resumption.handle)
-        reconnectLive(resumption, 3, { false }, connect = { handle ->
+        reconnectForTest(resumption, budget) { handle ->
             submitted += handle
             "connected again"
-        }, pause = {})
+        }
         assertEquals(listOf("expired-session", null, null), submitted)
     }
 
     @Test fun transcriptInRotationFrameIsQueuedBeforeGoAway() {
         val queue = LinkedBlockingDeque<GeminiLiveSocketClient.LiveSocketEvent>()
-        GeminiLiveSocketClient(OkHttpClient()).handleMessage(
+        offerLiveServerFrame(
             fixture.getValue("frameWithGoAway").toString(), queue, CompletableDeferred(),
         )
         val events = queue.filter { it is GeminiLiveSocketClient.LiveSocketEvent.Transcript || it is GeminiLiveSocketClient.LiveSocketEvent.GoAway }
@@ -102,7 +106,7 @@ class PendingLiveAudioTest {
         val setupReady = CompletableDeferred<Unit>()
         var eventsAtSetup = emptyList<GeminiLiveSocketClient.LiveSocketEvent>()
         setupReady.invokeOnCompletion { eventsAtSetup = queue.toList() }
-        GeminiLiveSocketClient(OkHttpClient()).handleMessage(
+        offerLiveServerFrame(
             fixture.getValue("setupFrameWithGoAway").toString(), queue, setupReady,
         )
         val interimEvents = queue.filter { it is GeminiLiveSocketClient.LiveSocketEvent.Transcript || it is GeminiLiveSocketClient.LiveSocketEvent.GoAway }
@@ -131,10 +135,10 @@ class PendingLiveAudioTest {
         var attempts = 0
         var pauses = 0
         val producer = launch { delay(10); ended = true }
-        val result = reconnectLive(LiveResumption(), 3, { ended }, connect = {
+        val result = reconnectForTest(captureEnded = { ended }, pause = { pauses++ }) {
             attempts++
             if (awaitLiveSetup(CompletableDeferred(), { ended })) "connected" else null
-        }, pause = { pauses++ })
+        }
         producer.join()
         assertNull(result)
         assertEquals(1, attempts)
@@ -181,10 +185,13 @@ class PendingLiveAudioTest {
         var attempts = 0
         val producer = launch { delay(10); ended = true }
         val started = System.nanoTime()
-        val result = reconnectLive(LiveResumption(), 3, { ended }, connect = {
+        val result = reconnectForTest<String>(
+            captureEnded = { ended },
+            pause = { delayWhileCaptureActive(4_000, { ended }) },
+        ) {
             attempts++
             null
-        }, pause = { delayWhileCaptureActive(4_000, { ended }) })
+        }
         producer.join()
         assertNull(result)
         assertEquals(1, attempts)
@@ -231,8 +238,19 @@ class PendingLiveAudioTest {
 
         val lost = IOException("Gemini closed (code 1006): the connection closed without a reason")
         val exhausted = runCatching {
-            reconnectLive(LiveResumption(), 2, { false }, connect = { null }, pause = {}, lastFailure = { lost })
+            reconnectForTest<Unit>(lastFailure = { lost }) { null }
         }.exceptionOrNull()
-        assertEquals(lost, exhausted?.cause)
+        assertTrue(exhausted === lost)
     }
 }
+
+internal suspend fun <T> reconnectForTest(
+    resumption: LiveResumption = LiveResumption(),
+    budget: GeminiLiveReconnectBudget = GeminiLiveReconnectBudget(0),
+    cause: Throwable? = null,
+    captureEnded: () -> Boolean = { false },
+    nowMs: () -> Long = { 0L },
+    pause: suspend (Long) -> Unit = {},
+    lastFailure: () -> Throwable? = { null },
+    connect: suspend (String?) -> T?,
+): T? = reconnectLive(resumption, budget, cause, captureEnded, nowMs, connect, pause, lastFailure)

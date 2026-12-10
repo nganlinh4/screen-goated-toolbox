@@ -13,6 +13,7 @@ pub(crate) mod capture_diagnostics;
 pub(crate) mod endpoint_id;
 mod failure_notice;
 mod gemini_live;
+pub(crate) mod live_reconnect;
 pub(crate) mod pcm;
 pub(crate) mod pcm_capture;
 mod recording;

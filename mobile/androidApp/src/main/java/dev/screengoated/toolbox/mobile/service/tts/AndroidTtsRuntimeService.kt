@@ -3,7 +3,6 @@ package dev.screengoated.toolbox.mobile.service.tts
 import android.content.Context
 import dev.screengoated.toolbox.mobile.AppToastBus
 import dev.screengoated.toolbox.mobile.model.MobileTtsMethod
-import dev.screengoated.toolbox.mobile.model.MobileTtsSpeedPreset
 import dev.screengoated.toolbox.mobile.model.androidSupportedMethod
 import dev.screengoated.toolbox.mobile.storage.SecureSettingsStore
 import kotlinx.coroutines.flow.Flow
@@ -435,17 +434,12 @@ class AndroidTtsRuntimeService(
         }
     }
 
+    /**
+     * Only realtime speech is stretched here; every provider encodes a normal
+     * request's speed itself (Gemini prompt, Edge SSML, Google `ttsspeed`).
+     */
     private fun effectiveSpeedFor(request: TtsRequest): Int {
-        if (request.requestMode != TtsRequestMode.REALTIME) {
-            return when (request.settingsSnapshot.method) {
-                MobileTtsMethod.GOOGLE_TRANSLATE -> when (request.settingsSnapshot.speedPreset) {
-                    MobileTtsSpeedPreset.SLOW -> 75
-                    MobileTtsSpeedPreset.NORMAL, MobileTtsSpeedPreset.FAST -> 100
-                }
-
-                else -> 100
-            }
-        }
+        if (request.requestMode != TtsRequestMode.REALTIME) return 100
 
         val base = request.settingsSnapshot.realtimeSpeedPercent.coerceIn(50, 200)
         val boost = if (request.settingsSnapshot.realtimeAutoSpeed) {

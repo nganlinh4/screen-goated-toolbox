@@ -1,19 +1,16 @@
 package dev.screengoated.toolbox.mobile.service
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveBackoffPolicy
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveClosed
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveHttpFailure
+import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReconnectBudget
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionException
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSessionFailure
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
 import dev.screengoated.toolbox.mobile.shared.live.GeminiTranscribeVad
 import dev.screengoated.toolbox.mobile.shared.live.buildGeminiLiveSetup
 import dev.screengoated.toolbox.mobile.shared.live.geminiLiveWebSocketRequest
-import dev.screengoated.toolbox.mobile.shared.live.parseGeminiLiveServerFrame
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -36,8 +33,15 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.AUDIO_STREAM_END_MESSAGE
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.CHUNK_SIZE
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.EMPTY_READ_CHECK_COUNT
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.NORMAL_DURATION_MS
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.ROTATE_AT_MS
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.SAMPLES_PER_100MS
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.SEND_INTERVAL_MS
+import dev.screengoated.toolbox.mobile.service.LiveTranscriptionPacing.SILENCE_DURATION_MS
 import java.io.IOException
-import java.util.concurrent.LinkedBlockingDeque
 import java.util.concurrent.atomic.AtomicBoolean
 
 class GeminiLiveSocketClient(
@@ -81,6 +85,7 @@ class GeminiLiveSocketClient(
         // Connect initial socket
         var session = connectAndSetup(apiKey, model, vocabulary.entries, null)
             ?: throw IOException("Gemini Live initial connection failed.", lastSetupFailure)
+        val budget = GeminiLiveReconnectBudget(android.os.SystemClock.elapsedRealtime())
 
         coroutineScope {
         // Collect audio in background, buffer it for the streaming loop
@@ -90,7 +95,8 @@ class GeminiLiveSocketClient(
             }
         }
 
-        suspend fun reconnectSession(entries: List<String>): LiveSession? {
+        /** [cause] ended the session (null for a planned rotation); it is reported if the budget runs out. */
+        suspend fun reconnectSession(entries: List<String>, cause: Throwable? = null): LiveSession? {
             session.inbox.retire()
             session.socket.cancel()
             return recoverRetiredLiveSession(
@@ -102,8 +108,15 @@ class GeminiLiveSocketClient(
                     onTranscript(text, isFinal)
                 },
                 onResumption = { resumption.handle = it },
-                onProgress = { recovery.reset() },
-                reconnect = { tryReconnect(apiKey, model, resumption, entries) { collectJob.isCompleted } },
+                onProgress = {
+                    recovery.reset()
+                    budget.sessionDelivered()
+                },
+                reconnect = { drainedCause ->
+                    tryReconnect(apiKey, model, resumption, entries, budget, drainedCause ?: cause) {
+                        collectJob.isCompleted
+                    }
+                },
             )?.also { onProviderSession() }
         }
 
@@ -161,7 +174,7 @@ class GeminiLiveSocketClient(
                 val payload = if (audioMode == AudioMode.SILENCE) ShortArray(SAMPLES_PER_100MS) else realAudio
                 var failedFrameEnd = sendChunked(session.socket, payload, CHUNK_SIZE)
                 if (failedFrameEnd == null && realAudio.isNotEmpty()) {
-                    observeActiveAudio(realAudio, recovery)
+                    recovery.observeSentAudio(realAudio)
                     if (isLiveTranscribe && hybridVad.observe(realAudio, android.os.SystemClock.elapsedRealtime()) &&
                         !session.socket.send(AUDIO_STREAM_END_MESSAGE)
                     ) failedFrameEnd = realAudio.size
@@ -196,7 +209,10 @@ class GeminiLiveSocketClient(
                     val event = session.inbox.events.poll() ?: break
                     readCount++
                     when (event) {
-                        LiveSocketEvent.Progress -> recovery.reset()
+                        LiveSocketEvent.Progress -> {
+                            recovery.reset()
+                            budget.sessionDelivered()
+                        }
                         is LiveSocketEvent.Transcript -> {
                             recovery.reset()
                             consecutiveEmptyPolls = 0
@@ -216,7 +232,7 @@ class GeminiLiveSocketClient(
                         is LiveSocketEvent.Error -> {
                             event.throwIfFinal()
                             reportGap()
-                            session = reconnectSession(vocabulary.entries)
+                            session = reconnectSession(vocabulary.entries, event.failureCause)
                                 ?: break@sessionLoop
                             connectionStartedMs = android.os.SystemClock.elapsedRealtime()
                             hybridVad.reset()
@@ -230,7 +246,7 @@ class GeminiLiveSocketClient(
                             // A lost connection or an outage reconnects; a refusal ends the session.
                             event.throwIfFinal()
                             reportGap()
-                            session = reconnectSession(vocabulary.entries)
+                            session = reconnectSession(vocabulary.entries, event.cause)
                                 ?: break@sessionLoop
                             audioMode = AudioMode.CATCH_UP
                             connectionStartedMs = android.os.SystemClock.elapsedRealtime()
@@ -315,11 +331,11 @@ class GeminiLiveSocketClient(
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    inbox.admit { handleMessage(text, events, setupReady) }
+                    inbox.admit { offerLiveServerFrame(text, events, setupReady) }
                 }
 
                 override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                    inbox.admit { handleMessage(bytes.utf8(), events, setupReady) }
+                    inbox.admit { offerLiveServerFrame(bytes.utf8(), events, setupReady) }
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -364,57 +380,24 @@ class GeminiLiveSocketClient(
         }
     }
 
-    internal fun handleMessage(
-        message: String,
-        events: LinkedBlockingDeque<LiveSocketEvent>,
-        setupReady: CompletableDeferred<Unit>,
-    ) {
-        val frame = parseGeminiLiveServerFrame(message) ?: return
-        frame.errorReport?.let { report ->
-            if (!setupReady.isCompleted) {
-                setupReady.completeExceptionally(
-                    LiveSetupFailure(GeminiLiveSessionException(GeminiLiveSessionFailure.Server(report))),
-                )
-            }
-            events.offer(LiveSocketEvent.Error(report))
-            return
-        }
-
-        if (frame.contentCount > 0 || frame.responseComplete || frame.interrupted) {
-            events.offer(LiveSocketEvent.Progress)
-        }
-        frame.sessionResumption?.takeIf { it.resumable }?.handle?.let {
-            events.offer(LiveSocketEvent.Resumption(it))
-        }
-        if (frame.inputTranscript != null) {
-            val transcript = frame.inputTranscript
-            events.offer(LiveSocketEvent.Transcript(transcript, isFinal = true))
-        } else if (frame.interimInputTranscript != null) {
-            val transcript = frame.interimInputTranscript
-            events.offer(LiveSocketEvent.Transcript(transcript, isFinal = false))
-        }
-        if (frame.goAway) {
-            events.offer(LiveSocketEvent.GoAway)
-        }
-        if (frame.setupComplete && !setupReady.isCompleted) {
-            setupReady.complete(Unit)
-        }
-    }
-
     private suspend fun tryReconnect(
         apiKey: String,
         model: String,
         resumption: LiveResumption,
         vocabulary: List<String>,
+        budget: GeminiLiveReconnectBudget,
+        cause: Throwable?,
         captureEnded: () -> Boolean,
-    ): LiveSession? {
-        val backoff = GeminiLiveBackoffPolicy()
-        return reconnectLive(resumption, MAX_RECONNECT_ATTEMPTS, captureEnded,
-            connect = { handle -> connectAndSetup(apiKey, model, vocabulary, handle, captureEnded) },
-            pause = { attempt -> delayWhileCaptureActive(backoff.delayMs(attempt), captureEnded) },
-            lastFailure = { lastSetupFailure },
-        )
-    }
+    ): LiveSession? = reconnectLive(
+        resumption = resumption,
+        budget = budget,
+        cause = cause,
+        captureEnded = captureEnded,
+        nowMs = android.os.SystemClock::elapsedRealtime,
+        connect = { handle -> connectAndSetup(apiKey, model, vocabulary, handle, captureEnded) },
+        pause = { waitMs -> delayWhileCaptureActive(waitMs, captureEnded) },
+        lastFailure = { lastSetupFailure },
+    )
 
     /** Null means every frame was accepted; otherwise returns the end of the uncertain frame. */
     private fun sendChunked(socket: WebSocket, samples: ShortArray, chunkSize: Int): Int? =
@@ -456,28 +439,7 @@ class GeminiLiveSocketClient(
         ).toString()
     }
 
-    private fun observeActiveAudio(samples: ShortArray, recovery: GeminiTranscriptionRecovery) {
-        val rms = kotlin.math.sqrt(samples.sumOf {
-            val normalized = it.toDouble() / 32768.0
-            normalized * normalized
-        } / samples.size.coerceAtLeast(1))
-        if (rms >= 0.004) recovery.audioSent(samples.size.toLong() * 1_000 / 16_000)
-    }
-
     private fun isLiveTranscribeModel(model: String): Boolean =
         GeneratedLiveModelCatalog.endpointProfile(model)
             ?.protocol == "live-transcribe"
-
-    private companion object {
-        private const val MAX_RECONNECT_ATTEMPTS = 6
-        private const val ROTATE_AT_MS = 540_000L
-        private const val AUDIO_STREAM_END_MESSAGE = "{\"realtimeInput\":{\"audioStreamEnd\":true}}"
-        private const val NORMAL_DURATION_MS = 20_000L
-        private const val SILENCE_DURATION_MS = 2_000L
-        private const val SAMPLES_PER_100MS = 1_600
-        private const val CHUNK_SIZE = 1_600
-        private const val SEND_INTERVAL_MS = 100L
-        private const val EMPTY_READ_CHECK_COUNT = 50
-    }
-
 }

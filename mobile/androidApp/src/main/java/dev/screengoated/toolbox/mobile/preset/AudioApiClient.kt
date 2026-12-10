@@ -9,6 +9,8 @@ import java.io.IOException
 internal data class AudioStreamingTranscriptResult(
     val transcript: String,
     val producedRealtimePaste: Boolean = false,
+    /** The stream failed before the stop; its cause was already shown and [transcript] is what it committed. */
+    val endedEarly: Boolean = false,
 )
 
 internal interface AudioStreamingSession {
@@ -30,17 +32,19 @@ class AudioApiClient(
         uiLanguage: String,
         onChunk: (String) -> Unit,
         onInterim: (String) -> Unit = {},
+        onStreamFailed: (Throwable) -> Unit = {},
     ): AudioStreamingSession? {
         val model = resolveModel(modelId)
         require(model.modelType == PresetModelType.AUDIO && model.provider.hasAudioPresetRuntime()) {
             "Unsupported audio provider: ${model.provider.name.lowercase()}"
         }
         return when (model.provider) {
-            PresetModelProvider.GEMINI_LIVE -> openGeminiLiveInputSession(
+            PresetModelProvider.GEMINI_LIVE -> openGeminiLiveDictation(
                 model = model,
                 apiKey = apiKeys.geminiKey,
                 onChunk = onChunk,
                 onInterim = onInterim,
+                onStreamFailed = onStreamFailed,
             )
 
             else -> null

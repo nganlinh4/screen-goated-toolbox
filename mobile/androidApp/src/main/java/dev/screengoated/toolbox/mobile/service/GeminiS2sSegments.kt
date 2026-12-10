@@ -399,20 +399,15 @@ internal suspend fun collectSegments(
     emitSegment: suspend (S2sSegment) -> Unit,
 ) {
     var nextSegmentId = 0L
-    var generation = LongArray(SESSION_COUNT)
-    val pending = ArrayList<Short>(TARGET_SEGMENT_SAMPLES + PREROLL_SAMPLES)
-    val preroll = ArrayDeque<Short>(PREROLL_SAMPLES)
-    val prerollEpochs = ArrayDeque<Long?>(PREROLL_SAMPLES)
+    val generation = LongArray(SESSION_COUNT)
+    val segmenter = S2sVadSegmenter()
+    // Playback epochs of the frames the segmenter's preroll can still hold.
+    val prerollEpochs = ArrayDeque<Long?>(PREROLL_FRAMES)
     val frame = ShortArray(FRAME_SAMPLES)
     var frameFill = 0
     var frameEpoch: Long? = null
     var pendingEpoch: Long? = null
-    var active = false
     var activeMs = 0L
-    var silenceFrames = 0
-    var speechFrames = 0
-    var peakRms = 0f
-    var noiseFloor = 0.003f
     var totalFrames = 0L
     var totalChunks = 0L
     var lastHealthAtMs = SystemClock.elapsedRealtime()
@@ -420,70 +415,39 @@ internal suspend fun collectSegments(
     var windowSpeechFrames = 0
     var windowPeakRms = 0f
 
-    suspend fun flush(reason: String) {
-        if (pending.size < MIN_SEGMENT_SAMPLES) {
-            pending.clear()
-            active = false
-            activeMs = 0
-            silenceFrames = 0
-            speechFrames = 0
-            peakRms = 0f
-            return
-        }
-        val samples = ShortArray(pending.size)
-        for (i in pending.indices) samples[i] = pending[i]
-        val metrics = analyzeSegmentSamples(samples)
+    suspend fun submit(cut: S2sVadCut, reason: String) {
+        val metrics = analyzeSegmentSamples(cut.samples)
         val segment = S2sSegment(
             id = nextSegmentId,
             generation = 0L,
-            samples = samples,
-            speechFrames = speechFrames,
-            peakRms = maxOf(peakRms, metrics.peakRms),
+            samples = cut.samples,
+            speechFrames = cut.speechFrames,
+            peakRms = maxOf(cut.peakRms, metrics.peakRms),
             meanRms = metrics.meanRms,
             energeticFrames = metrics.energeticFrames,
             speechLikeFrames = metrics.speechLikeFrames,
             activeMs = activeMs,
             playbackEpoch = pendingEpoch,
         )
+        activeMs = 0
         val vadSnapshot = adaptiveVad.snapshot(backlogMs.get())
-        val shouldEmit = isSegmentWorthSending(segment, vadSnapshot)
-        if (shouldEmit) {
-            val id = nextSegmentId++
-            val worker = (id % SESSION_COUNT).toInt()
-            generation[worker] += 1
-            val audioMs = samples.size * 1000 / SAMPLE_RATE
-            backlogMs.addAndGet(audioMs)
-            Log.i(
-                logTag,
-                "queued segment=$id worker=$worker audio_ms=$audioMs reason=$reason speech_frames=$speechFrames speech_ratio=${"%.2f".format(Locale.US, segmentSpeechRatio(segment))} speech_like_ratio=${"%.2f".format(Locale.US, segmentSpeechLikeRatio(segment))} confidence=${"%.2f".format(Locale.US, segmentSpeechConfidence(segment))} strictness=${"%.2f".format(Locale.US, vadSnapshot.strictness)} mean_rms=${"%.4f".format(Locale.US, segment.meanRms)} peak_rms=${"%.4f".format(Locale.US, segment.peakRms)} backlog_ms=${backlogMs.get()}",
-            )
-            emitSegment(
-                segment.copy(
-                    id = id,
-                    generation = generation[worker],
-                ),
-            )
-        } else {
+        if (!isSegmentWorthSending(segment, vadSnapshot)) {
             Log.i(
                 logTag,
                 "vad-skip segment=${nextSegmentId} strictness=${"%.2f".format(Locale.US, vadSnapshot.strictness)} confidence=${"%.2f".format(Locale.US, segmentSpeechConfidence(segment))} speech_like_ratio=${"%.2f".format(Locale.US, segmentSpeechLikeRatio(segment))} speech_ratio=${"%.2f".format(Locale.US, segmentSpeechRatio(segment))} mean_rms=${"%.4f".format(Locale.US, segment.meanRms)} peak_rms=${"%.4f".format(Locale.US, segment.peakRms)}",
             )
+            return
         }
-        pending.clear()
-        active = false
-        activeMs = 0
-        silenceFrames = 0
-        speechFrames = 0
-        peakRms = 0f
-    }
-
-    fun addPreroll(sample: Short, epoch: Long?) {
-        if (preroll.size >= PREROLL_SAMPLES) {
-            preroll.removeFirst()
-            prerollEpochs.removeFirst()
-        }
-        preroll.addLast(sample)
-        prerollEpochs.addLast(epoch)
+        val id = nextSegmentId++
+        val worker = (id % SESSION_COUNT).toInt()
+        generation[worker] += 1
+        val audioMs = cut.samples.size * 1000 / SAMPLE_RATE
+        backlogMs.addAndGet(audioMs)
+        Log.i(
+            logTag,
+            "queued segment=$id worker=$worker audio_ms=$audioMs reason=$reason speech_frames=${cut.speechFrames} speech_ratio=${"%.2f".format(Locale.US, segmentSpeechRatio(segment))} speech_like_ratio=${"%.2f".format(Locale.US, segmentSpeechLikeRatio(segment))} confidence=${"%.2f".format(Locale.US, segmentSpeechConfidence(segment))} strictness=${"%.2f".format(Locale.US, vadSnapshot.strictness)} mean_rms=${"%.4f".format(Locale.US, segment.meanRms)} peak_rms=${"%.4f".format(Locale.US, segment.peakRms)} backlog_ms=${backlogMs.get()}",
+        )
+        emitSegment(segment.copy(id = id, generation = generation[worker]))
     }
 
     Log.i(
@@ -499,55 +463,39 @@ internal suspend fun collectSegments(
             if (frameFill < FRAME_SAMPLES) {
                 continue
             }
-            val rms = rms(frame)
+            frameFill = 0
+            val wasActive = segmenter.activeSampleCount > 0
+            val threshold = segmenter.speechThreshold
+            val step = segmenter.pushFrame(frame)
             totalFrames++
             windowFrames++
-            windowPeakRms = maxOf(windowPeakRms, rms)
-            peakRms = maxOf(peakRms, rms)
-            val threshold = (noiseFloor * SPEECH_THRESHOLD_MULTIPLIER)
-                .coerceIn(MIN_SPEECH_THRESHOLD, MAX_SPEECH_THRESHOLD)
-            val isSpeech = rms >= threshold || rms >= ABSOLUTE_SPEECH_RMS
-            if (isSpeech) {
+            windowPeakRms = maxOf(windowPeakRms, segmenter.lastFrameRms)
+            if (segmenter.lastFrameIsSpeech) {
                 windowSpeechFrames++
-            }
-            if (!isSpeech && rms <= noiseFloor * NOISE_LEARN_THRESHOLD_RATIO && rms <= NOISE_LEARN_MAX_RMS) {
-                noiseFloor = (noiseFloor * 0.95f) + (rms * 0.05f)
-            }
-            if (isSpeech) {
-                if (!active) {
-                    active = true
-                    pendingEpoch = frameEpoch.takeIf { epoch -> prerollEpochs.all { it == epoch } }
-                    pending.addAll(preroll)
-                    preroll.clear()
-                    prerollEpochs.clear()
-                }
-                speechFrames++
                 activeMs += FRAME_MS
-                silenceFrames = 0
-            } else if (active) {
-                silenceFrames++
             }
-            if (active) {
+            if (step is S2sVadStep.SpeechStarted) {
+                pendingEpoch = frameEpoch.takeIf { epoch -> prerollEpochs.all { it == epoch } }
+                prerollEpochs.clear()
+            } else if (wasActive) {
                 if (pendingEpoch != frameEpoch) pendingEpoch = null
-                for (value in frame) pending.add(value)
-                if (pending.size >= MAX_SEGMENT_SAMPLES) {
-                    flush("max")
-                } else if (pending.size >= MIN_SEGMENT_SAMPLES && silenceFrames >= END_SILENCE_FRAMES) {
-                    flush("silence")
-                }
             } else {
-                for (value in frame) addPreroll(value, frameEpoch)
+                if (prerollEpochs.size == PREROLL_FRAMES - 1) prerollEpochs.removeFirst()
+                prerollEpochs.addLast(frameEpoch)
             }
-            frameFill = 0
+            if (step is S2sVadStep.Cut) {
+                val maxHit = step.cut.samples.size >= MAX_SEGMENT_SAMPLES
+                submit(step.cut, if (maxHit) "max" else "silence")
+            }
             val nowMs = SystemClock.elapsedRealtime()
             if (nowMs - lastHealthAtMs >= VAD_HEALTH_INTERVAL_MS) {
                 Log.i(
                     logTag,
                     "vad frames=$windowFrames speech_frames=$windowSpeechFrames " +
                         "peak_rms=${"%.4f".format(Locale.US, windowPeakRms)} " +
-                        "noise_floor=${"%.4f".format(Locale.US, noiseFloor)} " +
+                        "noise_floor=${"%.4f".format(Locale.US, segmenter.noiseFloor)} " +
                         "threshold=${"%.4f".format(Locale.US, threshold)} " +
-                        "pending_ms=${pending.size * 1000 / SAMPLE_RATE} active_ms=$activeMs " +
+                        "pending_ms=${segmenter.activeSampleCount * 1000 / SAMPLE_RATE} active_ms=$activeMs " +
                         "next_segment=$nextSegmentId chunks=$totalChunks total_frames=$totalFrames",
                 )
                 lastHealthAtMs = nowMs
@@ -559,10 +507,11 @@ internal suspend fun collectSegments(
     }
     Log.i(
         logTag,
-        "vad-exit final_segment=$nextSegmentId pending_ms=${pending.size * 1000 / SAMPLE_RATE} " +
+        "vad-exit final_segment=$nextSegmentId pending_ms=${segmenter.activeSampleCount * 1000 / SAMPLE_RATE} " +
             "chunks=$totalChunks total_frames=$totalFrames",
     )
-    if (pending.isNotEmpty()) {
-        flush("stop")
-    }
+    segmenter.finish()?.let { cut -> submit(cut, "stop") }
 }
+
+/** Frames the preroll can span: the current frame plus the ones before it. */
+private const val PREROLL_FRAMES = (PREROLL_SAMPLES + FRAME_SAMPLES - 1) / FRAME_SAMPLES
