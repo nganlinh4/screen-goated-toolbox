@@ -111,6 +111,21 @@ Update launch holds the verified canonical file and directory guards through
 process creation. A failed spawn leaves exit preparation available for retry;
 successful process creation still requires normal startup acceptance.
 
+Before waiting, the replacement reads the executable image of that verified
+parent. A different file in the replacement's own directory is the executable
+the update superseded; an ordinary or WebView recovery restart relaunches the
+same file and supersedes nothing. Startup reconciliation then moves an
+authorized registration to the successor (see below). Once no registration can
+still launch the superseded file, the successor deletes it, retrying for about
+30 seconds while the predecessor's helper processes release its image. A file
+that stays busy, or that an unmigrated registration still uses, is kept and
+logged. The single-instance identity covers the installation directory rather
+than one file, so every version in that directory shares one primary instance;
+separate install locations and build directories keep separate instances. The
+singleton mutex and activation pipe name the token user as owner, and a later
+launch trusts an existing one only after reading back that owner; it sends
+activation requests at identification-only impersonation level.
+
 ## Windows startup registration
 
 Ordinary startup owns the application's exact current-user Run value and its
@@ -123,8 +138,14 @@ New commands quote the native executable path.
 Ordinary startup accepts absolute UNC paths without probing remote files.
 Known legacy UNC task targets can be retired by identity; elevated execution
 continues to require a verified fixed local volume. Automatic ownership takeover
-requires confirmed absence through a guarded local path; remote, reparse and
-inaccessible references are preserved for explicit user selection.
+from an unrelated copy requires confirmed absence through a guarded local path;
+remote, reparse and inaccessible references are preserved for explicit user
+selection. The one exception is a verified update handoff whose superseded
+executable is the authorized copy: the successor re-registers the enabled
+provider to itself while that file still exists, and inherits the stored
+authority when nothing is registered. Elevated registration moves only when the
+successor is elevated, which it is when an elevated instance installed the
+update; otherwise the task and the superseded file are kept.
 New Run commands and task paths use a conservative limit of 260 UTF-16 units (excluding
 the Run value's terminating NUL), validated before mutation. Legacy raw values
 remain available for exact retirement and rollback; oversized Run entries are
@@ -137,6 +158,11 @@ Reparse paths, ambiguous aliases and unsupported security descriptors are refuse
 Task permissions must preserve administrator control and give the user only
 read/execute access. A writable portable location cannot be used for elevated
 startup; install the application with administrator-protected permissions first.
+The elevated task runs with the user's environment, which unelevated processes
+can change, so an elevated instance removes inherited `WEBVIEW2_*` and
+`SGT_*WEBVIEW2*` variables at entry; explicit test flags still apply. It also
+does not start the Computer Control loopback API, whose token file every process
+of the user can read.
 
 Native task inspection checks the exact action, arguments, logon trigger and
 current-user principal. Identified unsafe legacy registrations are disabled;
@@ -760,6 +786,12 @@ Check local Markdown links and the Claude redirect:
 ```powershell
 py -3 scripts\check-docs.py
 ```
+
+The `Development gate` job runs the same check on every push and pull request,
+including changes the scope job exempts from the other checks. It runs on a
+fresh Linux checkout, so a link must match the tracked path's case and must not
+point at Git-ignored output such as `target/`; name such local paths in code
+formatting instead of linking them.
 
 Keep one owner per fact. Link to source/configuration for volatile versions, model IDs, and runtime assets instead of copying them into prose.
 

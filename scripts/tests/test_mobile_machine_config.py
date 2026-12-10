@@ -12,18 +12,35 @@ import unittest
 REPO = Path(__file__).resolve().parents[2]
 MOBILE_SCRIPTS = REPO / "mobile" / "scripts"
 PWSH = shutil.which("pwsh")
+# PowerShell encodes redirected output in the console code page, which is rarely
+# UTF-8 on Windows. Selecting UTF-8 changes the code page of the attached
+# console, so the child gets a console of its own and the caller's is untouched.
+UTF8_OUTPUT = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+OWN_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def run_pwsh(script: str, env: dict[str, str]) -> subprocess.CompletedProcess:
     base = {key: value for key, value in os.environ.items()
             if key not in {"JAVA_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "SGT_SGTP_CONFIG"}}
     return subprocess.run(
-        [PWSH, "-NoProfile", "-NonInteractive", "-Command", script],
+        [PWSH, "-NoProfile", "-NonInteractive", "-Command", UTF8_OUTPUT + script],
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         encoding="utf-8",
+        # A stray byte must surface in the assertion message, not kill the pipe reader.
+        errors="replace",
+        creationflags=OWN_CONSOLE,
         timeout=120,
         env={**base, **env},
     )
+
+
+@unittest.skipUnless(PWSH, "PowerShell 7 is required")
+class PowerShellOutputTest(unittest.TestCase):
+    def test_non_ascii_output_survives_any_console_code_page(self):
+        result = run_pwsh("'café …'; throw 'broken …'", {})
+        self.assertEqual("café …", result.stdout.strip())
+        self.assertIn("broken …", result.stderr)
 
 
 @unittest.skipUnless(PWSH, "PowerShell 7 is required")

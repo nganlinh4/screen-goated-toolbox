@@ -121,9 +121,13 @@ unchanged-file differences listed below. Neither check is reported as clean.
 
 The consolidated registered run is `import-20261018T0207144042302000000-052080fc1638`. [Hosted workflow](https://github.com/nganlinh4/screen-goated-toolbox/actions/runs/39085676318) completed successfully. Baseline fragments, isolated candidates and focused recoveries were merged left-to-right; successful cells were not repeated during recovery. Earlier raw access errors and all fragments remain preserved. History selects the newest complete compatible row; it does not average old runs.
 
-- [Complete raw attempts, reviews and generated summary](../../target/catalog-benchmark/day-2026-10-18/complete/summary.md).
-- [Portable evidence archive](../../target/catalog-benchmark/day-2026-10-18/benchmark-evidence-2026-10-18.zip) and [selected history](../../target/catalog-benchmark/latest.md).
-- [Full discovery ledger](DISCOVERY-2026-10-18.md), [machine-readable ledger](../../target/catalog-benchmark/day-2026-10-18/discovery-ledger.json), [coverage](../../target/catalog-benchmark/day-2026-10-18/coverage.json), [exact recovery list](../../target/catalog-benchmark/day-2026-10-18/missing-case-recovery.json), and [completion receipt](../../target/catalog-benchmark/day-2026-10-18/completion-receipt.json).
+Raw evidence is local, Git-ignored run output under
+`target/catalog-benchmark/`; it exists only on the machine that ran the
+benchmark, so those paths are named here, not linked.
+
+- Complete raw attempts, reviews and generated summary: `target/catalog-benchmark/day-2026-10-18/complete/summary.md`.
+- Portable evidence archive: `target/catalog-benchmark/day-2026-10-18/benchmark-evidence-2026-10-18.zip`. Selected history: `target/catalog-benchmark/latest.md`.
+- [Full discovery ledger](DISCOVERY-2026-10-18.md). Machine-readable ledger, coverage, exact recovery list and completion receipt: `discovery-ledger.json`, `coverage.json`, `missing-case-recovery.json` and `completion-receipt.json` in `target/catalog-benchmark/day-2026-10-18/`.
 - Catalog manifest validation and fixture validation passed. Managed `cargo check`, full `cargo test` (2,028 passed, 45 ignored), and `cargo clippy --all-targets -- -D warnings` passed.
 - `cargo fmt -- --check` reports existing formatting differences in unchanged `src/overlay/three_d_generator/ipc.rs` and `src/overlay/three_d_generator/runtime/capabilities.rs`; they were not altered for benchmark work. `git diff --check` passed.
 - Benchmark input catalog SHA-256 was `ec7fff68e727d06461bf63cbd1971dce96f3df47cc9404d822dccedfec8f439c`. The subsequent catalog application is recorded separately; raw benchmark receipts remain immutable. The isolated candidate catalog, executable hash, source commit and run receipts are retained with the evidence. No application release, production promotion or runtime upload occurred.

@@ -31,7 +31,7 @@ jobs:
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Collect API-first model and free-tier discovery evidence
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -39,7 +39,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_API_KEYS_JSON: ${{ secrets.GROQ_API_KEYS_JSON }}
         run: python scripts/catalog_model_discovery.py --output catalog-model-discovery.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: catalog-model-discovery
           path: catalog-model-discovery.json
@@ -59,11 +59,11 @@ jobs:
   build:
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Reconstruct pinned patched egui dependencies
         shell: pwsh
         run: ./scripts/setup-egui-snarl.ps1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -82,8 +82,8 @@ jobs:
           }
           New-Item -ItemType Directory -Force src/overlay/translation_gummy/dist | Out-Null
           Copy-Item -Recurse -Force translation-gummy-ui/dist/* src/overlay/translation_gummy/dist/
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
             ~/.cargo/registry
@@ -102,7 +102,7 @@ jobs:
             Select-Object -Last 1
           if (-not $candidate) { throw 'benchmark test executable was not emitted' }
           Copy-Item -LiteralPath $candidate.executable -Destination catalog-benchmark-tests.exe
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: catalog-benchmark-test-binary
           path: catalog-benchmark-tests.exe
@@ -116,11 +116,11 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: catalog-benchmark-test-binary
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         if: inputs.resume_run_id != ''
         with:
           name: catalog-benchmark-complete-human-review
@@ -173,7 +173,7 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           NVIDIA_API_KEYS_JSON: ${{ secrets.NVIDIA_API_KEYS_JSON }}
         run: .\catalog-benchmark-tests.exe catalog_benchmark_live --ignored --nocapture
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.availability.outputs.available == 'true' && always()
         with:
           name: catalog-benchmark-fragment-${{ matrix.id }}
@@ -185,22 +185,22 @@ jobs:
     needs: [build, benchmark]
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: catalog-benchmark-test-binary
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           name: catalog-model-discovery
           path: discovery
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         if: inputs.resume_run_id != ''
         with:
           name: catalog-benchmark-complete-human-review
           path: resume
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with:
           pattern: catalog-benchmark-fragment-*
           path: fragments
@@ -220,7 +220,7 @@ jobs:
           $env:CATALOG_BENCH_REGISTER_OUTPUT = (Resolve-Path complete-benchmark).Path
           $env:CATALOG_BENCH_HISTORY_ROOT = (Join-Path $PWD 'benchmark-history')
           .\catalog-benchmark-tests.exe catalog_benchmark_register_history_run --ignored --nocapture
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: catalog-benchmark-complete-human-review
           path: |
