@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import android.content.Context
 import java.io.File
+import java.util.Locale
 
 /**
  * Storage that belongs to SGT itself: internal data, caches and the
@@ -27,9 +28,29 @@ internal fun File.isWithin(root: File): Boolean = runCatching {
     candidatePath == rootPath || candidatePath.startsWith(rootPath)
 }.getOrDefault(false)
 
-/** True when a content URI authority names one of SGT's own providers. */
+/**
+ * The provider authority the framework resolves for a content URI. Like
+ * ContentProvider.getAuthorityWithoutUserId, it drops any `userId@` prefix, so
+ * `0@<authority>` names the same provider as `<authority>`.
+ */
+internal fun providerAuthority(authority: String?): String? =
+    authority?.substringAfterLast('@')?.trim()?.takeIf(String::isNotEmpty)
+
+/** True when a content URI authority, for any user, names one of SGT's own providers. */
 internal fun isOwnContentAuthority(authority: String?, packageName: String): Boolean {
-    val value = authority?.trim()?.lowercase() ?: return false
-    val owner = packageName.lowercase()
+    val value = providerAuthority(authority)?.lowercase(Locale.ROOT) ?: return false
+    val owner = packageName.lowercase(Locale.ROOT)
     return value == owner || value.startsWith("$owner.")
+}
+
+/**
+ * True when a content URI authority names a provider SGT serves: by naming rule,
+ * or because the package manager resolves it to SGT, which also covers providers
+ * merged from libraries under other authorities.
+ */
+internal fun Context.ownsContentAuthority(authority: String?): Boolean {
+    if (isOwnContentAuthority(authority, packageName)) return true
+    val name = providerAuthority(authority) ?: return false
+    return runCatching { packageManager.resolveContentProvider(name, 0)?.packageName == packageName }
+        .getOrDefault(false)
 }

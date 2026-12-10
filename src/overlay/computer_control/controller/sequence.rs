@@ -99,6 +99,7 @@ impl Controller {
         let mut log = Vec::new();
         let mut receipts = Vec::new();
         let mut stopped = None;
+        let mut refusal = None;
         let mut cache_valid = true;
         for (index, planned) in plan.iter().enumerate() {
             let number = index + 1;
@@ -128,12 +129,21 @@ impl Controller {
                 stopped = Some(format!("step {number}: {error}"));
                 break;
             }
-            if let gate::Gate::Block(reason) =
-                gate::gate_action(&current, &element, planned.verb, planned.confirm)
-            {
-                stopped = Some(format!("step {number} blocked: {reason}"));
-                break;
-            }
+            let checkpoint = match gate::gate_action(
+                &current,
+                &element,
+                planned.verb,
+                planned.confirm,
+                "do_steps",
+                act.checkpoint,
+            ) {
+                gate::Gate::Allow(receipt) => receipt,
+                gate::Gate::Block(blocked) => {
+                    stopped = Some(format!("step {number} blocked: {}", gate::reason(&blocked)));
+                    refusal = Some(blocked);
+                    break;
+                }
+            };
             let prepared = surface.prepare_input(planned.verb, act, &current.identity);
             let before_surface = surface.input_snapshot();
             let execution = match prepared.and_then(|()| {
@@ -220,6 +230,9 @@ impl Controller {
                 }
                 receipt["verify"] = json!(result.describe());
             }
+            if let Some(admission) = checkpoint {
+                receipt["consequential_checkpoint"] = admission;
+            }
             if !activation_verified {
                 receipt["error"] = json!(
                     "the action was dispatched, but its required context change was not observed; inspect fresh or external evidence and do not repeat it blindly"
@@ -304,6 +317,21 @@ impl Controller {
         }
         if let Some(reason) = stopped {
             result["stopped"] = json!(reason);
+        }
+        if let Some(refusal) = refusal {
+            // The refused step dispatched nothing; publish its typed checkpoint
+            // outcome at the outer boundary beside the earlier step receipts.
+            for field in [
+                "code",
+                "instruction",
+                "consequential_checkpoint",
+                "terminal_blocker",
+            ] {
+                if let Some(value) = refusal.get(field) {
+                    result[field] = value.clone();
+                }
+            }
+            result["blocked"] = refusal;
         }
         result
     }

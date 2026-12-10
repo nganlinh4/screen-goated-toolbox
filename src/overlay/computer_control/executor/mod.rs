@@ -20,14 +20,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS,
     MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN,
     MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE, MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP,
-    MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, MapVirtualKeyW, VIRTUAL_KEY,
+    MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, MapVirtualKeyW, VIRTUAL_KEY, VK_LBUTTON, VK_MBUTTON,
+    VK_RBUTTON,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetCursorPos, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN,
 };
 
 use super::human_input::{self, HumanProfile, Outcome};
+use crate::overlay::utils::mouse_buttons;
 
 mod input;
 mod job_cancellation;
@@ -385,17 +387,26 @@ fn xy(args: &Value) -> Result<(f64, f64)> {
     Ok((x, y))
 }
 
+/// Down/up flags that press the tool's logical `button` under the current
+/// system button setting.
 fn button_flags(button: Option<&str>) -> (MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS) {
-    let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 };
-    button_flags_for(button, swapped)
+    physical_button_flags(mouse_buttons::physical_button(logical_button(button)))
 }
 
-fn button_flags_for(button: Option<&str>, swapped: bool) -> (MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS) {
+/// Tool calls name logical buttons: "left" (the default) is the primary button.
+fn logical_button(button: Option<&str>) -> VIRTUAL_KEY {
     match button.unwrap_or("left") {
-        "middle" => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
-        "right" if !swapped => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-        "right" => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-        _ if swapped => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        "middle" => VK_MBUTTON,
+        "right" => VK_RBUTTON,
+        _ => VK_LBUTTON,
+    }
+}
+
+/// `SendInput` button flags name the physical button.
+fn physical_button_flags(physical: VIRTUAL_KEY) -> (MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS) {
+    match physical {
+        VK_MBUTTON => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+        VK_RBUTTON => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
         _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
     }
 }
@@ -487,6 +498,12 @@ mod tests {
         let left = (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP);
         let right = (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP);
         let middle = (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP);
+        let button_flags_for = |button, swapped| {
+            physical_button_flags(mouse_buttons::physical_button_vk(
+                logical_button(button),
+                swapped,
+            ))
+        };
 
         for (swapped, primary, secondary) in [(false, left, right), (true, right, left)] {
             assert_eq!(button_flags_for(None, swapped), primary);

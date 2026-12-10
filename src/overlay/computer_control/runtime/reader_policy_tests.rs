@@ -68,7 +68,7 @@ fn prior_turn_tool_call_waits_for_reconciliation_instead_of_running_or_claiming_
             cancelled: true,
             ..Pending::default()
         },
-        reconciliation: super::super::reconciliation::Reconciliation::Unknown,
+        reconciliation: super::super::reconciliation::Reconciliation::Unknown(Default::default()),
         ..Reader::default()
     };
     let action = telemetry::ActionTrace {
@@ -150,7 +150,7 @@ fn transport_uncertainty_allows_observation_but_blocks_effects_and_done() {
         turn_id: 1,
     };
     let mut state = Reader {
-        reconciliation: super::super::reconciliation::Reconciliation::Unknown,
+        reconciliation: super::super::reconciliation::Reconciliation::Unknown(Default::default()),
         ..Reader::default()
     };
 
@@ -164,6 +164,73 @@ fn transport_uncertainty_allows_observation_but_blocks_effects_and_done() {
     assert!(guard_tool_call(&mut state, "done-id", "done", action,));
     assert_eq!(state.immediate_tool_responses.len(), 2);
     assert!(state.reconciliation.required());
+    for (_, _, response) in &state.immediate_tool_responses {
+        assert!(super::super::reconciliation::is_observation_notice(
+            response
+        ));
+    }
+}
+
+#[test]
+fn delivered_notice_then_fresh_read_lifts_an_unresolved_effect_block() {
+    let action = telemetry::ActionTrace {
+        action_id: 1,
+        turn_id: 1,
+    };
+    let mut state = Reader::default();
+    state.reconciliation.require_unknown();
+    assert!(guard_tool_call(
+        &mut state,
+        "write-id",
+        "edit_text_file",
+        action
+    ));
+    state.reconciliation.record_notice_delivered();
+
+    assert!(!guard_tool_call(&mut state, "read-id", "observe", action));
+    let token = Arc::new(AtomicBool::new(false));
+    state.pending = Pending {
+        id: Some("read-id".into()),
+        tool: Some("observe".into()),
+        cancel: Some(token.clone()),
+        ..Pending::default()
+    };
+    super::super::reconciliation::admit_job(&mut state, "observe");
+    super::super::reconciliation::reconcile_after_observation(
+        &mut state, "read-id", &token, "observe", true,
+    );
+    assert!(!state.reconciliation.required());
+}
+
+#[test]
+fn settling_block_is_not_an_unresolved_effect_notice() {
+    let token = Arc::new(AtomicBool::new(false));
+    let mut state = Reader {
+        pending: Pending {
+            id: Some("owner".into()),
+            tool: Some("edit_text_file".into()),
+            cancel: Some(token),
+            ..Pending::default()
+        },
+        ..Reader::default()
+    };
+    state.reconciliation.require_pending(&state.pending);
+    state.pending = Pending::default();
+    let action = telemetry::ActionTrace {
+        action_id: 1,
+        turn_id: 1,
+    };
+    assert!(guard_tool_call_with_browser(
+        &mut state,
+        "write-id",
+        "edit_text_file",
+        action,
+        false
+    ));
+    let response = &state.immediate_tool_responses[0].2;
+    assert!(!super::super::reconciliation::is_observation_notice(
+        response
+    ));
 }
 
 #[test]
@@ -229,6 +296,14 @@ fn browser_synchronization_does_not_create_a_reconciliation_obligation() {
         true
     ));
     assert!(!state.reconciliation.required());
+    let response = &state.immediate_tool_responses[0].2;
+    assert_eq!(response["status"], "blocked_browser_effect_settling");
+    assert_eq!(response["executed"], false);
+    // The block lifts by itself for a hung command and on reconnect for a
+    // stopped worker; only a worker that never reconnects needs the user.
+    let message = response["error"]["message"].as_str().unwrap();
+    assert!(message.contains("settles on its own"));
+    assert!(message.contains("reconnects"));
     assert!(!guard_tool_call_with_browser(
         &mut state,
         "next",

@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorization
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PreparedResourceMutation
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorizer
@@ -29,6 +30,7 @@ internal class AndroidProviderToolHandlers(
         PhoneControlStructuralEditAuthorization(context),
     private val resourceAuthorization: PhoneControlResourceAuthorizer =
         PhoneControlResourceAuthorization(context),
+    consequentialCheckpoint: ConsequentialCheckpoint,
 ) {
     fun close() = artifacts.close()
 
@@ -46,8 +48,12 @@ internal class AndroidProviderToolHandlers(
         provider = AndroidBrowserProvider(context, artifacts),
         deep = AndroidChromeCdpProvider(context, artifacts),
         research = PublicWebResearchProvider(artifacts),
+        checkpoint = consequentialCheckpoint,
     )
-    private val textHandlers = TextToolHandlers(ArtifactStoreTextResolver(artifacts))
+    private val textHandlers = TextToolHandlers(
+        ArtifactStoreTextResolver(artifacts),
+        consequentialCheckpoint,
+    )
     private val surfaceHandlers = SurfaceToolHandlers(context)
     private val systemNavigationHandlers = AndroidSystemNavigationToolHandler(
         AndroidSurfaceToolBackend(context),
@@ -342,6 +348,11 @@ internal class AndroidProviderToolHandlers(
 
     suspend fun browserConsole(job: PhoneControlToolJobContext): PhoneControlToolExecution =
         browserHandlers.console(job)
+
+    suspend fun browserDialog(
+        job: PhoneControlToolJobContext,
+        args: JsonObject,
+    ): PhoneControlToolExecution = browserHandlers.dialog(job, args)
 
 }
 

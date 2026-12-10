@@ -6,12 +6,18 @@ Manifest V3 bridge between Computer Control and the user's existing Chromium ses
 
 - `manifest.json` — extension metadata and permissions for debugger/tab control
   and paired storage.
-- `sw.js` — WebSocket owner, HMAC authentication, CDP sessions, and tab operations.
+- `sw.js` — WebSocket owner, HMAC authentication, and CDP sessions.
+- `tab_rpc.js` — tab inventory and tab effects through `chrome.tabs`.
 - `frame_registry.js` — bounded frame-session inventory and coverage checks.
-- `cdp_admission.js` — revocable effect admission and reconnectable terminal evidence.
+- `cdp_admission.js` — revocable effect admission, bounded started effects, and
+  reconnectable terminal evidence.
+- `javascript_dialogs.js` — per-tab page JavaScript dialog state.
 - `debugger_revocation.js` — persisted per-tab user revocations and popup-only resumption.
 - `bootstrap.js` — generated per extraction with the per-install bootstrap credential.
-- `popup.html` / `popup.js` — status, manual pairing fallback, and Forget action.
+- `popup.html` / `popup.js` — status, bridge port, Forget, and per-tab resume.
+
+`browser/setup.rs` embeds every shipped file in one table; a new worker module
+must be added there (the packaging script reads the same list).
 
 ## Development install
 
@@ -26,7 +32,7 @@ Then:
 3. Load the extracted directory as an unpacked extension.
 4. Existing installations below protocol 8 require one manual Reload to activate the authenticated transport. Later compatible updates can use the bounded self-reload handshake.
 
-The app opens a ten-minute setup pairing window. A newly loaded/reloaded extension connects and pairs automatically while that window is open; the popup supports manual recovery.
+The app opens a ten-minute setup pairing window. A newly loaded/reloaded extension connects and pairs automatically while that window is open. There is no manual key entry: the durable key is derived, never stored in a file. To recover pairing, use **Forget** in the popup if needed and run browser setup in the app again.
 
 ## Security model
 
@@ -69,6 +75,19 @@ The app opens a ten-minute setup pairing window. A newly loaded/reloaded extensi
   brings its browser window to the front, as a user's switch would. Windows can
   refuse foreground; the receipt then reports `window_focused: false` instead of
   claiming focus. Restoring a temporary tab's predecessor never moves focus.
+- A started command settles within its request deadline. A command the browser
+  does not answer in time (for example an evaluation whose promise never
+  settles) replies `ERR_BROWSER_EFFECT_UNSETTLED` with
+  `effectMayHaveOccurred: true`, so the host's effect barrier releases with an
+  unknown outcome rather than a success.
+- A page JavaScript dialog (alert, confirm, prompt, beforeunload) blocks its
+  tab's page commands. The worker follows `Page.javascriptDialogOpening` /
+  `Page.javascriptDialogClosed` (the Page domain is enabled on attach). A
+  command in flight when a dialog opens settles at once as possibly performed;
+  later commands for that tab, except `Page.handleJavaScriptDialog`, are refused
+  before dispatch. Both reply `ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN` with the
+  dialog's type and bounded message. Other tabs are unaffected. The host's
+  `browser_dialog` tool answers the dialog through that one admitted command.
 - Frame coverage is all-or-nothing and bounded to 128 child frames per tab. A
   larger page is refused with `ERR_BROWSER_TOO_MANY_FRAMES` (not retryable), so
   the agent uses screen-level tools for it instead of acting on partial coverage.

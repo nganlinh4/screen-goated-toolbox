@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import java.io.File
 import java.nio.file.Files
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,20 @@ class AppPrivateStorageTest {
     }
 
     @Test
+    fun userIdPrefixedOwnAuthoritiesAreRefusedLikeTheFrameworkResolvesThem() {
+        val pkg = "dev.screengoated.toolbox.mobile"
+        assertTrue(isOwnContentAuthority("0@$pkg.fileprovider", pkg))
+        assertTrue(isOwnContentAuthority("10@$pkg.fileprovider", pkg))
+        assertTrue(isOwnContentAuthority("0@DEV.ScreenGoated.Toolbox.Mobile.FILEPROVIDER", pkg))
+        assertTrue(isOwnContentAuthority("x@0@$pkg.history-media", pkg))
+        assertTrue(isOwnContentAuthority(" 0@$pkg ", pkg))
+        assertFalse(isOwnContentAuthority("0@com.android.externalstorage.documents", pkg))
+        assertFalse(isOwnContentAuthority("$pkg.fileprovider@com.android.externalstorage.documents", pkg))
+        assertFalse(isOwnContentAuthority("0@", pkg))
+        assertEquals("$pkg.fileprovider", providerAuthority("0@$pkg.fileprovider"))
+    }
+
+    @Test
     fun resourceLaunchChecksPrivateStorageBeforeGranting() {
         val source = repoFile(
             "mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/phonecontrol/tools/ResourceLaunchToolHandler.kt",
@@ -48,7 +63,7 @@ class AppPrivateStorageTest {
         )
         val openContent = source.substringAfter("private fun openContent(")
         assertTrue(
-            openContent.indexOf("isOwnContentAuthority") in 0 until openContent.indexOf("app.openResource"),
+            openContent.indexOf("ownsContentAuthority(uri.authority)") in 0 until openContent.indexOf("app.openResource"),
         )
     }
 

@@ -9,7 +9,7 @@
     {
       "name": "act",
       "description": "Act on a current @id with structural gates and an effect receipt; returns fresh elements.",
-      "parameters": {"type":"object","properties":{"id":{"type":"integer","description":"The @id of the target element from observe()."},"verb":{"type":"string","enum":["click","activate","fill","select","submit","toggle"],"description":"click for one ordinary click (selection/simple control); activate for a default enter/open action; fill a text field; select an option; submit a form; toggle a checkbox."},"value":{"type":"string","description":"The text to fill, or the option to select. Omit for click/submit/toggle."},"confirm":{"type":"boolean","description":"True only after the user explicitly approved this exact consequential action."}},"required":["id","verb"]}
+      "parameters": {"type":"object","properties":{"id":{"type":"integer","description":"The @id of the target element from observe()."},"verb":{"type":"string","enum":["click","activate","fill","select","submit","toggle"],"description":"click for one ordinary click (selection/simple control); activate for a default enter/open action; fill a text field; select an option; submit a form; toggle a checkbox."},"value":{"type":"string","description":"The text to fill, or the option to select. Omit for click/submit/toggle."},"confirm":{"type":"boolean","description":"Your claim that the user asked for or approved this exact consequential action; the host verifies it."}},"required":["id","verb"]}
     },
     {
       "name": "do_steps",
@@ -285,6 +285,11 @@
       "name": "browser_console",
       "description": "Read bounded page console and browser-log events, enabling capture first if needed.",
       "parameters": {"type":"object","properties":{}}
+    },
+    {
+      "name": "browser_dialog",
+      "description": "Answer the page JavaScript dialog (alert/confirm/prompt/beforeunload) blocking the controlled tab.",
+      "parameters": {"type":"object","properties":{"accept":{"type":"boolean","description":"true presses OK/Leave; false dismisses."},"prompt_text":{"type":"string","description":"Prompt answer; sent only when accepting."}},"required":["accept"]}
     },
     {
       "name": "list_app_integrations",

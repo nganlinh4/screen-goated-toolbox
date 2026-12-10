@@ -109,12 +109,32 @@ function createReloadHandoff(storage, ledger) {
   };
 }
 
+// A started command the browser has not answered by its bound. The command was
+// sent, so its effect is unknown; it is never reported as success.
+function unsettledEffect() {
+  return Object.assign(new Error("the browser did not answer the started command within its time limit"),
+    { code: "ERR_BROWSER_EFFECT_UNSETTLED", effectMayHaveOccurred: true });
+}
+
+// The failure reply for a correlated request. Effect certainty is reported only
+// when the failure carries it; the host classifies everything else itself.
+function failureReply(id, error) {
+  const reply = { id, ok: false, code: error?.code, error: String(error && error.message ? error.message : error) };
+  if (typeof error?.effectMayHaveOccurred === "boolean") reply.effectMayHaveOccurred = error.effectMayHaveOccurred;
+  if (error?.dialog) reply.dialog = error.dialog;
+  return reply;
+}
+
 // A lease is connection-scoped until an effect starts. Once started, its
-// terminal record survives channel close until the operation actually settles.
+// terminal record survives channel close until the operation settles or its
+// bound expires, whichever comes first.
 function createCdpAdmission(isCurrent, send, ledger) {
   const jobs = new Map();
   const MAX_JOBS = 128;
   const MAX_TIMEOUT_MS = 15000;
+  // Settle a started effect slightly before the host's own deadline, so the
+  // host receives the typed outcome instead of a bare timeout.
+  const REPLY_MARGIN_MS = 250;
   const now = () => performance.now();
 
   function accept(msg) {
@@ -163,11 +183,21 @@ function createCdpAdmission(isCurrent, send, ledger) {
         return await job.wait(result);
       } catch (_) { revoke(); return false; }
     };
-    // Check and invoke without an await between them.
-    job.invoke = action => {
+    // Check and invoke without an await between them. A started effect settles
+    // by its deadline, or as soon as `interruption` resolves with an error: a
+    // command the browser never answers (a page dialog, an evaluation that never
+    // settles) cannot hold the channel or the host's effect barrier. Either
+    // settlement reports that the effect may have occurred.
+    job.invoke = (action, interruption = null) => {
       if (!job.granted || !valid()) throw new Error("request expired before effect");
       job.started = true;
-      return action();
+      const effect = action();
+      let boundTimer = null;
+      const stops = [new Promise((_, reject) => {
+        boundTimer = setTimeout(() => reject(unsettledEffect()), Math.max(0, job.deadline - now() - REPLY_MARGIN_MS));
+      })];
+      if (interruption) stops.push(Promise.resolve(interruption).then(error => { throw error; }));
+      return Promise.race([Promise.resolve(effect), ...stops]).finally(() => clearTimeout(boundTimer));
     };
     job.deferTerminal = () => { job.deferred = true; };
     job.settleDeferred = () => ledger.complete(record, true);

@@ -57,10 +57,12 @@ impl Brain {
         self.prev_state_sig = None;
         self.trail.clear();
         self.exact_edit_guard.reset();
+        self.keyboard_target_gate.reset();
         self.resource_authorization
             .begin_turn(turn_id, inherit_evidence);
         self.structural_authorization
             .begin_turn(turn_id, inherit_evidence);
+        self.consequential.begin_turn(turn_id, inherit_evidence);
         self.wait_accum = 0.0;
         self.last_click = None;
         self.click_before = None;
@@ -166,6 +168,7 @@ impl Brain {
             structural_authorization:
                 super::structural_authorization::StructuralAuthorization::default(),
             resource_authorization: super::resource_authorization::ResourceAuthorization::default(),
+            consequential: super::consequential_checkpoint::ConsequentialLedger::default(),
             wait_accum: 0.0,
             anchors: Vec::new(),
             next_anchor_id: 1,

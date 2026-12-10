@@ -85,34 +85,39 @@ impl Brain {
             // Deterministic controller (Stage 1): the model reads the indexed world
             // and acts by @id; the controller resolves/executes/verifies/gates.
             "observe" => self.controller.observe(),
-            "act" => {
+            "act" | "do_steps" => {
+                // `confirm` is the model's claim; the host ledger decides it.
+                let checkpoint = super::consequential_checkpoint::TurnCheckpoint::new(
+                    &mut self.consequential,
+                    &mut self.resource_authorization,
+                    self.current_turn_id.unwrap_or_default(),
+                    cancel,
+                    Some(action),
+                );
                 let act_ctx = super::super::controller::ActCtx {
                     profile: &self.profile,
                     cancel,
                     dry: self.dry,
+                    checkpoint: &checkpoint,
                 };
-                self.controller.act(
-                    index_arg(args, "id").unwrap_or(0),
-                    args.get("verb").and_then(Value::as_str).unwrap_or(""),
-                    args.get("value").and_then(Value::as_str),
-                    args.get("confirm")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
-                    &act_ctx,
-                )
-            }
-            "do_steps" => {
-                let act_ctx = super::super::controller::ActCtx {
-                    profile: &self.profile,
-                    cancel,
-                    dry: self.dry,
-                };
-                let steps = args
-                    .get("steps")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                self.controller.do_steps(&steps, &act_ctx)
+                if name == "act" {
+                    self.controller.act(
+                        index_arg(args, "id").unwrap_or(0),
+                        args.get("verb").and_then(Value::as_str).unwrap_or(""),
+                        args.get("value").and_then(Value::as_str),
+                        args.get("confirm")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
+                        &act_ctx,
+                    )
+                } else {
+                    let steps = args
+                        .get("steps")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    self.controller.do_steps(&steps, &act_ctx)
+                }
             }
             "click_at" => {
                 let cell = index_arg(args, "cell").unwrap_or(0);
@@ -127,6 +132,12 @@ impl Brain {
                 match self.grid.center_norm(cell) {
                     Some((mx, my)) => {
                         let (sx, sy) = self.view.to_screen_px(mx, my);
+                        if !self.dry
+                            && let Err(refusal) =
+                                self.screen_point_checkpoint(None, (sx, sy), "click_at")
+                        {
+                            return refusal;
+                        }
                         self.last_click = Some((sx, sy));
                         self.click_before = session::capture_region_fp(sx, sy, VC_HALF);
                         append_click(
@@ -227,7 +238,16 @@ impl Brain {
                 if !self.dry
                     && let Some(browser_target) = browser_target
                 {
-                    browser_click(browser_target, desc, button == "right", ctx, cancel)
+                    browser_click(
+                        browser_target,
+                        desc,
+                        button == "right",
+                        ctx,
+                        cancel,
+                        &mut |tab_id, document_id, css| {
+                            self.browser_point_checkpoint(tab_id, document_id, css, "click_target")
+                        },
+                    )
                 } else {
                     match locate_in_view(self.view, desc, ctx, cancel) {
                         Ok(loc) => {
@@ -239,8 +259,14 @@ impl Brain {
                                     "error": error.to_string(),
                                 });
                             }
-                            self.view = loc.view;
                             let (sx, sy) = loc.screen_point();
+                            if !self.dry
+                                && let Err(refusal) =
+                                    self.screen_point_checkpoint(None, (sx, sy), "click_target")
+                            {
+                                return refusal;
+                            }
+                            self.view = loc.view;
                             self.last_click = Some((sx, sy));
                             self.click_before = session::capture_region_fp(sx, sy, VC_HALF);
                             append_click(
@@ -326,7 +352,7 @@ impl Brain {
                             cc_diagnostic!(
                                 "[cc] step {step:02} DRAG_TARGET '{from}' -> '{to}' : ({fsx},{fsy})->({tsx},{tsy})"
                             );
-                            let r = drag_screen(
+                            let input = drag_screen(
                                 (fsx, fsy),
                                 (tsx, tsy),
                                 InputContext {
@@ -337,7 +363,10 @@ impl Brain {
                                     source: self.source_frame.as_ref(),
                                 },
                             );
-                            json!({"ok": true, "from": f.note, "to": t.note, "drag": r})
+                            input_receipt_result(
+                                input,
+                                json!({"kind": "drag_target", "from": f.note, "to": t.note}),
+                            )
                         }
                         Err(e) => {
                             json!({"ok": false, "error": format!("could not locate drag endpoints: {e}")})

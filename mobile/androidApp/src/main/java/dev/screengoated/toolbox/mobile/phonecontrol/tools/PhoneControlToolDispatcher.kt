@@ -3,6 +3,8 @@ package dev.screengoated.toolbox.mobile.phonecontrol.tools
 import android.content.Context
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog as Log
 import dev.screengoated.toolbox.mobile.phonecontrol.authority.PhoneControlProtectedCheckpointRegistry
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlConsequentialAuthorization
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorization
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorizer
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlStructuralEditAuthorization
@@ -105,11 +107,14 @@ internal class PhoneControlToolDispatcher(
             PhoneControlStructuralEditAuthorization(context),
         resourceAuthorization: PhoneControlResourceAuthorizer =
             PhoneControlResourceAuthorization(context),
+        consequentialCheckpoint: ConsequentialCheckpoint =
+            PhoneControlConsequentialAuthorization(context),
     ) : this(
         executor = AndroidPhoneControlHandlerExecutor(
             context,
             structuralAuthorization,
             resourceAuthorization,
+            consequentialCheckpoint,
         ),
         providerRouter = PhoneControlProviderRegistry.router(context),
         failureReporter = AndroidPhoneControlToolFailureReporter,

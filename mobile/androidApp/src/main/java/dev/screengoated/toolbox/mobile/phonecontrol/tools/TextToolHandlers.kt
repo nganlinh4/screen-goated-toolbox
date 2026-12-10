@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.CapabilityState
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.PhoneControlArtifactStore
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.readArtifactFileBounded
@@ -64,6 +65,7 @@ internal class ArtifactStoreTextResolver(
 
 internal class TextToolHandlers(
     private val artifacts: TextArtifactResolver,
+    private val checkpoint: ConsequentialCheckpoint,
     private val backend: TextToolBackend = AndroidTextToolBackend,
 ) {
     suspend fun typeText(
@@ -105,6 +107,10 @@ internal class TextToolHandlers(
         val target = when (val focused = backend.focusedTarget(surface)) {
             is AccessibilityProviderResult.Failure -> return textFailure(job, "type_text", focused)
             is AccessibilityProviderResult.Success -> focused.value
+        }
+        if (pressEnter) {
+            pendingKeyInput(job, "type_text", TEXT_EDIT_CAPABILITY, target.identity.packageOrSurface)
+                ?.let { return it }
         }
         return editResult(
             job,
@@ -211,6 +217,8 @@ internal class TextToolHandlers(
             }
             is AccessibilityProviderResult.Success -> focused.value
         }
+        pendingKeyInput(job, "key_combination", KEY_ACTION_CAPABILITY, target.identity.packageOrSurface)
+            ?.let { return it }
         return editResult(
             job,
             "key_combination",
@@ -285,6 +293,23 @@ internal class TextToolHandlers(
                 refreshScreenFrame = outcome.snapshotInvalidated,
             )
         }
+    }
+
+    /** Raw keys that can commit stay refused on a surface with a same-turn consequential block. */
+    private fun pendingKeyInput(
+        job: PhoneControlToolJobContext,
+        tool: String,
+        capability: String,
+        packageOrSurface: String,
+    ): PhoneControlToolExecution? = checkpoint.pending(job.turnId, packageOrSurface)?.let { refusal ->
+        consequentialPendingExecution(
+            job,
+            tool,
+            capability,
+            ACCESSIBILITY_PROVIDER,
+            backend.observationGeneration,
+            refusal,
+        )
     }
 
     private fun textFailure(

@@ -14,13 +14,13 @@ use crate::api::gemini_live::setup::{LiveSetupBuilder, MediaResolution, Transcri
 
 use super::super::{engine, executor, protocol};
 
-const STATIC_TOOL_COUNT: usize = 62;
+const STATIC_TOOL_COUNT: usize = 63;
 const STATIC_TOOLS_SHA256: &str =
-    "e5f57c6233e823a2ca1039a6cc2383655e47ddfd7d4a303ca7245d37b989df9f";
+    "0700e38da0561a2f7a9c951fba396c8ad2464a4f0bc5a68462fa4d062f5462b4";
 const ELEVATED_PROMPT_SHA256: &str =
-    "55f2891a7a90fd6fbb5ab6e3a39f9cec5facdec46fdae7ed232daa7885e6c143";
+    "517e99d339f0592fbd5f99b60513c8ec03750a3a80f0f6cd23b01a9f44bb9554";
 const STANDARD_PROMPT_SHA256: &str =
-    "cfb61ab3fd7a72b23456dca4db19af1440d4ee01d837851c6aa59134b3e8b85c";
+    "430b1671693b5dd14c15e6a2fa485fddd3f590de93b924ba2aafcabd68723277";
 const MAX_SYSTEM_INSTRUCTION_BYTES: usize = 32 * 1024;
 const MAX_TOOLS_BYTES: usize = 128 * 1024;
 const MAX_RECONNECT_CONTEXT_CHARS: usize = 6_000;

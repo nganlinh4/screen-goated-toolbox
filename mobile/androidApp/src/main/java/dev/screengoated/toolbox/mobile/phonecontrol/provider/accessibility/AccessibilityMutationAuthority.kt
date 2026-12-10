@@ -63,10 +63,15 @@ internal fun accessibilitySurfaceName(window: AccessibilityWindowSnapshot): Stri
         ?: window.title?.takeIf(String::isNotBlank)
         ?: "android-window-${window.id}"
 
+/**
+ * [confirmed] is the host's admission, never the acting model's claim: only the
+ * consequential checkpoint above the provider turns a claim into `true`.
+ */
 internal fun authorityFailure(
     authority: AccessibilityTargetAuthority,
     kind: AccessibilityMutationKind,
     confirmed: Boolean,
+    target: AccessibilityConsequentialTarget? = null,
 ): AccessibilityProviderResult.Failure? = when {
     authority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP ->
         AccessibilityProviderResult.Failure(
@@ -78,10 +83,12 @@ internal fun authorityFailure(
     authority == AccessibilityTargetAuthority.CONSEQUENTIAL &&
         kind.canCommitEffect && !confirmed ->
         AccessibilityProviderResult.Failure(
-            code = "confirmation_required",
-            message = "This structurally consequential action requires explicit confirmation.",
+            code = CONSEQUENTIAL_CONFIRMATION_REQUIRED,
+            message = "This structurally consequential action needs the user's confirmation. " +
+                "Ask the user and wait for their reply.",
             retryable = true,
             requiredUserStep = "confirm_consequential_action",
+            consequentialTarget = target,
         )
     else -> null
 }
@@ -120,6 +127,7 @@ internal fun validateSurfaceMutationLease(
     kind: AccessibilityMutationKind,
     confirmed: Boolean,
     affectedBounds: TargetBounds?,
+    activation: PointerActivation? = null,
 ): AccessibilityProviderResult.Failure? {
     if (observation == null ||
         observation.generation != lease.observationGeneration ||
@@ -179,6 +187,9 @@ internal fun validateSurfaceMutationLease(
         if (higherWindows.any { candidate -> candidate.bounds.intersects(bounds) }) {
             return staleSurfaceMutation("A higher surface can intercept this input geometry.")
         }
+    }
+    activation?.let { point ->
+        observation.consequentialPointerFailure(lease, point)?.let { return it }
     }
     return authorityFailure(lease.authority, kind, confirmed)
 }

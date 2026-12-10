@@ -65,6 +65,9 @@ internal class AndroidChromeCdpProvider(
 
     suspend fun console(): BrowserProviderOutcome = controller.console()
 
+    suspend fun dialog(accept: Boolean, promptText: String?): BrowserProviderOutcome =
+        controller.dialog(accept, promptText)
+
     suspend fun retireTurn(turnId: Long): BrowserTurnCleanupReceipt =
         controller.retireTurn(turnId)
 

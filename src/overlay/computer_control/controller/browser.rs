@@ -18,8 +18,11 @@ use super::world::{ElHandle, IndexedElement, SurfaceIdentity, WorldState};
 use super::{ActCtx, Surface, Verb};
 
 mod errors;
+mod perception;
 use errors::stale_action_failure;
 pub(super) use errors::{action_failure, mark_resynced, step_failure};
+use perception::perception_js;
+pub use perception::probe_point_risk;
 
 pub struct BrowserSurface {
     exact_tab_id: Option<i64>,
@@ -508,90 +511,6 @@ fn parse_el(
         },
     })
 }
-
-/// The perception JS with its `data-sgt-id` counter started at `base`, so elements
-/// from different (cross-origin) frames get globally-unique, resolvable @ids.
-fn perception_js(base: u32) -> String {
-    PERCEPTION_JS.replace("let id = 0;", &format!("let id = {base};"))
-}
-
-/// The single perception pass. Walks interactive elements, computes each one's
-/// accessible label, stamps `data-sgt-id`, and returns the indexed list + page
-/// title/url. Skips hidden / zero-area / `type=hidden` nodes. `risk` uses only
-/// standardized element/form metadata. Capped at 200 elements. Run it via
-/// `perception_js(base)`, not raw.
-const PERCEPTION_JS: &str = r#"(() => {
-  const out = []; let id = 0;
-  const nonce = () => (globalThis.crypto && crypto.randomUUID)
-      ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
-  const privateKey = Symbol.for('sgt.controller.private-state');
-  if (!globalThis[privateKey]) globalThis[privateKey] = { documentId: nonce(), nodes: new WeakMap() };
-  const { documentId, nodes } = globalThis[privateKey];
-  for (const el of document.querySelectorAll('[data-sgt-id]')) el.removeAttribute('data-sgt-id');
-  const forms = [...document.forms];
-  const formIndex = (el) => { const f = el.form || el.closest('form'); return f ? forms.indexOf(f) : -1; };
-  const labelFor = (el) => { try {
-      const lb = el.getAttribute('aria-labelledby');
-      if (lb) { const t = lb.split(/\s+/).map(i => { const e = document.getElementById(i); return e ? e.innerText : ''; }).join(' ').trim(); if (t) return t; }
-      const al = el.getAttribute('aria-label'); if (al && al.trim()) return al.trim();
-      if (el.id && window.CSS && CSS.escape) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l && l.innerText.trim()) return l.innerText.trim(); }
-      const w = el.closest('label'); if (w && w.innerText.trim()) return w.innerText.trim();
-      for (const a of ['placeholder','title','alt','name']) { const v = el.getAttribute(a); if (v && v.trim()) return v.trim(); }
-      const own = (el.innerText || el.value || '').trim(); if (own) return own.slice(0, 80);
-    } catch (e) {} return ''; };
-  const roleOf = (el) => {
-    const r = el.getAttribute('role'); if (r) return r.toLowerCase();
-    const tag = el.tagName.toLowerCase();
-    if (tag === 'a') return 'link'; if (tag === 'button') return 'button';
-    if (tag === 'select') return 'combobox'; if (tag === 'textarea') return 'textbox';
-    if (tag === 'input') { const t = (el.type||'text').toLowerCase();
-      if (t === 'checkbox') return 'checkbox'; if (t === 'radio') return 'radio';
-      if (['button','submit','reset','image'].includes(t)) return 'button';
-      if (t === 'range') return 'slider'; return 'textbox'; }
-    if (el.isContentEditable) return 'textbox'; return 'button'; };
-  const INTERACTIVE = ['link','button','textbox','checkbox','radio','combobox','slider','menuitem','menuitemcheckbox','tab','switch','option','searchbox','spinbutton'];
-  const SEL = 'a[href], button, input, select, textarea, [role], [contenteditable=""], [contenteditable="true"], [onclick], summary';
-  const seen = new Set();
-  for (const el of document.querySelectorAll(SEL)) { try {
-    if (seen.has(el)) continue; seen.add(el);
-    const tag = el.tagName.toLowerCase(); const type = (el.type || '').toLowerCase();
-    if (tag === 'input' && type === 'hidden') continue;
-    const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) continue;
-    const cs = getComputedStyle(el);
-    if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity === 0) continue;
-    if (el.offsetParent === null && cs.position !== 'fixed') continue;
-    const role = roleOf(el);
-    const nonTextInputs = ['button','submit','reset','image','checkbox','radio','range','file','hidden'];
-    const editable = !el.readOnly && el.getAttribute('aria-readonly') !== 'true' && (el.isContentEditable || tag === 'textarea' || (tag === 'input' && !nonTextInputs.includes(type)));
-    const hasHandler = el.hasAttribute('onclick') || ['a','button','input','select','textarea'].includes(tag) || el.isContentEditable;
-    if (!INTERACTIVE.includes(role) && !hasHandler) continue;
-    let value = null, state = null;
-    if (type === 'password') { value = el.value ? '••••' : ''; }
-    else if (tag === 'input' && (type === 'checkbox' || type === 'radio')) { state = el.checked ? 'checked' : 'unchecked'; }
-    else if (tag === 'select') { const o = el.options[el.selectedIndex]; value = o ? o.text : ''; }
-    else if (el.isContentEditable) { value = (el.innerText || '').slice(0, 200); }
-    else if ('value' in el && typeof el.value === 'string') { value = el.value.slice(0, 200); }
-    const ariaExp = el.getAttribute('aria-expanded'); if (ariaExp != null) state = ariaExp === 'true' ? 'expanded' : 'collapsed';
-    const required = el.required === true || el.getAttribute('aria-required') === 'true';
-    const submit = type === 'submit' || (tag === 'button' && (el.type === 'submit' || (!el.type && !!el.closest('form'))));
-    // High-stakes signals come only from standardized element/form metadata.
-    // URL words are not semantics and are never used as a permission classifier.
-    let risk = null;
-    if (type === 'reset') risk = 'clears the form';
-    if (!risk && submit && el.form) { try {
-      // STANDARDS only (language-neutral): a password field, or a payment field via
-      // the autocomplete token spec. No localizable field-name guessing.
-      if (el.form.querySelector('input[type=password], input[autocomplete*="cc-"]'))
-        risk = 'submits a password or payment details';
-    } catch (e) {} }
-    id += 1; el.setAttribute('data-sgt-id', String(id));
-    if (!nodes.has(el)) nodes.set(el, nonce());
-    const elementId = nodes.get(el);
-    out.push({ id, elementId, role, name: labelFor(el), value, editable, protected: type === 'password', state, required, submit, form: formIndex(el), risk,
-      disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true' });
-  } catch (e) {} }
-  return { documentId, title: document.title, url: location.href, elements: out.slice(0, 200) };
-})()"#;
 
 #[cfg(test)]
 mod tests;

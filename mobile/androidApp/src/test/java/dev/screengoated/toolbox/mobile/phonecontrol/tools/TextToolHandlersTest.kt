@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import android.view.KeyEvent
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialEffect
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityKeyGroup
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityTextOutcome
@@ -26,7 +27,7 @@ class TextToolHandlersTest {
     @Test
     fun `type text binds current observed id and preserves explicit options`() = runTest {
         val backend = FakeTextBackend()
-        val handlers = TextToolHandlers(missingArtifactResolver, backend)
+        val handlers = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend)
 
         val result = handlers.typeText(
             job,
@@ -58,7 +59,7 @@ class TextToolHandlersTest {
             )
         }
 
-        val result = TextToolHandlers(missingArtifactResolver, backend).typeText(
+        val result = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend).typeText(
             job,
             buildJsonObject {
                 put("target", surfaceTarget)
@@ -75,7 +76,7 @@ class TextToolHandlersTest {
     @Test
     fun `desktop window token cannot bypass Android focused target identity`() = runTest {
         val backend = FakeTextBackend()
-        val handlers = TextToolHandlers(missingArtifactResolver, backend)
+        val handlers = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend)
 
         val result = handlers.typeText(
             job,
@@ -106,7 +107,7 @@ class TextToolHandlersTest {
                 freshObservationRequired = true,
             )
         }
-        val result = TextToolHandlers(missingArtifactResolver, backend).typeText(
+        val result = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend).typeText(
             job,
             buildJsonObject {
                 put("target", surfaceTarget)
@@ -127,7 +128,7 @@ class TextToolHandlersTest {
         val resolver = TextArtifactResolver { id ->
             TextArtifactResolution.Success(id, "large exact text", "abc123", 16)
         }
-        val result = TextToolHandlers(resolver, backend).pasteArtifact(
+        val result = TextToolHandlers(resolver, testConsequentialCheckpoint(), backend).pasteArtifact(
             job,
             buildJsonObject { put("id", "artifact-7") },
         )
@@ -145,7 +146,7 @@ class TextToolHandlersTest {
         val resolver = TextArtifactResolver {
             TextArtifactResolution.Failure("not_utf8", "invalid")
         }
-        val result = TextToolHandlers(resolver, backend).pasteArtifact(
+        val result = TextToolHandlers(resolver, testConsequentialCheckpoint(), backend).pasteArtifact(
             job,
             buildJsonObject { put("id", "artifact-7") },
         )
@@ -160,7 +161,7 @@ class TextToolHandlersTest {
     @Test
     fun `Android chord parser preserves sequences and rejects desktop-only key`() = runTest {
         val backend = FakeTextBackend()
-        val handlers = TextToolHandlers(missingArtifactResolver, backend)
+        val handlers = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend)
         val supported = handlers.keyCombination(
             job,
             buildJsonObject {
@@ -204,7 +205,7 @@ class TextToolHandlersTest {
             )
         }
 
-        val execution = TextToolHandlers(missingArtifactResolver, backend).keyCombination(
+        val execution = TextToolHandlers(missingArtifactResolver, testConsequentialCheckpoint(), backend).keyCombination(
             job,
             buildJsonObject {
                 put("target", surfaceTarget)
@@ -214,6 +215,52 @@ class TextToolHandlersTest {
 
         assertEquals("focused_editor_unavailable", execution.response.stringValue("code"))
         assertEquals("ui.key_action", execution.response.stringValue("capability"))
+    }
+
+    @Test
+    fun `same-turn consequential block holds keys that can commit on its surface`() = runTest {
+        val checkpoint = testConsequentialCheckpoint()
+        checkpoint.refuse(
+            job.turnId,
+            ConsequentialEffect(
+                consequentialTarget(packageOrSurface = "fixture.package"),
+                "click",
+                "act",
+                confirm = false,
+            ),
+        )
+        val backend = FakeTextBackend()
+        val handlers = TextToolHandlers(missingArtifactResolver, checkpoint, backend)
+
+        val keys = handlers.keyCombination(
+            job,
+            buildJsonObject {
+                put("target", surfaceTarget)
+                put("keys", "Enter")
+            },
+        )
+        val submit = handlers.typeText(
+            job,
+            buildJsonObject {
+                put("target", surfaceTarget)
+                put("text", "hello")
+                put("press_enter", true)
+            },
+        )
+        val plainText = handlers.typeText(
+            job,
+            buildJsonObject {
+                put("target", surfaceTarget)
+                put("text", "hello")
+            },
+        )
+
+        assertEquals("ERR_CONSEQUENTIAL_CHECKPOINT_PENDING", keys.response.stringValue("code"))
+        assertEquals("ERR_CONSEQUENTIAL_CHECKPOINT_PENDING", submit.response.stringValue("code"))
+        assertEquals("proven_no_effect", keys.response.stringValue("effect_status"))
+        assertEquals("ok", plainText.response.stringValue("code"))
+        assertEquals(null, backend.keyGroups)
+        assertEquals(false, backend.typedPressEnter)
     }
 
     @Test

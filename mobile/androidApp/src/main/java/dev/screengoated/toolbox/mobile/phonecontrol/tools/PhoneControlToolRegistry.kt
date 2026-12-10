@@ -63,6 +63,7 @@ internal enum class PhoneControlHandler(
     BROWSER_CLOSE_TAB(true),
     BROWSER_NETWORK(false),
     BROWSER_CONSOLE(false),
+    BROWSER_DIALOG(true),
     DONE(false),
 }
 
@@ -379,6 +380,12 @@ internal object PhoneControlToolRegistry {
             "browser_devtools",
             "browser_cdp",
             PhoneControlHandler.BROWSER_CONSOLE,
+        ),
+        real(
+            "browser_dialog",
+            "browser_devtools",
+            "browser_cdp",
+            PhoneControlHandler.BROWSER_DIALOG,
         ),
         unavailable("list_app_integrations", "system_query", "android_app_api"),
         unavailable("setup_app_integration", "app_and_task_control", "android_app_api"),

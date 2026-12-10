@@ -144,12 +144,18 @@ fn locate_css(
     })
 }
 
+/// Decides the consequential-control check for `(tab_id, document_id, css)`:
+/// the exact CSS point on the exact source document, right before input.
+pub(in crate::overlay::computer_control::uia_task) type PointCheckpoint<'a> =
+    dyn FnMut(i64, &str, (f64, f64)) -> Result<(), Value> + 'a;
+
 pub(in crate::overlay::computer_control::uia_task) fn browser_click(
     target: BrowserVisionTarget,
     description: &str,
     right: bool,
     ctx: &str,
     cancel: &AtomicBool,
+    checkpoint: &mut PointCheckpoint<'_>,
 ) -> Value {
     let result = match locate_css(&target, description, ctx, cancel) {
         Ok(located) => {
@@ -173,6 +179,14 @@ pub(in crate::overlay::computer_control::uia_task) fn browser_click(
                     "effect_may_have_occurred": false,
                     "error": error.to_string(),
                 }));
+            }
+            let BrowserVisionTarget::Exact {
+                tab_id,
+                document_id,
+                ..
+            } = &target;
+            if let Err(refusal) = checkpoint(*tab_id, document_id, (located.x, located.y)) {
+                return target.tag(refusal);
             }
             match target.click(located.x, located.y, right, cancel) {
                 Ok(()) => json!({

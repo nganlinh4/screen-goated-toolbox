@@ -47,7 +47,7 @@ class BatchEffectCertaintyTest {
                 add(AccessibilityToolHandlersTest.jsonArgs("id" to 2, "verb" to "click"))
             })
         }
-        val execution = handleDoSteps(AccessibilityToolHandlersTest.JOB, args, backend)
+        val execution = handleDoSteps(AccessibilityToolHandlersTest.JOB, args, testConsequentialCheckpoint(), backend)
         assertEquals("may_have_occurred", execution.response.getValue("effect_status").jsonPrimitive.content)
         assertEquals(false, execution.response.getValue("effect_verified").jsonPrimitive.boolean)
         assertTrue(execution.response.getValue("fresh_observation_required").jsonPrimitive.boolean)

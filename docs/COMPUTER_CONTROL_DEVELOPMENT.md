@@ -94,6 +94,9 @@ permission logic. Do not silently reroute the model's requested tool.
   surface for `launch`, `submit_turn`, `status`, `cancel`, and `stop`.
 - Discovery is a current-user file containing the ephemeral endpoint and bearer
   token. The server removes only its own matching discovery record at shutdown.
+- Every process of the user can read that file, so only an unelevated instance
+  starts the surface. An elevated instance, or one whose elevation cannot be
+  read, publishes no token and serves no requests.
 - A submitted prompt enters the ordinary visible Computer Control runtime and
   receives the same catalog, observations, checkpoints, receipts, and one-final
   lifecycle as speech or orb text input. It never starts a headless controller.
@@ -217,8 +220,13 @@ there is no automatic embedding backfill.
   on the same surface and a matching unchanged pre/post visual sample. Failed or
   empty accessibility observations and missing visual samples are unknown;
   visible progress or unknown evidence resets the repeated-no-progress history.
-- An interrupted mutation with no delivered no-effect receipt blocks later
-  mutation/completion until a fresh read reconciles current state.
+- An interrupted mutation blocks later mutation/completion until its outcome is
+  settled. A job that never dispatched, or whose host receipt proves no effect,
+  settles it. Otherwise the effect stays unknown in the outcome ledger, and the
+  block lifts only after the model receives the block notice and then a
+  successful current-state read admitted after that notice, with no browser
+  effect settling. Memory, research, catalog and artifact-store reads do not
+  count. Any new uncertain effect restarts that sequence.
 - Effect evidence belongs to the host receipt, never arbitrary nested tool,
   page or provider data. Host wrappers publish their computed certainty at the
   outer boundary. Preserve opaque payload fields without interpreting them as
@@ -226,6 +234,25 @@ there is no automatic embedding backfill.
 - Text entry does not authorize Enter, submit, send, publish, buy, or delete.
 - Requested routine actions proceed. Confirm only an unrequested irreversible,
   destructive, financial, privacy-sensitive, or external-commitment effect.
+- The model's `confirm` is a claim, never the authority. Controls carrying
+  standards-derived risk metadata pass one host checkpoint on every route
+  (`controller/checkpoint.rs`, ledger in `uia_task/consequential_checkpoint.rs`).
+  A refusal records a bounded block keyed by stable target identity, verb and
+  risk, kept for the goal lineage and the user's immediate reply turn. A later
+  `confirm:true` on that key is admitted after a committed user turn, or when
+  the independent request-contract quorum over the user's own turns covers the
+  exact effect; an unverified claim is a terminal blocker so the model asks and
+  waits. Pointer routes (`click_target`, `click_at`, `click_mark`,
+  `click_here`) resolve the page control under the point with the same risk
+  rule (`controller/browser/perception.rs`); an OS-level point that cannot be
+  placed on a page with a consequential control is refused, not guessed.
+  `browser_eval`, raw keys and accepting a page dialog wait while a same-turn
+  block is pending on their tab. Native surfaces expose no language-neutral
+  consequential metadata, and cross-origin frame contents are opaque to the
+  pointer probe; both stay under the prompt contract.
+- Page JavaScript dialogs block their tab and arrive as
+  `ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN`; `browser_dialog` answers them through
+  `Page.handleJavaScriptDialog` with a typed `dialog_action` receipt.
 - Preserve unrelated state. Exact edits keep path, format, delimiters, and bytes.
 - After a rejected exact-file transaction, alternate mutating capabilities need
   a fresh independent effect assessment against the active resource boundary.

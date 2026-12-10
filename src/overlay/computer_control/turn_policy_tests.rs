@@ -107,3 +107,26 @@ fn task_summary_uses_executed_capabilities() {
         "action"
     );
 }
+
+#[test]
+fn only_current_state_reads_count_as_fresh_observations() {
+    for tool in [
+        "observe",
+        "look",
+        "read_text_file",
+        "browser_read_page",
+        "wait",
+    ] {
+        assert!(observes_current_state(tool), "{tool}");
+    }
+    for tool in [
+        "done",
+        "search_memory",
+        "research_web",
+        "artifact_info",
+        "edit_text_file",
+        "future_tool",
+    ] {
+        assert!(!observes_current_state(tool), "{tool}");
+    }
+}

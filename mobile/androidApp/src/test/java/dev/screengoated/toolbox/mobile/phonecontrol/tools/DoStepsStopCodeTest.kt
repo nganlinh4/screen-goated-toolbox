@@ -29,7 +29,7 @@ class DoStepsStopCodeTest {
             requiredUserStep = "complete_os_owned_confirmation",
         )
 
-        val response = handleDoSteps(AccessibilityToolHandlersTest.JOB, twoSteps(), backend).response
+        val response = handleDoSteps(AccessibilityToolHandlersTest.JOB, twoSteps(), testConsequentialCheckpoint(), backend).response
 
         assertEquals("os_owned_confirmation", response.text("code"))
         assertEquals(
@@ -58,7 +58,7 @@ class DoStepsStopCodeTest {
             put("steps", buildJsonArray { add(AccessibilityToolHandlersTest.jsonArgs("id" to 1, "verb" to "click")) })
         }
 
-        val execution = handleDoSteps(AccessibilityToolHandlersTest.JOB, args, backend)
+        val execution = handleDoSteps(AccessibilityToolHandlersTest.JOB, args, testConsequentialCheckpoint(), backend)
 
         assertEquals("stale_target", execution.response.text("code"))
         assertEquals("proven_no_effect", execution.response.text("effect_status"))

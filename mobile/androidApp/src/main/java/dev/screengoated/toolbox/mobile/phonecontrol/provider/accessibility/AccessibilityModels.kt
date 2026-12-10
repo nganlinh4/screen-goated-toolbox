@@ -15,6 +15,8 @@ internal sealed interface AccessibilityProviderResult<out T> {
         val freshObservationRequired: Boolean = false,
         val effect: EffectCertainty = EffectCertainty.PROVEN_NO_EFFECT,
         val requiredUserStep: String? = null,
+        /** The structurally consequential control this refusal protects, when one was resolved. */
+        val consequentialTarget: AccessibilityConsequentialTarget? = null,
     ) : AccessibilityProviderResult<Nothing>
 }
 

@@ -341,6 +341,8 @@ internal object PhoneControlLog {
         "screen_uplink_started",
         "setup_session_state",
         "setup_voice_result",
+        "consequential_checkpoint",
+        "consequential_request_contract",
         "structural_request_contract",
         "screenshot_route",
         "screenshot_window_stale",

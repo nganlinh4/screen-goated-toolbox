@@ -185,7 +185,6 @@ internal suspend fun dispatchAccessibilityClick(
     lease: AccessibilitySurfaceLease,
     x: Float,
     y: Float,
-    confirmed: Boolean,
     expectedVisualRevision: Long?,
 ): AccessibilityProviderResult<AccessibilityGestureOutcome> {
     if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f) {
@@ -198,11 +197,11 @@ internal suspend fun dispatchAccessibilityClick(
         provider,
         lease,
         AccessibilityMutationKind.POINTER_ACTIVATE,
-        confirmed,
         Path().apply { moveTo(x, y) },
         CLICK_DURATION_MS,
         gestureBounds(x, y, x, y),
         expectedVisualRevision,
+        PointerActivation(x, y),
     )
 }
 
@@ -215,7 +214,6 @@ internal suspend fun dispatchAccessibilitySwipe(
     toY: Float,
     durationMs: Long,
     kind: AccessibilityMutationKind,
-    confirmed: Boolean,
     expectedVisualRevision: Long?,
 ): AccessibilityProviderResult<AccessibilityGestureOutcome> {
     val points = listOf(fromX, fromY, toX, toY)
@@ -233,11 +231,11 @@ internal suspend fun dispatchAccessibilitySwipe(
         provider,
         lease,
         kind,
-        confirmed,
         path,
         durationMs,
         gestureBounds(fromX, fromY, toX, toY),
         expectedVisualRevision,
+        activation = null,
     )
 }
 
@@ -297,15 +295,16 @@ internal suspend fun performAccessibilityGlobalAction(
     }
 }
 
+/** Pointer gestures never carry a confirmation; [activation] marks a tap for the consequential hit test. */
 private suspend fun dispatchGesture(
     provider: PhoneControlAccessibilityProvider,
     lease: AccessibilitySurfaceLease,
     kind: AccessibilityMutationKind,
-    confirmed: Boolean,
     path: Path,
     durationMs: Long,
     affectedBounds: TargetBounds,
     expectedVisualRevision: Long?,
+    activation: PointerActivation?,
 ): AccessibilityProviderResult<AccessibilityGestureOutcome> {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && lease.displayId != Display.DEFAULT_DISPLAY) {
         return AccessibilityProviderResult.Failure(
@@ -322,9 +321,13 @@ private suspend fun dispatchGesture(
         provider.validateVisualRevision(expectedVisualRevision)?.let {
             return@onServiceMain it
         }
-        provider.validateSurfaceMutation(lease, kind, confirmed, affectedBounds)?.let {
-            return@onServiceMain it
-        }
+        provider.validateSurfaceMutation(
+            lease,
+            kind,
+            confirmed = false,
+            affectedBounds = affectedBounds,
+            activation = activation,
+        )?.let { return@onServiceMain it }
         val builder = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0L, durationMs))
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) builder.setDisplayId(lease.displayId)

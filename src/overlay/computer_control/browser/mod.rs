@@ -16,6 +16,7 @@ mod bridge_listener;
 mod bridge_rpc;
 mod bridge_wait;
 mod capabilities;
+mod command_outcome;
 mod controller_io;
 mod controller_isolated;
 mod crypto;
@@ -27,6 +28,7 @@ mod extension_update;
 mod frame_identity;
 mod frame_inventory;
 mod frame_url;
+mod javascript_dialog;
 mod page;
 mod pointer;
 mod prefs;
@@ -45,6 +47,7 @@ use std::sync::{Arc, atomic::AtomicBool, atomic::Ordering};
 use std::time::Duration;
 
 pub(super) use bridge::is_connected;
+pub(super) use effect_barrier::SETTLING_INSTRUCTION as EFFECT_SETTLING_INSTRUCTION;
 pub(super) use tab_switch::switch_tab;
 pub(super) fn effect_unsettled() -> bool {
     !effect_barrier::ready()
@@ -73,6 +76,7 @@ pub(super) use frame_identity::{
     StableDocumentIdentity, acquire_stable_document_identity_on_tab, active_document_identity,
     validate_active_document_identity, validate_document_identity_on_tab,
 };
+pub(super) use javascript_dialog::{DialogAnswer, answer_javascript_dialog};
 pub(super) use page::{
     capture_page_on_tab, extract_page, extract_page_on_tab, publish_bounded_page_on_tab, read_page,
     read_page_on_tab,
@@ -310,6 +314,9 @@ pub(super) fn frame_coverage_error(error: &anyhow::Error) -> Option<Value> {
         )
     {
         return Some(errors::response(capabilities::unsupported(capability)));
+    }
+    if let Some(outcome) = command_outcome::response(error) {
+        return Some(outcome);
     }
     if let Some(error) = error.downcast_ref::<frame_inventory::TooManyFrames>() {
         return Some(json!({

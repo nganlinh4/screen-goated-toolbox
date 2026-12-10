@@ -9,7 +9,7 @@ use std::sync::{OnceLock, RwLock};
 
 use serde_json::Value;
 
-pub(super) const CURRENT_PROTOCOL: u64 = 11;
+pub(super) const CURRENT_PROTOCOL: u64 = 12;
 const FIRST_PROTOCOL_REQUIRING_ADVERTISEMENT: u64 = 5;
 pub(super) const CDP: &str = "cdp.command";
 pub(super) const CDP_EXPLICIT_TAB: &str = "cdp.explicit_tab";

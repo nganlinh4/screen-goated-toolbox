@@ -39,8 +39,9 @@ pub struct IndexedElement {
     /// Standards-derived high-stakes signal carrying a short reason, currently
     /// form reset or submission of a form with password/payment fields. URL text
     /// and localized labels are never treated as structural semantics.
-    /// Acting on a risky element is GATED: it needs the user's explicit ask or a
-    /// `confirm` flag.
+    /// Activating a risky element raises the host's consequential checkpoint:
+    /// the model's `confirm` claim is admitted only after a user reply to an
+    /// earlier refusal or when the user's own requests verifiably cover it.
     pub risk: Option<String>,
     /// How to re-find + act on the element on its surface.
     pub handle: ElHandle,

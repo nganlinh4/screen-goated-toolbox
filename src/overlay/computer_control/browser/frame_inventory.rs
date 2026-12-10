@@ -67,6 +67,7 @@ fn classify_rpc_error(error: anyhow::Error) -> anyhow::Error {
             .downcast_ref::<super::errors::DebuggerAccess>()
             .is_some()
         || error.downcast_ref::<TooManyFrames>().is_some()
+        || super::command_outcome::dispatch_effect(&error).is_some()
     {
         error
     } else {
@@ -148,6 +149,19 @@ mod tests {
         let result = super::super::frame_coverage_error(&old_extension).unwrap();
         assert_eq!(result["code"], "ERR_BROWSER_CAPABILITY_UNSUPPORTED");
         assert_eq!(result["capability"], capabilities::CDP_DISPATCH_ADMISSION);
+    }
+
+    #[test]
+    fn an_open_page_dialog_is_reported_instead_of_incomplete_coverage() {
+        let reply = json!({
+            "id": 5, "ok": false, "code": "ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN",
+            "effectMayHaveOccurred": false, "dialog": {"type": "prompt", "message": "Name?"},
+        });
+        let error = classify_rpc_error(bridge::response_error(&reply, "rpc error"));
+        let result = super::super::frame_coverage_error(&error).unwrap();
+        assert_eq!(result["code"], "ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN");
+        assert_eq!(result["javascript_dialog"]["type"], "prompt");
+        assert_eq!(result["effect_may_have_occurred"], false);
     }
 
     #[test]

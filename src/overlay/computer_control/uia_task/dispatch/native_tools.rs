@@ -14,8 +14,15 @@ impl Brain {
     ) -> Option<Value> {
         Some(match name {
             "type_text" | "key_combination" | "click_here" => {
+                let tool = match name {
+                    "type_text" => "type_text",
+                    "key_combination" => "key_combination",
+                    _ => "click_here",
+                };
                 if self.dry {
                     json!({"ok": true, "note": "dry"})
+                } else if let Err(refusal) = self.direct_input_checkpoint(tool) {
+                    refusal
                 } else {
                     match guarded_direct_input_args(
                         name,
@@ -45,6 +52,8 @@ impl Brain {
             "paste_artifact" => {
                 if self.dry {
                     super::super::super::artifacts::paste_tool(args, &self.profile, cancel, true)
+                } else if let Err(refusal) = self.source_tab_checkpoint() {
+                    refusal
                 } else {
                     match guarded_artifact_paste_args(
                         args.clone(),
@@ -124,10 +133,17 @@ impl Brain {
         if self.dry {
             return json!({"ok": true, "note": "dry"});
         }
-        match guarded_input_args(args, self.target.as_deref(), self.source_frame.as_ref()) {
-            Ok(guarded) => executor::execute_ex(name, &guarded, &self.profile, cancel),
-            Err(error) => dispatch_telemetry::pre_dispatch_failure(error),
-        }
+        execute_guarded_input(
+            name,
+            args,
+            InputContext {
+                dry: self.dry,
+                profile: &self.profile,
+                cancel,
+                target: self.target.as_deref(),
+                source: self.source_frame.as_ref(),
+            },
+        )
     }
 
     fn dispatch_focus_window(&mut self, args: &Value) -> Value {

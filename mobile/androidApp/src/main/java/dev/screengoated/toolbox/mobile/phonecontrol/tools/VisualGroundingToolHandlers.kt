@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityMutationKind
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilitySurfaceLease
@@ -13,7 +14,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal class VisualGroundingToolHandlers(context: Context) {
+internal class VisualGroundingToolHandlers(
+    context: Context,
+    private val checkpoint: ConsequentialCheckpoint,
+) {
     private val provider = VisualGroundingProvider(context)
     private val elevatedInput: ElevatedPointerInput = AndroidElevatedPointerInput(context)
 
@@ -240,11 +244,13 @@ internal class VisualGroundingToolHandlers(context: Context) {
                     holdMs = VISUAL_LONG_PRESS_MS.takeIf { button == "right" },
                 )
             }
+            val checked = checkpoint.pointerOutcome(job, requestedTool, action)
             return visualPointerExecution(
                 job,
                 requestedTool,
-                action,
+                checked.input,
                 buildJsonObject {
+                    checked.data.forEach { (key, value) -> put(key, value) }
                     put("clicked_mark", target.mark.id)
                     put("button", button)
                     put("screen_x", point.centerX)

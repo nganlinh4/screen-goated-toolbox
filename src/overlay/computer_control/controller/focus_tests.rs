@@ -117,6 +117,7 @@ fn click_transition(raise_in_execute: bool) -> Value {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.act_on(1, "click", None, false, &act, &mut surface);
     assert_eq!(result["dispatch_ok"], true, "{result}");

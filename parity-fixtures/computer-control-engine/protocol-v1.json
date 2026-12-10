@@ -136,7 +136,7 @@
         "integrationDeclarations": []
       },
       "expected": {
-        "staticToolCount": 62,
+        "staticToolCount": 63,
         "searchEnabled": true,
         "voiceMode": true,
         "privilegeMarker": "STANDARD user",
@@ -161,7 +161,7 @@
         ]
       },
       "expected": {
-        "staticToolCount": 62,
+        "staticToolCount": 63,
         "searchEnabled": false,
         "voiceMode": false,
         "privilegeMarker": "ELEVATED",

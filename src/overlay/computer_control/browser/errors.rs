@@ -28,6 +28,8 @@ pub(super) fn uncertain_dispatch(error: anyhow::Error) -> Value {
     let mut result = response(error);
     if let Some(object) = result.as_object_mut() {
         object.insert("effect_may_have_occurred".to_string(), json!(true));
+        // A single step's refusal cannot prove the whole operation had no effect.
+        object.remove("executed");
     }
     result
 }
@@ -39,6 +41,9 @@ pub(super) fn response(error: anyhow::Error) -> Value {
             DebuggerAccess::Revoked => "The user revoked control for this tab. Stop using it. Only the user may resume it from the SGT extension popup.",
             DebuggerAccess::StorageUnavailable => "Debugger revocation storage is unavailable. Browser control remains paused until the extension's storage is repaired and the extension is restarted.",
         }});
+    }
+    if let Some(outcome) = super::command_outcome::response(&error) {
+        return outcome;
     }
     if let Some(key_error) = error.downcast_ref::<super::bridge::PairingKeyError>() {
         return json!({
@@ -54,7 +59,7 @@ pub(super) fn response(error: anyhow::Error) -> Value {
         return json!({
             "ok": false, "code": "ERR_BROWSER_EFFECT_SETTLING", "executed": false,
             "effect_may_have_occurred": false, "error": error.to_string(),
-            "instruction": "Wait for the outstanding browser operation to finish or reconnect its extension. Do not treat an observation as reconciliation while the operation is unsettled. If terminal evidence is unavailable after the extension restarts, close the affected browser and restart Computer Control.",
+            "instruction": super::effect_barrier::SETTLING_INSTRUCTION,
         });
     }
     if let Some(effect_may_have_occurred) = super::bridge_wait::cancellation_effect(&error) {
@@ -128,9 +133,44 @@ mod tests {
         }
     }
     #[test]
+    fn extension_dialog_and_bound_outcomes_survive_error_decoding() {
+        let refused = super::super::bridge::response_error(
+            &serde_json::json!({"ok":false, "code":"ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN",
+                "effectMayHaveOccurred": false, "dialog": {"type":"alert", "message":"Saved"}}),
+            "fallback",
+        );
+        assert_eq!(
+            super::super::bridge_wait::dispatch_effect(&refused),
+            Some(false)
+        );
+        let result = super::response(refused);
+        assert_eq!(result["code"], "ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN");
+        assert_eq!(result["javascript_dialog"]["message"], "Saved");
+        let unsettled = super::super::bridge::response_error(
+            &serde_json::json!({"ok":false, "code":"ERR_BROWSER_EFFECT_UNSETTLED"}),
+            "fallback",
+        );
+        assert_eq!(
+            super::super::bridge_wait::dispatch_effect(&unsettled),
+            Some(true)
+        );
+        assert_eq!(super::response(unsettled)["effect_may_have_occurred"], true);
+    }
+    #[test]
     fn lost_mutation_response_is_effect_uncertain() {
         let result = super::uncertain_dispatch(anyhow::anyhow!("response lost"));
         assert_eq!(result["ok"], false);
         assert_eq!(result["effect_may_have_occurred"], true);
+        let refused_step = super::super::bridge::response_error(
+            &serde_json::json!({"ok":false, "code":"ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN",
+                "effectMayHaveOccurred": false, "dialog": {"type":"alert"}}),
+            "fallback",
+        );
+        let result = super::uncertain_dispatch(refused_step);
+        assert_eq!(result["effect_may_have_occurred"], true);
+        assert!(
+            result.get("executed").is_none(),
+            "no contradictory no-op claim"
+        );
     }
 }

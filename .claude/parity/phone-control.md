@@ -1704,6 +1704,14 @@ See Android's [DevicePolicyManager](https://developer.android.com/reference/andr
   context, so the code cannot run in the replacement page. `browser_upload`
   checks the document after it resolves the file input node, which dies with
   its document.
+- A page JavaScript dialog (alert, confirm, prompt, beforeunload) blocks its
+  tab's page commands and is reported as `ERR_BROWSER_JAVASCRIPT_DIALOG_OPEN`
+  with its type and bounded message. `browser_dialog {accept, prompt_text?}`
+  answers it on the controlled tab with CDP `Page.handleJavaScriptDialog`
+  (`prompt_text` is sent only when accepting). It is a browser effect with a
+  typed receipt: `dialog_action` `accepted`/`dismissed` on success; a refusal
+  before dispatch is proven no effect; any other failure keeps the transport's
+  effect certainty.
 - Browser content and auth state stay inside the provider. Logs/traces may record
   the credential-context kind (`attached_browser_tab`,
   `custom_tab_shared_state`, or `app_private_webview`) but never cookies, tokens,
@@ -1768,6 +1776,34 @@ limits them to computers.
 - `confirm:true` can cross only a structurally consequential app-effect
   checkpoint. It never automates an OS-owned confirmation; that receipt remains
   proven-no-effect and names the required user step.
+- The acting model's `confirm` is a claim about the conversation, never the
+  authority. A refused consequential target records a host-side block keyed by
+  the target's stable identity, the verb/mutation kind and the structural risk.
+  Blocks are bounded and kept for the active goal lineage and for the user's
+  immediate reply turn (the model may ask and end its turn, so the reply can
+  start a new goal); a later unrelated goal finds none. A later `confirm:true`
+  on that same key is admitted only when a user turn was committed after the
+  block was recorded, or when the independent request-contract quorum over the
+  user's own turns verifies that they asked for this exact effect. An admission
+  consumes the block. Every refusal is a proven-no-effect receipt that tells
+  the model to ask the user and wait. A missing claim
+  (`ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED`) leaves the turn open so the model
+  can re-aim or make the claim; a claim neither basis verifies
+  (`ERR_CONSEQUENTIAL_USER_REPLY_REQUIRED`) is a terminal blocker, so the model
+  speaks its question and the user's reply continues the goal.
+- Routes without a confirmation field (coordinate, vision, mark and other
+  pointer clicks) that resolve to a consequential target refuse, record the
+  same block and direct the model to the semantic action with `confirm:true`
+  after the user's reply. When the target under an OS-level pointer cannot be
+  placed on a page that has a consequential control, the click is refused
+  (`ERR_CONSEQUENTIAL_POINTER_UNPLACED`) rather than guessed.
+- Arbitrary page script cannot be bound to a target. While a block recorded in
+  the current user turn is unresolved on a browser tab, `browser_eval`, raw
+  keyboard input and accepting a page dialog on that tab are refused
+  (`ERR_CONSEQUENTIAL_CHECKPOINT_PENDING`, proven no effect); dismissing a
+  dialog stays available, and the user's next turn lifts the hold. A first
+  script or raw-key action with no prior block is outside the checkpoint: the
+  model owns that choice under the prompt contract.
 - Enabling Accessibility, restricted settings, wireless debugging, root, device
   owner, VPN, notification access, media projection, and similar OS authority is
   a setup action with its own system UI. User words do not bypass that UI.
@@ -2125,4 +2161,23 @@ effect receipt, terminal completion, audio ownership, and typed failure rules.
   instead of retrying an inaccessible notification action.
 - Shizuku ADB startup currently does not survive reboot; root/device-owner/system
   deployments have different lifecycle contracts.
+- Consequential checkpoint (same ledger, codes, user-turn and request-contract
+  bases as Windows), with these Android differences:
+  - Android browser tools have no CDP click or key route, so no browser pointer
+    probe exists. The same-turn hold covers `browser_eval`, accepting a
+    `browser_dialog`, and raw text/key input to the blocked package/surface.
+  - Only single-point taps are hit-tested against the observed tree (the
+    smallest clickable element containing the point). Swipes, drags and
+    long-presses do not raise the checkpoint.
+  - `ERR_CONSEQUENTIAL_POINTER_UNPLACED` is raised only when a truncated capture
+    contains no element under the tap on a surface that has a consequential
+    control. Android has no screen-to-document mapping step that can fail.
+  - The terminal blocker reuses the existing receipt field `terminal_blocker`
+    (as the exact-edit guard does) instead of adding a new one.
+  - Android's only structural consequential signal is a node exposing the
+    platform `ACTION_DISMISS` action (`platform_dismiss_action`). There is no
+    password or payment form-submit signal in the accessibility tree.
+  - Goal lineage ends at an accepted `done` rather than at the Windows
+    continuation flag. As on Windows, the next turn keeps only blocks from the
+    immediately preceding user turn.
 - All other behavior defaults to the Windows contract.

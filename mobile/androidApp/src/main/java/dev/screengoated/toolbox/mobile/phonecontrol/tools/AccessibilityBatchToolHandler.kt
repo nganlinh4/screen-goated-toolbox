@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.CapabilityState
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityActionVerb
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.put
 internal suspend fun handleDoSteps(
     job: PhoneControlToolJobContext,
     args: JsonObject,
+    checkpoint: ConsequentialCheckpoint,
     backend: AccessibilityToolBackend = AndroidAccessibilityToolBackend,
 ): PhoneControlToolExecution {
     val steps = args["steps"] as? JsonArray
@@ -79,7 +81,7 @@ internal suspend fun handleDoSteps(
             )
             JsonObject(plannedStep.arguments + ("id" to JsonPrimitive(equivalent.id)))
         }
-        val execution = handleAct(job, currentStep, "do_steps", backend)
+        val execution = handleAct(job, currentStep, checkpoint, "do_steps", backend)
         outcomes += execution.response
         if (execution.response["code"]?.jsonPrimitive?.contentOrNull != "ok") {
             return batchResult(

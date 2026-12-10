@@ -137,6 +137,14 @@ pub(super) fn ready() -> bool {
     state.ready()
 }
 
+/// What the model is told while the barrier blocks a call. The barrier lifts
+/// on its own in both of its cases: the extension settles a command the
+/// browser never answers by the command's deadline, and a reconnecting
+/// extension retires effects its stopped worker left without a receipt. The
+/// barrier lives for the whole app, so restarting Computer Control does not
+/// clear it; only an extension that never reconnects needs the user.
+pub(crate) const SETTLING_INSTRUCTION: &str = "This call did not run: a prior browser operation has not reported its outcome yet. A browser command that never answers settles on its own by its request deadline, within seconds, with an unknown outcome. If the browser extension stopped or disconnected during the operation, the block lifts when the extension reconnects (browser_status shows the connection) and that operation counts as possibly performed. If the extension stays disconnected, ask the user to reconnect it from the SGT extension popup or restart the browser. Until the block lifts, do not rely on observations of state that operation could change.";
+
 #[derive(Debug)]
 pub(super) struct EffectSettling;
 

@@ -16,12 +16,10 @@
   </head>
   <body>
     <h1>SGT Browser Use</h1>
-    <div class="muted">Pairs automatically when you load it — nothing to do here. Manual entry below is a debug fallback (the code lives in the app's <code>cc_browser_secret.txt</code>).</div>
-    <label>Pairing code</label>
-    <input id="secret" type="password" placeholder="paste code…" />
+    <div class="muted">Pairs automatically while the app's browser setup is running — nothing to paste. To pair again, run browser setup in the app.</div>
     <label>Port</label>
     <input id="port" type="number" placeholder="47800" />
-    <button id="save">Pair &amp; connect</button>
+    <button id="save">Save port &amp; reconnect</button>
     <button id="forget" title="Wipe the pairing secret">Forget</button>
     <button id="resume" disabled>Resume control for this tab</button>
     <div id="status" class="off">Not paired</div>

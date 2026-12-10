@@ -24,7 +24,7 @@ class AccessibilityMutationAuthorityTest {
 
         AccessibilityMutationKind.entries.filter { it.canCommitEffect }.forEach { kind ->
             val blocked = authorityFailure(AccessibilityTargetAuthority.CONSEQUENTIAL, kind, false)
-            assertEquals("confirmation_required", blocked?.code)
+            assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, blocked?.code)
             assertEquals("confirm_consequential_action", blocked?.requiredUserStep)
             assertNull(authorityFailure(AccessibilityTargetAuthority.CONSEQUENTIAL, kind, true))
         }

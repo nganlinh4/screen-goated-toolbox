@@ -256,7 +256,7 @@ fn guard_tool_call_with_browser(
                 "effect_may_have_occurred": false,
                 "error": {
                     "code": "browser_effect_settling",
-                    "message": "A prior browser operation is still settling. Wait for its terminal receipt or reconnect the extension before relying on fresh observations. If its extension worker restarted without a receipt, close the affected browser and restart Computer Control."
+                    "message": super::super::browser::EFFECT_SETTLING_INSTRUCTION
                 }
             }),
         );
@@ -267,25 +267,27 @@ fn guard_tool_call_with_browser(
     }
 
     if state.reconciliation.required() && (turn_policy::is_mutating_tool(name) || name == "done") {
-        let message = if state.reconciliation.unresolved() {
-            "The earlier action may have taken effect. Automatic reconciliation is unavailable in this session; inspect the affected state before starting another session."
+        let unresolved = state.reconciliation.unresolved();
+        let message = if unresolved {
+            "This call did not run. An earlier interrupted action may have taken effect; its outcome is unknown. Read the current state it could have changed. After that read succeeds, mutation and completion are available again. Do not assume the earlier action did or did not happen."
         } else {
             "An interrupted action is still settling. Wait for its terminal receipt before any mutation or completion claim."
         };
-        queue(
-            state,
-            id,
-            name,
-            serde_json::json!({
-                "ok": false,
-                "status": "blocked_interrupted_effect_reconciliation_required",
-                "executed": false,
-                "error": {
-                    "code": "interrupted_effect_reconciliation_required",
-                    "message": message
-                }
-            }),
-        );
+        let mut response = serde_json::json!({
+            "ok": false,
+            "status": "blocked_interrupted_effect_reconciliation_required",
+            "executed": false,
+            "error": {
+                "code": "interrupted_effect_reconciliation_required",
+                "message": message
+            }
+        });
+        if unresolved {
+            response["required_evidence"] =
+                Value::from(super::reconciliation::FRESH_OBSERVATION_REQUIRED);
+            state.reconciliation.record_notice_queued();
+        }
+        queue(state, id, name, response);
         state.awaiting = true;
         state.recovery_owed = true;
         state.think_start = Some(Instant::now());

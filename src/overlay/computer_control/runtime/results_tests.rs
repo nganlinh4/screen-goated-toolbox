@@ -1,12 +1,14 @@
 use super::{
-    Reader, ResponseTransition, annotate_accepted_done_delivery, close_accepted_done,
-    close_silent_terminal_blocker, close_terminal_blocker, delivery_status,
+    Reader, ResponseTransition, annotate_accepted_done_delivery, cancelled_no_effect_basis,
+    close_accepted_done, close_silent_terminal_blocker, close_terminal_blocker, delivery_status,
     handle_undelivered_result, immediate_tool_responses_ready, is_silent_terminal_blocker,
     is_terminal_blocker, mark_undelivered_result, receive_action_result,
     require_reconciliation_for_omitted_mutation, response_transition, result_status,
     settle_transport_receipt,
 };
 use crate::overlay::computer_control::runtime::reader::Pending;
+
+const NOT_STARTED: Option<&str> = Some("requested_dispatch_not_started");
 
 #[test]
 fn executor_disconnect_preserves_admitted_job_uncertainty_and_stop_race() {
@@ -179,7 +181,8 @@ fn cancellation_after_command_completion_keeps_receipt_and_requires_reconciliati
         delivery_status(false),
         ("effect_unknown_response_not_delivered", true)
     );
-    settle_transport_receipt(&mut state, "owner", &cancel, "run_command", false);
+    assert_eq!(cancelled_no_effect_basis(false, &response), None);
+    settle_transport_receipt(&mut state, "owner", &cancel, "run_command", None);
     assert!(state.pending.cancelled);
     assert!(state.reconciliation.required());
 }
@@ -368,9 +371,43 @@ fn only_matching_trusted_pre_dispatch_receipt_clears_interruption() {
         super::super::reconciliation::JobIdentity::from_pending(&state.pending),
     );
 
-    settle_transport_receipt(&mut state, "other", &token, "edit_text_file", true);
+    settle_transport_receipt(&mut state, "other", &token, "edit_text_file", NOT_STARTED);
     assert!(state.reconciliation.required());
-    settle_transport_receipt(&mut state, "owner", &token, "edit_text_file", true);
+    settle_transport_receipt(&mut state, "owner", &token, "edit_text_file", NOT_STARTED);
     assert!(!state.reconciliation.required());
     assert!(!state.turn_outcomes.has_transport_uncertainty());
+}
+
+#[test]
+fn cancelled_receipt_that_proves_no_effect_settles_like_an_undispatched_job() {
+    use std::sync::{Arc, atomic::AtomicBool};
+    let token = Arc::new(AtomicBool::new(false));
+    let mut state = Reader {
+        pending: Pending {
+            id: Some("owner".into()),
+            tool: Some("drag_target".into()),
+            cancel: Some(token.clone()),
+            ..Pending::default()
+        },
+        ..Reader::default()
+    };
+    state.reconciliation.require_pending(&state.pending);
+    let refused = serde_json::json!({
+        "ok": false,
+        "dispatch_ok": false,
+        "effect_may_have_occurred": false,
+        "executed": false,
+    });
+    let (response, _) = super::super::effect_reporting::cancelled_after_dispatch(refused, true);
+    let basis = cancelled_no_effect_basis(false, &response);
+    assert_eq!(basis, Some("receipt_proved_no_effect"));
+
+    settle_transport_receipt(&mut state, "owner", &token, "drag_target", basis);
+    assert!(!state.reconciliation.required());
+
+    let (uncertain, _) = super::super::effect_reporting::cancelled_after_dispatch(
+        serde_json::json!({"ok": false, "error": "aborted"}),
+        true,
+    );
+    assert_eq!(cancelled_no_effect_basis(false, &uncertain), None);
 }

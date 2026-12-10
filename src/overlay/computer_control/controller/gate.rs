@@ -1,47 +1,43 @@
 //! Safety gates — invariants enforced in CODE, not asked of the model in prose.
 //!
-//! Each returns a *reasoned refusal* the model must read and work around (confirm
-//! with the user, fill the field, or restate intent), never a silent swallow.
+//! Each returns a *reasoned refusal* the model must read and work around (ask
+//! the user, fill the field, or restate intent), never a silent swallow.
 //! Moving these out of the prompt is the de-pollution: the rules become
 //! deterministic and the system instruction shrinks.
 //!
 //! Consequential-action checkpoints use only structural metadata exposed by the
-//! controlled surface. Semantic interpretation remains with the model contract;
-//! code never infers permission from phrases in the request.
+//! controlled surface, and the host authority — never the model's own
+//! `confirm` flag — decides them. Code never infers permission from phrases.
+
+use serde_json::{Value, json};
 
 use super::Verb;
+use super::checkpoint::{CheckpointAuthority, ConsequentialEffect};
 use super::world::{IndexedElement, WorldState};
 
 pub enum Gate {
-    Allow,
-    Block(String),
+    /// Proceed; carries the checkpoint admission receipt when one was needed.
+    Allow(Option<Value>),
+    /// A complete refusal before any input; it always carries `blocked`.
+    Block(Value),
 }
 
-/// Decide whether to allow `verb` on `el`, given the world, the task context, and
-/// whether the model has marked this act as user-confirmed.
-pub fn gate_action(ws: &WorldState, el: &IndexedElement, verb: Verb, confirm: bool) -> Gate {
-    // 1) Consequential / high-stakes — a CHECKPOINT. Allowed only if the user
-    //    explicitly confirmed (confirm) or the task plainly asked for it.
-    if matches!(
-        verb,
-        Verb::Click | Verb::Activate | Verb::Submit | Verb::Toggle
-    ) && let Some(reason) = el.risk.as_deref()
-        && !confirm
-    {
-        return Gate::Block(format!(
-            "Did NOT {} {:?}: this {reason}. It is a consequential/irreversible action the task did not clearly ask \
-for - CONFIRM with the user that they want this exact action (name what it does), then retry the SAME act with \
-confirm:true. Never set confirm:true unless the user explicitly agreed to it just now.",
-            verb.as_str(),
-            el.name
-        ));
-    }
-
-    // 2) Premature submit — required fields still empty in the SAME form.
+/// Decide whether to allow `verb` on `el`. `confirm` is the acting model's
+/// claim; only `authority` can turn it into an admission.
+pub fn gate_action(
+    ws: &WorldState,
+    el: &IndexedElement,
+    verb: Verb,
+    confirm: bool,
+    route: &'static str,
+    authority: &dyn CheckpointAuthority,
+) -> Gate {
+    // 1) Premature submit — required fields still empty in the SAME form. A
+    //    form that cannot be submitted never reaches the checkpoint.
     if matches!(verb, Verb::Submit | Verb::Click | Verb::Activate) && el.submit {
         let empty = ws.empty_required_in_form(el);
         if !empty.is_empty() {
-            return Gate::Block(format!(
+            return blocked(format!(
                 "Did not submit - required field(s) still empty: {}. Fill them first; if you don't have a value, ASK \
 the user (never invent personal data from what's on screen).",
                 empty.join(", ")
@@ -49,14 +45,38 @@ the user (never invent personal data from what's on screen).",
         }
         let unknown = ws.unobserved_required_in_form(el);
         if !unknown.is_empty() {
-            return Gate::Block(format!(
+            return blocked(format!(
                 "Did not submit - required field values are unobserved: {}. Inspect or fill them and re-observe before submitting.",
                 unknown.join(", ")
             ));
         }
     }
 
-    Gate::Allow
+    // 2) Consequential / high-stakes — a CHECKPOINT decided by the host.
+    match ConsequentialEffect::for_element(ws, el, verb, route, confirm) {
+        Some(effect) => match authority.admit(&effect) {
+            Ok(receipt) => Gate::Allow(Some(receipt)),
+            Err(refusal) => Gate::Block(refusal),
+        },
+        None => Gate::Allow(None),
+    }
+}
+
+fn blocked(reason: String) -> Gate {
+    Gate::Block(json!({
+        "ok": false,
+        "blocked": reason,
+        "effect_may_have_occurred": false,
+        "executed": false,
+    }))
+}
+
+/// The human-readable reason inside a refusal.
+pub fn reason(refusal: &Value) -> &str {
+    refusal
+        .get("blocked")
+        .and_then(Value::as_str)
+        .unwrap_or("blocked by a structural gate")
 }
 
 #[cfg(test)]
@@ -65,14 +85,38 @@ mod tests {
     use crate::overlay::computer_control::controller::world::{
         ElHandle, SurfaceIdentity, WorldState,
     };
+    use std::cell::RefCell;
 
-    #[test]
-    fn unknown_required_value_blocks_submit_without_claiming_it_is_empty() {
-        let mut field = element(1, "field", None, true);
-        field.value_preview = Some("partial text".into());
-        let submit = element(2, "submit", None, false);
-        let world = WorldState {
-            elements: vec![field, submit.clone()],
+    /// Records every checkpoint it is asked to decide and answers with a
+    /// fixed decision, standing in for the host ledger.
+    struct Authority {
+        admit: bool,
+        seen: RefCell<Vec<ConsequentialEffect>>,
+    }
+
+    impl Authority {
+        fn new(admit: bool) -> Self {
+            Self {
+                admit,
+                seen: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl CheckpointAuthority for Authority {
+        fn admit(&self, effect: &ConsequentialEffect) -> Result<Value, Value> {
+            self.seen.borrow_mut().push(effect.clone());
+            if self.admit {
+                Ok(json!({"basis": "test"}))
+            } else {
+                Err(json!({"ok": false, "blocked": "host refused", "code": "TEST"}))
+            }
+        }
+    }
+
+    fn world(elements: Vec<IndexedElement>) -> WorldState {
+        WorldState {
+            elements,
             url: None,
             title: None,
             identity: SurfaceIdentity::Native {
@@ -80,12 +124,23 @@ mod tests {
                 pid: 2,
                 generation: 1,
             },
-        };
-        let Gate::Block(reason) = gate_action(&world, &submit, Verb::Submit, false) else {
+        }
+    }
+
+    #[test]
+    fn unknown_required_value_blocks_submit_without_claiming_it_is_empty() {
+        let mut field = element(1, "field", None, true);
+        field.value_preview = Some("partial text".into());
+        let submit = element(2, "submit", None, false);
+        let world = world(vec![field, submit.clone()]);
+        let authority = Authority::new(true);
+        let Gate::Block(refusal) =
+            gate_action(&world, &submit, Verb::Submit, false, "act", &authority)
+        else {
             panic!("unknown required field was accepted")
         };
-        assert!(reason.contains("unobserved"));
-        assert!(!reason.contains("still empty"));
+        assert!(reason(&refusal).contains("unobserved"));
+        assert!(!reason(&refusal).contains("still empty"));
     }
 
     fn element(id: u32, name: &str, value: Option<&str>, required: bool) -> IndexedElement {
@@ -108,7 +163,7 @@ mod tests {
                 cy: 1,
                 provider_name: name.into(),
                 automation_id: "gate-id".into(),
-                runtime_id: vec![1],
+                runtime_id: vec![i32::try_from(id).unwrap()],
             },
         }
     }
@@ -117,44 +172,58 @@ mod tests {
     fn activate_cannot_bypass_required_submit_gate() {
         let field = element(1, "field", Some(""), true);
         let submit = element(2, "submit", None, false);
-        let world = WorldState {
-            elements: vec![field, submit.clone()],
-            url: None,
-            title: None,
-            identity: SurfaceIdentity::Native {
-                hwnd: 1,
-                pid: 2,
-                generation: 1,
-            },
-        };
+        let world = world(vec![field, submit.clone()]);
+        let authority = Authority::new(true);
         assert!(matches!(
-            gate_action(&world, &submit, Verb::Activate, false),
+            gate_action(&world, &submit, Verb::Activate, false, "act", &authority),
             Gate::Block(_)
         ));
+        assert!(authority.seen.borrow().is_empty());
     }
 
     #[test]
-    fn consequential_effect_requires_the_structural_confirmation_bit() {
+    fn the_confirmation_flag_is_a_claim_decided_by_the_host_authority() {
         let mut risky = element(1, "commit", None, false);
         risky.risk = Some("commits an external effect".to_string());
-        let world = WorldState {
-            elements: vec![risky.clone()],
-            url: None,
-            title: None,
-            identity: SurfaceIdentity::Native {
-                hwnd: 1,
-                pid: 2,
-                generation: 1,
-            },
-        };
+        let world = world(vec![risky.clone()]);
 
-        assert!(matches!(
-            gate_action(&world, &risky, Verb::Click, false),
-            Gate::Block(_)
-        ));
-        assert!(matches!(
-            gate_action(&world, &risky, Verb::Click, true),
-            Gate::Allow
-        ));
+        // The model's confirm:true no longer clears the checkpoint by itself.
+        let refusing = Authority::new(false);
+        let Gate::Block(refusal) = gate_action(&world, &risky, Verb::Click, true, "act", &refusing)
+        else {
+            panic!("a self-confirmed consequential click bypassed the host")
+        };
+        assert_eq!(reason(&refusal), "host refused");
+        let seen = refusing.seen.borrow();
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].confirm);
+        assert_eq!(seen[0].verb, "click");
+        assert_eq!(seen[0].risk, "commits an external effect");
+        drop(seen);
+
+        let admitting = Authority::new(true);
+        let Gate::Allow(Some(receipt)) =
+            gate_action(&world, &risky, Verb::Submit, false, "do_steps", &admitting)
+        else {
+            panic!("an admitted checkpoint did not carry its receipt")
+        };
+        assert_eq!(receipt["basis"], "test");
+        assert_eq!(admitting.seen.borrow()[0].route, "do_steps");
+    }
+
+    #[test]
+    fn fill_and_select_never_raise_the_checkpoint() {
+        let mut risky = element(1, "commit", None, false);
+        risky.risk = Some("clears the form".to_string());
+        risky.submit = false;
+        let world = world(vec![risky.clone()]);
+        let authority = Authority::new(false);
+        for verb in [Verb::Fill, Verb::Select] {
+            assert!(matches!(
+                gate_action(&world, &risky, verb, false, "act", &authority),
+                Gate::Allow(None)
+            ));
+        }
+        assert!(authority.seen.borrow().is_empty());
     }
 }

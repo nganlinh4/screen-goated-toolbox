@@ -30,8 +30,25 @@ pub(crate) struct ServerGuard {
     discovery_path: PathBuf,
 }
 
+/// The bearer token is published in a file every process of this user can
+/// read, so the API may only serve a process at that same trust level. An
+/// elevated instance would let a lower-integrity process drive it.
+fn admitted(elevation: windows::core::Result<bool>) -> bool {
+    matches!(elevation, Ok(false))
+}
+
 impl ServerGuard {
-    pub(crate) fn start() -> Result<Self> {
+    /// Starts the API for an unelevated process; an elevated or unverifiable
+    /// process gets none and publishes no token.
+    pub(crate) fn start_unless_elevated() -> Result<Option<Self>> {
+        if !admitted(crate::gui::utils::process_is_elevated()) {
+            cc_log!("[ComputerControlApi] Not started: the process is elevated or unverified");
+            return Ok(None);
+        }
+        Self::start().map(Some)
+    }
+
+    fn start() -> Result<Self> {
         let listener =
             TcpListener::bind("127.0.0.1:0").context("bind Computer Control loopback API")?;
         let endpoint = format!("http://{}", listener.local_addr()?);

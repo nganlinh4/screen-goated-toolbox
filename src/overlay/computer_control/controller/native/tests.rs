@@ -173,6 +173,7 @@ fn partial_native_fill_is_preserved_by_single_and_sequence_actions() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::super::checkpoint::RefuseConsequential,
     };
     for sequence in [false, true] {
         let mut surface = PartialFillSurface {

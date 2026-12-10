@@ -38,6 +38,15 @@ fn oversized_content_length_is_rejected_without_stopping_listener() {
 }
 
 #[test]
+fn only_a_verified_unelevated_process_publishes_the_api() {
+    assert!(admitted(Ok(false)));
+    assert!(!admitted(Ok(true)));
+    assert!(!admitted(Err(windows::core::Error::from_hresult(
+        windows::core::HRESULT::from_win32(5)
+    ))));
+}
+
+#[test]
 fn routing_rejects_unknown_and_untyped_requests() {
     let request = Request {
         method: "POST".into(),

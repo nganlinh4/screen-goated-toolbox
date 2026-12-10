@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod dialog;
 #[path = "browser_dispatch/history.rs"]
 mod history;
 #[path = "browser_dispatch/managed_open.rs"]
@@ -142,7 +143,8 @@ fn connection_requirement(name: &str) -> Option<bool> {
         | "browser_switch_tab"
         | "browser_close_tab"
         | "browser_network"
-        | "browser_console" => Some(true),
+        | "browser_console"
+        | "browser_dialog" => Some(true),
         _ => None,
     }
 }
@@ -412,8 +414,18 @@ impl Brain {
                     }
                 }
             }
+            "browser_dialog" => dialog::dispatch(self, args, route),
             "browser_eval" => {
                 let code = args.get("code").and_then(Value::as_str).unwrap_or("");
+                // Script cannot be bound to one control: it waits while a
+                // consequential control on its tab awaits the user's reply.
+                let tab = match route {
+                    TabRoute::Exact(tab_id) => Some(tab_id),
+                    TabRoute::Current => super::super::browser::active_tab_id().ok(),
+                };
+                if let Err(refusal) = self.tab_checkpoint(tab) {
+                    return Some(refusal);
+                }
                 match route {
                     TabRoute::Current => super::super::browser::eval_js(code),
                     TabRoute::Exact(tab_id) => super::super::browser::eval_js_on_document(

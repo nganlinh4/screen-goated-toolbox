@@ -81,6 +81,22 @@ fn new_turn_clears_task_local_recovery_state() {
 }
 
 #[test]
+fn superseding_turn_releases_a_failed_focus_latch_without_a_retire_job() {
+    let mut brain = Brain::new(None);
+    brain.begin_job(11, None, false);
+    brain.keyboard_target_gate.begin_focus_attempt();
+
+    brain.begin_job(11, None, false);
+    assert!(
+        brain.keyboard_target_gate.refocus_required(),
+        "a later job in the same turn must still see the failed focus attempt"
+    );
+
+    brain.begin_job(12, None, false);
+    assert!(!brain.keyboard_target_gate.refocus_required());
+}
+
+#[test]
 fn new_turn_binds_browser_tools_to_the_source_frame_tab() {
     let mut brain = Brain::new(None);
     let source = FrameSource {

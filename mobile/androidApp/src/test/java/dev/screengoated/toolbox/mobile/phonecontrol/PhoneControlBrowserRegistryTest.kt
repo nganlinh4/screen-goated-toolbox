@@ -40,6 +40,7 @@ class PhoneControlBrowserRegistryTest {
             "browser_close_tab" to PhoneControlHandler.BROWSER_CLOSE_TAB,
             "browser_network" to PhoneControlHandler.BROWSER_NETWORK,
             "browser_console" to PhoneControlHandler.BROWSER_CONSOLE,
+            "browser_dialog" to PhoneControlHandler.BROWSER_DIALOG,
         )
 
         expected.forEach { (name, handler) ->

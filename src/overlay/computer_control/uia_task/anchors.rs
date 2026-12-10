@@ -231,6 +231,15 @@ impl Brain {
                 "error": "click mark became stale while it was being verified; observe again",
             });
         }
+        if !self.dry
+            && let Err(refusal) = self.screen_point_checkpoint(
+                Some(anchor.surface.clone()),
+                (anchor.x, anchor.y),
+                "click_mark",
+            )
+        {
+            return refusal;
+        }
         self.last_click = Some((anchor.x, anchor.y));
         self.click_before = session::capture_region_fp(anchor.x, anchor.y, VC_HALF);
         append_click(

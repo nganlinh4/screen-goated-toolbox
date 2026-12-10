@@ -2,15 +2,34 @@ use serde_json::{Value, json};
 
 // The unpacked extension, shipped in the binary and written to disk on setup.
 const EXT_MANIFEST: &[u8] = include_bytes!("../browser_ext/manifest.json");
-const EXT_SW: &[u8] = include_bytes!("../browser_ext/sw.js");
-const EXT_FRAME_REGISTRY: &[u8] = include_bytes!("../browser_ext/frame_registry.js");
-const EXT_CDP_ADMISSION: &[u8] = include_bytes!("../browser_ext/cdp_admission.js");
-const EXT_DEBUGGER_REVOCATION: &[u8] = include_bytes!("../browser_ext/debugger_revocation.js");
-const EXT_POPUP_HTML: &[u8] = include_bytes!("../browser_ext/popup.html");
-const EXT_POPUP_JS: &[u8] = include_bytes!("../browser_ext/popup.js");
-const EXT_ICON16: &[u8] = include_bytes!("../browser_ext/icon16.png");
-const EXT_ICON48: &[u8] = include_bytes!("../browser_ext/icon48.png");
-const EXT_ICON128: &[u8] = include_bytes!("../browser_ext/icon128.png");
+/// Every other shipped file, written verbatim. Worker modules precede `sw.js`,
+/// which loads them with `importScripts()`. `bootstrap.js` is generated.
+const EXT_FILES: &[(&str, &[u8])] = &[
+    (
+        "frame_registry.js",
+        include_bytes!("../browser_ext/frame_registry.js"),
+    ),
+    (
+        "cdp_admission.js",
+        include_bytes!("../browser_ext/cdp_admission.js"),
+    ),
+    (
+        "debugger_revocation.js",
+        include_bytes!("../browser_ext/debugger_revocation.js"),
+    ),
+    (
+        "javascript_dialogs.js",
+        include_bytes!("../browser_ext/javascript_dialogs.js"),
+    ),
+    ("tab_rpc.js", include_bytes!("../browser_ext/tab_rpc.js")),
+    ("sw.js", include_bytes!("../browser_ext/sw.js")),
+    ("popup.html", include_bytes!("../browser_ext/popup.html")),
+    ("popup.js", include_bytes!("../browser_ext/popup.js")),
+    ("icon16.png", include_bytes!("../browser_ext/icon16.png")),
+    ("icon48.png", include_bytes!("../browser_ext/icon48.png")),
+    ("icon128.png", include_bytes!("../browser_ext/icon128.png")),
+];
+const BOOTSTRAP_SCRIPT: &str = "bootstrap.js";
 
 fn ext_dir() -> std::path::PathBuf {
     crate::paths::app_runtime_config_dir().join("cc_browser_ext")
@@ -27,24 +46,18 @@ fn write_extension() -> anyhow::Result<std::path::PathBuf> {
     let ver = ver.split(['-', '+']).next().unwrap_or(ver);
     let manifest = rendered_manifest(EXT_MANIFEST, ver)?;
     std::fs::write(dir.join("manifest.json"), manifest)?;
-    std::fs::write(dir.join("frame_registry.js"), EXT_FRAME_REGISTRY)?;
-    std::fs::write(dir.join("cdp_admission.js"), EXT_CDP_ADMISSION)?;
-    std::fs::write(dir.join("debugger_revocation.js"), EXT_DEBUGGER_REVOCATION)?;
-    std::fs::write(dir.join("sw.js"), EXT_SW)?;
+    for (name, bytes) in EXT_FILES {
+        std::fs::write(dir.join(name), bytes)?;
+    }
     // Stamp the per-install bootstrap key into a script the service worker loads via
     // importScripts() on startup. Both peers authenticate with it on first
     // connect and derive the durable key locally. (Re)written every setup so a
     // fresh extract pairs.
     let boot = serde_json::to_string(&secret)?;
     std::fs::write(
-        dir.join("bootstrap.js"),
+        dir.join(BOOTSTRAP_SCRIPT),
         format!("self.SGT_BOOTSTRAP_V8 = {boot};\n").as_bytes(),
     )?;
-    std::fs::write(dir.join("popup.html"), EXT_POPUP_HTML)?;
-    std::fs::write(dir.join("popup.js"), EXT_POPUP_JS)?;
-    std::fs::write(dir.join("icon16.png"), EXT_ICON16)?;
-    std::fs::write(dir.join("icon48.png"), EXT_ICON48)?;
-    std::fs::write(dir.join("icon128.png"), EXT_ICON128)?;
     Ok(dir)
 }
 
@@ -340,9 +353,39 @@ mod tests {
         assert_eq!(value["version"], "7.8.9");
     }
 
+    fn embedded_file(name: &str) -> Option<&'static [u8]> {
+        super::EXT_FILES
+            .iter()
+            .find(|(file, _)| *file == name)
+            .map(|(_, bytes)| *bytes)
+    }
+
+    fn embedded_text(name: &str) -> &'static str {
+        std::str::from_utf8(embedded_file(name).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn every_worker_module_is_embedded() {
+        let worker = embedded_text("sw.js");
+        let modules = worker
+            .split("importScripts(\"")
+            .skip(1)
+            .filter_map(|rest| rest.split_once('"').map(|(name, _)| name))
+            .filter(|name| *name != super::BOOTSTRAP_SCRIPT)
+            .collect::<Vec<_>>();
+        assert!(modules.len() >= 5, "{modules:?}");
+        for module in modules {
+            assert!(embedded_file(module).is_some(), "{module} is not embedded");
+        }
+        let manifest: Value = serde_json::from_slice(EXT_MANIFEST).unwrap();
+        let popup = manifest["action"]["default_popup"].as_str().unwrap();
+        assert!(embedded_text(popup).contains("<script src=\"popup.js\">"));
+        assert!(embedded_file("popup.js").is_some());
+    }
+
     #[test]
     fn embedded_worker_protocol_matches_rust_contract() {
-        let source = std::str::from_utf8(super::EXT_SW).unwrap();
+        let source = embedded_text("sw.js");
         let declaration = format!(
             "const BRIDGE_PROTOCOL = {};",
             super::super::capabilities::CURRENT_PROTOCOL

@@ -1,6 +1,7 @@
-// Pairing UI: store the shared secret + port, then poke the service worker to
-// (re)connect. The secret never leaves this machine; the SW uses it for
-// challenge-response on every connection.
+// Status UI: pairing state, the bridge port, Forget, and per-tab resume. The
+// durable key is derived only by the worker during an authenticated setup
+// pairing; nothing here can write it, so a stale or foreign value can never
+// replace a working key.
 
 const $ = (id) => document.getElementById(id);
 let resumeTabId = null;
@@ -26,18 +27,12 @@ async function refresh() {
 }
 
 $("save").addEventListener("click", async () => {
-  const secret = $("secret").value.trim();
   const port = Number($("port").value || 47800);
-  if (!secret) {
-    $("status").textContent = "Enter the pairing code first";
-    return;
-  }
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     $("status").textContent = "Port must be a whole number from 1 to 65535";
     return;
   }
-  await chrome.storage.local.set({ secretV8: secret, port });
-  $("secret").value = "";
+  await chrome.storage.local.set({ port });
   chrome.runtime.sendMessage("reconnect");
   refresh();
 });

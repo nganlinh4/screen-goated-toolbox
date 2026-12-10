@@ -129,6 +129,7 @@ fn sequence_preserves_frame_coverage_errors_before_and_after_dispatch() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     for planned in [false, true] {
         let mut controller = Controller {
@@ -234,6 +235,7 @@ fn do_steps_regates_submit_against_post_fill_world_and_keeps_receipts() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.do_steps_on(
         &[
@@ -273,6 +275,7 @@ fn protected_fill_continues_with_an_explicitly_unverified_receipt() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.do_steps_on(
         &[
@@ -315,6 +318,7 @@ fn single_protected_fill_reports_dispatch_without_claiming_verification() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.act_on(1, "fill", Some("ready"), false, &act, &mut surface);
     assert_eq!(surface.executed, vec![Verb::Fill]);
@@ -348,6 +352,7 @@ fn unrelated_context_change_does_not_verify_protected_fill() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.do_steps_on(
         &[json!({"id": 1, "verb": "fill", "value": "ready"})],
@@ -397,6 +402,7 @@ fn planned_fill_rejects_protection_changes_and_replaced_controls_before_dispatch
             profile: &profile,
             cancel: &cancel,
             dry: false,
+            checkpoint: &super::checkpoint::RefuseConsequential,
         };
         let result = controller.do_steps_on(
             &[json!({"id": 1, "verb": "fill", "value": "ready"})],
@@ -449,6 +455,7 @@ fn browser_sequence_allows_renumbering_but_rejects_same_label_replacement() {
             profile: &profile,
             cancel: &cancel,
             dry: false,
+            checkpoint: &super::checkpoint::RefuseConsequential,
         };
         let result = controller.do_steps_on(
             &[json!({"id": 1, "verb": "fill", "value": "ready"})],
@@ -487,6 +494,7 @@ fn do_steps_rejects_same_hwnd_pid_with_a_new_generation_before_any_effect() {
         profile: &profile,
         cancel: &cancel,
         dry: false,
+        checkpoint: &super::checkpoint::RefuseConsequential,
     };
     let result = controller.do_steps_on(
         &[json!({"id": 1, "verb": "fill", "value": "x"})],

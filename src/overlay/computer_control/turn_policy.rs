@@ -63,6 +63,25 @@ pub(super) fn has_nonvisual_structured_receipt(tool: &str, result: &Value) -> bo
             && result.get("process_completed").and_then(Value::as_bool) == Some(true))
 }
 
+/// Whether a successful read reports current device, page, file or integration
+/// state, rather than conversation memory, web research, the tool catalog or
+/// the session artifact store. Unknown tools are mutating, so never observations.
+pub(super) fn observes_current_state(tool: &str) -> bool {
+    !is_mutating_tool(tool)
+        && !matches!(
+            tool,
+            "done"
+                | "search_memory"
+                | "open_memory"
+                | "research_web"
+                | "list_app_integrations"
+                | "app_integration_status"
+                | "read_app_integration_docs"
+                | "artifact_info"
+                | "extract_artifact"
+        )
+}
+
 fn is_mutating_tool_with_integration_metadata(
     tool: &str,
     integration_read_only: Option<bool>,

@@ -147,7 +147,7 @@ internal class ResourceLaunchToolHandler(
         uri: Uri,
         packageName: String?,
     ): PhoneControlToolExecution {
-        if (isOwnContentAuthority(uri.authority, context.packageName)) {
+        if (context.ownsContentAuthority(uri.authority)) {
             return privateResourceRefusal(job)
         }
         val mime = context.contentResolver.getType(uri) ?: BINARY_MIME

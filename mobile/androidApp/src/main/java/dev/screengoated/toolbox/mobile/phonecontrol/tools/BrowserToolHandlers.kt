@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.browser.AndroidBrowserProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.browser.AndroidChromeCdpProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.browser.BrowserTargetBaselineResult
@@ -14,6 +15,7 @@ internal class BrowserToolHandlers(
     private val provider: AndroidBrowserProvider,
     private val deep: AndroidChromeCdpProvider,
     private val research: PublicWebResearchProvider,
+    private val checkpoint: ConsequentialCheckpoint,
 ) {
     suspend fun setup(job: PhoneControlToolJobContext): PhoneControlToolExecution =
         outcome(job, "browser_setup", "browser_authenticated_navigation", provider.status(setup = true))
@@ -108,8 +110,25 @@ internal class BrowserToolHandlers(
     ): PhoneControlToolExecution {
         val code = args.string("code")
             ?: return invalidArgs(job, "browser_eval", "browser_eval requires code")
+        // Android cannot bind an Accessibility control to a CDP tab, so any
+        // same-turn block holds page script until the user's next turn.
+        checkpoint.pending(job.turnId, packageOrSurface = null)?.let { refusal ->
+            return consequentialPendingExecution(
+                job,
+                "browser_eval",
+                "browser_devtools",
+                BROWSER_CDP_PROVIDER,
+                observationGeneration = 0,
+                refusal,
+            )
+        }
         return outcome(job, "browser_eval", "browser_devtools", deep.eval(code))
     }
+
+    suspend fun dialog(
+        job: PhoneControlToolJobContext,
+        args: JsonObject,
+    ): PhoneControlToolExecution = handleBrowserDialog(job, args, checkpoint, deep::dialog)
 
     suspend fun navigate(
         job: PhoneControlToolJobContext,
@@ -238,6 +257,7 @@ internal class BrowserToolHandlers(
 
     private companion object {
         const val DEFAULT_WAIT_TIMEOUT_MS = 10_000L
+        const val BROWSER_CDP_PROVIDER = "browser_cdp"
     }
 }
 

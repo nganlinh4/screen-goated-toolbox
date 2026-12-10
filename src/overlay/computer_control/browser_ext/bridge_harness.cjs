@@ -5,15 +5,20 @@ const vm = require('node:vm');
 const { createHmac, createCipheriv, createDecipheriv, webcrypto } = require('node:crypto');
 
 const source = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-const registrySource = fs.readFileSync(path.join(__dirname, 'frame_registry.js'), 'utf8');
-const admissionSource = fs.readFileSync(path.join(__dirname, 'cdp_admission.js'), 'utf8');
-const revocationSource = fs.readFileSync(path.join(__dirname, 'debugger_revocation.js'), 'utf8');
+const moduleSources = Object.fromEntries(['frame_registry.js', 'cdp_admission.js', 'debugger_revocation.js', 'javascript_dialogs.js', 'tab_rpc.js']
+  .map(name => [name, fs.readFileSync(path.join(__dirname, name), 'utf8')]));
+const admissionSource = moduleSources['cdp_admission.js'];
 const hmac = (key, message) => createHmac('sha256', key).update(message).digest('hex');
 const listeners = () => ({ addListener(fn) { this.handler = fn; } });
 const sleep = () => new Promise((resolve) => setTimeout(resolve, 2));
-async function until(predicate) {
-  for (let i = 0; i < 1000; i++) { if (predicate()) return; await sleep(); }
-  assert.fail('timed out waiting for worker state');
+// A wall-clock deadline: a poll count would scale with the platform timer's
+// granularity and starve under load while async crypto is still running.
+async function until(predicate, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (!predicate()) {
+    if (Date.now() > deadline) assert.fail('timed out waiting for worker state');
+    await sleep();
+  }
 }
 
 async function harness({ bootstrap = '', secret = '', legacyBootstrap = '', legacySecret = '', storageError = false, attachHook = null, queryHook = null, commandHook = null, sharedStored = null, setHook = null, reloadHook = null, windowFocusGranted = true } = {}) {
@@ -73,7 +78,7 @@ async function harness({ bootstrap = '', secret = '', legacyBootstrap = '', lega
     console: { error() {}, warn() {} },
     setTimeout(fn, ms) { const timer = { fn, ms, cleared: false }; timers.push(timer); return timer; },
     clearTimeout(timer) { timer.cleared = true; }, setInterval() {},
-    importScripts(name) { if (name === 'frame_registry.js') vm.runInContext(registrySource, context); if (name === 'cdp_admission.js') vm.runInContext(admissionSource, context); if (name === 'debugger_revocation.js') vm.runInContext(revocationSource, context); }, self: { SGT_BOOTSTRAP_V8: bootstrap, SGT_BOOTSTRAP: legacyBootstrap },
+    importScripts(name) { if (moduleSources[name]) vm.runInContext(moduleSources[name], context, { filename: name }); }, self: { SGT_BOOTSTRAP_V8: bootstrap, SGT_BOOTSTRAP: legacyBootstrap },
     URL,
     performance: require('node:perf_hooks').performance,
   };

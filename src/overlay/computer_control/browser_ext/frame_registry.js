@@ -80,6 +80,7 @@ async function handleFrames(msg, reply) {
   let timer;
   try {
     if (!Number.isInteger(msg.tabId) || msg.tabId <= 0) throw new Error("frame inventory requires a positive tab id");
+    javaScriptDialogs.assertTabReadable(msg.tabId);
     if (inventoryJobs.has(msg.tabId) || inventoryJobs.size >= MAX_INVENTORY_JOBS) throw new Error("frame inventory already in progress");
     job = { cancelled: false, deadline: Date.now() + FRAME_SETTLE_TIMEOUT_MS };
     job.revoked = new Promise(resolve => { job.revoke = resolve; });
@@ -109,7 +110,7 @@ async function handleFrames(msg, reply) {
     ]);
     reply({ id: msg.id, ok: true, result });
   } catch (e) {
-    reply({ id: msg.id, ok: false, code: e?.code || "ERR_BROWSER_FRAME_COVERAGE_INCOMPLETE", error: String(e && e.message ? e.message : e) });
+    reply({ ...failureReply(msg.id, e), code: e?.code || "ERR_BROWSER_FRAME_COVERAGE_INCOMPLETE" });
   } finally {
     if (timer) clearTimeout(timer);
     if (job?.attachment) job.attachment.release();

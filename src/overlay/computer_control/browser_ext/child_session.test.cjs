@@ -5,7 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8');
-const handlerSource = source.slice(source.indexOf('async function handleCdp('), source.indexOf('// Tab list / activate'));
+const handlerSource = source.slice(source.indexOf('async function handleCdp('), source.indexOf('function debuggerCommand('));
+const supportSource = ['cdp_admission.js', 'javascript_dialogs.js'].map(name => fs.readFileSync(path.join(__dirname, name), 'utf8')).join('\n');
 
 function harness(activeTabs = [12, 12]) {
   const calls = [];
@@ -20,7 +21,7 @@ function harness(activeTabs = [12, 12]) {
       return { delivered: true };
     } } },
   };
-  const handleCdp = vm.runInNewContext(`${handlerSource}\nhandleCdp`, context);
+  const handleCdp = vm.runInNewContext(`${supportSource}\nvar javaScriptDialogs = createJavaScriptDialogs();\n${handlerSource}\nhandleCdp`, context);
   const admission = { requestGrant: async () => true, valid: () => true, wait: p => p, invoke: f => f() };
   return { calls, replies, send: (message) => handleCdp(message, (reply) => replies.push(reply), admission) };
 }

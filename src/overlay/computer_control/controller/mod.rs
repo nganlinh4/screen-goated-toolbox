@@ -3,6 +3,7 @@
 
 mod adoption;
 mod browser;
+pub mod checkpoint;
 mod gate;
 mod native;
 mod observation;
@@ -17,15 +18,18 @@ use std::sync::atomic::AtomicBool;
 use serde_json::{Value, json};
 
 use super::human_input::HumanProfile;
+pub use browser::probe_point_risk;
 use verify::ReadBack;
 use world::{IndexedElement, SurfaceIdentity, WorldState};
 
-/// Execution context the NATIVE surface needs for humanized `SendInput` (the
-/// browser surface acts through trusted CDP events and ignores it).
+/// Execution context for one indexed action: humanized `SendInput` settings for
+/// the NATIVE surface (the browser surface acts through trusted CDP events and
+/// ignores them) and the host authority for consequential checkpoints.
 pub struct ActCtx<'a> {
     pub profile: &'a HumanProfile,
     pub cancel: &'a AtomicBool,
     pub dry: bool,
+    pub checkpoint: &'a dyn checkpoint::CheckpointAuthority,
 }
 
 /// A high-level action the controller knows how to resolve, execute, and verify.
@@ -326,17 +330,15 @@ impl Controller {
                 "error": reason,
             });
         }
-        // GATE — structural invariants (consequential confirmation / required submit).
-        if let gate::Gate::Block(reason) = gate::gate_action(&ws, &el, verb, confirm) {
-            self.last = Some(ws);
-            return json!({
-                "ok": false,
-                "blocked": reason,
-                "dispatch_ok": false,
-                "effect_may_have_occurred": false,
-                "executed": false,
-            });
-        }
+        // GATE — structural invariants (required submit / consequential checkpoint).
+        let checkpoint = match gate::gate_action(&ws, &el, verb, confirm, "act", act.checkpoint) {
+            gate::Gate::Allow(receipt) => receipt,
+            gate::Gate::Block(mut refusal) => {
+                self.last = Some(ws);
+                refusal["dispatch_ok"] = json!(false);
+                return refusal;
+            }
+        };
         let prepared = s.prepare_input(verb, act, &ws.identity);
         let before_surface = s.input_snapshot();
         // EXECUTE through the existing primitives, preserving its real input
@@ -416,6 +418,9 @@ impl Controller {
         });
         if let Some(published) = published {
             published.attach(&mut r);
+        }
+        if let Some(receipt) = checkpoint {
+            r["consequential_checkpoint"] = receipt;
         }
         if let Some(error) = transition.coverage_error {
             r["ok"] = json!(false);

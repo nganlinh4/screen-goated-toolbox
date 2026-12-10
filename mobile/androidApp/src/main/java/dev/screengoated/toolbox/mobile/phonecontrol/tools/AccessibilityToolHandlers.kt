@@ -1,7 +1,7 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.CapabilityState
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityActionOutcome
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityActionVerb
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityObservation
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
@@ -9,7 +9,6 @@ import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.Acces
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.activeOsOwnedUserStepFailure
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.surfaceLease
 import dev.screengoated.toolbox.mobile.phonecontrol.result.EffectCertainty
-import dev.screengoated.toolbox.mobile.phonecontrol.result.PhoneControlTargetIdentity
 import dev.screengoated.toolbox.mobile.phonecontrol.result.TargetBounds
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
@@ -45,61 +44,10 @@ internal suspend fun handleObserve(
     )
 }
 
-internal suspend fun handleAct(
-    job: PhoneControlToolJobContext,
-    args: JsonObject,
-    requestedTool: String = "act",
-    backend: AccessibilityToolBackend = AndroidAccessibilityToolBackend,
-): PhoneControlToolExecution {
-    val id = args.int("id")
-        ?: return invalidArgs(
-            job,
-            requestedTool,
-            "$requestedTool requires integer id",
-            argumentField = "id",
-            contractReason = "missing_or_invalid",
-        )
-    val verb = parseActionVerb(args.string("verb"))
-        ?: return invalidArgs(
-            job,
-            requestedTool,
-            "unknown or missing act verb",
-            argumentField = "verb",
-            contractReason = "missing_or_invalid",
-            rejectedToken = rejectedEnumToken(args.string("verb")),
-        )
-    val confirmed = args.confirmationOrNull()
-        ?: return invalidArgs(
-            job,
-            requestedTool,
-            "confirm must be a boolean when provided",
-            argumentField = "confirm",
-            contractReason = "invalid_type",
-        )
-    val capability = capabilityForVerb(verb)
-    val attemptedTarget = attemptedTargetData(id, backend.currentTargetIdentity(id))
-    return when (val outcome = backend.act(id, verb, args.string("value"), confirmed)) {
-        is AccessibilityProviderResult.Failure -> accessibilityFailure(
-            job,
-            requestedTool,
-            capability,
-            outcome,
-            backend,
-            attemptedTarget,
-        )
-        is AccessibilityProviderResult.Success -> actionSuccess(
-            job,
-            requestedTool,
-            capability,
-            outcome.value,
-            attemptedTarget,
-        )
-    }
-}
-
 internal suspend fun handleClickAt(
     job: PhoneControlToolJobContext,
     args: JsonObject,
+    checkpoint: ConsequentialCheckpoint,
     backend: AccessibilityToolBackend = AndroidAccessibilityToolBackend,
     elevatedInput: ElevatedPointerInput = NoElevatedPointerInput,
 ): PhoneControlToolExecution {
@@ -129,19 +77,16 @@ internal suspend fun handleClickAt(
         point.second,
         grid.visualRevision,
     )
-    return pointerExecution(
-        job,
-        "click_at",
-        routePointerInput(accessibility, { backend.observationGeneration }) {
-            elevatedInput.tap(
-                job,
-                lease,
-                point.first,
-                point.second,
-                grid.visualRevision,
-            )
-        },
-    )
+    val routed = routePointerInput(accessibility, { backend.observationGeneration }) {
+        elevatedInput.tap(
+            job,
+            lease,
+            point.first,
+            point.second,
+            grid.visualRevision,
+        )
+    }
+    return pointerExecution(job, "click_at", checkpoint.pointerOutcome(job, "click_at", routed))
 }
 
 internal suspend fun handleDrag(
@@ -289,37 +234,17 @@ internal suspend fun handleScroll(
 private fun AccessibilityObservationFrame.matchingGrid(): AccessibilityGridIdentity? =
     grid?.takeIf { it.matches(observation) }
 
-private fun actionSuccess(
+private fun pointerExecution(
     job: PhoneControlToolJobContext,
-    requestedTool: String,
-    capability: String,
-    outcome: AccessibilityActionOutcome,
-    attemptedTarget: JsonObject,
-): PhoneControlToolExecution = PhoneControlToolExecution(
-    response = toolResponse(
-        job = job,
-        requestedTool = requestedTool,
-        capability = capability,
-        provider = ACCESSIBILITY_PROVIDER,
-        providerState = CapabilityState.READY,
-        code = outcome.code,
-        observationGeneration = outcome.generation,
-        effect = outcome.effect,
-        snapshotInvalidated = outcome.snapshotInvalidated,
-        freshObservationRequired = outcome.freshObservationRequired,
-        data = buildJsonObject {
-            attemptedTarget.forEach { (key, value) -> put(key, value) }
-            outcome.message?.let { put("message", it) }
-        },
-    ),
-    mutating = outcome.effect != EffectCertainty.PROVEN_NO_EFFECT,
-    refreshScreenFrame = outcome.snapshotInvalidated,
-)
+    tool: String,
+    checked: CheckedPointerOutcome,
+): PhoneControlToolExecution = pointerExecution(job, tool, checked.input, checked.data)
 
 private fun pointerExecution(
     job: PhoneControlToolJobContext,
     tool: String,
     result: PointerInputOutcome,
+    checkpointData: JsonObject = JsonObject(emptyMap()),
 ): PhoneControlToolExecution = PhoneControlToolExecution(
     response = toolResponse(
         job = job,
@@ -335,6 +260,7 @@ private fun pointerExecution(
         requiredUserStep = result.requiredUserStep,
         freshObservationRequired = result.freshObservationRequired,
         data = buildJsonObject {
+            checkpointData.forEach { (key, value) -> put(key, value) }
             result.message?.let { put("message", it) }
         },
     ),
@@ -415,7 +341,7 @@ internal fun semanticObservationData(
     })
 }
 
-private fun accessibilityFailure(
+internal fun accessibilityFailure(
     job: PhoneControlToolJobContext,
     tool: String,
     capability: String,
@@ -454,18 +380,6 @@ private fun accessibilityFailure(
     )
 }
 
-private fun attemptedTargetData(
-    id: Int,
-    identity: PhoneControlTargetIdentity?,
-): JsonObject = buildJsonObject {
-    put("attempted_target_id", id)
-    identity?.let { target ->
-        put("target_snapshot_generation", target.snapshotGeneration)
-        put("target_display_id", target.displayId)
-        put("target_window_id", target.windowId)
-    }
-}
-
 /**
  * [rejectedToken] is for closed-enum fields only (pass it through [rejectedEnumToken]). Never
  * pass a free-text argument such as an `act` value: rejection data is written to the log.
@@ -478,6 +392,7 @@ internal fun invalidArgs(
     argumentField: String? = null,
     contractReason: String? = null,
     rejectedToken: String? = null,
+    code: String = "invalid_arguments",
 ): PhoneControlToolExecution = PhoneControlToolExecution(
     response = toolResponse(
         job = job,
@@ -485,7 +400,7 @@ internal fun invalidArgs(
         capability = "tool_contract",
         provider = "android_app_api",
         providerState = CapabilityState.READY,
-        code = "invalid_arguments",
+        code = code,
         observationGeneration = observationGeneration,
         effect = EffectCertainty.PROVEN_NO_EFFECT,
         snapshotInvalidated = false,
@@ -556,10 +471,6 @@ internal fun rejectedEnumToken(value: String?): String = when {
         .joinToString("")
         .uppercase()
 }
-
-private fun parseActionVerb(value: String?): AccessibilityActionVerb? = value
-    ?.uppercase()
-    ?.let { name -> runCatching { AccessibilityActionVerb.valueOf(name) }.getOrNull() }
 
 private const val MAX_REJECTED_TOKEN_CHARS = 24
 private const val ACCESSIBILITY_PROVIDER = "accessibility"

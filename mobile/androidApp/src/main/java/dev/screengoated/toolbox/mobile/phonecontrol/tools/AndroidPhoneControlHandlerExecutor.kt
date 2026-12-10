@@ -1,6 +1,8 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.tools
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.ConsequentialCheckpoint
+import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlConsequentialAuthorization
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorization
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlResourceAuthorizer
 import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PhoneControlStructuralEditAuthorization
@@ -9,6 +11,8 @@ import dev.screengoated.toolbox.mobile.phonecontrol.result.EffectCertainty
 import kotlin.math.roundToLong
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 internal class AndroidPhoneControlHandlerExecutor(
     context: Context,
@@ -16,6 +20,8 @@ internal class AndroidPhoneControlHandlerExecutor(
         PhoneControlStructuralEditAuthorization(context),
     resourceAuthorization: PhoneControlResourceAuthorizer =
         PhoneControlResourceAuthorization(context),
+    private val consequential: ConsequentialCheckpoint =
+        PhoneControlConsequentialAuthorization(context),
 ) : PhoneControlHandlerExecutor {
     override fun close() = providers.close()
 
@@ -23,8 +29,9 @@ internal class AndroidPhoneControlHandlerExecutor(
         context,
         structuralAuthorization,
         resourceAuthorization,
+        consequential,
     )
-    private val grounding = VisualGroundingToolHandlers(context)
+    private val grounding = VisualGroundingToolHandlers(context, consequential)
     private val visual = VisualToolHandlers()
     private val surfaces = SurfaceToolHandlers(context)
     private val memory = MemoryToolHandlers(context)
@@ -38,9 +45,10 @@ internal class AndroidPhoneControlHandlerExecutor(
         arguments: JsonObject,
     ): PhoneControlToolExecution = when (handler) {
         PhoneControlHandler.OBSERVE -> handleObserve(job)
-        PhoneControlHandler.ACT -> handleAct(job, arguments)
-        PhoneControlHandler.DO_STEPS -> handleDoSteps(job, arguments)
-        PhoneControlHandler.CLICK_AT -> handleClickAt(job, arguments, elevatedInput = elevatedPointer)
+        PhoneControlHandler.ACT -> handleAct(job, arguments, consequential)
+        PhoneControlHandler.DO_STEPS -> handleDoSteps(job, arguments, consequential)
+        PhoneControlHandler.CLICK_AT ->
+            handleClickAt(job, arguments, consequential, elevatedInput = elevatedPointer)
         PhoneControlHandler.ZOOM -> visual.zoom(job, arguments)
         PhoneControlHandler.RESET_VIEW -> visual.resetView(job)
         PhoneControlHandler.SEE_WHOLE_SCREEN -> visual.seeWholeScreen(job)
@@ -92,9 +100,15 @@ internal class AndroidPhoneControlHandlerExecutor(
         PhoneControlHandler.BROWSER_CLOSE_TAB -> providers.browserCloseTab(job, arguments)
         PhoneControlHandler.BROWSER_NETWORK -> providers.browserNetwork(job, arguments)
         PhoneControlHandler.BROWSER_CONSOLE -> providers.browserConsole(job)
-        PhoneControlHandler.DONE -> handleDone(job, arguments)
+        PhoneControlHandler.BROWSER_DIALOG -> providers.browserDialog(job, arguments)
+        PhoneControlHandler.DONE -> handleDone(job, arguments).also { done ->
+            if (done.response.isOkReceipt()) consequential.goalCompleted(job.turnId)
+        }
     }
 }
+
+private fun JsonObject.isOkReceipt(): Boolean =
+    (get("code") as? JsonPrimitive)?.contentOrNull == "ok"
 
 internal suspend fun handleWait(
     job: PhoneControlToolJobContext,

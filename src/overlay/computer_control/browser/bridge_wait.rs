@@ -128,6 +128,9 @@ pub(super) fn cancellation_effect(error: &anyhow::Error) -> Option<bool> {
 }
 
 pub(super) fn dispatch_effect(error: &anyhow::Error) -> Option<bool> {
+    if let Some(effect) = super::command_outcome::dispatch_effect(error) {
+        return Some(effect);
+    }
     Some(match error.downcast_ref::<RequestWaitError>()? {
         RequestWaitError::CancelledBeforeDispatch | RequestWaitError::UnavailableBeforeDispatch => {
             false

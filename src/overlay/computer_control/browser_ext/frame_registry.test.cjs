@@ -9,6 +9,8 @@ const source = fs.readFileSync(path.join(__dirname, 'sw.js'), 'utf8')
 const registrySource = fs.readFileSync(path.join(__dirname, 'frame_registry.js'), 'utf8');
 const admissionSource = fs.readFileSync(path.join(__dirname, 'cdp_admission.js'), 'utf8');
 const revocationSource = fs.readFileSync(path.join(__dirname, 'debugger_revocation.js'), 'utf8');
+const dialogSource = fs.readFileSync(path.join(__dirname, 'javascript_dialogs.js'), 'utf8');
+const tabSource = fs.readFileSync(path.join(__dirname, 'tab_rpc.js'), 'utf8');
 const listener = () => ({ addListener(fn) { this.handler = fn; } });
 
 function harness({ fail = null, detachHook = null, activeHook = null, commandHook = null, attachHook = null, orphaned = [] } = {}) {
@@ -49,7 +51,7 @@ function harness({ fail = null, detachHook = null, activeHook = null, commandHoo
     tabs: { onRemoved: removed, async query() { if (activeHook) await activeHook(); return [{ id: 3 }]; } },
     runtime: { onStartup: listener(), onInstalled: listener(), onMessage: listener() },
   };
-  const api = vm.runInNewContext(revocationSource + '\n' + admissionSource + '\n' + registrySource + '\n' + source + '\n({ handleFrames, ensureAttached, acquireAttachment, detachAll })', {
+  const api = vm.runInNewContext([revocationSource, admissionSource, registrySource, dialogSource, tabSource, source].join('\n') + '\n({ handleFrames, ensureAttached, acquireAttachment, detachAll })', {
     chrome, importScripts() {}, self: {}, setInterval() {}, setTimeout, clearTimeout,
     console, Map, Set, URL, crypto: require('node:crypto').webcrypto,
   });

@@ -69,9 +69,10 @@ pub(super) fn poll_action_result(
     let mut reconnect_for_activation = false;
     let mut action_frame_error = None;
     if state.pending.cancelled {
-        let delivery = delivery_status(not_dispatched);
-        settle_transport_receipt(state, &id, &result_cancel, &name, not_dispatched);
-        let message = if not_dispatched {
+        let no_effect_basis = cancelled_no_effect_basis(not_dispatched, &response);
+        let delivery = delivery_status(no_effect_basis.is_some());
+        settle_transport_receipt(state, &id, &result_cancel, &name, no_effect_basis);
+        let message = if no_effect_basis.is_some() {
             "[~] requested action was not dispatched; interruption cleanup may have affected state"
         } else {
             "[~] action may have affected state before interruption; result dropped"
@@ -170,6 +171,13 @@ pub(super) fn poll_action_result(
         state
             .turn_outcomes
             .record_delivered(&name, &delivered_response);
+        super::reconciliation::reconcile_after_observation(
+            state,
+            &id,
+            &result_cancel,
+            &name,
+            response_ok && !prepared.omitted,
+        );
         require_reconciliation_for_omitted_mutation(state, &name, prepared.omitted);
         if let Some((b64, source)) = frame {
             if deliver_action_frame {
@@ -325,11 +333,15 @@ pub(super) fn send_immediate_tool_responses(
     let mut sent = false;
     let mut batch_bytes = 0usize;
     while let Some((id, name, response)) = state.immediate_tool_responses.pop_front() {
+        let reconciliation_notice = super::reconciliation::is_observation_notice(&response);
         let prepared = super::super::response_budget::prepare(&id, &name, response)?;
         let delivered_response = prepared.delivered;
         let wire_response = prepared.wire;
         let response_bytes = serde_json::to_vec(&wire_response).map_or(0, |bytes| bytes.len());
         send(socket, wire_response)?;
+        if reconciliation_notice {
+            state.reconciliation.record_notice_delivered();
+        }
         batch_bytes = batch_bytes.saturating_add(response_bytes);
         state
             .turn_outcomes
@@ -462,17 +474,31 @@ fn delivery_status(not_dispatched: bool) -> (&'static str, bool) {
     }
 }
 
+/// A cancelled job proves no effect when it never reached dispatch, or when the
+/// host receipt it returned (certainty published at the outer boundary) does.
+fn cancelled_no_effect_basis(not_dispatched: bool, response: &Value) -> Option<&'static str> {
+    if not_dispatched {
+        Some("requested_dispatch_not_started")
+    } else if super::super::effect_receipt::EffectStatus::from_value(response).is_proven_no_effect()
+    {
+        Some("receipt_proved_no_effect")
+    } else {
+        None
+    }
+}
+
 fn settle_transport_receipt(
     state: &mut Reader,
     id: &str,
     cancel: &Arc<AtomicBool>,
     tool: &str,
-    not_dispatched: bool,
+    no_effect_basis: Option<&'static str>,
 ) {
     if !super::super::turn_policy::is_mutating_tool(tool) {
         return;
     }
-    if !state.reconciliation.required() && !not_dispatched {
+    let no_effect = no_effect_basis.is_some();
+    if !state.reconciliation.required() && !no_effect {
         state.turn_outcomes.record_interrupted_effect(tool);
         if state.reconciliation.require_unknown() {
             super::reconciliation::warn_unresolved();
@@ -483,7 +509,7 @@ fn settle_transport_receipt(
     if let Some(owner) = state.reconciliation.settle(
         id,
         cancel,
-        not_dispatched,
+        no_effect,
         super::super::browser::effect_unsettled(),
     ) {
         state.turn_outcomes.clear_interruption_for(&owner);
@@ -493,7 +519,7 @@ fn settle_transport_receipt(
             Privacy::Safe,
             serde_json::json!({
                 "tool": tool,
-                "basis": "requested_dispatch_not_started",
+                "basis": no_effect_basis,
             }),
         );
     }

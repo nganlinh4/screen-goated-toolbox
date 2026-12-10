@@ -49,6 +49,7 @@ class AccessibilityToolHandlersTest {
             val execution = handleAct(
                 JOB,
                 jsonArgs("id" to 7, "verb" to "click", "confirm" to confirmed),
+                testConsequentialCheckpoint(),
                 backend = backend,
             )
 
@@ -62,52 +63,27 @@ class AccessibilityToolHandlersTest {
             assertFalse(execution.mutating)
             assertFalse(execution.refreshScreenFrame)
         }
-        assertEquals(listOf(false, true), backend.actions.map { it.confirmed })
+        assertEquals(listOf(false, false), backend.actions.map { it.confirmed })
     }
 
     @Test
-    fun consequentialTargetRequiresBooleanConfirmationBeforeDispatch() = runTest {
+    fun malformedConfirmClaimIsAContractErrorBeforeTheProvider() = runTest {
         val backend = FakeAccessibilityBackend(AccessibilityObservationFrame(observation(16)))
         backend.targets[8] = target(8, 16)
-        backend.actionOutcomes += AccessibilityProviderResult.Failure(
-            code = "confirmation_required",
-            message = "Confirmation is required.",
-            retryable = true,
-            requiredUserStep = "confirm_consequential_action",
-        )
-        backend.actionOutcomes += AccessibilityProviderResult.Success(
-            AccessibilityActionOutcome(
-                code = "ok",
-                generation = 17,
-                effect = EffectCertainty.MAY_HAVE_OCCURRED,
-                snapshotInvalidated = true,
-                freshObservationRequired = true,
-            ),
-        )
 
-        val blocked = handleAct(JOB, jsonArgs("id" to 8, "verb" to "click"), backend = backend)
         val malformed = handleAct(
             JOB,
             jsonArgs("id" to 8, "verb" to "click", "confirm" to "yes"),
-            backend = backend,
-        )
-        val allowed = handleAct(
-            JOB,
-            jsonArgs("id" to 8, "verb" to "click", "confirm" to true),
+            testConsequentialCheckpoint(),
             backend = backend,
         )
 
-        assertEquals("confirmation_required", blocked.response.stringValue("code"))
-        assertFalse(blocked.mutating)
         assertEquals("invalid_arguments", malformed.response.stringValue("code"))
         assertEquals("contract", malformed.response.stringValue("failure_class"))
         assertEquals("confirm", malformed.response.stringValue("argument_field"))
         assertEquals("invalid_type", malformed.response.stringValue("contract_reason"))
         assertFalse(malformed.mutating)
-        assertEquals("ok", allowed.response.stringValue("code"))
-        assertTrue(allowed.mutating)
-        assertEquals(listOf(8, 8), backend.actions.map { it.targetId })
-        assertEquals(listOf(false, true), backend.actions.map { it.confirmed })
+        assertTrue(backend.actions.isEmpty())
     }
 
     @Test
@@ -124,7 +100,12 @@ class AccessibilityToolHandlersTest {
             ),
         )
 
-        val execution = handleAct(JOB, jsonArgs("id" to 9, "verb" to "click"), backend = backend)
+        val execution = handleAct(
+            JOB,
+            jsonArgs("id" to 9, "verb" to "click"),
+            testConsequentialCheckpoint(),
+            backend = backend,
+        )
 
         assertEquals("action_rejected", execution.response.stringValue("code"))
         assertFalse(execution.mutating)
@@ -135,7 +116,7 @@ class AccessibilityToolHandlersTest {
     fun gridActionsRequireIdentityMatchingTheCurrentObservation() = runTest {
         val observation = observation(generation = 5)
         val backend = FakeAccessibilityBackend(AccessibilityObservationFrame(observation))
-        val noGrid = handleClickAt(JOB, jsonArgs("cell" to 5), backend)
+        val noGrid = handleClickAt(JOB, jsonArgs("cell" to 5), testConsequentialCheckpoint(), backend)
         assertTypedStaleGrid(noGrid)
         assertEquals(0, backend.clicks.size)
 
@@ -147,7 +128,7 @@ class AccessibilityToolHandlersTest {
                 surfaceLease = capturedGrid.surfaceLease.copy(observationGeneration = 4),
             ),
         )
-        val staleGrid = handleClickAt(JOB, jsonArgs("cell" to 5), backend)
+        val staleGrid = handleClickAt(JOB, jsonArgs("cell" to 5), testConsequentialCheckpoint(), backend)
         assertTypedStaleGrid(staleGrid)
         assertEquals(0, backend.clicks.size)
 
@@ -163,7 +144,7 @@ class AccessibilityToolHandlersTest {
                 snapshotInvalidated = true,
             ),
         )
-        val dispatched = handleClickAt(JOB, jsonArgs("cell" to 5), backend)
+        val dispatched = handleClickAt(JOB, jsonArgs("cell" to 5), testConsequentialCheckpoint(), backend)
 
         assertEquals("ok", dispatched.response.stringValue("code"))
         assertEquals(1, backend.clicks.size)
@@ -186,7 +167,7 @@ class AccessibilityToolHandlersTest {
         )
         val backend = FakeAccessibilityBackend(AccessibilityObservationFrame(protected))
 
-        val click = handleClickAt(JOB, jsonArgs("cell" to 1), backend)
+        val click = handleClickAt(JOB, jsonArgs("cell" to 1), testConsequentialCheckpoint(), backend)
         val drag = handleDrag(JOB, jsonArgs("from_cell" to 1, "to_cell" to 2), backend)
         val scroll = handleScroll(JOB, jsonArgs("direction" to "down"), backend)
 
@@ -302,7 +283,7 @@ class AccessibilityToolHandlersTest {
             )
         }
 
-        val execution = handleDoSteps(JOB, steps, backend)
+        val execution = handleDoSteps(JOB, steps, testConsequentialCheckpoint(), backend)
         val response = execution.response
         val results = response.getValue("results").jsonArray
 
@@ -333,7 +314,7 @@ class AccessibilityToolHandlersTest {
             put("steps", buildJsonArray { add(jsonArgs("id" to 77, "verb" to "click")) })
         }
 
-        val execution = handleDoSteps(JOB, args, backend)
+        val execution = handleDoSteps(JOB, args, testConsequentialCheckpoint(), backend)
 
         assertEquals("stale_target", execution.response.stringValue("code"))
         assertEquals("proven_no_effect", execution.response.stringValue("effect_status"))

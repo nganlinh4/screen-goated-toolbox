@@ -17,6 +17,7 @@ use super::uia::{self, UiElement};
 mod anchors;
 mod brain;
 mod browser_dispatch;
+mod consequential_checkpoint;
 mod dispatch;
 mod dispatch_guard;
 mod dispatch_telemetry;
@@ -26,6 +27,7 @@ mod frame_identity;
 mod harness_options;
 mod keyboard_target_gate;
 mod perception;
+mod pointer_checkpoint;
 mod postcondition;
 mod prompt;
 mod receipts;
@@ -116,6 +118,7 @@ pub(super) struct Brain {
     exact_edit_guard: exact_edit_guard::ExactEditGuard,
     structural_authorization: structural_authorization::StructuralAuthorization,
     resource_authorization: resource_authorization::ResourceAuthorization,
+    consequential: consequential_checkpoint::ConsequentialLedger,
     wait_accum: f64,
     anchors: Vec<ClickAnchor>,
     next_anchor_id: u32,

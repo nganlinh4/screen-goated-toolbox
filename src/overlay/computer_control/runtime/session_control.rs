@@ -494,7 +494,7 @@ fn active_reconnect_context(state: &Reader) -> String {
     let mut parts = vec![format!("Committed task: {goal}")];
     if state.reconciliation.required() {
         parts.push(if state.reconciliation.unresolved() {
-            "An earlier action may have taken effect. Automatic reconciliation is unavailable in this session; the user must inspect affected state before starting another session.".to_string()
+            "An earlier interrupted action may have taken effect; its outcome is unknown. Read the current state it could have changed before any mutation or completion claim.".to_string()
         } else {
             "An interrupted action is still settling; do not retry or claim completion before its terminal receipt.".to_string()
         });

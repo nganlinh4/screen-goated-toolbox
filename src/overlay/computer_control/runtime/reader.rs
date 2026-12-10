@@ -485,6 +485,7 @@ pub(super) fn handle_event(
                 cancelled: false,
                 cancel: Some(cancel.clone()),
             };
+            super::reconciliation::admit_job(state, &name);
             state.pending_tool_boundary_seen = false;
             // Runs on the executor thread (the Brain dispatch + grounding).
             let job = Job {

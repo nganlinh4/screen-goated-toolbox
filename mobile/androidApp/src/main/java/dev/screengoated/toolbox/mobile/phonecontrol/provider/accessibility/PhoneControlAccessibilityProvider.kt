@@ -202,22 +202,15 @@ internal object PhoneControlAccessibilityProvider {
     ): AccessibilityProviderResult<AccessibilityTextOutcome> =
         performAccessibilityKeySequence(this, target, groups, holdMs)
 
+    /** Pointer input never carries a confirmation; a tap on a consequential control refuses. */
     suspend fun click(
         lease: AccessibilitySurfaceLease,
         x: Float,
         y: Float,
-        confirmed: Boolean = false,
         expectedVisualRevision: Long? = null,
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
         PhoneControlOverlayExclusion.forPoint(x, y) {
-            dispatchAccessibilityClick(
-                this,
-                lease,
-                x,
-                y,
-                confirmed,
-                expectedVisualRevision,
-            )
+            dispatchAccessibilityClick(this, lease, x, y, expectedVisualRevision)
         }
 
     suspend fun swipe(
@@ -228,7 +221,6 @@ internal object PhoneControlAccessibilityProvider {
         toY: Float,
         durationMs: Long,
         kind: AccessibilityMutationKind,
-        confirmed: Boolean = false,
         expectedVisualRevision: Long? = null,
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
         PhoneControlOverlayExclusion.forSegment(fromX, fromY, toX, toY) {
@@ -241,7 +233,6 @@ internal object PhoneControlAccessibilityProvider {
                 toY,
                 durationMs,
                 kind,
-                confirmed,
                 expectedVisualRevision,
             )
         }
@@ -406,7 +397,11 @@ internal object PhoneControlAccessibilityProvider {
         kind: AccessibilityMutationKind,
         confirmed: Boolean,
     ): AccessibilityProviderResult.Failure? {
-        val current = synchronized(lock) { latestCapture?.leases?.get(lease.id) }
+        val (current, element) = synchronized(lock) {
+            latestCapture?.let { capture ->
+                capture.leases[lease.id] to capture.observation.elements.firstOrNull { it.id == lease.id }
+            } ?: (null to null)
+        }
         if (current != lease || observationGeneration != lease.identity.snapshotGeneration) {
             return staleMutation("The target does not belong to the current observation.")
         }
@@ -416,13 +411,20 @@ internal object PhoneControlAccessibilityProvider {
         ) {
             return staleMutation("The target and surface identities do not match.")
         }
+        val target = element?.consequentialTarget()
         validateSurfaceMutation(
             lease.surfaceLease,
             kind,
             confirmed,
             lease.identity.bounds,
-        )?.let { return it }
-        return authorityFailure(lease.authority, kind, confirmed)
+        )?.let { failure ->
+            return if (failure.code == CONSEQUENTIAL_CONFIRMATION_REQUIRED) {
+                failure.copy(consequentialTarget = failure.consequentialTarget ?: target)
+            } else {
+                failure
+            }
+        }
+        return authorityFailure(lease.authority, kind, confirmed, target)
     }
 
     internal fun validateSurfaceMutation(
@@ -430,6 +432,7 @@ internal object PhoneControlAccessibilityProvider {
         kind: AccessibilityMutationKind,
         confirmed: Boolean,
         affectedBounds: TargetBounds?,
+        activation: PointerActivation? = null,
     ): AccessibilityProviderResult.Failure? {
         val observation = synchronized(lock) {
             latestCapture?.observation?.takeIf { current ->
@@ -443,6 +446,7 @@ internal object PhoneControlAccessibilityProvider {
             kind,
             confirmed,
             affectedBounds,
+            activation,
         )
     }
 

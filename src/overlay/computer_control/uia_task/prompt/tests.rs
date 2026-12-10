@@ -215,15 +215,15 @@ fn setup_catalog_has_unique_named_tools() {
     );
     assert_eq!(
         declarations.len(),
-        62,
+        63,
         "built-in capability was added or lost"
     );
     assert!(
-        serde_json::to_string(declarations).unwrap().len() <= 22_500,
+        serde_json::to_string(declarations).unwrap().len() <= 22_900,
         "function catalog exceeded its reviewed prompt budget"
     );
     assert!(
-        setup["setup"]["systemInstruction"].to_string().len() <= 5_250,
+        setup["setup"]["systemInstruction"].to_string().len() <= 5_400,
         "system instruction exceeded its reviewed prompt budget"
     );
     assert!(

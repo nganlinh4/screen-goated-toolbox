@@ -375,6 +375,7 @@ pub(super) mod control_types;
 mod enumeration;
 mod target;
 mod value_preview;
+mod viewport;
 mod window_instance;
 mod windowing;
 pub(super) use activation::{ActivationError, FailureKind, activate_at};
@@ -384,6 +385,7 @@ pub(super) use target::{
     validate_native_element_at, validate_native_focused_element,
     validate_native_provider_ownership,
 };
+pub(super) use viewport::{document_rect_at, screen_to_css};
 pub(crate) use windowing::{
     WindowError, list_windows, minimize_window, move_window, raise_window,
     raise_window_with_target, resize_window, stable_window_target, window_identity,

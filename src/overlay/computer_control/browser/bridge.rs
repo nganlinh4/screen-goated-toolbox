@@ -351,6 +351,9 @@ pub(super) fn next_request_id() -> u64 {
 }
 
 pub(super) fn response_error(response: &Value, fallback: &str) -> anyhow::Error {
+    if let Some(outcome) = super::command_outcome::from_response(response) {
+        return outcome;
+    }
     match response.get("code").and_then(Value::as_str) {
         Some("ERR_BROWSER_DEBUGGER_REVOKED") => {
             return super::errors::DebuggerAccess::Revoked.into();

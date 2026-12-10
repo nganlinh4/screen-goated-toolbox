@@ -9,7 +9,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.lifecycle.lifecycleScope
 import dev.screengoated.toolbox.mobile.R
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog
@@ -23,9 +22,6 @@ import dev.screengoated.toolbox.mobile.phonecontrol.authority.PhoneControlProtec
 import dev.screengoated.toolbox.mobile.phonecontrol.authority.PlatformUserStepSlot
 import dev.screengoated.toolbox.mobile.phonecontrol.projection.PhoneControlProjectionGrant
 import dev.screengoated.toolbox.mobile.phonecontrol.projection.createPhoneControlProjectionConsentIntent
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.RootCommandBridge
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.SgtAdbCommandBridge
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 
 private typealias Mode = PhoneControlCoordinatorMode
@@ -46,8 +42,8 @@ class PhoneControlActivity : ComponentActivity() {
             userSteps.projectionGrant = value
             if (value == null) userSteps.projectionGrantGeneration = null
         }
-    private var sgtAdbSetup: PhoneControlSgtAdbSetupCoordinator? = null
-    private var shizukuSetup: PhoneControlShizukuSetupCoordinator? = null
+    internal var sgtAdbSetup: PhoneControlSgtAdbSetupCoordinator? = null
+    internal var shizukuSetup: PhoneControlShizukuSetupCoordinator? = null
     internal var activationResumeJob: Job? = null
     internal var projectionResultJob: Job? = null
     internal var settingsNavigationJob: Job? = null
@@ -185,16 +181,7 @@ class PhoneControlActivity : ComponentActivity() {
             finishAndReplayProjectionReentry(userSteps.settlingProjectionOwner)
             return
         }
-        when (mode) {
-            Mode.ACTIVATE -> advanceActivation()
-            Mode.SGT_ADB -> startSgtAdbSetup()
-            Mode.SHIZUKU -> startShizukuSetup(savedInstanceState)
-            Mode.ROOT -> requestRootAuthorization()
-            Mode.SGT_ADB_FORGET -> forgetSgtAdbPairing()
-            Mode.RESUME_CAPTURE -> requestCaptureResume()
-            Mode.RETURN_TO_APP -> finish()
-            Mode.CANCEL_SETUP -> cancelAuthoritySetup()
-        }
+        runMode(savedInstanceState)
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -285,10 +272,15 @@ class PhoneControlActivity : ComponentActivity() {
         PhoneControlLog.i(TAG, intent.phoneControlCoordinatorEvent("coordinator_reentry", mode.wireName))
         awaitingStep = null
         projectionGrant = null
+        runMode(savedState = null)
+    }
+
+    /** Starts the step the coordinator [mode] names; [savedState] restores Shizuku setup. */
+    private fun runMode(savedState: Bundle?) {
         when (mode) {
             Mode.ACTIVATE -> advanceActivation()
             Mode.SGT_ADB -> startSgtAdbSetup()
-            Mode.SHIZUKU -> startShizukuSetup(savedState = null)
+            Mode.SHIZUKU -> startShizukuSetup(savedState)
             Mode.ROOT -> requestRootAuthorization()
             Mode.SGT_ADB_FORGET -> forgetSgtAdbPairing()
             Mode.RESUME_CAPTURE -> requestCaptureResume()
@@ -407,76 +399,6 @@ class PhoneControlActivity : ComponentActivity() {
         }
     }
 
-    private fun startShizukuSetup(savedState: Bundle?) {
-        if (resumeCaptureBeforeAuthoritySetup()) return
-        shizukuSetup = PhoneControlShizukuSetupCoordinator(
-            activity = this,
-            externalStep = userSteps.settings,
-            permissionStep = userSteps.shizuku,
-            launchExternal = settingsLauncher::launch,
-            finishActivity = ::finish,
-        ).also { coordinator -> coordinator.start(savedState) }
-    }
-
-    private fun startSgtAdbSetup() {
-        if (resumeCaptureBeforeAuthoritySetup()) return
-        sgtAdbSetup = PhoneControlSgtAdbSetupCoordinator(
-            activity = this,
-            externalStep = userSteps.settings,
-            launchExternal = settingsLauncher::launch,
-            finishActivity = ::finish,
-        ).also(PhoneControlSgtAdbSetupCoordinator::start)
-    }
-
-    private fun requestRootAuthorization() {
-        if (resumeCaptureBeforeAuthoritySetup()) return
-        lifecycleScope.launch {
-            if (!userSteps.root.begin()) return@launch
-            val state = try {
-                RootCommandBridge.requestAuthorization().state
-            } finally {
-                userSteps.root.finish()
-            }
-            PhoneControlLog.i(TAG, "optional_setup_result provider=root state=${state.wireName}")
-            finish()
-        }
-    }
-
-    private fun resumeCaptureBeforeAuthoritySetup(): Boolean {
-        if (!PhoneControlService.captureSuspended) return false
-        PhoneControlLog.i(TAG, "authority_setup_deferred reason=protected_checkpoint")
-        if (PhoneControlProtectedCheckpointRegistry.freshProjectionRequired()) {
-            startActivity(resumeCaptureIntent(this))
-        }
-        finish()
-        return true
-    }
-
-    private fun forgetSgtAdbPairing() {
-        lifecycleScope.launch {
-            val forgotten = SgtAdbCommandBridge.forget(this@PhoneControlActivity)
-            if (forgotten) {
-                PhoneControlPowerPreferences.save(
-                    this@PhoneControlActivity,
-                    PhoneControlPowerChoice.STANDARD,
-                )
-                PhoneControlService.clearAuthoritySetup(
-                    this@PhoneControlActivity,
-                    PhoneControlPowerChoice.SGT_ADB.elevatedProviderId,
-                )
-            }
-            showPhoneControlToast(
-                if (forgotten) {
-                    R.string.phone_control_sgt_adb_forgotten_toast
-                } else {
-                    R.string.phone_control_sgt_adb_forget_failed_toast
-                },
-            )
-            PhoneControlLog.i(TAG, "sgt_adb_forget completed=$forgotten")
-            finish()
-        }
-    }
-
     private fun requestCaptureResume() {
         if (userSteps.projection.active &&
             userSteps.projectionRequest is PhoneControlProjectionRequest.Protected
@@ -532,13 +454,6 @@ class PhoneControlActivity : ComponentActivity() {
 
     internal fun shouldSkipProjectionReentry(intent: Intent): Boolean =
         intent.mode() == Mode.ACTIVATE && PhoneControlService.state.value.running
-
-    private fun cancelAuthoritySetup() {
-        PhoneControlPowerPreferences.save(this, PhoneControlPowerChoice.STANDARD)
-        PhoneControlService.clearAuthoritySetup(this)
-        PhoneControlLog.i(TAG, "authority_setup_result pending=false reason=user_cancelled")
-        finish()
-    }
 
     internal inline fun launchPlatformStep(
         slot: PlatformUserStepSlot,
