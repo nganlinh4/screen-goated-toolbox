@@ -14,7 +14,9 @@ client/IPC side, and the delivery steps; backend internals are out of scope.
 - Shared result history: [generation_history.rs](../../src/overlay/generation_history.rs)
 - Shared fixture: [state-contract.json](../../parity-fixtures/image-to-3d/state-contract.json)
 - Progress fixture: [progress-contract.json](../../parity-fixtures/image-to-3d/progress-contract.json)
-- Worker settings fixture: [worker-request-settings.json](../../parity-fixtures/image-to-3d/worker-request-settings.json)
+- Worker settings fixture: [worker-request-settings.json](../../parity-fixtures/image-to-3d/worker-request-settings.json),
+  replayed by `worker-request-settings.test.ts`, `worker_request_settings_tests.rs`
+  and `CreationWorkerRequestSettingsParityTest`
 - Android creation UI:
   [creation](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/creation)
 

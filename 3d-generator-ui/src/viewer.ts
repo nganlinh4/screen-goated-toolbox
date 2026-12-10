@@ -1,35 +1,23 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { LatestOnlyLane } from "./latest-only-lane";
-import { modelGeometryStats, prepareSegmentedGeometry } from "./segmented-geometry";
+import { modelGeometryStats, prepareSegmentedGeometry, type GeometryStats } from "./segmented-geometry";
 import { EdgeShader } from "./viewer-edge-shader";
 import { createViewerMaterialSet, type ViewerMaterialSet } from "./viewer-materials";
 import { ModelAnimation } from "./viewer-animation";
 import { fitDistance, resizeDistanceRatio } from "./viewer-camera";
+import { adoptQuadEdges, disposeObjectTree, loadModelAsset } from "./viewer-model-assets";
 import { PlaybackPanel, type PlaybackLabels } from "./viewer-playback-panel";
 
 export type ShadingMode = "original" | "toon" | "parts";
-export type ModelStats = {
-  vertices: number;
-  faces: number;
-  /// Set for a quad model, whose faces are polygons rather than triangles.
-  polygons?: number;
-  quads?: number;
-};
-
-/// Set by the runtime on the primitive that carries the source file's
-/// original face loops. A quad model is delivered as a triangulated surface
-/// plus these loops, because glTF cannot express a quad face directly.
-const QUAD_WIREFRAME_MARKER = "sgtQuadWireframe";
+export type ModelStats = GeometryStats;
 
 const PART_PALETTE = [0x23b99f, 0xf2bd55, 0x5f9fe8, 0xe77958, 0x9a7bd4, 0x66b878, 0xd16d9e, 0x4db2c8];
-const MAX_MODEL_ASSET_BYTES = 100 * 1024 * 1024;
 
 export class ModelViewer {
   private renderer: THREE.WebGLRenderer;
@@ -299,7 +287,7 @@ export class ModelViewer {
   async setModel(dataUrl: string, segmented: boolean): Promise<ModelStats | null> {
     const revision = ++this.contentRevision;
     const object = await this.modelLoads.run(
-      (signal) => this.loadModel(dataUrl, signal),
+      (signal) => loadModelAsset(dataUrl, signal),
       (stale) => this.disposeGroup(stale),
     );
     if (!object) return null;
@@ -321,7 +309,7 @@ export class ModelViewer {
       normalization.add(object);
       normalization.updateMatrixWorld(true);
 
-      this.adoptQuadEdges(object);
+      this.quadEdges = adoptQuadEdges(object);
 
       let meshIndex = 0;
       object.traverse((child) => {
@@ -363,26 +351,6 @@ export class ModelViewer {
       this.disposeGroup(object);
       throw error;
     }
-  }
-
-  private async loadModel(dataUrl: string, signal: AbortSignal) {
-    const response = await fetch(dataUrl, { cache: "no-store", signal });
-    if (!response.ok) throw new Error("Model preview was unavailable");
-    const declared = Number(response.headers.get("content-length") || 0);
-    if (
-      declared !== 0
-      && (!Number.isSafeInteger(declared) || declared < 20 || declared > MAX_MODEL_ASSET_BYTES)
-    ) {
-      throw new Error("Model preview exceeded its size limit");
-    }
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength < 20 || bytes.byteLength > MAX_MODEL_ASSET_BYTES) {
-      throw new Error("Model preview exceeded its size limit");
-    }
-    if (signal.aborted) throw new Error("Model preview was superseded");
-    const asset = await new GLTFLoader().parseAsync(bytes, "");
-    asset.scene.animations = asset.animations;
-    return asset.scene;
   }
 
   private toonGradient() {
@@ -475,29 +443,6 @@ export class ModelViewer {
 
   hasQuadEdges() { return this.quadEdges.length > 0; }
 
-  /// The runtime marks the primitive holding the source file's face loops.
-  /// Rendering those instead of a triangle wireframe is what makes a quad read
-  /// as one face, matching the mesh the download actually contains.
-  private adoptQuadEdges(object: THREE.Group) {
-    this.quadEdges = [];
-    object.traverse((child) => {
-      if (!(child instanceof THREE.LineSegments)) return;
-      if (child.userData?.[QUAD_WIREFRAME_MARKER] !== true) return;
-      const replacement = new THREE.LineBasicMaterial({
-        color: 0x12161a,
-        transparent: true,
-        opacity: 0,
-        depthTest: true,
-      });
-      const previous = Array.isArray(child.material) ? child.material : [child.material];
-      previous.forEach((material) => material.dispose());
-      child.material = replacement;
-      child.renderOrder = 2;
-      child.visible = false;
-      this.quadEdges.push(child);
-    });
-  }
-
   private clearResult() {
     this.playback?.dispose();
     this.playback = null;
@@ -514,39 +459,7 @@ export class ModelViewer {
   private disposeGroup(group: THREE.Group | null) {
     if (!group) return;
     this.scene.remove(group);
-    const disposed = new Set<THREE.Material>();
-    const disposedTextures = new Set<THREE.Texture>();
-    const disposedSkeletons = new Set<THREE.Skeleton>();
-    const sharedGradient = this.scene.userData.toonGradient as THREE.Texture | undefined;
-    group.traverse((child) => {
-      if (child instanceof THREE.SkinnedMesh && !disposedSkeletons.has(child.skeleton)) {
-        disposedSkeletons.add(child.skeleton);
-        child.skeleton.dispose();
-      }
-      if (!(child instanceof THREE.Mesh || child instanceof THREE.Points
-        || child instanceof THREE.LineSegments)) return;
-      child.geometry?.dispose();
-      const set = child.userData.viewerMaterials as ViewerMaterialSet | undefined;
-      const materials = set
-        ? [set.original, set.toon, set.parts].flatMap((entry) => Array.isArray(entry) ? entry : [entry])
-        : (Array.isArray(child.material) ? child.material : [child.material]);
-      materials.forEach((material) => {
-        if (!disposed.has(material)) {
-          disposed.add(material);
-          Object.values(material).forEach((value) => {
-            if (
-              value instanceof THREE.Texture &&
-              value !== sharedGradient &&
-              !disposedTextures.has(value)
-            ) {
-              disposedTextures.add(value);
-              value.dispose();
-            }
-          });
-          material.dispose();
-        }
-      });
-    });
+    disposeObjectTree(group, this.scene.userData.toonGradient as THREE.Texture | undefined);
   }
 
   private resize() {

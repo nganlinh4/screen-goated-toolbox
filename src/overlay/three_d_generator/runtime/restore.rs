@@ -471,6 +471,10 @@ fn verify(
 mod settings_tests;
 
 #[cfg(test)]
+#[path = "restore/worker_request_settings_tests.rs"]
+mod worker_request_settings_tests;
+
+#[cfg(test)]
 mod recovery_gate_tests {
     use super::*;
 

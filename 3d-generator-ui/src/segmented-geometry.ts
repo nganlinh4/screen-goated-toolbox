@@ -148,8 +148,9 @@ export type GeometryStats = {
 
 /// The runtime marks the primitive carrying the source file's face loops and
 /// records how many of those faces there are, because a triangle count says
-/// nothing true about a quad mesh.
-const QUAD_WIREFRAME_MARKER = "sgtQuadWireframe";
+/// nothing true about a quad mesh. A quad model is delivered as a triangulated
+/// surface plus these loops, because glTF cannot express a quad face directly.
+export const QUAD_WIREFRAME_MARKER = "sgtQuadWireframe";
 
 function polygonStats(root: THREE.Object3D) {
   let polygons: number | undefined;
