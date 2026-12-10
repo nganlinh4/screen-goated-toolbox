@@ -76,7 +76,9 @@ native/qwen3_reference_sidecar/dist/*
 
 # Screen Record artifacts
 src/overlay/screen_record/dist/
-/screen-record/test-results/
+# Playwright writes to test-results/ by default and to test-results-<label>/
+# when a run passes --output, so the rule covers the whole prefix.
+/screen-record/test-results*/
 /screen-record/playwright-report/
 target_replay
 target_bench
