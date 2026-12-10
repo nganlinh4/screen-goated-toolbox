@@ -11,9 +11,9 @@ use windows::Win32::Foundation::{
     HANDLE, HGLOBAL, HLOCAL, HWND, INVALID_HANDLE_VALUE, LPARAM, LocalFree, WPARAM,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
 #[cfg(not(feature = "recorder-worker"))]
-use windows::Win32::System::DataExchange::{EmptyClipboard, GetClipboardData};
+use windows::Win32::System::DataExchange::GetClipboardData;
+use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::Memory::GlobalSize;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
@@ -161,14 +161,6 @@ impl ClipboardGuard {
     pub(crate) fn close(self) -> bool {
         std::mem::forget(self);
         unsafe { CloseClipboard() }.is_ok()
-    }
-
-    #[cfg(not(feature = "recorder-worker"))]
-    pub(crate) fn empty_once(owner: Option<HWND>) -> bool {
-        let Some(_clipboard) = Self::open(owner) else {
-            return false;
-        };
-        unsafe { EmptyClipboard() }.is_ok()
     }
 
     #[cfg(not(feature = "recorder-worker"))]

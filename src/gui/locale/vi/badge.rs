@@ -13,6 +13,8 @@ pub(super) fn get() -> BadgeLocaleText {
         component_remove_failed_fmt: "Không thể xoá {name}",
         component_required_by_fmt: "{other} cần {name}. Hãy xoá {other} trước.",
         component_kept_files_fmt: "Các tệp bạn đã thay đổi được giữ lại trong {folder}.",
+        component_not_fully_removed_fmt: "Không thể xoá hoàn toàn {name}",
+        component_kept_unremoved_fmt: "Các tệp không thể xoá an toàn được giữ lại trong {folder}.",
         component_in_use_fmt: "{name} đang được dùng. Hãy đóng các ứng dụng đang dùng nó rồi thử lại.",
         app_restarted_after_recovery: "Ứng dụng đã khởi động lại và khôi phục đầy đủ",
         installing_local_ai_runtime: "Đang cài runtime AI cục bộ",

@@ -1,9 +1,10 @@
-use super::super::clipboard::{get_clipboard_text, process_selected_text};
+use super::super::clipboard::process_selected_text;
+use super::super::copy_probe::{CopyOutcome, CopyTiming, copy_selection};
 use super::super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use windows::Win32::Foundation::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub(super) fn spawn_worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generation: u64) {
@@ -26,51 +27,27 @@ unsafe fn worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generatio
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
 
-        crate::win_raii::ClipboardGuard::empty_once(Some(HWND::default()));
-
-        let send_input_event = |vk: u16, flags: KEYBD_EVENT_FLAGS| {
-            let input = INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(vk),
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: 0,
-                        wScan: 0,
-                    },
-                },
-            };
-            SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
+        let selection_still_wanted = || {
+            SELECTION_LIFECYCLE.is_current(generation)
+                && !TAG_ABORT_SIGNAL.load(Ordering::Relaxed)
+                && TEXT_BADGE_VISIBLE.load(Ordering::Relaxed)
+        };
+        let copied = copy_selection(
+            CopyTiming {
+                key_gap: Duration::from_millis(20),
+                poll_interval: Duration::from_millis(25),
+                polls: 10,
+            },
+            || !selection_still_wanted(),
+        );
+        let clipboard_text = match copied {
+            CopyOutcome::Aborted => return,
+            CopyOutcome::NothingCopied => None,
+            CopyOutcome::Copied(text) => Some(text),
         };
 
-        send_input_event(VK_CONTROL.0, KEYBD_EVENT_FLAGS(0));
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        send_input_event(0x43, KEYBD_EVENT_FLAGS(0));
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        send_input_event(0x43, KEYEVENTF_KEYUP);
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        send_input_event(VK_CONTROL.0, KEYEVENTF_KEYUP);
-
-        let mut clipboard_text = String::new();
-        for _ in 0..10 {
-            if !SELECTION_LIFECYCLE.is_current(generation)
-                || TAG_ABORT_SIGNAL.load(Ordering::Relaxed)
-                || !TEXT_BADGE_VISIBLE.load(Ordering::Relaxed)
-            {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            clipboard_text = get_clipboard_text();
-            if !clipboard_text.is_empty() {
-                break;
-            }
-        }
-
-        if !clipboard_text.trim().is_empty()
-            && SELECTION_LIFECYCLE.is_current(generation)
-            && !TAG_ABORT_SIGNAL.load(Ordering::Relaxed)
-            && TEXT_BADGE_VISIBLE.load(Ordering::Relaxed)
+        if let Some(clipboard_text) = clipboard_text
+            && selection_still_wanted()
         {
             let _ = PostMessageW(
                 Some(hwnd_copy),

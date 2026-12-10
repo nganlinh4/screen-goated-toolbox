@@ -130,6 +130,9 @@ pub(crate) fn creation_profile() -> Profile {
     }
 }
 
+/// Remote debugging for the creation test harness. Only the
+/// `--creation-webview2-debug-port` test flag is meant to set this variable;
+/// an elevated process discards an inherited value at entry.
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn creation_debug_browser_args() -> Option<(u16, String)> {
     let port = std::env::var("SGT_CREATION_WEBVIEW2_DEBUG_PORT")

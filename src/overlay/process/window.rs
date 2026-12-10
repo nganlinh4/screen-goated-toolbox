@@ -6,8 +6,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, KillTimer, RegisterClassW, SetTimer, WM_CLOSE,
-    WM_DESTROY, WM_PAINT, WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, IsWindow,
+    KillTimer, MSG, RegisterClassW, SetTimer, TranslateMessage, WM_CLOSE, WM_DESTROY, WM_PAINT,
+    WM_TIMER, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use windows::core::w;
 
@@ -154,6 +155,19 @@ pub unsafe fn create_processing_window(rect: RECT) -> HWND {
     }
 }
 
+/// Dispatch this thread's messages while `hwnd` exists. The window is checked
+/// before each wait, so a window that was never created (or already closed)
+/// cannot leave the thread blocked in `GetMessageW` with nothing to wake it.
+pub(super) fn pump_until_window_closed(hwnd: HWND) {
+    unsafe {
+        let mut msg = MSG::default();
+        while IsWindow(Some(hwnd)).as_bool() && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
 unsafe extern "system" fn controller_wnd_proc(
     hwnd: HWND,
     message: u32,
@@ -290,12 +304,23 @@ mod stacking_tests;
 mod tests {
     use super::{
         APPEAR_DURATION, FrameScheduler, STATES, appearance_alpha, create_processing_window,
+        pump_until_window_closed,
     };
     use std::time::Duration;
-    use windows::Win32::Foundation::{LPARAM, RECT, WPARAM};
+    use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyWindow, IsWindow, SendMessageW, WM_TIMER,
     };
+
+    #[test]
+    fn message_pump_returns_at_once_when_the_window_was_never_created() {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            pump_until_window_closed(HWND::default());
+            let _ = done.send(());
+        });
+        assert!(finished.recv_timeout(Duration::from_secs(2)).is_ok());
+    }
 
     #[test]
     fn workload_selects_a_bounded_visual_frame_rate() {

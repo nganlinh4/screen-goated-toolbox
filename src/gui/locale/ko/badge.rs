@@ -13,6 +13,8 @@ pub(super) fn get() -> BadgeLocaleText {
         component_remove_failed_fmt: "{name} 제거 실패",
         component_required_by_fmt: "{other}에 {name}이(가) 필요합니다. {other}을(를) 먼저 제거하세요.",
         component_kept_files_fmt: "변경한 파일은 {folder}에 남겨 두었습니다.",
+        component_not_fully_removed_fmt: "{name} 제거 미완료",
+        component_kept_unremoved_fmt: "안전하게 제거할 수 없는 파일은 {folder}에 남겨 두었습니다.",
         component_in_use_fmt: "{name}을(를) 사용 중입니다. 사용 중인 앱을 닫고 다시 시도하세요.",
         app_restarted_after_recovery: "앱이 다시 시작되어 완전히 복구되었습니다",
         installing_local_ai_runtime: "로컬 AI 런타임 설치 중",

@@ -24,7 +24,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::types::{generate_chain_id, get_rect_with_saved_geometry};
-use super::window::create_processing_window;
+use super::window::{create_processing_window, pump_until_window_closed};
 
 #[derive(Clone, Copy)]
 pub struct ProcessingIndicator {
@@ -46,6 +46,20 @@ fn indicator_close_route(recording: bool, session_id: Option<usize>) -> Indicato
         (true, Some(id)) => IndicatorCloseRoute::Recording(id),
         (true, None) => IndicatorCloseRoute::Ignore,
     }
+}
+
+/// Opens the gradient-glow processing window and starts its animation.
+/// Creation can fail; the work then runs without an indicator, and pumping
+/// the returned handle returns at once.
+pub(crate) fn open_processing_indicator(rect: RECT) -> (HWND, Option<ProcessingIndicator>) {
+    let hwnd = unsafe { create_processing_window(rect) };
+    if hwnd.is_invalid() {
+        return (hwnd, None);
+    }
+    unsafe {
+        let _ = SendMessageW(hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
+    }
+    (hwnd, Some(ProcessingIndicator::ordinary(SendHwnd(hwnd))))
 }
 
 impl ProcessingIndicator {
@@ -92,11 +106,8 @@ pub fn execute_chain_pipeline(
     // Apply saved geometry so processing window appears at the same position as result window
     let corrected_rect = get_rect_with_saved_geometry(&preset.id, rect);
 
-    // 1. Create Processing Window (Gradient Glow)
-    let processing_hwnd = unsafe { create_processing_window(corrected_rect) };
-    unsafe {
-        let _ = SendMessageW(processing_hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
-    }
+    // 1. Create Processing Window (Gradient Glow).
+    let (processing_hwnd, indicator) = open_processing_indicator(corrected_rect);
 
     // 2. Start the chain execution on a BACKGROUND thread
     let conf_clone = config.clone();
@@ -105,7 +116,6 @@ pub fn execute_chain_pipeline(
     let graph_explicit = preset.graph_explicit;
     let preset_id = preset.id.clone();
 
-    let processing_hwnd_send = SendHwnd(processing_hwnd);
     std::thread::spawn(move || {
         let chain_id = generate_chain_id();
 
@@ -122,7 +132,7 @@ pub fn execute_chain_pipeline(
             skip_execution: false,
             preprocessed_audio: None,
             visited_blocks: Vec::new(),
-            processing_indicator_hwnd: Some(ProcessingIndicator::ordinary(processing_hwnd_send)),
+            processing_indicator_hwnd: indicator,
             cancel_token: ChainCancelToken::new(),
             preset_id,
             disable_auto_paste: false,
@@ -133,16 +143,7 @@ pub fn execute_chain_pipeline(
     });
 
     // 3. Keep the Processing Window alive on this thread
-    unsafe {
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-            if !IsWindow(Some(processing_hwnd)).as_bool() {
-                break;
-            }
-        }
-    }
+    pump_until_window_closed(processing_hwnd);
 }
 
 /// Execute chain pipeline with a pre-created cancellation token.

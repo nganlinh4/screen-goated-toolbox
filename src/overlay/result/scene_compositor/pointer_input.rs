@@ -3,13 +3,14 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture,
+    GetCapture, ReleaseCapture, SetCapture, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy)]
 struct Press {
     hwnd: isize,
+    /// Logical button virtual key, as named by the window message.
     button: u32,
     origin: POINT,
     point: POINT,
@@ -77,7 +78,9 @@ pub(super) fn route(hwnd: HWND, message: u32, mut point: POINT) -> bool {
     if press.released {
         return message == up_message(press.button);
     }
-    if *crate::win_raii::lock_unpoisoned(&HOOK) == 0 {
+    // The captured window's up message is always the logical button, so it
+    // settles the press even when the low-level hook names the physical one.
+    if *crate::win_raii::lock_unpoisoned(&HOOK) == 0 || message == up_message(press.button) {
         observe(message, point);
     }
     true
@@ -207,7 +210,10 @@ pub(super) fn reconcile() {
     let missed_release = crate::win_raii::lock_unpoisoned(&PRESS)
         .as_ref()
         .is_some_and(|press| {
-            !press.released && unsafe { GetAsyncKeyState(press.button as i32) } >= 0
+            !press.released
+                && !crate::overlay::utils::mouse_buttons::is_logical_button_down(VIRTUAL_KEY(
+                    press.button as u16,
+                ))
         });
     if missed_release {
         cancel();

@@ -1,13 +1,13 @@
 use crate::config::{Config, Preset};
 use crate::overlay::result::{ChainCancelToken, RefineContext};
 use crate::overlay::text_input;
-use crate::win_types::SendHwnd;
 use image::{ImageBuffer, Rgba};
 use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::{ChainStepRequest, create_processing_window, generate_chain_id, run_chain_step};
+use super::super::chain::{ProcessingIndicator, open_processing_indicator};
+use super::super::window::pump_until_window_closed;
+use super::{ChainStepRequest, generate_chain_id, run_chain_step};
 
 type CapturedImagePayload = (ImageBuffer<Rgba<u8>, Vec<u8>>, Vec<u8>);
 
@@ -61,7 +61,7 @@ pub fn start_processing_pipeline(
                 let config_clone = (*config).clone();
                 // The text-input callback must return: the processing window
                 // lives and pumps on its own thread, never nested in this one.
-                spawn_processing_window(screen_rect, move |processing_hwnd| {
+                spawn_processing_window(screen_rect, move |indicator| {
                     run_chain_step(ChainStepRequest {
                         block_idx: 0,
                         input_text: String::new(),
@@ -75,11 +75,7 @@ pub fn start_processing_pipeline(
                         skip_execution: false,
                         preprocessed_audio: None,
                         visited_blocks: Vec::new(),
-                        processing_indicator_hwnd: Some(
-                            crate::overlay::process::chain::ProcessingIndicator::ordinary(
-                                processing_hwnd,
-                            ),
-                        ),
+                        processing_indicator_hwnd: indicator,
                         cancel_token: ChainCancelToken::new(),
                         preset_id: modified_preset.id,
                         disable_auto_paste: false,
@@ -93,10 +89,7 @@ pub fn start_processing_pipeline(
         return;
     }
 
-    let processing_hwnd = unsafe { create_processing_window(screen_rect) };
-    unsafe {
-        let _ = SendMessageW(processing_hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
-    }
+    let (processing_hwnd, indicator) = open_processing_indicator(screen_rect);
 
     let conf_clone = config.clone();
     let blocks = preset.blocks.clone();
@@ -104,9 +97,7 @@ pub fn start_processing_pipeline(
     let graph_explicit = preset.graph_explicit;
     let preset_id = preset.id.clone();
 
-    let processing_hwnd_val = processing_hwnd.0 as usize;
     std::thread::spawn(move || {
-        let processing_hwnd = HWND(processing_hwnd_val as *mut std::ffi::c_void);
         let mut png_data = Vec::new();
         let _ = cropped_img.write_to(
             &mut std::io::Cursor::new(&mut png_data),
@@ -128,11 +119,7 @@ pub fn start_processing_pipeline(
             skip_execution: false,
             preprocessed_audio: None,
             visited_blocks: Vec::new(),
-            processing_indicator_hwnd: Some(
-                crate::overlay::process::chain::ProcessingIndicator::ordinary(SendHwnd(
-                    processing_hwnd,
-                )),
-            ),
+            processing_indicator_hwnd: indicator,
             cancel_token: ChainCancelToken::new(),
             preset_id,
             disable_auto_paste: false,
@@ -142,7 +129,7 @@ pub fn start_processing_pipeline(
         });
     });
 
-    run_message_loop_until_closed(processing_hwnd);
+    pump_until_window_closed(processing_hwnd);
 }
 
 pub fn start_processing_pipeline_parallel(
@@ -159,21 +146,15 @@ pub fn start_processing_pipeline_parallel(
         return;
     }
 
-    let processing_hwnd = unsafe { create_processing_window(screen_rect) };
-    unsafe {
-        let _ = SendMessageW(processing_hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
-    }
+    let (processing_hwnd, indicator) = open_processing_indicator(screen_rect);
 
     let conf_clone = config.clone();
     let blocks = preset.blocks.clone();
     let connections = preset.block_connections.clone();
     let graph_explicit = preset.graph_explicit;
     let preset_id = preset.id.clone();
-    let processing_hwnd_val = processing_hwnd.0 as usize;
 
     std::thread::spawn(move || {
-        let processing_hwnd = HWND(processing_hwnd_val as *mut std::ffi::c_void);
-
         if let Ok(Some((_cropped_img, original_bytes))) = rx.recv() {
             let context = RefineContext::Image(original_bytes);
             let chain_id = generate_chain_id();
@@ -191,11 +172,7 @@ pub fn start_processing_pipeline_parallel(
                 skip_execution: false,
                 preprocessed_audio: None,
                 visited_blocks: Vec::new(),
-                processing_indicator_hwnd: Some(
-                    crate::overlay::process::chain::ProcessingIndicator::ordinary(SendHwnd(
-                        processing_hwnd,
-                    )),
-                ),
+                processing_indicator_hwnd: indicator,
                 cancel_token: ChainCancelToken::new(),
                 preset_id,
                 disable_auto_paste: false,
@@ -203,51 +180,34 @@ pub fn start_processing_pipeline_parallel(
                 chain_id,
                 input_hwnd_refocus: None,
             });
-        } else {
-            unsafe {
-                let _ = PostMessageW(Some(processing_hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
-            }
+        } else if let Some(indicator) = indicator {
+            indicator.close();
         }
     });
 
-    run_message_loop_until_closed(processing_hwnd);
+    pump_until_window_closed(processing_hwnd);
 }
 
 /// Creates a processing window on a new thread that owns it, starts `run` on
 /// a worker thread, and pumps the owner's messages until the window closes.
-/// Returns at once; the handle finishes when the window is gone.
+/// Returns at once; the handle finishes when the window is gone. If the
+/// window cannot be created, `run` still runs, without an indicator.
 fn spawn_processing_window(
     screen_rect: RECT,
-    run: impl FnOnce(SendHwnd) + Send + 'static,
+    run: impl FnOnce(Option<ProcessingIndicator>) + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let processing_hwnd = unsafe { create_processing_window(screen_rect) };
-        if !unsafe { IsWindow(Some(processing_hwnd)).as_bool() } {
-            return;
-        }
-        unsafe {
-            let _ = SendMessageW(processing_hwnd, WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0)));
-        }
-        let window = SendHwnd(processing_hwnd);
-        std::thread::spawn(move || run(window));
-        run_message_loop_until_closed(processing_hwnd);
+        let (processing_hwnd, indicator) = open_processing_indicator(screen_rect);
+        std::thread::spawn(move || run(indicator));
+        pump_until_window_closed(processing_hwnd);
     })
-}
-
-fn run_message_loop_until_closed(processing_hwnd: HWND) {
-    unsafe {
-        let mut msg = MSG::default();
-        while IsWindow(Some(processing_hwnd)).as_bool() && GetMessageW(&mut msg, None, 0, 0).0 > 0 {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 
     #[test]
     fn processing_window_runs_on_its_own_thread_and_the_caller_returns_at_once() {
@@ -260,14 +220,13 @@ mod tests {
                 right: 64,
                 bottom: 64,
             },
-            move |window| {
+            move |indicator| {
                 // Close only after the caller is back, as a submitted prompt's
                 // chain finishes long after the text-input callback returned.
                 caller_returned.recv().unwrap();
-                started.send(window.0.0 as usize).unwrap();
-                unsafe {
-                    let _ = PostMessageW(Some(window.0), WM_CLOSE, WPARAM(0), LPARAM(0));
-                }
+                let indicator = indicator.expect("the processing window was created");
+                started.send(indicator.hwnd.0.0 as usize).unwrap();
+                indicator.close();
             },
         );
         returned.send(()).unwrap();

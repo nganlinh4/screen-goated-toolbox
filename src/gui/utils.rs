@@ -16,8 +16,9 @@ pub fn copy_to_clipboard_text(text: &str) {
 
 // --- Admin Check (Existing Code) ---
 
-#[cfg(target_os = "windows")]
-pub fn is_running_as_admin() -> bool {
+/// Whether the process token is elevated. Capability checks treat an error as
+/// not elevated; trust-boundary checks must treat it as elevated.
+pub fn process_is_elevated() -> windows::core::Result<bool> {
     use windows::Win32::Security::{
         GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
     };
@@ -25,25 +26,23 @@ pub fn is_running_as_admin() -> bool {
 
     unsafe {
         let mut h_token = HANDLE::default();
-
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h_token).is_ok() {
-            let _token_guard = crate::win_raii::own_handle(h_token);
-            let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
-            let mut return_length: u32 = 0;
-            let size = std::mem::size_of::<TOKEN_ELEVATION>() as u32;
-
-            let ok = GetTokenInformation(
-                h_token,
-                TokenElevation,
-                Some(&mut elevation as *mut _ as *mut std::ffi::c_void),
-                size,
-                &mut return_length,
-            )
-            .is_ok();
-            return ok && elevation.TokenIsElevated != 0;
-        }
-        false
+        OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut h_token)?;
+        let _token_guard = crate::win_raii::own_handle(h_token);
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut return_length: u32 = 0;
+        GetTokenInformation(
+            h_token,
+            TokenElevation,
+            Some(&mut elevation as *mut _ as *mut std::ffi::c_void),
+            std::mem::size_of::<TOKEN_ELEVATION>() as u32,
+            &mut return_length,
+        )?;
+        Ok(elevation.TokenIsElevated != 0)
     }
+}
+
+pub fn is_running_as_admin() -> bool {
+    process_is_elevated().unwrap_or(false)
 }
 
 #[cfg(test)]

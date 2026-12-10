@@ -19,7 +19,6 @@ use super::chain::{
     execute_chain_pipeline_with_token, run_chain_step,
 };
 use super::types::generate_chain_id;
-use super::window::create_processing_window;
 
 pub use image::{start_processing_pipeline, start_processing_pipeline_parallel};
 

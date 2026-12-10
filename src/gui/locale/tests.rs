@@ -129,7 +129,7 @@ fn locale_root_contains_only_the_twenty_typed_sections() {
 #[test]
 fn locale_leaf_fields_have_one_section_owner() {
     let sections = [
-        ("badge", include_str!("badge.rs"), 52),
+        ("badge", include_str!("badge.rs"), 54),
         ("workspace", include_str!("workspace.rs"), 29),
         ("preset_basics", include_str!("preset_basics.rs"), 40),
         ("desktop_settings", include_str!("desktop_settings.rs"), 43),
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 667);
+    assert_eq!(owners.len(), 669);
     assert_eq!(owners["history_write_failed"], "workspace");
     assert_eq!(owners["history_load_failed"], "workspace");
     for field in [

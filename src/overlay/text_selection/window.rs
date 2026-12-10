@@ -1,6 +1,7 @@
 // --- TEXT SELECTION WINDOW ---
 // Native selection controller. Rendering belongs to the status compositor.
 
+mod message_pump;
 mod wnd_proc;
 mod worker;
 
@@ -14,6 +15,9 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
+
+/// Cadence of cursor, drag-select and badge polling while the badge is visible.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(16);
 
 pub fn internal_create_tag_thread() {
     unsafe {
@@ -88,20 +92,8 @@ pub fn internal_create_tag_thread() {
         let mut last_sent_is_selecting = false;
 
         loop {
-            if msg.message == WM_QUIT {
-                break;
-            }
-
             if visible {
-                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                    if msg.message == WM_QUIT {
-                        visible = false;
-                        break;
-                    }
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-                if msg.message == WM_QUIT {
+                if !message_pump::drain_messages() {
                     break;
                 }
 
@@ -254,7 +246,9 @@ pub fn internal_create_tag_thread() {
                     }
                 }
 
-                let lbutton_down = (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0;
+                // Drag-select follows the primary (logical left) button.
+                let lbutton_down =
+                    crate::overlay::utils::mouse_buttons::is_logical_button_down(VK_LBUTTON);
 
                 let mut selection_for_thread = None;
 
@@ -351,7 +345,11 @@ pub fn internal_create_tag_thread() {
                     worker::spawn_worker_thread(hwnd_val, preset_idx, generation);
                 }
 
-                std::thread::sleep(std::time::Duration::from_millis(16));
+                // Wait for the next poll while still servicing the keyboard hook.
+                let next_poll = std::time::Instant::now() + POLL_INTERVAL;
+                if !message_pump::pump_until(next_poll) {
+                    break;
+                }
             }
         }
 

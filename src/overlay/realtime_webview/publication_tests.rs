@@ -144,6 +144,73 @@ fn replacing_session_cancels_previous_signal_without_stopping_new_one() {
     assert!(!new.load(Ordering::SeqCst));
 }
 
+/// Replays the shared stop-ownership cases decided by the session publication
+/// gate. The close and download-cancellation cases replay in `wndproc` and
+/// `api::realtime_audio::cancel_tests`.
+#[test]
+fn shared_session_stop_ownership_publication_cases() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../parity-fixtures/live-translate/session-stop-ownership.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let event = case["event"].as_str().unwrap();
+        let result = match event {
+            "old_cleanup_after_replacement" => old_cleanup_after_replacement(),
+            "stop_before_delayed_start" => stop_before_delayed_start(),
+            "replacement_during_stop_join"
+            | "replacement_during_download_cancel"
+            | "current_session_stops" => continue,
+            _ => panic!("unwired session stop ownership case {event}"),
+        };
+        assert_eq!(result, case["result"].as_str().unwrap(), "{event}");
+    }
+}
+
+/// Session 1's worker exits after session 2 began and runs its end-of-run
+/// publication, whose effect would retire whichever session is current.
+fn old_cleanup_after_replacement() -> &'static str {
+    let sessions = SessionCancellation::new();
+    let publication = Mutex::new(());
+    let current = AtomicU64::new(1);
+    let old = sessions.current();
+    let replacement = {
+        let _publication = publication.lock().unwrap();
+        current.fetch_add(1, Ordering::SeqCst);
+        sessions.begin_session()
+    };
+    let cleaned = publish_if_session_with(&publication, &current, 1, None, || {
+        sessions.set_current(true);
+    });
+    if !cleaned && old.load(Ordering::SeqCst) && !replacement.load(Ordering::SeqCst) {
+        "replacement_preserved"
+    } else {
+        "replacement_retired"
+    }
+}
+
+/// A stop lands before the session worker publishes its delayed engine start.
+fn stop_before_delayed_start() -> &'static str {
+    let sessions = SessionCancellation::new();
+    let publication = Mutex::new(());
+    let current = AtomicU64::new(1);
+    let signal = sessions.current();
+    {
+        let _publication = publication.lock().unwrap();
+        current.fetch_add(1, Ordering::SeqCst);
+        sessions.set_current(true);
+    }
+    let mut started = false;
+    publish_if_session_with(&publication, &current, 1, Some(&signal), || {
+        started = true;
+    });
+    if started {
+        "late_start"
+    } else {
+        "no_late_start"
+    }
+}
+
 #[test]
 fn restart_can_clear_same_session_stop_but_not_a_replaced_session_stop() {
     let publication = Mutex::new(());

@@ -582,10 +582,12 @@ pub(super) fn dispatch_pending_gesture(kind: usize) {
 
 pub(super) fn initiating_button_is_down() -> bool {
     let active = ACTIVE_GESTURE.lock().unwrap();
-    active.as_ref().is_some_and(|active| unsafe {
-        windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(
-            active.initiating_button as i32,
-        ) < 0
+    active.as_ref().is_some_and(|active| {
+        crate::overlay::utils::mouse_buttons::is_logical_button_down(
+            windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY(
+                active.initiating_button as u16,
+            ),
+        )
     })
 }
 

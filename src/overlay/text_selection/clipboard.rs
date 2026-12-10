@@ -1,19 +1,14 @@
 // --- TEXT SELECTION CLIPBOARD & PROCESSING ---
-// Clipboard operations, text processing, and keyboard hook.
+// Selection capture, text processing, and keyboard hook.
 
+use super::copy_probe::{CopyOutcome, CopyTiming, copy_selection};
 use super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-
-/// Get text from clipboard
-pub unsafe fn get_clipboard_text() -> String {
-    crate::win_raii::ClipboardGuard::open(Some(HWND::default()))
-        .and_then(|clipboard| clipboard.read_unicode_text())
-        .unwrap_or_default()
-}
 
 /// Process selected text with the given preset
 pub fn process_selected_text(
@@ -120,118 +115,82 @@ pub fn try_instant_process(preset_idx: usize) -> bool {
     LAST_INSTANT_PROCESS_TIME.store(now, Ordering::SeqCst);
     let destination = crate::overlay::process::chain::AutoPasteDestination::capture_foreground();
 
-    unsafe {
-        // Step 1: Save clipboard
-        let original_clipboard = get_clipboard_text();
+    // Let the target finish handling the hotkey's own key events first.
+    std::thread::sleep(Duration::from_millis(30));
+    let copied = copy_selection(
+        CopyTiming {
+            key_gap: Duration::from_millis(15),
+            poll_interval: Duration::from_millis(20),
+            polls: 6,
+        },
+        || false,
+    );
+    let CopyOutcome::Copied(clipboard_text) = copied else {
+        return false;
+    };
 
-        // Step 2: Clear & Copy
-        crate::win_raii::ClipboardGuard::empty_once(Some(HWND::default()));
-        std::thread::sleep(std::time::Duration::from_millis(30));
+    // HIDE BADGE BEFORE PROCESSING
+    super::cancel_selection();
 
-        let send_input_event = |vk: u16, flags: KEYBD_EVENT_FLAGS| {
-            let input = INPUT {
-                r#type: INPUT_KEYBOARD,
-                Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT {
-                        wVk: VIRTUAL_KEY(vk),
-                        dwFlags: flags,
-                        time: 0,
-                        dwExtraInfo: 0,
-                        wScan: 0,
-                    },
-                },
+    // CONTINUOUS MODE SUPPORT for instant process
+    let mut final_preset_idx = preset_idx;
+    if !crate::overlay::continuous_mode::is_active() {
+        let heartbeat_held = crate::overlay::continuous_mode::was_triggered_recently(1500);
+        let physically_held = crate::overlay::continuous_mode::are_modifiers_still_held();
+
+        if heartbeat_held && physically_held {
+            let persistent_name = crate::overlay::continuous_mode::get_hotkey_name();
+            let latest_name = crate::overlay::continuous_mode::get_latest_hotkey_name();
+            crate::log_info!(
+                "[TextSelection] Hotkey Resolution - Persistent: '{}', Latest: '{}'",
+                persistent_name,
+                latest_name
+            );
+
+            let mut hotkey_name = persistent_name;
+            if hotkey_name.is_empty() {
+                hotkey_name = latest_name;
+            }
+            let preset_name = {
+                if let Ok(app) = APP.lock() {
+                    app.config
+                        .presets
+                        .get(preset_idx)
+                        .map(|p| p.id.clone())
+                        .unwrap_or_default()
+                } else {
+                    "Preset".to_string()
+                }
             };
-            SendInput(&[input], std::mem::size_of::<INPUT>() as i32);
-        };
 
-        send_input_event(VK_CONTROL.0, KEYBD_EVENT_FLAGS(0));
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        send_input_event(0x43, KEYBD_EVENT_FLAGS(0)); // 'C'
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        send_input_event(0x43, KEYEVENTF_KEYUP);
-        std::thread::sleep(std::time::Duration::from_millis(15));
-        send_input_event(VK_CONTROL.0, KEYEVENTF_KEYUP);
-
-        // Step 3: Wait & Check
-        let mut clipboard_text = String::new();
-        for _ in 0..6 {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-            clipboard_text = get_clipboard_text();
-            if !clipboard_text.is_empty() {
-                break;
-            }
-        }
-
-        if clipboard_text.trim().is_empty() {
-            if !original_clipboard.is_empty() {
-                crate::overlay::utils::copy_to_clipboard(&original_clipboard, HWND::default());
-            }
-            return false;
-        }
-
-        // HIDE BADGE BEFORE PROCESSING
-        super::cancel_selection();
-
-        // CONTINUOUS MODE SUPPORT for instant process
-        let mut final_preset_idx = preset_idx;
-        if !crate::overlay::continuous_mode::is_active() {
-            let heartbeat_held = crate::overlay::continuous_mode::was_triggered_recently(1500);
-            let physically_held = crate::overlay::continuous_mode::are_modifiers_still_held();
-
-            if heartbeat_held && physically_held {
-                let persistent_name = crate::overlay::continuous_mode::get_hotkey_name();
-                let latest_name = crate::overlay::continuous_mode::get_latest_hotkey_name();
-                crate::log_info!(
-                    "[TextSelection] Hotkey Resolution - Persistent: '{}', Latest: '{}'",
-                    persistent_name,
-                    latest_name
+            // Disable continuous mode for Master Preset
+            if preset_name != "preset_text_select_master" {
+                crate::overlay::continuous_mode::activate(preset_idx, hotkey_name.clone());
+                crate::overlay::continuous_mode::show_activation_notification(
+                    &preset_name,
+                    &hotkey_name,
                 );
-
-                let mut hotkey_name = persistent_name;
-                if hotkey_name.is_empty() {
-                    hotkey_name = latest_name;
-                }
-                let preset_name = {
-                    if let Ok(app) = APP.lock() {
-                        app.config
-                            .presets
-                            .get(preset_idx)
-                            .map(|p| p.id.clone())
-                            .unwrap_or_default()
-                    } else {
-                        "Preset".to_string()
-                    }
-                };
-
-                // Disable continuous mode for Master Preset
-                if preset_name != "preset_text_select_master" {
-                    crate::overlay::continuous_mode::activate(preset_idx, hotkey_name.clone());
-                    crate::overlay::continuous_mode::show_activation_notification(
-                        &preset_name,
-                        &hotkey_name,
-                    );
-                    super::update_badge_for_continuous_mode();
-                }
+                super::update_badge_for_continuous_mode();
             }
         }
-
-        // Continuous mode retrigger
-        if crate::overlay::continuous_mode::is_active() {
-            let current_idx = crate::overlay::continuous_mode::get_preset_idx();
-            if current_idx == preset_idx {
-                final_preset_idx = current_idx;
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(150));
-                    if crate::overlay::continuous_mode::is_active() {
-                        super::show_text_selection_tag(current_idx);
-                    }
-                });
-            }
-        }
-
-        process_selected_text(final_preset_idx, clipboard_text, destination);
-        true
     }
+
+    // Continuous mode retrigger
+    if crate::overlay::continuous_mode::is_active() {
+        let current_idx = crate::overlay::continuous_mode::get_preset_idx();
+        if current_idx == preset_idx {
+            final_preset_idx = current_idx;
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(150));
+                if crate::overlay::continuous_mode::is_active() {
+                    super::show_text_selection_tag(current_idx);
+                }
+            });
+        }
+    }
+
+    process_selected_text(final_preset_idx, clipboard_text, destination);
+    true
 }
 
 /// Keyboard hook procedure for ESC and hotkey tracking

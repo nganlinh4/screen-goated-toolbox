@@ -1,51 +1,100 @@
 //! Icons embedded in overlay HTML. An enum, so a misspelled icon fails to
 //! compile instead of rendering an empty button.
 
-// The recorder worker compiles this module for the auto-copy badge alone.
-#[cfg_attr(feature = "recorder-worker", allow(dead_code))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OverlayIcon {
-    Mic,
-    SpeakerGroup,
-    VolumeUp,
-    Dictionary,
-    Filter,
-    ContentCopy,
-    Remove,
-    Add,
-    Subtitles,
-    Translate,
-    ExpandLess,
-    ResizeCorner,
-    Apps,
-    PlayArrow,
-    Close,
-    Pause,
-    Check,
-    Download,
-    Send,
-    ArrowBack,
-    ArrowForward,
-    Undo,
-    Redo,
-    HourglassEmpty,
-    Stop,
-    CleaningServices,
-    Opacity,
-    GraphicEq,
-    Image,
-    Keyboard,
-    FormatItalic,
-    AutoAwesome,
-}
-
 /// Size every downloaded symbol carries (`1em`), replaced by an icon's
 /// intrinsic pixel size where its surface has no CSS size of its own.
 const CATALOG_SIZE: &str = r#"width="1em" height="1em""#;
 
-#[cfg_attr(feature = "recorder-worker", allow(dead_code))]
+/// Declares the catalog once: each icon's variant, downloaded symbol and
+/// intrinsic pixel size (`None` keeps `1em`: it already used it, or its
+/// surface's CSS sizes it). `shared` icons are also compiled by the recorder
+/// worker; `app` icons exist only in the app, so the worker builds no unused
+/// variants. `mobile/scripts/generate_preset_overlay_assets.py` reads the
+/// `Self::Variant => include_str!(..)` entries.
+macro_rules! overlay_icons {
+    (
+        shared { $(Self::$shared:ident => $shared_source:expr, $shared_size:expr;)* }
+        app { $(Self::$app:ident => $app_source:expr, $app_size:expr;)* }
+    ) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum OverlayIcon {
+            $($shared,)*
+            $(#[cfg(not(feature = "recorder-worker"))] $app,)*
+        }
+
+        impl OverlayIcon {
+            const fn source(self) -> &'static str {
+                match self {
+                    $(Self::$shared => $shared_source,)*
+                    $(#[cfg(not(feature = "recorder-worker"))] Self::$app => $app_source,)*
+                }
+            }
+
+            /// Pixel size these icons had before they used the shared catalog.
+            #[cfg(not(feature = "recorder-worker"))]
+            const fn intrinsic_size(self) -> Option<u32> {
+                match self {
+                    $(Self::$shared => $shared_size,)*
+                    $(Self::$app => $app_size,)*
+                }
+            }
+        }
+
+        /// Every icon, for tests that check a page embeds only catalog symbols.
+        #[cfg(all(test, feature = "recorder-worker"))]
+        pub(crate) const ALL: &[OverlayIcon] = &[$(OverlayIcon::$shared,)*];
+
+        /// Every icon, for tests that check a page embeds only catalog symbols.
+        #[cfg(all(test, not(feature = "recorder-worker")))]
+        pub(crate) const ALL: &[OverlayIcon] =
+            &[$(OverlayIcon::$shared,)* $(OverlayIcon::$app,)*];
+    };
+}
+
+#[rustfmt::skip]
+overlay_icons! {
+    // The auto-copy badge, which the recorder worker also compiles.
+    shared {
+        Self::ContentCopy => include_str!("../../../ui-shared/material-symbols/content_copy.svg"), Some(16);
+        Self::Check => include_str!("../../../ui-shared/material-symbols/check.svg"), Some(16);
+        Self::Image => include_str!("../../../ui-shared/material-symbols/image.svg"), None;
+    }
+    app {
+        Self::Mic => include_str!("../../../ui-shared/material-symbols/mic.svg"), Some(24);
+        Self::SpeakerGroup => include_str!("../../../ui-shared/material-symbols/speaker_group.svg"), Some(24);
+        Self::VolumeUp => include_str!("../../../ui-shared/material-symbols/volume_up.svg"), Some(16);
+        Self::Dictionary => include_str!("../../../ui-shared/material-symbols/dictionary.svg"), None;
+        Self::Filter => include_str!("../../../ui-shared/material-symbols/filter.svg"), None;
+        Self::Remove => include_str!("../../../ui-shared/material-symbols/remove.svg"), Some(24);
+        Self::Add => include_str!("../../../ui-shared/material-symbols/add.svg"), None;
+        Self::Subtitles => include_str!("../../../ui-shared/material-symbols/subtitles.svg"), Some(24);
+        Self::Translate => include_str!("../../../ui-shared/material-symbols/translate.svg"), Some(24);
+        Self::ExpandLess => include_str!("../../../ui-shared/material-symbols/expand_less.svg"), Some(24);
+        Self::ResizeCorner => include_str!("../../../ui-shared/material-symbols/open_in_full.svg"), Some(24);
+        Self::Apps => include_str!("../../../ui-shared/material-symbols/apps.svg"), Some(24);
+        Self::PlayArrow => include_str!("../../../ui-shared/material-symbols/play_arrow.svg"), Some(40);
+        Self::Close => include_str!("../../../ui-shared/material-symbols/close.svg"), None;
+        Self::Pause => include_str!("../../../ui-shared/material-symbols/pause.svg"), Some(40);
+        Self::Download => include_str!("../../../ui-shared/material-symbols/download.svg"), Some(16);
+        Self::Send => include_str!("../../../ui-shared/material-symbols/send.svg"), Some(24);
+        Self::ArrowBack => include_str!("../../../ui-shared/material-symbols/arrow_back.svg"), Some(16);
+        Self::ArrowForward => include_str!("../../../ui-shared/material-symbols/arrow_forward.svg"), Some(16);
+        Self::Undo => include_str!("../../../ui-shared/material-symbols/undo.svg"), Some(16);
+        Self::Redo => include_str!("../../../ui-shared/material-symbols/redo.svg"), Some(16);
+        Self::HourglassEmpty => include_str!("../../../ui-shared/material-symbols/hourglass_empty.svg"), Some(16);
+        Self::Stop => include_str!("../../../ui-shared/material-symbols/stop.svg"), Some(16);
+        Self::CleaningServices => include_str!("../../../ui-shared/material-symbols/cleaning_services.svg"), Some(16);
+        Self::Opacity => include_str!("../../../ui-shared/material-symbols/opacity.svg"), Some(16);
+        Self::GraphicEq => include_str!("../../../ui-shared/material-symbols/graphic_eq.svg"), None;
+        Self::Keyboard => include_str!("../../../ui-shared/material-symbols/keyboard.svg"), None;
+        Self::FormatItalic => include_str!("../../../ui-shared/material-symbols/format_italic.svg"), None;
+        Self::AutoAwesome => include_str!("../../../ui-shared/material-symbols/auto_awesome.svg"), Some(14);
+    }
+}
+
 impl OverlayIcon {
     /// The downloaded Material Symbol, sized for the surfaces that use it.
+    #[cfg(not(feature = "recorder-worker"))]
     pub fn svg(self) -> String {
         let source = self.source().trim();
         match self.intrinsic_size() {
@@ -60,135 +109,7 @@ impl OverlayIcon {
             .trim()
             .replacen(CATALOG_SIZE, &format!(r#"width="{px}" height="{px}""#), 1)
     }
-
-    const fn source(self) -> &'static str {
-        match self {
-            Self::Mic => include_str!("../../../ui-shared/material-symbols/mic.svg"),
-            Self::SpeakerGroup => {
-                include_str!("../../../ui-shared/material-symbols/speaker_group.svg")
-            }
-            Self::VolumeUp => include_str!("../../../ui-shared/material-symbols/volume_up.svg"),
-            Self::Dictionary => include_str!("../../../ui-shared/material-symbols/dictionary.svg"),
-            Self::Filter => include_str!("../../../ui-shared/material-symbols/filter.svg"),
-            Self::ContentCopy => {
-                include_str!("../../../ui-shared/material-symbols/content_copy.svg")
-            }
-            Self::Remove => include_str!("../../../ui-shared/material-symbols/remove.svg"),
-            Self::Add => include_str!("../../../ui-shared/material-symbols/add.svg"),
-            Self::Subtitles => include_str!("../../../ui-shared/material-symbols/subtitles.svg"),
-            Self::Translate => include_str!("../../../ui-shared/material-symbols/translate.svg"),
-            Self::ExpandLess => include_str!("../../../ui-shared/material-symbols/expand_less.svg"),
-            Self::ResizeCorner => {
-                include_str!("../../../ui-shared/material-symbols/open_in_full.svg")
-            }
-            Self::Apps => include_str!("../../../ui-shared/material-symbols/apps.svg"),
-            Self::PlayArrow => include_str!("../../../ui-shared/material-symbols/play_arrow.svg"),
-            Self::Close => include_str!("../../../ui-shared/material-symbols/close.svg"),
-            Self::Pause => include_str!("../../../ui-shared/material-symbols/pause.svg"),
-            Self::Check => include_str!("../../../ui-shared/material-symbols/check.svg"),
-            Self::Download => include_str!("../../../ui-shared/material-symbols/download.svg"),
-            Self::Send => include_str!("../../../ui-shared/material-symbols/send.svg"),
-            Self::ArrowBack => include_str!("../../../ui-shared/material-symbols/arrow_back.svg"),
-            Self::ArrowForward => {
-                include_str!("../../../ui-shared/material-symbols/arrow_forward.svg")
-            }
-            Self::Undo => include_str!("../../../ui-shared/material-symbols/undo.svg"),
-            Self::Redo => include_str!("../../../ui-shared/material-symbols/redo.svg"),
-            Self::HourglassEmpty => {
-                include_str!("../../../ui-shared/material-symbols/hourglass_empty.svg")
-            }
-            Self::Stop => include_str!("../../../ui-shared/material-symbols/stop.svg"),
-            Self::CleaningServices => {
-                include_str!("../../../ui-shared/material-symbols/cleaning_services.svg")
-            }
-            Self::Opacity => include_str!("../../../ui-shared/material-symbols/opacity.svg"),
-            Self::GraphicEq => include_str!("../../../ui-shared/material-symbols/graphic_eq.svg"),
-            Self::Image => include_str!("../../../ui-shared/material-symbols/image.svg"),
-            Self::Keyboard => include_str!("../../../ui-shared/material-symbols/keyboard.svg"),
-            Self::FormatItalic => {
-                include_str!("../../../ui-shared/material-symbols/format_italic.svg")
-            }
-            Self::AutoAwesome => {
-                include_str!("../../../ui-shared/material-symbols/auto_awesome.svg")
-            }
-        }
-    }
-
-    /// Pixel size these icons had before they used the shared catalog. The
-    /// rest keep `1em`: they already used it, or their surface's CSS sizes them.
-    const fn intrinsic_size(self) -> Option<u32> {
-        match self {
-            Self::Mic
-            | Self::SpeakerGroup
-            | Self::Remove
-            | Self::Subtitles
-            | Self::Translate
-            | Self::ExpandLess
-            | Self::ResizeCorner
-            | Self::Apps
-            | Self::Send => Some(24),
-            Self::VolumeUp
-            | Self::ContentCopy
-            | Self::Check
-            | Self::Download
-            | Self::ArrowBack
-            | Self::ArrowForward
-            | Self::Undo
-            | Self::Redo
-            | Self::HourglassEmpty
-            | Self::Stop
-            | Self::CleaningServices
-            | Self::Opacity => Some(16),
-            Self::PlayArrow | Self::Pause => Some(40),
-            Self::AutoAwesome => Some(14),
-            Self::Dictionary
-            | Self::Filter
-            | Self::Add
-            | Self::Close
-            | Self::GraphicEq
-            | Self::Image
-            | Self::Keyboard
-            | Self::FormatItalic => None,
-        }
-    }
 }
-
-/// Every icon, for tests that check a page embeds only catalog symbols.
-#[cfg(test)]
-pub(crate) const ALL: &[OverlayIcon] = &[
-    OverlayIcon::Mic,
-    OverlayIcon::SpeakerGroup,
-    OverlayIcon::VolumeUp,
-    OverlayIcon::Dictionary,
-    OverlayIcon::Filter,
-    OverlayIcon::ContentCopy,
-    OverlayIcon::Remove,
-    OverlayIcon::Add,
-    OverlayIcon::Subtitles,
-    OverlayIcon::Translate,
-    OverlayIcon::ExpandLess,
-    OverlayIcon::ResizeCorner,
-    OverlayIcon::Apps,
-    OverlayIcon::PlayArrow,
-    OverlayIcon::Close,
-    OverlayIcon::Pause,
-    OverlayIcon::Check,
-    OverlayIcon::Download,
-    OverlayIcon::Send,
-    OverlayIcon::ArrowBack,
-    OverlayIcon::ArrowForward,
-    OverlayIcon::Undo,
-    OverlayIcon::Redo,
-    OverlayIcon::HourglassEmpty,
-    OverlayIcon::Stop,
-    OverlayIcon::CleaningServices,
-    OverlayIcon::Opacity,
-    OverlayIcon::GraphicEq,
-    OverlayIcon::Image,
-    OverlayIcon::Keyboard,
-    OverlayIcon::FormatItalic,
-    OverlayIcon::AutoAwesome,
-];
 
 /// Panics unless every SVG path in `html` (raw or inside a JS string) is the
 /// path of a downloaded catalog symbol, so pasted icon geometry fails a test.
@@ -218,7 +139,7 @@ pub(crate) fn assert_only_catalog_icons(html: &str) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "recorder-worker")))]
 mod tests {
     use super::{ALL, OverlayIcon};
 

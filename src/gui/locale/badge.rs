@@ -12,6 +12,10 @@ pub struct BadgeLocaleText {
     pub component_required_by_fmt: &'static str,
     /// Removal finished, but files the user changed stay in `{folder}`.
     pub component_kept_files_fmt: &'static str,
+    /// Removal kept some or all of `{name}` (nothing proves it is gone).
+    pub component_not_fully_removed_fmt: &'static str,
+    /// Files removal could not safely delete stay in `{folder}`.
+    pub component_kept_unremoved_fmt: &'static str,
     /// Removal blocked because `{name}` is still in use.
     pub component_in_use_fmt: &'static str,
     pub app_restarted_after_recovery: &'static str,

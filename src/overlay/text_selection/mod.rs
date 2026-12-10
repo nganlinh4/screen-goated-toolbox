@@ -2,6 +2,7 @@
 // Badge overlay for text selection with continuous mode support.
 
 mod clipboard;
+mod copy_probe;
 pub(crate) mod html;
 mod state;
 mod window;

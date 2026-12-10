@@ -13,6 +13,8 @@ pub(super) fn get() -> BadgeLocaleText {
         component_remove_failed_fmt: "Failed to remove {name}",
         component_required_by_fmt: "{name} is needed by {other}. Remove {other} first.",
         component_kept_files_fmt: "Files you changed were kept in {folder}.",
+        component_not_fully_removed_fmt: "{name} was not fully removed",
+        component_kept_unremoved_fmt: "Files that could not be removed safely were kept in {folder}.",
         component_in_use_fmt: "{name} is in use. Close apps using it and try again.",
         app_restarted_after_recovery: "The app restarted and fully recovered",
         installing_local_ai_runtime: "Installing local AI runtime",

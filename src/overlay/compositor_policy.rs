@@ -63,7 +63,9 @@ pub(crate) fn has_software_rendering_argument(arguments: &OsStr) -> bool {
 
 /// Browser arguments for a compositor renderer: the renderer switches, then
 /// any inherited arguments (so an explicit override still wins), then the
-/// software-rendering switch when the GPU fallback is required.
+/// software-rendering switch when the GPU fallback is required. An elevated
+/// process removes inherited WebView2 variables at entry, so it never forwards
+/// arguments an unelevated process placed in the user environment.
 pub(crate) fn renderer_browser_arguments(
     inherited: Option<OsString>,
     software_rendering: bool,

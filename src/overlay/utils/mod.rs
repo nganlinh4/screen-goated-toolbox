@@ -2,6 +2,7 @@ pub(crate) mod bounded_cache;
 mod clipboard;
 mod error_messages;
 mod input;
+pub(crate) mod mouse_buttons;
 pub(crate) mod paste_diagnostics;
 mod paste_notice;
 mod script_json;

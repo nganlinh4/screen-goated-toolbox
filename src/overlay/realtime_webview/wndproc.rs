@@ -249,6 +249,38 @@ mod tests {
         assert_eq!(stops.get(), 2);
     }
 
+    /// Replays the shared stop-ownership cases decided by the session-tagged
+    /// close. Windows stops synchronously on the relay thread, so a stop that
+    /// races a replacement arrives as a close request tagged with the old
+    /// session. The remaining cases replay where their owner lives:
+    /// `state::publication_tests` and `api::realtime_audio::cancel_tests`.
+    #[test]
+    fn shared_session_stop_ownership_close_cases() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../parity-fixtures/live-translate/session-stop-ownership.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let event = case["event"].as_str().unwrap();
+            let (tag, current) = match event {
+                "replacement_during_stop_join" => (7, 8),
+                "current_session_stops" => (8, 8),
+                "replacement_during_download_cancel"
+                | "old_cleanup_after_replacement"
+                | "stop_before_delayed_start" => continue,
+                _ => panic!("unwired session stop ownership case {event}"),
+            };
+            let stopped = Cell::new(false);
+            dispatch_close(tag, current, || stopped.set(true));
+            let result = if stopped.get() {
+                "current_retired"
+            } else {
+                "replacement_preserved"
+            };
+            assert_eq!(result, case["result"].as_str().unwrap(), "{event}");
+        }
+    }
+
     #[test]
     fn delayed_fallback_notification_refreshes_current_model() {
         let publication = Arc::new(Mutex::new(()));

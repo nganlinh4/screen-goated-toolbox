@@ -227,6 +227,14 @@ fn clear_reset_data(roots: &ResetRoots) {
         }
     }
 
+    // The recorder's record of outputs it wrote into user folders.
+    let outputs_record = roots.local.join("screen-record-outputs.json");
+    if outputs_record.exists()
+        && let Err(e) = std::fs::remove_file(&outputs_record)
+    {
+        eprintln!("[reset] failed to remove {:?}: {}", outputs_record, e);
+    }
+
     clear_roaming_reset_data(&roots.roaming);
 
     // Legacy Roaming\SGT (orphaned from an old code version — pure garbage).
@@ -378,6 +386,8 @@ mod reset_cleanup_tests {
         let legacy_dumps = isolated.join("local").join("crash-dumps");
         fs::create_dir_all(&legacy_dumps).unwrap();
         fs::write(legacy_dumps.join("old.dmp"), b"dump").unwrap();
+        let outputs_record = isolated.join("local").join("screen-record-outputs.json");
+        fs::write(&outputs_record, b"{}").unwrap();
         clear_reset_data(&ResetRoots {
             local: isolated.join("local"),
             roaming: isolated.join("roaming"),
@@ -390,6 +400,7 @@ mod reset_cleanup_tests {
         assert!(!isolated.join("legacy-local").join("logs").exists());
         assert!(!crash_report.exists());
         assert!(!legacy_dumps.exists());
+        assert!(!outputs_record.exists());
         let absolute_root = fs::canonicalize(&root).unwrap();
         assert!(absolute_root.starts_with(fs::canonicalize(std::env::temp_dir()).unwrap()));
         fs::remove_dir_all(absolute_root).unwrap();

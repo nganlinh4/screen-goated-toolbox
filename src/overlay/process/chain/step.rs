@@ -514,16 +514,8 @@ fn create_block_window(
                 };
                 let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
             }
-
-            let mut m = MSG::default();
-            while GetMessageW(&mut m, None, 0, 0).0 > 0 {
-                let _ = TranslateMessage(&m);
-                DispatchMessageW(&m);
-                if !IsWindow(Some(hwnd)).as_bool() {
-                    break;
-                }
-            }
         }
+        super::super::window::pump_until_window_closed(hwnd);
     });
 
     let my_hwnd = if block.block_type == "input_adapter" {
