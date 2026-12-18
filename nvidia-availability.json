@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-17T22:11:43Z",
+ "generatedAt": "2026-12-18T01:31:08Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -34,15 +34,15 @@
    "id": "qwen/qwen4-35b-a3b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 397,
+   "p50_ms": 402,
    "success_rate": 1.0,
-   "runs": 7
+   "runs": 8
   },
   {
    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
    "control": "effort-none",
    "modality": "vision",
-   "p50_ms": 406,
+   "p50_ms": 413,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -50,15 +50,15 @@
    "id": "thinkingmachines/inkling-2-mini",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 616,
-   "success_rate": 0.933,
-   "runs": 15
+   "p50_ms": 623,
+   "success_rate": 0.938,
+   "runs": 16
   },
   {
    "id": "nvidia/nemotron-3-ultra-550b-a55b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 873,
+   "p50_ms": 935,
    "success_rate": 0.917,
    "runs": 24
   }
