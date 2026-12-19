@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-19T14:16:16Z",
+ "generatedAt": "2026-12-19T18:35:48Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -34,16 +34,16 @@
    "id": "thinkingmachines/inkling-2-mini",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 641,
-   "success_rate": 0.955,
-   "runs": 22
+   "p50_ms": 652,
+   "success_rate": 0.957,
+   "runs": 23
   },
   {
-   "id": "nvidia/nemotron-3-ultra-550b-a55b",
+   "id": "thinkingmachines/inkling-2-small",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 1001,
-   "success_rate": 0.917,
+   "p50_ms": 3311,
+   "success_rate": 0.75,
    "runs": 24
   }
  ]
