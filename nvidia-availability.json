@@ -3,17 +3,9 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-20T05:12:23Z",
+ "generatedAt": "2026-12-20T12:29:53Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
-  {
-   "id": "poolside/laguna-xs-2.1",
-   "control": "plain",
-   "modality": "text",
-   "p50_ms": 264,
-   "success_rate": 1.0,
-   "runs": 24
-  },
   {
    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
    "control": "effort-none",
@@ -21,6 +13,14 @@
    "p50_ms": 275,
    "success_rate": 1.0,
    "runs": 24
+  },
+  {
+   "id": "qwen/qwen4-35b-a3b",
+   "control": "effort-none",
+   "modality": "text",
+   "p50_ms": 407,
+   "success_rate": 0.889,
+   "runs": 18
   },
   {
    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
