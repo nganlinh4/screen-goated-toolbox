@@ -273,32 +273,35 @@ profile changes.
 
 ## Search Capability
 
-`supports_search` means the exact provider-qualified endpoint can use search
-through SGT's preset request path. It preserves capability when an explicitly
-search-enabled retry chain falls back, and it controls the search-capability
-marker in model lists. The marker does not mean that ordinary requests invoke
-search. Gemini Live endpoints may support search at the provider but remain
-unmarked until SGT's Live adapter carries the opt-in search request.
+`supports_search` means the exact provider-qualified endpoint really searches
+through SGT's preset request path with a free key. It preserves capability when
+an explicitly search-enabled retry chain falls back, and it controls the
+search-capability marker in model lists. The marker does not mean that ordinary
+requests invoke search. Gemini Live endpoints may support search at the
+provider but remain unmarked until SGT's Live adapter carries the opt-in search
+request.
 
 `search_tool_enabled_by_default` is the separate behavioral fact for normal
 request routing. It is true only when selecting that endpoint in the normal
-model path actually enables or invokes provider search. General Google models
-keep `supports_search: true` but set this field to false: their
-quota-bearing grounding tool is reserved for a dedicated explicit feature
-path. Retired search-specialized endpoints are removed from the model rows and
-recorded in `withdrawn_models` so saved IDs cannot expose them again.
+model path actually enables or invokes provider search. Models that search only
+on request set this field to false: their quota-bearing tool is reserved for a
+dedicated explicit feature path. Retired search-specialized endpoints are
+removed from the model rows and recorded in `withdrawn_models` so saved IDs
+cannot expose them again.
 
-Verify each true value against the provider's current model-capability page.
-Capability is not allowance: a free plan can refuse the tool on a model that
-supports it. `PRESET_SEARCH_MODEL_ID` must therefore be a model that really
-searches with a free key. Confirm it with `catalog_benchmark_search_probe`, which
-sends the built-in Internet Search prompt.
+A provider's capability page is not enough for a true value: a free plan can refuse
+the tool on a model that supports it, and a refused search costs the user about 4 s
+before the next model is tried. Set it only for a model that answers
+`catalog_benchmark_search_probe` correctly, which sends the built-in Internet Search
+prompt. Remove it when a later probe is refused or keeps giving outdated facts; a
+quota that is used up for the day proves neither. A user with a paid key can add the
+endpoint as a custom model with search turned on.
 Ordinary requests omit search tools so grounding billing/quota cannot turn a
 normal model call into a quota error. Search-specialized models and explicitly
 requested Computer/Phone Control turns may attach the tool through their
 dedicated path.
 
-Groq GPT-OSS 20B and 120B also support explicit browser search. That request
+Groq GPT-OSS 120B supports explicit browser search. That request
 uses the provider's lowest compatible reasoning level; ordinary calls retain
 their catalog reasoning policy. Browser search cannot combine with structured
 output on Groq.

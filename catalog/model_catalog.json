@@ -534,7 +534,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 4,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-disabled"
     },
@@ -558,7 +558,7 @@
       "quota_ko": "500회/일",
       "quota_en": "500 requests/day",
       "intelligence_tier": 5,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
     },
@@ -570,7 +570,7 @@
       "quota_ko": "500회/일",
       "quota_en": "500 requests/day",
       "intelligence_tier": 5,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
     },
@@ -582,7 +582,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
     },
@@ -594,7 +594,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
     },
@@ -606,7 +606,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
     },
@@ -643,7 +643,7 @@
       "quota_ko": "100회/일",
       "quota_en": "100 requests/day",
       "intelligence_tier": 4,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "openai-low",
       "text_structured_output": "strict-json-schema"
@@ -743,7 +743,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-low"
     },
@@ -755,7 +755,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-low"
     },
@@ -863,7 +863,7 @@
       "quota_ko": "20회/일",
       "quota_en": "20 requests/day",
       "intelligence_tier": 6,
-      "supports_search": true,
+      "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-low"
     }

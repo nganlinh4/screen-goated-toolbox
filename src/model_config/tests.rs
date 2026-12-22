@@ -380,20 +380,14 @@ fn vision_request_shapes_are_exact_endpoint_profiles() {
 
 #[test]
 fn search_capability_uses_exact_catalog_profiles() {
-    for id in [
-        "google-gemini-3-flash-text",
-        "google-gemini-3-1-flash-lite-text",
-        "google-gemini-3-5-flash-lite-text",
-        "google-gemini-3-6-flash-text",
-        "google-gemini-3-6-flash-vision",
-        "google-gemini-3-8-flash-text",
-        "google-gemini-robotics-er-2-text",
-        "groq-gpt-oss-120b-text",
-        "groq-gpt-oss-20b-text",
-    ] {
+    for id in ["google-gemini-robotics-er-2-text", "groq-gpt-oss-120b-text"] {
         assert!(model_supports_search_by_id_with_custom(id, &[]), "{id}");
     }
     for id in [
+        "google-gemini-3-1-flash-lite-text",
+        "google-gemini-3-8-flash-text",
+        "google-gemini-4-hydrogen-text",
+        "groq-gpt-oss-20b-text",
         "google-gemma-4-31b-text",
         "google-gemini-3-1-live-text",
         "groq-compound-mini-search",
@@ -455,13 +449,7 @@ fn search_marker_follows_search_capability_without_enabling_default_tools() {
     actual.sort();
     assert_eq!(actual, expected);
 
-    for id in [
-        "google-gemini-3-1-flash-lite-text",
-        "google-gemini-3-5-flash-lite-vision",
-        "google-gemini-3-6-flash-text",
-        "google-gemini-robotics-er-2-text",
-        "groq-gpt-oss-20b-text",
-    ] {
+    for id in ["google-gemini-robotics-er-2-text", "groq-gpt-oss-120b-text"] {
         assert!(model_supports_search_by_id_with_custom(id, &[]), "{id}");
         assert!(
             !get_model_by_id_with_custom(id, &[])

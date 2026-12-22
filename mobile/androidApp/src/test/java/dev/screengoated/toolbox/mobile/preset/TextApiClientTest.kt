@@ -111,7 +111,7 @@ class TextApiClientTest {
     fun explicitGeminiSearchRequestEnablesOnlyGoogleSearch() {
         val payload = json.parseToJsonElement(
             client.debugBuildRequestBody(
-                modelId = "google-gemini-3-1-flash-lite-text",
+                modelId = "google-gemini-robotics-er-2-text",
                 prompt = "Search for current information.",
                 inputText = "Gemini API",
                 searchEnabled = true,
@@ -128,22 +128,21 @@ class TextApiClientTest {
 
     @Test
     fun explicitGroqSearchRequestUsesBrowserSearchOnly() {
-        for (modelId in listOf("groq-gpt-oss-20b-text", "groq-gpt-oss-120b-text")) {
-            val ordinary = json.parseToJsonElement(
-                client.debugBuildRequestBody(modelId, "Answer.", "Question"),
-            ).jsonObject
-            assertFalse(ordinary.containsKey("tools"))
+        val modelId = "groq-gpt-oss-120b-text"
+        val ordinary = json.parseToJsonElement(
+            client.debugBuildRequestBody(modelId, "Answer.", "Question"),
+        ).jsonObject
+        assertFalse(ordinary.containsKey("tools"))
 
-            val search = json.parseToJsonElement(
-                client.debugBuildRequestBody(
-                    modelId, "Search.", "Question", searchEnabled = true,
-                ),
-            ).jsonObject
-            assertEquals("browser_search", search.getValue("tools").jsonArray[0]
-                .jsonObject.getValue("type").jsonPrimitive.content)
-            assertEquals("required", search.getValue("tool_choice").jsonPrimitive.content)
-            assertEquals("low", search.getValue("reasoning_effort").jsonPrimitive.content)
-        }
+        val search = json.parseToJsonElement(
+            client.debugBuildRequestBody(
+                modelId, "Search.", "Question", searchEnabled = true,
+            ),
+        ).jsonObject
+        assertEquals("browser_search", search.getValue("tools").jsonArray[0]
+            .jsonObject.getValue("type").jsonPrimitive.content)
+        assertEquals("required", search.getValue("tool_choice").jsonPrimitive.content)
+        assertEquals("low", search.getValue("reasoning_effort").jsonPrimitive.content)
     }
 
     @Test
@@ -157,20 +156,14 @@ class TextApiClientTest {
 
     @Test
     fun searchCapabilityUsesExactCatalogProfiles() {
-        for (modelId in listOf(
-            "google-gemini-3-flash-text",
-            "google-gemini-3-1-flash-lite-text",
-            "google-gemini-3-5-flash-lite-text",
-            "google-gemini-3-6-flash-text",
-            "google-gemini-3-6-flash-vision",
-            "google-gemini-3-8-flash-text",
-            "google-gemini-robotics-er-2-text",
-            "groq-gpt-oss-120b-text",
-            "groq-gpt-oss-20b-text",
-        )) {
+        for (modelId in listOf("google-gemini-robotics-er-2-text", "groq-gpt-oss-120b-text")) {
             assertTrue(modelId, PresetModelCatalog.supportsSearchById(modelId))
         }
         for (modelId in listOf(
+            "google-gemini-3-1-flash-lite-text",
+            "google-gemini-3-8-flash-text",
+            "google-gemini-4-hydrogen-text",
+            "groq-gpt-oss-20b-text",
             "google-gemma-4-31b-text",
             "google-gemini-3-1-live-text",
             "groq-compound-mini-search",
@@ -198,13 +191,7 @@ class TextApiClientTest {
             .sorted()
         assertEquals(expected, actual)
 
-        for (modelId in listOf(
-            "google-gemini-3-1-flash-lite-text",
-            "google-gemini-3-5-flash-lite-vision",
-            "google-gemini-3-6-flash-text",
-            "google-gemini-robotics-er-2-text",
-            "groq-gpt-oss-20b-text",
-        )) {
+        for (modelId in listOf("google-gemini-robotics-er-2-text", "groq-gpt-oss-120b-text")) {
             assertTrue(modelId, PresetModelCatalog.supportsSearchById(modelId))
             assertFalse(
                 modelId,

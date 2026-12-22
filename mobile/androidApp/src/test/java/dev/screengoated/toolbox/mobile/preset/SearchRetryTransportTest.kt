@@ -72,7 +72,7 @@ class SearchRetryTransportTest {
                 apiKeys = { ApiKeys(geminiKey = if (preflight) "" else "test", groqKey = "test") },
                 runtimeSettings = { PresetRuntimeSettings(
                     modelPriorityChains = PresetModelPriorityChains(textToText = listOf(
-                        "groq-qwen-3-8-27b-text", "groq-gpt-oss-20b-text",
+                        "groq-qwen-3-8-27b-text", "groq-gpt-oss-120b-text",
                     )),
                     adaptiveModelPriority = PresetAdaptiveModelPriority(textToText = false),
                 ) },
@@ -81,12 +81,12 @@ class SearchRetryTransportTest {
             val preset = Preset(
                 id = "search-retry", nameEn = "Test", nameVi = "Test", nameKo = "Test",
                 presetType = PresetType.TEXT_INPUT,
-                blocks = listOf(textBlock("google-gemini-3-1-flash-lite-text", "Answer")
+                blocks = listOf(textBlock("google-gemini-robotics-er-2-text", "Answer")
                     .copy(searchEnabled = search, showOverlay = true, renderMode = "markdown")),
             )
             executor.executeGraph("test", preset, PresetInput.Text("question"))
             val groq = requests.single { it.first.contains("groq") }.second
-            assertTrue(groq.contains(if (search) "openai/gpt-oss-20b" else "qwen"))
+            assertTrue(groq.contains(if (search) "openai/gpt-oss-120b" else "qwen"))
             assertEquals(search, groq.contains("browser_search"))
             assertFalse(state.value.resultWindows.single().isError)
             clearPresetModelCircuitsForTest()

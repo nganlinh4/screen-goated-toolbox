@@ -153,15 +153,15 @@
   set, so neither platform may expose a stale modality through a local allowlist.
 - Quota labels mean daily request count and use only the localized daily-count
   form or localized Unlimited form.
-- `supports_search` marks endpoints whose search tool is usable through SGT's
-  explicit preset path. The model-list search marker follows this capability on
+- `supports_search` marks endpoints whose search tool works through SGT's
+  explicit preset path with a free key, as shown by `catalog_benchmark_search_probe`. The model-list search marker follows this capability on
   both platforms; it does not mean ordinary requests invoke search.
   `search_tool_enabled_by_default` separately controls normal request behavior.
   Quota-bearing Google grounding remains explicit-feature-only. Provider Live
   search support stays unmarked while SGT's Live adapter cannot carry the
   opt-in search request. Retired search-specialized endpoints do not leave a
   marker-bearing catalog row.
-- Groq GPT-OSS 20B and 120B use the provider's browser-search tool only on
+- Groq GPT-OSS 120B uses the provider's browser-search tool only on
   explicit search blocks. Search requests require low reasoning and cannot
   combine with structured output; ordinary calls keep their fast policy.
 - Search presets mark the exact processing block with `search_enabled`. Both

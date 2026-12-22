@@ -226,7 +226,7 @@
     ]
   },
   "search_retry": {
-    "candidate_order": ["groq-qwen-3-8-27b-text", "groq-gpt-oss-20b-text", "groq-gpt-oss-120b-text"],
+    "candidate_order": ["groq-qwen-3-8-27b-text", "groq-gpt-oss-120b-text", "google-gemini-robotics-er-2-text"],
     "cases": [
       {
         "name": "ordinary_request_ignores_failed_model_search_capability",
@@ -241,21 +241,21 @@
         "current_model_id": "google-gemini-3-1-flash-lite-text",
         "failed_model_ids": ["google-gemini-3-1-flash-lite-text"],
         "search_enabled": true,
-        "expected_configured_model_id": "groq-gpt-oss-20b-text",
+        "expected_configured_model_id": "groq-gpt-oss-120b-text",
         "expected_search_tool": true
       },
       {
         "name": "explicit_search_survives_second_retry",
-        "current_model_id": "groq-gpt-oss-20b-text",
-        "failed_model_ids": ["google-gemini-3-1-flash-lite-text", "groq-gpt-oss-20b-text"],
+        "current_model_id": "groq-gpt-oss-120b-text",
+        "failed_model_ids": ["google-gemini-3-1-flash-lite-text", "groq-gpt-oss-120b-text"],
         "search_enabled": true,
-        "expected_configured_model_id": "groq-gpt-oss-120b-text",
+        "expected_configured_model_id": "google-gemini-robotics-er-2-text",
         "expected_search_tool": true
       },
       {
         "name": "explicit_search_with_no_compatible_configured_candidate",
         "current_model_id": "google-gemini-3-1-flash-lite-text",
-        "failed_model_ids": ["google-gemini-3-1-flash-lite-text", "groq-gpt-oss-20b-text", "groq-gpt-oss-120b-text"],
+        "failed_model_ids": ["google-gemini-3-1-flash-lite-text", "groq-gpt-oss-120b-text", "google-gemini-robotics-er-2-text"],
         "search_enabled": true,
         "expected_configured_model_id": null,
         "expected_search_tool": true

@@ -1,7 +1,9 @@
-//! Checks that search-capable rows really search with these credentials.
+//! Checks which models really search with these credentials.
 //!
-//! `supports_search` states what an endpoint can do. A free plan may still refuse
-//! the tool, which ordinary benchmark calls never notice because they omit it.
+//! A free plan may refuse the tool on an endpoint that documents it, which ordinary
+//! benchmark calls never notice because they omit it. Only a model that answers here
+//! carries `supports_search`. Models named in the filter are tried without the flag,
+//! so a new or withdrawn one can earn it.
 
 use std::time::Instant;
 
@@ -21,14 +23,15 @@ const QUERIES: [&str; 3] = [
 
 pub(super) fn run() -> Result<()> {
     let credentials = Credentials::load()?;
+    let named = super::setup::model_filter();
     let models = super::setup::select_models(
         ModelType::Text,
-        super::setup::model_filter().as_ref(),
+        named.as_ref(),
         super::setup::provider_filter().as_ref(),
         &credentials,
     )
     .into_iter()
-    .filter(model_supports_text_search)
+    .filter(|model| named.is_some() || model_supports_text_search(model))
     .collect::<Vec<_>>();
     ensure!(!models.is_empty(), "no selected model supports search");
     let block = crate::config::preset::defaults::create_text_presets()
@@ -47,7 +50,7 @@ pub(super) fn run() -> Result<()> {
                     TranslateTextRequest {
                         max_output_tokens: None,
                         search_enabled: true,
-                        search_capability: None,
+                        search_capability: Some(true),
                         search_tool_enabled_by_default: None,
                         groq_api_key: Credentials::groq_key_for(&model.provider, provider_key),
                         gemini_api_key: provider_key,

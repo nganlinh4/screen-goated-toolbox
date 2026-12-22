@@ -405,6 +405,7 @@ fn configured_retry_respects_request_search_intent() {
     let search = &fixture["search_retry"];
     let mut config = Config {
         api_key: "test-groq-key".to_string(),
+        gemini_api_key: "test-gemini-key".to_string(),
         ..Default::default()
     };
     config.adaptive_model_priority.text_to_text = false;
