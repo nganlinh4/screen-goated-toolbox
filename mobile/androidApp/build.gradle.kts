@@ -157,7 +157,7 @@ val generatePresetOverlayAssets by tasks.registering(Exec::class) {
     inputs.file(gridJsSource)
     inputs.dir(repoRoot.resolve("src/overlay/result/scene_compositor/vendor"))
     inputs.file(repoRoot.resolve("src/overlay/result/scene_compositor/dom_patch_runtime.js"))
-    inputs.file(recordingUiSource)
+    inputs.dir(recordingUiSource.parentFile)
     inputs.file(selectionBadgeSource)
     inputs.files(listOf("styles.rs", "activation.rs", "editor_text.rs").map { textInputSources.resolve(it) })
     inputs.files(fileTree(repoRoot.resolve("src/gui/locale")) { include("**/preset_editor.rs", "**/overlay.rs") })

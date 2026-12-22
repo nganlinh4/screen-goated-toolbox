@@ -18,7 +18,7 @@ internal fun overlayBridgePrelude(): String {
         window.ipc = {
             postMessage(message) {
                 if (window.sgtAndroid && window.sgtAndroid.postMessage) {
-                    window.sgtAndroid.postMessage(String(message));
+                    window.sgtAndroid.postMessage(typeof message === 'object' ? JSON.stringify(message) : String(message));
                 }
             }
         };

@@ -165,12 +165,15 @@ def generate(args: argparse.Namespace) -> None:
         extract_raw_string(button_theme_source, "} else {"),
     )
 
-    recording_template = extract_raw_string(read(args.recording_source), "format!(")
+    recording_source = read(args.recording_source)
+    recording_template = extract_raw_string(recording_source, "format!(")
     recording_template = recording_template.replace("{{", "{").replace("}}", "}")
+    for name, path in re.findall(r'(\w+) = include_str!\("([^"]+)"\)', recording_source):
+        recording_template = recording_template.replace(
+            "{" + name + "}", read(args.recording_source.parent / path)
+        )
     replacements = {
         "{font_css}": "{{FONT_CSS}}",
-        "{width}": "{{WINDOW_WIDTH}}",
-        "{height}": "{{WINDOW_HEIGHT}}",
         "{tx_rec}": "{{TEXT_RECORDING}}",
         "{tx_proc}": "{{TEXT_PROCESSING}}",
         "{tx_wait}": "{{TEXT_WARMUP}}",
@@ -214,6 +217,8 @@ def generate(args: argparse.Namespace) -> None:
     recording_template = recording_template.replace(
         "{{ICON_CLOSE}}", extract_match_arm_asset(args.icons_source, "close")
     )
+    if unfilled := re.search(r"(?<![{$])\{[a-z_]+\}(?!\})", recording_template):
+        raise ValueError(f"Recording template placeholder not filled: {unfilled.group()}")
     write(output / "windows_recording_template.html", recording_template)
 
 

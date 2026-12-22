@@ -56,6 +56,8 @@
   - minimum speech window `2000ms`
 - Built-in mic presets intended for one-shot speech capture keep `auto_stop_recording` aligned with the Windows defaults. This includes `preset_transcribe`, `preset_fix_pronunciation`, `preset_transcribe_retranslate`, `preset_quicker_foreigner_reply`, `preset_quick_ai_question`, `preset_voice_search`, and `preset_quick_record`.
 - Android recording UI uses the generated Windows recording WebView template from `src/overlay/recording/ui.rs`; Android-only code is limited to the bridge prelude, touch-drag shim, and runtime token substitution.
+- The recording window is 280×70 CSS pixels on every screen, on Windows and Android (`src/overlay/recording/layout.rs`, `css_size` in `parity-fixtures/preset-system/audio-runtime.json`). It never follows the shape or resolution of the screen. Long text gets narrower letters, and only then slightly smaller ones. On a display too small for it, Windows scales the whole window down; Android, whose screens are all wide enough, only limits its width.
+- The recording page posts its messages as objects. The Android bridge passes objects on as JSON text, and the session reads `cancel`, `pause_toggle`, `ready` and `dragAudioWindow` by their `type`.
 - Audio-only input-adapter presets such as `preset_quick_record` and `preset_record_device` open the Windows-style audio-player result document rather than a text placeholder.
 - Audio result/media documents stay under the normal result-window runtime and preserve the Windows media markers and raw-html bridge contract.
 - The canonical `preset_transcribe` audio block should keep a generic transcription prompt in the default graph so alternate supported audio models inherit an instruction even though Whisper remains the default model.

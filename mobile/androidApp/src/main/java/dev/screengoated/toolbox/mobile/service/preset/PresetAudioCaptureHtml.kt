@@ -8,15 +8,12 @@ import kotlin.math.roundToInt
 internal data class PresetAudioCaptureHtmlSettings(
     val uiLanguage: String,
     val isDark: Boolean,
-    val windowWidth: Int,
-    val windowHeight: Int,
 )
 
 internal class PresetAudioCaptureHtmlBuilder(
     private val context: Context,
 ) {
     private val template by lazy { asset("windows_recording_template.html") }
-    private val density = context.resources.displayMetrics.density
 
     fun build(settings: PresetAudioCaptureHtmlSettings): String {
         val palette = if (settings.isDark) {
@@ -43,16 +40,8 @@ internal class PresetAudioCaptureHtmlBuilder(
             )
         }
         val copy = audioLocale(settings.uiLanguage)
-        val cssWidth = ((settings.windowWidth / density) - WINDOW_CHROME_INSET_CSS)
-            .roundToInt()
-            .coerceAtLeast(1)
-        val cssHeight = ((settings.windowHeight / density) - WINDOW_CHROME_INSET_CSS)
-            .roundToInt()
-            .coerceAtLeast(1)
         val replacements = linkedMapOf(
             "FONT_CSS" to overlayFontCss(),
-            "WINDOW_WIDTH" to cssWidth.toString(),
-            "WINDOW_HEIGHT" to cssHeight.toString(),
             "TEXT_RECORDING" to copy.recording,
             "TEXT_PROCESSING" to copy.processing,
             "TEXT_WARMUP" to copy.warmup,
@@ -96,25 +85,15 @@ private fun injectViewportMeta(html: String): String {
     return html.replace("<head>", "<head>\n$viewport\n")
 }
 
+/** The same size on every screen, as on Windows; narrower only if the screen is too small for it. */
 internal fun audioRecordingWindowDimensions(
     screenWidth: Int,
-    screenHeight: Int,
     density: Float,
 ): Pair<Int, Int> {
-    val safeHeight = screenHeight.coerceAtLeast(1)
     val safeDensity = density.coerceAtLeast(1f)
-    val screenCssWidth = screenWidth / safeDensity
-    val screenCssHeight = safeHeight / safeDensity
-    val aspectRatio = screenCssWidth.toDouble() / screenCssHeight.toDouble()
-    val targetCssWidth = (450.0 - (aspectRatio - BASE_ASPECT_RATIO) * 127.0)
-        .coerceIn(350.0, 500.0)
-        .toFloat()
-    val availableCssWidth = (screenCssWidth - WINDOW_SIDE_MARGIN_CSS * 2).coerceAtLeast(MIN_WINDOW_WIDTH_CSS)
-    // On tablets (>600 CSS px), cap width to ~55% of screen to avoid an oversized bar
-    val maxTabletWidth = if (screenCssWidth > 600f) screenCssWidth * 0.55f else availableCssWidth
-    val outerCssWidth = targetCssWidth.coerceAtMost(availableCssWidth).coerceAtMost(maxTabletWidth)
-    val outerCssHeight = WINDOW_HEIGHT_CSS
-    return (outerCssWidth * safeDensity).roundToInt() to (outerCssHeight * safeDensity).roundToInt()
+    val availableCssWidth = screenWidth / safeDensity - WINDOW_SIDE_MARGIN_CSS * 2
+    val cssWidth = WINDOW_WIDTH_CSS.coerceAtMost(availableCssWidth).coerceAtLeast(1f)
+    return (cssWidth * safeDensity).roundToInt() to (WINDOW_HEIGHT_CSS * safeDensity).roundToInt()
 }
 
 private data class AudioRecordingPalette(
@@ -211,8 +190,6 @@ private fun audioRecordingMobileShim(): String {
     """.trimIndent()
 }
 
-private const val BASE_ASPECT_RATIO = 16.0 / 9.0
-private const val WINDOW_CHROME_INSET_CSS = 20f
+private const val WINDOW_WIDTH_CSS = 280f
 private const val WINDOW_HEIGHT_CSS = 70f
 private const val WINDOW_SIDE_MARGIN_CSS = 12f
-private const val MIN_WINDOW_WIDTH_CSS = 300f

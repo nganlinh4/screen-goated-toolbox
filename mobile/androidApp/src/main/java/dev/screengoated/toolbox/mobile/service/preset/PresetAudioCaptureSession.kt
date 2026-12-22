@@ -316,29 +316,21 @@ internal class PresetAudioCaptureSession(
     }
 
     fun handleMessage(message: String) {
-        when {
-            message == "cancel" -> {
-                cancelAudioCaptureAndNotify(onCancelledCallback, ::cancel)
-            }
-
-            message == "pause_toggle" -> togglePause()
-            message == "ready" -> {
+        val payload = message.takeIf { it.startsWith("{") }?.jsonOrNull() ?: return
+        when (payload.optString("type")) {
+            "cancel" -> cancelAudioCaptureAndNotify(onCancelledCallback, ::cancel)
+            "pause_toggle" -> togglePause()
+            "ready" -> {
                 overlayReady = true
                 overlayWindow?.runScript("document.body.classList.add('visible');")
                 updateOverlay(rms = 0f)
             }
 
-            message == "drag_window" -> Unit
-            message.startsWith("{") -> {
-                val payload = message.jsonOrNull() ?: return
-                if (payload.optString("type") == "dragAudioWindow") {
-                    overlayWindow?.moveBy(
-                        dx = payload.optDouble("dx", 0.0).roundToInt(),
-                        dy = payload.optDouble("dy", 0.0).roundToInt(),
-                        screenBounds = screenBoundsProvider(),
-                    )
-                }
-            }
+            "dragAudioWindow" -> overlayWindow?.moveBy(
+                dx = payload.optDouble("dx", 0.0).roundToInt(),
+                dy = payload.optDouble("dy", 0.0).roundToInt(),
+                screenBounds = screenBoundsProvider(),
+            )
         }
     }
 
@@ -401,21 +393,12 @@ internal class PresetAudioCaptureSession(
     }
 
     private fun defaultOverlaySize(): Pair<Int, Int> = screenBoundsProvider().let { screen ->
-        audioRecordingWindowDimensions(screenWidth = screen.width(), screenHeight = screen.height(), density = density)
+        audioRecordingWindowDimensions(screenWidth = screen.width(), density = density)
     }
 
-    /** Sized to the open window, else to the size a new one gets. */
-    private fun buildOverlayHtml(): String {
-        val (width, height) = overlayWindow?.currentBounds()?.let { it.width to it.height } ?: defaultOverlaySize()
-        return htmlBuilder.build(
-            PresetAudioCaptureHtmlSettings(
-                uiLanguage = uiLanguage(),
-                isDark = isDarkTheme(),
-                windowWidth = width,
-                windowHeight = height,
-            ),
-        )
-    }
+    private fun buildOverlayHtml(): String = htmlBuilder.build(
+        PresetAudioCaptureHtmlSettings(uiLanguage = uiLanguage(), isDark = isDarkTheme()),
+    )
 
     private fun startStreamingSessionIfNeeded(resolvedPreset: ResolvedPreset) {
         if (runtimeKind == PresetAudioRuntimeKind.STANDARD) {
