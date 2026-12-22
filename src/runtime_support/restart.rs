@@ -83,34 +83,46 @@ fn parse_marker(marker: &str) -> Result<(u32, u64)> {
     Ok((pid, created))
 }
 
-/// Waits for the exact parent to exit and returns its executable image when
-/// that process was still identifiable.
-fn wait_for_parent(pid: u32, expected_creation: u64, timeout_ms: u32) -> Result<Option<PathBuf>> {
-    let raw = match unsafe {
-        OpenProcess(
-            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-            false,
-            pid,
-        )
-    } {
-        Ok(handle) => handle,
-        // Windows reports ERROR_INVALID_PARAMETER for a PID that no longer
-        // exists. Access denial or any other uncertainty must fail closed.
-        Err(error) if error.code().0 as u32 == 0x80070057 => return Ok(None),
-        Err(error) => return Err(error).context("open restart parent"),
-    };
-    let process = unsafe { OwnedHandle::from_raw_handle(raw.0) };
-    let handle = HANDLE(process.as_raw_handle());
-    if creation_time(handle)? != expected_creation {
-        // The original process has exited and Windows has reused its PID.
-        return Ok(None);
+/// The exact process that asked for this restart, held open so that Windows
+/// cannot give its PID to another process.
+struct ParentProcess {
+    handle: OwnedHandle,
+    image: Option<PathBuf>,
+}
+
+impl ParentProcess {
+    /// `None` when that process has already exited.
+    fn open(pid: u32, expected_creation: u64) -> Result<Option<Self>> {
+        let raw = match unsafe {
+            OpenProcess(
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            )
+        } {
+            Ok(handle) => handle,
+            // Windows reports ERROR_INVALID_PARAMETER for a PID that no longer
+            // exists. Access denial or any other uncertainty must fail closed.
+            Err(error) if error.code().0 as u32 == 0x80070057 => return Ok(None),
+            Err(error) => return Err(error).context("open restart parent"),
+        };
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+        let process = HANDLE(handle.as_raw_handle());
+        if creation_time(process)? != expected_creation {
+            // The original process has exited and Windows has reused its PID.
+            return Ok(None);
+        }
+        // Read before waiting: the image is attributed to the verified process.
+        let image = image_path(process);
+        Ok(Some(Self { handle, image }))
     }
-    // Read before waiting: the image is attributed to the verified process.
-    let image = image_path(handle);
-    match unsafe { WaitForSingleObject(handle, timeout_ms) } {
-        WAIT_OBJECT_0 => Ok(image),
-        WAIT_TIMEOUT => bail!("previous application instance did not exit"),
-        _ => bail!("could not wait for previous application instance"),
+
+    fn wait_for_exit(&self, timeout_ms: u32) -> Result<()> {
+        match unsafe { WaitForSingleObject(HANDLE(self.handle.as_raw_handle()), timeout_ms) } {
+            WAIT_OBJECT_0 => Ok(()),
+            WAIT_TIMEOUT => bail!("previous application instance did not exit"),
+            _ => bail!("could not wait for previous application instance"),
+        }
     }
 }
 
@@ -126,8 +138,11 @@ pub(crate) fn await_previous_process() -> Result<()> {
         .to_str()
         .context("invalid restart parent marker encoding")?;
     let (pid, created) = parse_marker(marker)?;
-    if let Some(image) = wait_for_parent(pid, created, WAIT_TIMEOUT_MS)? {
-        let _ = REPLACED_EXECUTABLE.set(image);
+    if let Some(parent) = ParentProcess::open(pid, created)? {
+        parent.wait_for_exit(WAIT_TIMEOUT_MS)?;
+        if let Some(image) = parent.image {
+            let _ = REPLACED_EXECUTABLE.set(image);
+        }
     }
     Ok(())
 }
@@ -152,12 +167,11 @@ mod tests {
     fn waiting_is_bound_to_process_creation_not_pid_alone() {
         let pid = std::process::id();
         let created = creation_time(unsafe { GetCurrentProcess() }).unwrap();
-        assert!(wait_for_parent(pid, created, 0).is_err());
+        let live = ParentProcess::open(pid, created).unwrap().unwrap();
+        assert!(live.wait_for_exit(0).is_err());
         // A reused PID belongs to another process: nothing is attributed to it.
-        assert_eq!(
-            wait_for_parent(pid, created.wrapping_add(1), 0).unwrap(),
-            None
-        );
+        let reused = ParentProcess::open(pid, created.wrapping_add(1)).unwrap();
+        assert!(reused.is_none());
     }
 
     #[test]
@@ -209,31 +223,17 @@ mod tests {
             panic!("restart wait test child did not become ready");
         }
         let created = creation_time(HANDLE(child.as_raw_handle())).unwrap();
-        let pid = child.id();
-        let (done_tx, done_rx) = mpsc::channel();
-        let waiter = std::thread::spawn(move || {
-            done_tx.send(wait_for_parent(pid, created, 10_000)).unwrap();
-        });
-        let early = done_rx.recv_timeout(Duration::from_millis(50));
+        // The child lives until its input is written, so nothing here races it.
+        let parent = ParentProcess::open(child.id(), created).unwrap().unwrap();
+        let while_running = parent.wait_for_exit(0);
         child.stdin.take().unwrap().write_all(b"\n").unwrap();
-        let (waited_for_exit, result) = match early {
-            Ok(result) => (false, result),
-            Err(mpsc::RecvTimeoutError::Timeout) => {
-                (true, done_rx.recv_timeout(Duration::from_secs(10)).unwrap())
-            }
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                let _ = child.wait();
-                panic!("restart waiter disconnected");
-            }
-        };
+        let after_release = parent.wait_for_exit(10_000);
         let status = child.wait().unwrap();
-        waiter.join().unwrap();
         reader.join().unwrap();
-        assert!(waited_for_exit);
-        // The image of the verified process is reported once it has exited.
-        let image = result
-            .unwrap()
-            .expect("the live parent image is identified");
+        assert!(while_running.is_err());
+        after_release.unwrap();
+        // The image of the verified process stays known after it has exited.
+        let image = parent.image.expect("the live parent image is identified");
         assert_eq!(
             image.canonicalize().unwrap(),
             std::env::current_exe().unwrap().canonicalize().unwrap()
