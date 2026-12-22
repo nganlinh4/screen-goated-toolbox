@@ -3,9 +3,7 @@
 use std::path::PathBuf;
 
 pub(super) fn optional_local_data_dir() -> Option<PathBuf> {
-    if crate::paths::runtime_state_root_from(std::env::var_os(crate::paths::RUNTIME_STATE_ROOT_ENV))
-        .is_some()
-    {
+    if crate::paths::effective_runtime_state_root().is_some() {
         return Some(crate::paths::app_runtime_local_data_dir());
     }
     dirs::data_local_dir().map(|base| base.join("screen-goated-toolbox"))

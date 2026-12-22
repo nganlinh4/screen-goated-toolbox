@@ -164,6 +164,10 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
         }
     }
 
+    // Record exit intent before the grace window so an early OS console kill
+    // (0xC000013A) is still classified as an intentional stop.
+    crate::crash_report::record_exit_intent(130, "console-control");
+
     std::thread::spawn(move || {
         crate::log_info!(
             "[Shutdown] console control event {} received; using bounded hard-exit path",
@@ -171,7 +175,6 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
         );
         std::thread::sleep(std::time::Duration::from_millis(250));
         unsafe {
-            crate::crash_report::record_exit_intent(130, "console-control");
             ExitProcess(130);
         }
     });

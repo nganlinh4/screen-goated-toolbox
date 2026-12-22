@@ -43,6 +43,10 @@ pub(crate) fn stop() {
     CLIENT.stop();
 }
 
+pub(crate) fn shutdown_for_exit() {
+    CLIENT.shutdown(Duration::from_secs(2));
+}
+
 pub(crate) fn detect(
     jpeg: &[u8],
     width: u32,
@@ -72,9 +76,62 @@ pub(crate) fn detect(
     result
 }
 
+struct QueuedPipeRequest {
+    id: u64,
+    request: Request,
+    reply: mpsc::SyncSender<Result<(), String>>,
+}
+
+struct PipeWriter {
+    requests: mpsc::SyncSender<QueuedPipeRequest>,
+}
+
+impl PipeWriter {
+    fn new(stdin: Input) -> Self {
+        let (tx, rx) = mpsc::sync_channel::<QueuedPipeRequest>(4);
+        let _ = std::thread::Builder::new()
+            .name("sgt-detector-stdin".to_string())
+            .spawn(move || {
+                let mut writer = BufWriter::new(stdin);
+                while let Ok(item) = rx.recv() {
+                    let result = stream::write_request(&mut writer, item.id, &item.request)
+                        .map_err(|e| format!("{e:#}"));
+                    let _ = item.reply.send(result);
+                }
+            });
+        Self { requests: tx }
+    }
+
+    fn write_before(&self, id: u64, request: Request, deadline: Instant) -> Result<()> {
+        let (reply_tx, reply_rx) = mpsc::sync_channel(1);
+        let mut item = QueuedPipeRequest {
+            id,
+            request,
+            reply: reply_tx,
+        };
+        loop {
+            match self.requests.try_send(item) {
+                Ok(()) => break,
+                Err(mpsc::TrySendError::Disconnected(_)) => bail!("detector stdin closed"),
+                Err(mpsc::TrySendError::Full(returned)) => {
+                    item = returned;
+                    if Instant::now() >= deadline {
+                        bail!("detector stdin write timed out");
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+        }
+        reply_rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| anyhow::anyhow!("detector stdin write timed out"))?
+            .map_err(anyhow::Error::msg)
+    }
+}
+
 struct Client {
     child: OwnedProcess,
-    stdin: BufWriter<Input>,
+    stdin: PipeWriter,
     responses: Receiver<Result<(u64, Event), String>>,
     _resources: Arc<LaunchResources>,
     next_id: u64,
@@ -154,14 +211,21 @@ impl Client {
         });
         let mut client = Self {
             child,
-            stdin: BufWriter::new(stdin),
+            stdin: PipeWriter::new(stdin),
             responses,
             _resources: resources,
             next_id: 2,
             terminal_drained: false,
         };
-        stream::write_request(&mut client.stdin, 1, &Request::Hello(hello))?;
-        match client.receive(1, Instant::now() + Duration::from_secs(180), cancelled)? {
+        let hello_deadline = Instant::now() + Duration::from_secs(180);
+        if let Err(error) = client
+            .stdin
+            .write_before(1, Request::Hello(hello), hello_deadline)
+        {
+            let _ = client.child.terminate();
+            return Err(error);
+        }
+        match client.receive(1, hello_deadline, cancelled)? {
             Event::Ready {
                 nonce: echoed,
                 version,
@@ -192,11 +256,18 @@ impl Client {
             .next_id
             .checked_add(1)
             .context("capture identity exhausted")?;
-        stream::write_request(&mut self.stdin, id, &Request::Capture(jpeg.to_vec()))?;
-        let mut state = None;
-        let mut count = 0;
         // Idle deadline advances only after a validated event. Total work is bounded separately.
         let mut total_deadline = Instant::now() + Duration::from_secs(120);
+        let write_deadline = (Instant::now() + Duration::from_secs(20)).min(total_deadline);
+        if let Err(error) =
+            self.stdin
+                .write_before(id, Request::Capture(jpeg.to_vec()), write_deadline)
+        {
+            let _ = self.child.terminate();
+            return Err(error);
+        }
+        let mut state = None;
+        let mut count = 0;
         loop {
             let event = self.receive(
                 id,
@@ -241,8 +312,18 @@ impl Client {
     fn receive(&mut self, id: u64, deadline: Instant, cancelled: &AtomicBool) -> Result<Event> {
         loop {
             if cancelled.load(Ordering::Acquire) {
-                let _ = stream::write_request(&mut self.stdin, id, &Request::Cancel);
-                self.terminal_drained = drain_cancel(&self.responses, id, Duration::from_secs(2));
+                let cancel_deadline = Instant::now() + Duration::from_millis(500);
+                if self
+                    .stdin
+                    .write_before(id, Request::Cancel, cancel_deadline)
+                    .is_ok()
+                {
+                    self.terminal_drained =
+                        drain_cancel(&self.responses, id, Duration::from_secs(2));
+                } else {
+                    let _ = self.child.terminate();
+                    self.terminal_drained = false;
+                }
                 bail!("incremental OCR cancelled");
             }
             let remaining = deadline.saturating_duration_since(Instant::now());

@@ -21,7 +21,10 @@ pub(super) enum HeadlessMessage {
 }
 
 pub(super) static HEADLESS_DISPATCHER: LazyLock<mpsc::Sender<HeadlessMessage>> =
-    LazyLock::new(|| spawn_headless_queue(dispatch_headless));
+    LazyLock::new(|| {
+        HEADLESS_STARTED.store(true, Ordering::Release);
+        spawn_headless_queue(dispatch_headless)
+    });
 
 /// Starts the serial headless job queue on its own thread.
 pub(super) fn spawn_headless_queue(
@@ -71,6 +74,14 @@ pub(super) fn dispatch_loop(receiver: mpsc::Receiver<DispatchMessage>) {
     for message in receiver {
         match message {
             DispatchMessage::Interactive(command) => {
+                request::drop_exited_session(&mut interactive);
+                if interactive.is_none() && is_shutting_down_or_removing() {
+                    ACTIVE.store(false, Ordering::Release);
+                    crate::log_info!(
+                        "[ScreenRecord] skipped queued interactive command during shutdown/removal"
+                    );
+                    continue;
+                }
                 let shutdown = matches!(command, Command::Shutdown);
                 let result = dispatch_interactive(&mut interactive, command);
                 let exited = interactive
@@ -87,6 +98,7 @@ pub(super) fn dispatch_loop(receiver: mpsc::Receiver<DispatchMessage>) {
                 }
             }
             DispatchMessage::Stop(cancelled, sender) => {
+                request::drop_exited_session(&mut interactive);
                 let result = if cancelled.load(Ordering::Acquire) {
                     Err(anyhow!("recorder removal was canceled"))
                 } else if let Some(session) = interactive.as_mut() {
@@ -111,6 +123,7 @@ pub(super) fn dispatch_loop(receiver: mpsc::Receiver<DispatchMessage>) {
                 let _ = sender.send(result.map_err(|error| format!("{error:#}")));
             }
             DispatchMessage::Exit(cancelled, sender) => {
+                request::drop_exited_session(&mut interactive);
                 let result = if cancelled.load(Ordering::Acquire) {
                     Err(anyhow!("recorder shutdown was canceled"))
                 } else if let Some(session) = interactive.as_mut() {

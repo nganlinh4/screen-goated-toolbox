@@ -17,6 +17,7 @@ mod startup_trace;
 mod thumbnail;
 mod webview_setup;
 mod window_proc;
+mod worker_activity;
 mod worker_audio_decode;
 mod worker_control;
 mod worker_settings;
@@ -82,6 +83,10 @@ pub(super) fn set_sr_hwnd(hwnd: HWND) {
 
 pub(super) fn mark_warmed_up() {
     IS_WARMED_UP.store(true, std::sync::atomic::Ordering::Release);
+}
+
+pub(super) fn is_initializing() -> bool {
+    IS_INITIALIZING.load(std::sync::atomic::Ordering::Acquire)
 }
 
 pub(super) fn clear_window_state() {
@@ -275,9 +280,10 @@ pub fn show_screen_record() {
 
     if !IS_WARMED_UP.load(std::sync::atomic::Ordering::Acquire) {
         if !IS_INITIALIZING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+            let generation = close_show::begin_opening();
             crate::log_info!("[ScreenRecord] starting WebView thread");
-            std::thread::spawn(|| unsafe {
-                webview_setup::internal_create_sr_loop();
+            std::thread::spawn(move || unsafe {
+                webview_setup::internal_create_sr_loop(generation);
             });
         }
 

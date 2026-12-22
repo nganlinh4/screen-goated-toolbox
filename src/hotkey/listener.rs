@@ -41,8 +41,23 @@ pub(super) fn session_is_ending(wparam: WPARAM) -> bool {
     wparam.0 != 0
 }
 
-/// Records a deliberate exit so a logoff or shutdown is not filed as a crash.
+/// Records a deliberate exit and performs a bounded best-effort checkpoint so
+/// a logoff or shutdown is not filed as a crash and owned helpers wind down.
 pub(super) fn exit_for_session_end() -> ! {
+    crate::crash_report::record_exit_intent(0, "session-end");
+    crate::gui::window_state::save_main_window();
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
+    if std::thread::Builder::new()
+        .name("sgt-session-end-checkpoint".into())
+        .spawn(move || {
+            let _ = crate::overlay::screen_record::cleanup_on_app_exit();
+            crate::gui::app::release_owned_resources();
+            let _ = done_tx.send(());
+        })
+        .is_ok()
+    {
+        let _ = done_rx.recv_timeout(std::time::Duration::from_secs(2));
+    }
     crate::crash_report::exit(0, "session-end")
 }
 

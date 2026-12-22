@@ -251,3 +251,25 @@ fn an_optional_audio_decode_never_downloads_the_recorder() {
         "{error:#}"
     );
 }
+
+#[test]
+fn exit_guard_keeps_shutdown_admission_closed_until_aborted() {
+    let guard = prepare_shutdown_for_exit().unwrap();
+    assert!(is_shutting_down_or_removing());
+    let headless_error = run_headless(Command::Ping).unwrap_err();
+    assert!(
+        headless_error
+            .to_string()
+            .contains("recorder shutdown is in progress"),
+        "{headless_error:#}"
+    );
+    let second_error = prepare_shutdown_for_exit().err().unwrap();
+    assert!(
+        second_error
+            .to_string()
+            .contains("recorder shutdown is already in progress"),
+        "{second_error:#}"
+    );
+    drop(guard);
+    assert!(!is_shutting_down_or_removing());
+}

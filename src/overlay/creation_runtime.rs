@@ -211,7 +211,13 @@ fn remove_readiness_if_current(
 }
 
 fn send_live_capacity_request(tool: String, desired: usize) {
+    if runtime_shutting_down() {
+        return;
+    }
     std::thread::spawn(move || {
+        if runtime_shutting_down() {
+            return;
+        }
         let Some(path) = shared_runtime_path() else {
             return;
         };
@@ -231,7 +237,7 @@ fn send_live_capacity_request(tool: String, desired: usize) {
 }
 
 pub(crate) fn maintain_readiness(tool: &str, install_if_missing: bool) {
-    if !supported_readiness_tool(tool) {
+    if !supported_readiness_tool(tool) || runtime_shutting_down() {
         return;
     }
     let desired = READINESS_CAPACITY;
@@ -240,6 +246,9 @@ pub(crate) fn maintain_readiness(tool: &str, install_if_missing: bool) {
         let mut in_flight = READINESS_IN_FLIGHT
             .lock()
             .unwrap_or_else(|value| value.into_inner());
+        if runtime_shutting_down() {
+            return;
+        }
         if let Some(current) = in_flight.get(tool) {
             current.rerun.store(true, Ordering::Release);
             if install_if_missing {
@@ -259,13 +268,16 @@ pub(crate) fn maintain_readiness(tool: &str, install_if_missing: bool) {
     std::thread::spawn(move || {
         loop {
             task.rerun.store(false, Ordering::Release);
+            if task.stop.load(Ordering::Acquire) || runtime_shutting_down() {
+                break;
+            }
             if shared_runtime_path().is_none()
                 && task.install_if_missing.load(Ordering::Acquire)
                 && let Err(error) = download_runtime(task.stop.clone(), true)
             {
                 crate::log_info!("[Creation] Runtime preparation failed: {error:#}");
             }
-            if task.stop.load(Ordering::Acquire) {
+            if task.stop.load(Ordering::Acquire) || runtime_shutting_down() {
                 break;
             }
             let Some(path) = shared_runtime_path() else {
@@ -292,10 +304,10 @@ pub(crate) fn maintain_readiness(tool: &str, install_if_missing: bool) {
                 None,
                 Duration::from_secs(30 * 60),
                 64 * 1024,
-                || task.stop.load(Ordering::Acquire),
+                || task.stop.load(Ordering::Acquire) || runtime_shutting_down(),
             );
-            if !task.rerun.load(Ordering::Acquire) {
-                if tool == "3d" {
+            if !task.rerun.load(Ordering::Acquire) || runtime_shutting_down() {
+                if tool == "3d" && !runtime_shutting_down() {
                     verification::refresh();
                 }
                 break;

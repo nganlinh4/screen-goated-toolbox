@@ -189,13 +189,24 @@ pub(crate) fn reserve_automatic_restart(
     })
 }
 
+pub(super) struct ExplicitExitReservation {
+    _activation: crate::app_activation::admission::AdmissionGuard,
+}
+
 pub(super) fn reserve_explicit_exit<R>(
     commit: impl FnOnce() -> std::io::Result<R>,
-) -> std::io::Result<R> {
+) -> std::io::Result<(R, ExplicitExitReservation)> {
+    let activation = crate::app_activation::reserve_explicit_exit_admission()?;
     let mut pending = PENDING
         .lock()
         .map_err(|_| std::io::Error::other("exit request lock poisoned"))?;
-    pending.reserve_explicit(commit)
+    let result = pending.reserve_explicit(commit)?;
+    Ok((
+        result,
+        ExplicitExitReservation {
+            _activation: activation,
+        },
+    ))
 }
 
 pub(super) fn dispatch(conflict: bool, ctx: &eframe::egui::Context) {
@@ -240,6 +251,7 @@ pub(super) fn dispatch(conflict: bool, ctx: &eframe::egui::Context) {
         Intent::Quit => reserve_explicit_exit(|| -> std::io::Result<()> {
             super::exit_preparation::exit_prepared(prepared)
         })
+        .map(|_| ())
         .map_err(anyhow::Error::from),
         Intent::Restart => super::exit_preparation::perform_restart(prepared),
         Intent::Update(staged) => super::exit_update::perform_update(staged, prepared),

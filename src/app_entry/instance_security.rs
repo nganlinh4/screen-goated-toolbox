@@ -17,7 +17,8 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use anyhow::{Context, Result, ensure};
 use windows::Win32::Foundation::{
-    ERROR_ALREADY_EXISTS, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, GetLastError, HANDLE,
+    ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
+    GetLastError, HANDLE,
 };
 use windows::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
@@ -28,7 +29,9 @@ use windows::Win32::Security::{
     SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::READ_CONTROL;
-use windows::Win32::System::Threading::{CreateMutexExW, GetCurrentProcess, OpenProcessToken};
+use windows::Win32::System::Threading::{
+    CreateMutexExW, GetCurrentProcess, OpenMutexW, OpenProcessToken, SYNCHRONIZATION_ACCESS_RIGHTS,
+};
 use windows::core::{HRESULT, PCWSTR, PWSTR};
 
 /// `SYNCHRONIZE | MUTEX_MODIFY_STATE`: enough to create or open the singleton.
@@ -210,6 +213,28 @@ pub(super) fn create_singleton_mutex(
         ensure_owned_by(HANDLE(handle.as_raw_handle()), owner_sid)?;
     }
     Ok((handle, existed))
+}
+
+/// Opens an existing singleton or successor mutex without creating it, and
+/// confirms `owner_sid` owns it. Returns `Ok(None)` when absent.
+pub(super) fn open_existing_singleton_mutex(
+    name: &str,
+    owner_sid: &str,
+) -> Result<Option<OwnedHandle>> {
+    let wide = name.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+    let handle = match unsafe {
+        OpenMutexW(
+            SYNCHRONIZATION_ACCESS_RIGHTS(MUTEX_ACCESS | READ_CONTROL.0),
+            false,
+            PCWSTR(wide.as_ptr()),
+        )
+    } {
+        Ok(handle) => unsafe { OwnedHandle::from_raw_handle(handle.0) },
+        Err(error) if error.code() == ERROR_FILE_NOT_FOUND.to_hresult() => return Ok(None),
+        Err(error) => return Err(error).context("Open existing single-instance mutex"),
+    };
+    ensure_owned_by(HANDLE(handle.as_raw_handle()), owner_sid)?;
+    Ok(Some(handle))
 }
 
 #[cfg(test)]

@@ -168,6 +168,12 @@ pub(super) fn cancel_all_jobs() {
     }
 }
 
+pub(super) fn has_active_jobs() -> bool {
+    subtitle_jobs()
+        .lock()
+        .is_ok_and(|jobs| job_registry::find_active(&jobs).is_some())
+}
+
 fn run_subtitle_generation(
     job_id: &str,
     request: SubtitleGenerationRequest,

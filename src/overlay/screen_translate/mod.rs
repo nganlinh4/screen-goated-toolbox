@@ -367,3 +367,9 @@ pub(crate) fn stop_detector() {
     runtime::cancel_active();
     detector::stop();
 }
+
+pub(crate) fn shutdown_for_exit() {
+    subtitles::stop();
+    runtime::cancel_active();
+    detector::shutdown_for_exit();
+}

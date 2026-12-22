@@ -107,10 +107,23 @@ pub(super) fn recording_generation() -> u64 {
     RECORDING_GENERATION.load(Ordering::SeqCst)
 }
 
+pub(super) fn is_shutting_down() -> bool {
+    PREPARE_OWNER.load(Ordering::SeqCst) != 0
+        || ACTIVE_RECORDING_CLEANUPS.load(Ordering::SeqCst) & !PENDING_SHOW != 0
+        || RECORDING_CLEANUP.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AcknowledgeOutcome {
+    Applied,
+    AlreadyAcknowledged,
+}
+
 impl RecordingReceipt {
     fn recover() -> Self {
-        match super::recording_journal::read() {
+        match super::recording_journal::read_for_recovery() {
             Ok(Some(mut journal)) => {
+                NEXT_ID.fetch_max(journal.id.saturating_add(1), Ordering::SeqCst);
                 let pending = journal.result.take();
                 Self {
                     failure_id: journal.id,
@@ -141,9 +154,9 @@ impl RecordingReceipt {
         self.recovered_from_previous_worker || capture_finished
     }
 
-    fn acknowledge(&mut self, id: &str) -> Result<(), String> {
+    fn acknowledge(&mut self, id: &str) -> Result<AcknowledgeOutcome, String> {
         if self.last_saved.as_deref() == Some(id) {
-            return Ok(());
+            return Ok(AcknowledgeOutcome::AlreadyAcknowledged);
         }
         if self
             .pending
@@ -155,7 +168,7 @@ impl RecordingReceipt {
         }
         self.pending = None;
         self.last_saved = Some(id.to_string());
-        Ok(())
+        Ok(AcknowledgeOutcome::Applied)
     }
 }
 
@@ -170,12 +183,7 @@ pub(super) fn start_recording_with_generation(
     let mut receipt = RECORDING
         .lock()
         .map_err(|_| "Recording state unavailable")?;
-    if PREPARE_OWNER.load(Ordering::SeqCst) != 0
-        || ACTIVE_RECORDING_CLEANUPS.load(Ordering::SeqCst) & !PENDING_SHOW != 0
-        || RECORDING_CLEANUP.load(Ordering::SeqCst)
-        || !generation.is_multiple_of(2)
-        || generation != recording_generation()
-    {
+    if is_shutting_down() || !generation.is_multiple_of(2) || generation != recording_generation() {
         return Err(IpcRejection::new(
             RecorderCause::RecorderClosing,
             "Recorder is closing; reopen it before starting a recording",
@@ -207,6 +215,7 @@ pub(super) fn start_recording_with_generation(
     }
     receipt.failure_id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     receipt.recovered_from_previous_worker = false;
+    receipt.last_saved = None;
     super::recording_journal::begin(receipt.failure_id)?;
     let result = match super::ipc::start_recording(args) {
         Ok(result) => result,
@@ -219,7 +228,6 @@ pub(super) fn start_recording_with_generation(
         args["includeCursor"].as_bool().unwrap_or(false),
         Ordering::SeqCst,
     );
-    receipt.last_saved = None;
     Ok(result)
 }
 
@@ -280,10 +288,14 @@ pub(super) fn recording_saved(args: &serde_json::Value) -> Result<serde_json::Va
         .lock()
         .map_err(|_| "Recording state unavailable")?;
     let mut next = receipt.clone();
-    next.acknowledge(id)?;
-    super::recording_journal::clear()?;
-    *receipt = next;
-    Ok(serde_json::Value::Null)
+    match next.acknowledge(id)? {
+        AcknowledgeOutcome::AlreadyAcknowledged => Ok(serde_json::Value::Null),
+        AcknowledgeOutcome::Applied => {
+            super::recording_journal::clear_for_recording_id(id)?;
+            *receipt = next;
+            Ok(serde_json::Value::Null)
+        }
+    }
 }
 
 fn has_pending_recording() -> bool {
@@ -358,7 +370,7 @@ pub(super) fn release_failed_recording(
         return Err("A saved recording is awaiting confirmation".to_string());
     }
     if receipt.interrupted.is_some() && receipt.can_release_interrupted(recording_finished()) {
-        super::recording_journal::clear()?;
+        super::recording_journal::clear_for_failure_id(id)?;
         receipt.interrupted = None;
         receipt.last_released = Some(id);
         *super::engine::FINALIZATION_ERROR.lock() = None;
@@ -369,7 +381,7 @@ pub(super) fn release_failed_recording(
         return Err("Recording files are still being finalized".to_string());
     }
     super::engine::IS_RECORDING.store(false, Ordering::SeqCst);
-    super::recording_journal::clear()?;
+    super::recording_journal::clear_for_failure_id(id)?;
     *failure = None;
     receipt.last_released = Some(id);
     Ok(serde_json::Value::Null)
@@ -394,9 +406,50 @@ pub(super) fn prepare(override_id: usize) -> Result<u64> {
     result.map(|()| id)
 }
 
+fn check_closed_editor_quiescent_state() -> Result<()> {
+    if let Some(error) = super::engine::FINALIZATION_ERROR.lock().clone() {
+        bail!("recording was not finalized: {error}");
+    }
+    if super::engine::IS_RECORDING.load(Ordering::SeqCst) || !recording_finished() {
+        bail!("recording is still active without its editor");
+    }
+    let receipt = RECORDING
+        .lock()
+        .map_err(|_| anyhow!("recording state unavailable"))?;
+    if receipt.pending.is_some() {
+        bail!("unsaved recording cannot be committed without its editor");
+    }
+    if let Some(error) = &receipt.recovery_error {
+        bail!("recording journal needs attention: {error}");
+    }
+    // Any already-durable `receipt.interrupted` journal stays untouched on disk
+    // for later recovery and does not block quitting a quiescent worker.
+    Ok(())
+}
+
 fn prepare_owned(id: u64, override_id: usize) -> Result<()> {
     if let Some(error) = super::engine::FINALIZATION_ERROR.lock().clone() {
         bail!("recording was not finalized: {error}");
+    }
+    if let Some(closed_gen) = super::close_show::closed_after_save_generation()
+        && super::sr_hwnd().is_invalid()
+        && !super::is_initializing()
+    {
+        check_closed_editor_quiescent_state()?;
+        super::worker_activity::wait_until_quiescent_or_cancelled(PREPARE_TIMEOUT, || {
+            PREPARE_OWNER.load(Ordering::SeqCst) != id
+        })
+        .map_err(anyhow::Error::msg)?;
+        if PREPARE_OWNER.load(Ordering::SeqCst) != id {
+            bail!("recorder shutdown was cancelled");
+        }
+        if super::close_show::closed_after_save_generation() == Some(closed_gen)
+            && super::sr_hwnd().is_invalid()
+            && !super::is_initializing()
+        {
+            check_closed_editor_quiescent_state()?;
+            return Ok(());
+        }
     }
     let (send, receive) = mpsc::sync_channel(1);
     {
@@ -473,6 +526,17 @@ pub(super) fn release_closed_window_owner(owner: u64) {
     cancel_owned(owner);
 }
 
+/// Releases the committed close owner after a verified safe editor close while
+/// keeping recording admission fenced until a future `WM_APP_SHOW` reopens it.
+pub(super) fn release_closed_window_owner_keeping_closed(owner: u64) {
+    let _receipt = RECORDING.lock().unwrap_or_else(|error| error.into_inner());
+    if COMMITTED_CLOSE_OWNER.load(Ordering::SeqCst) == owner {
+        COMMITTED_CLOSE_OWNER.store(0, Ordering::SeqCst);
+    }
+    let _ = PREPARE_OWNER.compare_exchange(owner, 0, Ordering::SeqCst, Ordering::SeqCst);
+    set_recording_admission(&RECORDING_GENERATION, false);
+}
+
 fn cancel_owned(owner: u64) {
     {
         let _receipt = RECORDING.lock().unwrap_or_else(|error| error.into_inner());
@@ -490,6 +554,7 @@ fn cancel_owned(owner: u64) {
         let activity = ACTIVE_RECORDING_CLEANUPS.load(Ordering::SeqCst);
         if activity & !PENDING_SHOW == 0
             && (!RECORDING_CLEANUP.load(Ordering::SeqCst) || activity & PENDING_SHOW != 0)
+            && super::close_show::closed_after_save_generation().is_none()
         {
             ACTIVE_RECORDING_CLEANUPS.fetch_and(!PENDING_SHOW, Ordering::SeqCst);
             RECORDING_CLEANUP.store(false, Ordering::SeqCst);

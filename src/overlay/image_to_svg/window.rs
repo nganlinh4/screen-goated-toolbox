@@ -153,6 +153,16 @@ unsafe extern "system" fn window_proc(
                 }
                 LRESULT(0)
             }
+            super::WM_APP_REMOVE => {
+                save_window_size(hwnd);
+                crate::overlay::creation_preview::unregister_async_target(hwnd);
+                crate::overlay::creation_commands::unregister(hwnd);
+                if super::shutdown() {
+                    crate::overlay::creation_close::clear(hwnd);
+                    let _ = DestroyWindow(hwnd);
+                }
+                LRESULT(0)
+            }
             WM_DESTROY => {
                 crate::overlay::creation_close::clear(hwnd);
                 crate::overlay::creation_preview::unregister_async_target(hwnd);

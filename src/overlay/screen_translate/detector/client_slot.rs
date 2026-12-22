@@ -2,7 +2,7 @@ use std::sync::{
     Arc, Condvar, Mutex,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, bail};
 
@@ -10,6 +10,7 @@ struct State<T> {
     generation: Arc<()>,
     idle: Option<T>,
     active: Option<Arc<AtomicBool>>,
+    shutting_down: bool,
 }
 
 pub(super) struct ClientSlot<T> {
@@ -31,6 +32,7 @@ impl<T: Send + 'static> ClientSlot<T> {
                 generation: Arc::new(()),
                 idle: None,
                 active: None,
+                shutting_down: false,
             }),
             ready: Condvar::new(),
         }
@@ -38,7 +40,11 @@ impl<T: Send + 'static> ClientSlot<T> {
 
     pub(super) fn begin_prepare(&self, cancelled: Arc<AtomicBool>) -> Option<ClientLease<'_, T>> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if cancelled.load(Ordering::Acquire) || state.idle.is_some() || state.active.is_some() {
+        if state.shutting_down
+            || cancelled.load(Ordering::Acquire)
+            || state.idle.is_some()
+            || state.active.is_some()
+        {
             return None;
         }
         state.active = Some(cancelled);
@@ -54,7 +60,10 @@ impl<T: Send + 'static> ClientSlot<T> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let generation = Arc::clone(&state.generation);
         loop {
-            if cancelled.load(Ordering::Acquire) || !Arc::ptr_eq(&generation, &state.generation) {
+            if state.shutting_down
+                || cancelled.load(Ordering::Acquire)
+                || !Arc::ptr_eq(&generation, &state.generation)
+            {
                 bail!("detector operation cancelled before admission");
             }
             if state.active.is_none() {
@@ -88,6 +97,35 @@ impl<T: Send + 'static> ClientSlot<T> {
         if let Some(client) = idle {
             // Resource leases remain held until process teardown completes.
             std::thread::spawn(move || drop(client));
+        }
+    }
+
+    /// Permanent process-exit gate: rejects new admissions, cancels active work,
+    /// tears down any warm idle worker, and waits boundedly for active work to drain.
+    pub(super) fn shutdown(&self, drain_timeout: Duration) {
+        let idle = {
+            let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            state.shutting_down = true;
+            state.generation = Arc::new(());
+            if let Some(cancelled) = &state.active {
+                cancelled.store(true, Ordering::Release);
+            }
+            state.idle.take()
+        };
+        self.ready.notify_all();
+        drop(idle);
+        let deadline = Instant::now() + drain_timeout;
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        while state.active.is_some() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            state = self
+                .ready
+                .wait_timeout(state, remaining.min(Duration::from_millis(50)))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
     }
 }

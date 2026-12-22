@@ -20,6 +20,7 @@ pub(super) fn start(token: String) -> Receiver<Input> {
             &token,
             &sender,
             super::super::worker_settings::acknowledge,
+            super::super::shutdown::cancel,
         ) {
             let _ = sender.try_send(Err(error));
         }
@@ -32,6 +33,7 @@ fn pump(
     token: &str,
     sender: &SyncSender<Input>,
     mut acknowledge: impl FnMut(u64, Option<RecorderSettings>, Option<String>),
+    mut on_cancel_shutdown: impl FnMut(),
 ) -> Result<(), String> {
     let mut previous_request_id = 0;
     while let Some(line) =
@@ -49,6 +51,9 @@ fn pump(
         {
             acknowledge(event_id, settings, error);
             continue;
+        }
+        if matches!(request.command, Command::CancelShutdown) {
+            on_cancel_shutdown();
         }
         let shutdown = matches!(request.command, Command::Shutdown);
         match sender.try_send(Ok(request)) {
@@ -101,6 +106,7 @@ mod tests {
             &token,
             &sender,
             |id, _, _| acknowledgements.push(id),
+            || {},
         )
         .unwrap();
         assert_eq!(acknowledgements, vec![7]);
@@ -111,6 +117,33 @@ mod tests {
         assert!(matches!(
             receiver.try_recv().unwrap().unwrap().command,
             Command::Shutdown
+        ));
+        assert!(receiver.try_recv().is_err());
+    }
+
+    #[test]
+    fn cancel_shutdown_signals_immediately_and_remains_queued_for_reply() {
+        let token = "01".repeat(TOKEN_BYTES);
+        let mut input = frame(&token, 1, Command::PrepareShutdown);
+        input.extend(frame(&token, 2, Command::CancelShutdown));
+        let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_COMMANDS);
+        let mut cancel_signals = 0;
+        pump(
+            &mut std::io::Cursor::new(input),
+            &token,
+            &sender,
+            |_, _, _| panic!(),
+            || cancel_signals += 1,
+        )
+        .unwrap();
+        assert_eq!(cancel_signals, 1);
+        assert!(matches!(
+            receiver.try_recv().unwrap().unwrap().command,
+            Command::PrepareShutdown
+        ));
+        assert!(matches!(
+            receiver.try_recv().unwrap().unwrap().command,
+            Command::CancelShutdown
         ));
         assert!(receiver.try_recv().is_err());
     }
@@ -133,7 +166,8 @@ mod tests {
                 &mut std::io::Cursor::new(stale),
                 &token,
                 &sender,
-                |_, _, _| called += 1
+                |_, _, _| called += 1,
+                || {},
             )
             .is_err()
         );
@@ -142,7 +176,8 @@ mod tests {
                 &mut std::io::Cursor::new(frame(&wrong, 2, ack())),
                 &token,
                 &sender,
-                |_, _, _| called += 1
+                |_, _, _| called += 1,
+                || {},
             )
             .is_err()
         );
@@ -158,6 +193,7 @@ mod tests {
             &token,
             &sender,
             |_, _, _| panic!(),
+            || {},
         )
         .unwrap();
         let mut input = frame(&token, 1, Command::Shutdown);
@@ -167,6 +203,7 @@ mod tests {
             &token,
             &sender,
             |_, _, _| panic!(),
+            || {},
         )
         .unwrap();
         assert!(matches!(

@@ -23,3 +23,7 @@ pub(super) fn cancel_all_jobs() {
     job::cancel_all_jobs();
     translation::cancel_all_jobs();
 }
+
+pub(super) fn has_active_jobs() -> bool {
+    job::has_active_jobs() || translation::has_active_jobs()
+}

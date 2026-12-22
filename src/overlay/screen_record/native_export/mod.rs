@@ -103,6 +103,10 @@ fn run_ffmpeg(
     .map_err(|error| format!("Export helper failed: {error:#}"))
 }
 
+pub(super) fn is_export_active() -> bool {
+    EXPORT_ACTIVE.load(Ordering::SeqCst) || export_lease().is_some()
+}
+
 pub fn cancel_export() {
     let _admission = EXPORT_LEASE
         .lock()

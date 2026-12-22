@@ -17,6 +17,7 @@ impl Fixture {
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
+        self.0.release_live_owner();
         assert_eq!(self.0.0.parent(), Some(std::env::temp_dir().as_path()));
         assert!(
             self.0
@@ -125,4 +126,67 @@ fn failed_setup_clears_an_empty_claim_but_keeps_created_files_visible() {
     let failure = store.failed_start("setup failed").unwrap().unwrap();
     assert_eq!(failure.error.as_deref(), Some("setup failed"));
     assert!(video.exists());
+}
+
+#[test]
+fn clear_for_recording_id_refuses_to_remove_a_different_recordings_journal() {
+    let fixture = Fixture::new();
+    let store = &fixture.0;
+    let video = store.0.join("newer.mp4");
+    store.begin(20).unwrap();
+    store.track(&video).unwrap();
+    std::fs::write(&video, b"newer-recording").unwrap();
+    let result = serde_json::json!({
+        "recordingId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "videoFilePath": video,
+    });
+    store.ready(&result).unwrap();
+
+    assert!(
+        store
+            .clear_for_recording_id("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+            .is_err(),
+        "stale recording acknowledgement must never unlink another recording's journal"
+    );
+    assert!(store.read().unwrap().is_some());
+
+    store
+        .clear_for_recording_id("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+        .unwrap();
+    assert!(store.read().unwrap().is_none());
+}
+
+#[test]
+fn second_worker_cannot_claim_or_clear_journal_owned_by_live_worker() {
+    let fixture = Fixture::new();
+    let store = &fixture.0;
+    let video = store.0.join("active.mp4");
+    store.begin(30).unwrap();
+    store.track(&video).unwrap();
+    std::fs::write(&video, b"live-capture").unwrap();
+
+    // Simulate a second worker process holding the OS exclusive session lock
+    // by opening the lock directly and removing our in-process map entry.
+    store.release_live_owner();
+    let other_worker_lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(store.owner_lock_path())
+        .unwrap();
+
+    assert!(store.ensure_no_other_live_owner().is_err());
+    assert!(store.begin(31).is_err());
+    assert!(store.clear_for_failure_id(30).is_err());
+    assert!(
+        store.read().unwrap().is_some(),
+        "journal must stay intact while another worker owns it"
+    );
+
+    drop(other_worker_lock);
+    assert!(store.ensure_no_other_live_owner().is_ok());
+    store.clear_for_failure_id(30).unwrap();
+    assert!(store.read().unwrap().is_none());
 }

@@ -7,6 +7,7 @@ mod runtime;
 mod window;
 
 use std::sync::Once;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -16,6 +17,7 @@ pub(super) const WM_APP_SHOW: u32 = WM_USER + 471;
 pub(super) const WM_APP_SYNC: u32 = WM_USER + 472;
 pub(super) const WM_APP_PREVIEW_REPLY: u32 = WM_USER + 473;
 pub(super) const WM_APP_IPC_REPLY: u32 = WM_USER + 474;
+pub(super) const WM_APP_REMOVE: u32 = WM_USER + 475;
 pub(super) const WINDOW_SIZE_FILE: &str = "image-to-svg-window.json";
 
 pub(super) static REGISTER_CLASS: Once = Once::new();
@@ -38,6 +40,9 @@ fn admit_dropped_images(paths: Vec<std::path::PathBuf>) -> Result<Vec<std::path:
 }
 
 pub fn show_image_to_svg() {
+    if crate::overlay::three_d_generator::is_removal_requested() {
+        return;
+    }
     if !crate::creation_feature_availability::request_image_to_svg_entry() {
         return;
     }
@@ -86,4 +91,26 @@ pub fn shutdown() -> bool {
     crate::overlay::creation_runtime::cancel_readiness("svg");
     runtime::cancel_for_shutdown()
         && crate::overlay::creation_delivery::cancel_product_intents(product_key())
+}
+
+pub(crate) fn stop_for_component_removal(deadline: Instant) -> anyhow::Result<()> {
+    let mut cancelled = shutdown();
+    loop {
+        if let Some(hwnd) = WINDOW.hwnd() {
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_APP_REMOVE, WPARAM(0), LPARAM(0));
+            }
+        } else if !WINDOW.is_initializing() {
+            if !cancelled {
+                cancelled = shutdown();
+            }
+            if cancelled {
+                return Ok(());
+            }
+        }
+        if Instant::now() >= deadline {
+            anyhow::bail!("Image to SVG did not stop before component removal timed out");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

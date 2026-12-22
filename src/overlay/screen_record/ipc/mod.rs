@@ -44,6 +44,13 @@ pub(super) fn cancel_all_jobs() {
     s2s_narration::cancel_all_jobs();
     gemini_translate_narration::cancel_all_jobs();
 }
+
+pub(super) fn has_active_jobs() -> bool {
+    subtitles::has_active_jobs()
+        || narration::has_active_jobs()
+        || s2s_narration::has_active_jobs()
+        || gemini_translate_narration::has_active_jobs()
+}
 pub(super) fn start_recording(args: &serde_json::Value) -> Result<serde_json::Value, IpcRejection> {
     recording::handle_start_recording(args)
 }
@@ -500,20 +507,6 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
         "set_hotkey" => hotkeys::handle_set_hotkey(&args),
         "unregister_hotkeys" => hotkeys::handle_unregister_hotkeys(),
         "register_hotkeys" => hotkeys::handle_register_hotkeys(),
-        "restore_window" => {
-            let hwnd = sr_hwnd();
-            if !hwnd.is_invalid() {
-                unsafe {
-                    if IsIconic(hwnd).as_bool() {
-                        let _ = ShowWindow(hwnd, SW_RESTORE);
-                    } else {
-                        let _ = ShowWindow(hwnd, SW_SHOW);
-                    }
-                    let _ = SetForegroundWindow(hwnd);
-                }
-            }
-            Ok(serde_json::Value::Null)
-        }
         "minimize_window" => {
             let hwnd = sr_hwnd();
             if !hwnd.is_invalid() {

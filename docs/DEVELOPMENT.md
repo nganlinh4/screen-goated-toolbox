@@ -119,11 +119,22 @@ authorized registration to the successor (see below). Once no registration can
 still launch the superseded file, the successor deletes it, retrying for about
 30 seconds while the predecessor's helper processes release its image. A file
 that stays busy, or that an unmigrated registration still uses, is kept and
-logged. The single-instance identity covers the installation directory rather
-than one file, so every version in that directory shares one primary instance;
-separate install locations and build directories keep separate instances. The
-singleton mutex and activation pipe name the token user as owner, and a later
-launch trusts an existing one only after reading back that owner; it sends
+logged. The single-instance identity follows the effective mutable runtime-state root
+and current Windows user SID rather than one executable path or directory, so
+every executable sharing production state (including staged updates and moved
+copies) coordinates as one primary instance while explicit
+`SGT_RUNTIME_STATE_ROOT` runs keep separate instances. For local `cargo run`,
+`run-dev.ps1` enables global hotkeys in its checkout and staging profiles.
+Set `SGT_ENABLE_ISOLATED_HOTKEYS=0` to opt out. Custom isolated roots, CI and
+test commands get no automatic opt-in. Set `SGT_ENABLE_ISOLATED_HOTKEYS=1`
+to enable shortcuts in a custom isolated profile. UI smoke modes always
+skip the listener.
+
+A verified restart or update successor
+holds a same-user successor reservation while waiting for its predecessor so a
+third launch racing that exit hands off to the successor. The singleton mutex,
+successor reservation, and activation pipe name the token user as owner, and a
+later launch trusts an existing one only after reading back that owner; it sends
 activation requests at identification-only impersonation level.
 
 ## Windows startup registration
@@ -388,11 +399,13 @@ text evidence is retained. Native snapshots are best effort: fail-fast,
 forced termination, or exhausted resources may leave only the observed exit
 status and earlier text evidence. Power loss can prevent even an exit record.
 
-Retention preserves live and uncertain sessions and unfamiliar files. Verified
+Retention preserves live and uncertain sessions, active observers, and unfamiliar files. Verified
 inactive sessions keep up to eight incident sessions and eight routine sessions
 within a shared 128 MiB budget, prioritizing incident evidence; active sessions
-can temporarily exceed that budget. Existing legacy crash dumps are preserved.
-`SGT_RUNTIME_STATE_ROOT` isolates these reports along with the runtime logs.
+can temporarily exceed that budget. An authorized production primary removes legacy
+full-memory `%LOCALAPPDATA%\crash-dumps` once found, while isolated `SGT_RUNTIME_STATE_ROOT`
+launches never touch production legacy dumps. `SGT_RUNTIME_STATE_ROOT` isolates these reports
+along with the runtime logs.
 For crash investigation, collect the affected session directory and `session.log`.
 Reports and dumps stay local; dumps can contain application memory. Resolving
 stripped release addresses also requires the matching executable/PDB from that

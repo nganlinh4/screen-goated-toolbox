@@ -36,7 +36,9 @@ const WEBVIEW_DISK_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const WEBVIEW_MEDIA_CACHE_BYTES: usize = 16 * 1024 * 1024;
 static IPC_JOBS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
-struct IpcJobGuard;
+struct IpcJobGuard {
+    _activity: super::worker_activity::ActivityGuard,
+}
 
 impl Drop for IpcJobGuard {
     fn drop(&mut self) {
@@ -66,7 +68,7 @@ fn post_ipc_reply(
     };
 }
 
-pub(super) unsafe fn internal_create_sr_loop() {
+pub(super) unsafe fn internal_create_sr_loop(generation: u64) {
     unsafe {
         crate::log_info!("[ScreenRecord] WebView thread started");
         let _com_guard = match crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED) {
@@ -236,6 +238,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
                 eprintln!("Failed to create ScreenRecord WebView: {:?}", e);
                 let _ = DestroyWindow(hwnd);
                 super::clear_window_state();
+                super::close_show::mark_open_failed(generation);
                 return;
             }
         };
@@ -254,6 +257,7 @@ pub(super) unsafe fn internal_create_sr_loop() {
         });
 
         super::mark_warmed_up();
+        super::close_show::mark_open(generation);
         super::startup_trace::log("webview-created");
 
         let port = ipc::start_global_media_server().unwrap_or(0);
@@ -445,6 +449,22 @@ fn handle_ipc_message(msg: wry::http::Request<String>, send_hwnd: SendHwnd) {
                 );
                 return;
             }
+            // The WebView callback runs on the owner thread of this exact window.
+            // Activation and WebView keyboard focus must use its input queue.
+            if cmd == "restore_window" {
+                let result = super::window_proc::restore_after_recording(hwnd)
+                    .map(|()| serde_json::Value::Null)
+                    .map_err(Into::into);
+                post_ipc_reply(target_hwnd_val, id, result);
+                return;
+            }
+            // Shutdown acknowledgements must never starve behind saturated
+            // general IPC work or thread-spawn pressure.
+            if cmd == "shutdown_ack" {
+                let result = super::shutdown::acknowledge(&args).map_err(Into::into);
+                post_ipc_reply(target_hwnd_val, id, result);
+                return;
+            }
             let previous = IPC_JOBS_IN_FLIGHT.fetch_add(1, Ordering::AcqRel);
             if previous >= MAX_CONCURRENT_IPC_JOBS {
                 IPC_JOBS_IN_FLIGHT.fetch_sub(1, Ordering::AcqRel);
@@ -457,10 +477,13 @@ fn handle_ipc_message(msg: wry::http::Request<String>, send_hwnd: SendHwnd) {
             }
             let failure_id = id.clone();
             let recording_generation = super::shutdown::recording_generation();
+            let activity = super::worker_activity::enter();
             let spawn_result = thread::Builder::new()
                 .name(format!("recorder-ipc-{cmd}"))
                 .spawn(move || {
-                    let _guard = IpcJobGuard;
+                    let _guard = IpcJobGuard {
+                        _activity: activity,
+                    };
                     let result = if cmd == "start_recording" {
                         super::shutdown::start_recording_with_generation(
                             &args,

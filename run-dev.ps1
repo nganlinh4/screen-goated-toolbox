@@ -6,6 +6,7 @@ param(
     [switch]$SkipCreationRuntimeBuild,
     [switch]$BuildLocalCreationRuntime,
     [switch]$UseStagingDelivery,
+    [switch]$UseProductionState,
     [string]$DevCacheRoot,
     [ValidateRange(5, 200)]
     [int]$DevCacheLimitGiB = 28,
@@ -235,6 +236,8 @@ function Quote-CmdArg {
     return '"' + ($Value -replace '"', '\"') + '"'
 }
 
+$previousStateRoot = $env:SGT_RUNTIME_STATE_ROOT
+$previousHotkeys = $env:SGT_ENABLE_ISOLATED_HOTKEYS
 Push-Location $repoRoot
 try {
     if ($BuildLocalCreationRuntime -and $SkipCreationRuntimeBuild) {
@@ -253,11 +256,29 @@ try {
         Sync-Frontend "TTS Playground" "tts-playground-ui" "src\overlay\tts_playground\dist"
     }
 
+    $managedProfile = $false
     if ($UseStagingDelivery) {
         Sync-CreationStaging
         $env:SGT_COMPONENT_DELIVERY_CHANNEL = "staging"
         $env:SGT_STAGING_DELIVERY_ROOT = $stagingRoot
         $env:SGT_RUNTIME_STATE_ROOT = Join-Path $cacheRootResolved "runtime\staging"
+        $managedProfile = $true
+    }
+    elseif (-not $UseProductionState) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $repoBytes = [System.Text.Encoding]::UTF8.GetBytes($repoRoot.ToLowerInvariant())
+            $repoHash = ([System.BitConverter]::ToString($sha.ComputeHash($repoBytes)) -replace "-", "").Substring(0, 12).ToLowerInvariant()
+        }
+        finally {
+            $sha.Dispose()
+        }
+        # Older launches left the checkout root in the calling PowerShell session.
+        $checkoutRoot = Join-Path $cacheRootResolved "runtime\dev-$repoHash"
+        if ([string]::IsNullOrWhiteSpace($previousStateRoot)) {
+            $env:SGT_RUNTIME_STATE_ROOT = $checkoutRoot
+        }
+        $managedProfile = $env:SGT_RUNTIME_STATE_ROOT -eq $checkoutRoot
     }
 
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null
@@ -268,14 +289,25 @@ try {
     if ($UseStagingDelivery) {
         Write-Host "Component delivery: isolated staging channel" -ForegroundColor Magenta
     }
+    if (-not [string]::IsNullOrWhiteSpace($env:SGT_RUNTIME_STATE_ROOT)) {
+        Write-Host "Isolated runtime state: $($env:SGT_RUNTIME_STATE_ROOT)" -ForegroundColor DarkGray
+    }
     Write-Host "Cargo output log: $cargoLog" -ForegroundColor Yellow
     Write-Host ""
 
+    # Only opt the interactive app into global shortcuts. UI smoke modes
+    # independently suppress the listener in app_entry.
+    if ($managedProfile -and $CargoCommand -eq "run" -and -not $env:CI -and
+        [string]::IsNullOrWhiteSpace($previousHotkeys)) {
+        $env:SGT_ENABLE_ISOLATED_HOTKEYS = "1"
+    }
     $cargoCmdLine = ((@("cargo.exe") + $cargoInvocation) | ForEach-Object { Quote-CmdArg $_ }) -join " "
     & cmd.exe /d /s /c "$cargoCmdLine 2>&1" | Tee-Object -FilePath $cargoLog
     $cargoExitCode = $LASTEXITCODE
 }
 finally {
+    $env:SGT_ENABLE_ISOLATED_HOTKEYS = $previousHotkeys
+    $env:SGT_RUNTIME_STATE_ROOT = $previousStateRoot
     Pop-Location
 }
 

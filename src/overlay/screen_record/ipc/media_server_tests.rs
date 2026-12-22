@@ -49,6 +49,13 @@ fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
     std::fs::write(&media, vec![7u8; 1000]).unwrap();
     super::super::managed_files::grant_picked_file(&media);
 
+    let before_entries: std::collections::BTreeSet<_> = std::fs::read_dir(recordings_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.file_name())
+        .collect();
+
     // An upload whose body never finishes arriving.
     let mut upload = TcpStream::connect(("127.0.0.1", port)).unwrap();
     upload
@@ -82,7 +89,62 @@ fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
     assert!(past_end.starts_with("HTTP/1.1 416"), "{past_end}");
 
     drop(upload);
+    let cleanup_deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let current_entries: std::collections::BTreeSet<_> = std::fs::read_dir(recordings_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
+        let leaked: Vec<_> = current_entries
+            .difference(&before_entries)
+            .filter(|name| {
+                let text = name.to_string_lossy();
+                text.starts_with("restored_") || text.starts_with(".uploading-")
+            })
+            .cloned()
+            .collect();
+        if leaked.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < cleanup_deadline,
+            "truncated upload left managed files behind: {leaked:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     std::fs::remove_file(media).unwrap();
+}
+
+#[test]
+fn write_temp_publishes_complete_uploads_and_rejects_missing_or_oversize_length() {
+    let port = start_global_media_server().unwrap();
+    let token = MEDIA_SERVER_TOKEN.get().unwrap().clone();
+
+    let complete = http(
+        port,
+        &format!(
+            "POST /write-temp HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SGT-Token: {token}\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello-video"
+        ),
+    );
+    assert!(complete.starts_with("HTTP/1.1 200"), "{complete}");
+    let body = complete.split("\r\n\r\n").nth(1).unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(body).unwrap();
+    let published = std::path::PathBuf::from(parsed["path"].as_str().unwrap());
+    assert_eq!(std::fs::read(&published).unwrap(), b"hello-video");
+    std::fs::remove_file(&published).unwrap();
+
+    let missing_length = http(
+        port,
+        &format!(
+            "POST /write-temp HTTP/1.1\r\nHost: 127.0.0.1\r\nX-SGT-Token: {token}\r\nConnection: close\r\n\r\n"
+        ),
+    );
+    assert!(
+        missing_length.starts_with("HTTP/1.1 400"),
+        "{missing_length}"
+    );
 }
 
 #[test]

@@ -113,7 +113,7 @@ fn recorder_removal_stops_breakaway_helpers_before_releasing_resources() {
     let flags = helpers.limits().unwrap().BasicLimitInformation.LimitFlags;
     assert!(flags.contains(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE));
     assert!(!flags.contains(JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK));
-    let released:[Arc<AtomicBool>;4]=std::array::from_fn(|_|Arc::new(AtomicBool::new(false)));
+    let released: [Arc<AtomicBool>; 4] = std::array::from_fn(|_| Arc::new(AtomicBool::new(false)));
     let mut command = crate::system_command::background_command(std::env::current_exe().unwrap());
     command
         .args(["--exact", &name, "--nocapture"])
@@ -122,8 +122,11 @@ fn recorder_removal_stops_breakaway_helpers_before_releasing_resources() {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let retained=released.iter().map(|flag|Released(flag.clone())).collect::<Vec<_>>();
-    let mut worker = spawn_worker_process(&mut command,retained).unwrap();
+    let retained = released
+        .iter()
+        .map(|flag| Released(flag.clone()))
+        .collect::<Vec<_>>();
+    let mut worker = spawn_worker_process(&mut command, retained).unwrap();
     worker.retain_job(helpers.clone());
     worker.retain(ActiveJobRegistration::register(worker.group(), JobSlot::Interactive).unwrap());
     let stdout = worker.take_stdout().unwrap();
@@ -191,7 +194,7 @@ fn recorder_removal_stops_breakaway_helpers_before_releasing_resources() {
         );
         processes.push(process);
     }
-    assert!(released.iter().all(|flag|!flag.load(Ordering::SeqCst)));
+    assert!(released.iter().all(|flag| !flag.load(Ordering::SeqCst)));
     session_lifecycle::cancel_active_work();
     worker.stop_within(Duration::from_secs(5)).unwrap();
     for process in processes {
@@ -200,9 +203,9 @@ fn recorder_removal_stops_breakaway_helpers_before_releasing_resources() {
             WAIT_OBJECT_0
         );
     }
-    assert!(released.iter().all(|flag|!flag.load(Ordering::SeqCst)));
+    assert!(released.iter().all(|flag| !flag.load(Ordering::SeqCst)));
     drop(worker);
-    assert!(released.iter().all(|flag|flag.load(Ordering::SeqCst)));
+    assert!(released.iter().all(|flag| flag.load(Ordering::SeqCst)));
     assert!(!session_lifecycle::active_job_registered());
     assert_eq!(helpers.active_processes().unwrap(), 0);
 }
@@ -227,7 +230,10 @@ fn headless_job_runs_beside_the_interactive_window_and_stops_alone() {
     session_lifecycle::cancel_slot_work(JobSlot::Headless);
     let deadline = Instant::now() + Duration::from_secs(5);
     while decoder.try_wait().unwrap().is_none() {
-        assert!(Instant::now() < deadline, "the headless worker was not stopped");
+        assert!(
+            Instant::now() < deadline,
+            "the headless worker was not stopped"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert!(

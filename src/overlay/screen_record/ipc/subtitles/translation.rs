@@ -126,6 +126,12 @@ pub(super) fn cancel_all_jobs() {
     }
 }
 
+pub(super) fn has_active_jobs() -> bool {
+    subtitle_translation_jobs()
+        .lock()
+        .is_ok_and(|jobs| job_registry::find_active(&jobs).is_some())
+}
+
 pub fn handle_get_subtitle_translation_capabilities(
     _args: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {

@@ -248,6 +248,12 @@ pub(super) fn cancel_all_jobs() {
     }
 }
 
+pub(super) fn has_active_jobs() -> bool {
+    jobs()
+        .lock()
+        .is_ok_and(|jobs| job_registry::find_active(&jobs).is_some())
+}
+
 fn run_job(
     job_id: &str,
     request: GeminiTranslateNarrationRequest,

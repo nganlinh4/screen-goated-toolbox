@@ -14,17 +14,19 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
-use windows::Win32::Foundation::{ERROR_PIPE_CONNECTED, HANDLE};
+use anyhow::{Context, Result, anyhow};
+use windows::Win32::Foundation::{ERROR_IO_PENDING, ERROR_PIPE_CONNECTED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, FlushFileBuffers, PIPE_ACCESS_DUPLEX, ReadFile,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile,
     SECURITY_IDENTIFICATION, WriteFile,
 };
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_MESSAGE,
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT, SetNamedPipeHandleState,
     WaitNamedPipeW,
 };
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, ResetEvent, WaitForSingleObject};
 use windows::core::PCWSTR;
 
 use super::instance_security::{ObjectSecurity, ensure_owned_by};
@@ -38,6 +40,8 @@ const ACCEPTED: u8 = 1;
 const REJECTED: u8 = 0;
 const ERROR_FILE_NOT_FOUND: i32 = 2;
 const ERROR_PIPE_BUSY: i32 = 231;
+const SERVER_EXCHANGE_TIMEOUT_MS: u32 = 2_000;
+const SERVER_DRAIN_TIMEOUT_MS: u32 = 1_000;
 
 pub(super) fn encode_request(file: Option<&Path>) -> io::Result<Vec<u8>> {
     let mut request = MAGIC.to_vec();
@@ -92,7 +96,7 @@ pub(super) fn start_server(
     let raw = unsafe {
         CreateNamedPipeW(
             PCWSTR(wide.as_ptr()),
-            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | FILE_FLAG_OVERLAPPED,
             PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             64,
@@ -105,11 +109,14 @@ pub(super) fn start_server(
         return Err(windows::core::Error::from_thread()).context("Create the activation pipe");
     }
     let pipe = unsafe { OwnedHandle::from_raw_handle(raw.0) };
+    let raw_event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
+        .context("Create activation pipe I/O event")?;
+    let io_event = unsafe { OwnedHandle::from_raw_handle(raw_event.0) };
     std::thread::Builder::new()
         .name("sgt-activation-pipe".into())
         .spawn(move || {
             loop {
-                if let Err(error) = serve_one(&pipe, &accept) {
+                if let Err(error) = serve_one(&pipe, &io_event, &accept) {
                     crate::log_info!("[Activation] Handoff request failed: {error:#}");
                     std::thread::sleep(Duration::from_millis(100));
                 }
@@ -119,32 +126,136 @@ pub(super) fn start_server(
     Ok(())
 }
 
-fn serve_one(pipe: &OwnedHandle, accept: &impl Fn(Option<PathBuf>) -> bool) -> Result<()> {
+fn serve_one(
+    pipe: &OwnedHandle,
+    io_event: &OwnedHandle,
+    accept: &impl Fn(Option<PathBuf>) -> bool,
+) -> Result<()> {
     let handle = HANDLE(pipe.as_raw_handle());
-    match unsafe { ConnectNamedPipe(handle, None) } {
-        Ok(()) => {}
-        Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => {}
-        Err(error) => return Err(error).context("Wait for an activation request"),
+    let event = HANDLE(io_event.as_raw_handle());
+    if let Err(error) = connect_overlapped(handle, event) {
+        unsafe {
+            let _ = DisconnectNamedPipe(handle);
+        }
+        return Err(error);
     }
-    let result = answer(handle, accept);
+    let result = answer(handle, event, accept);
+    if result.is_ok() {
+        // Wait briefly for the client to read the reply and close its handle
+        // before disconnecting, without blocking indefinitely on a stalled peer.
+        let mut drain = [0_u8; 1];
+        let _ = read_overlapped(handle, event, &mut drain, SERVER_DRAIN_TIMEOUT_MS);
+    }
     unsafe {
-        let _ = FlushFileBuffers(handle);
         let _ = DisconnectNamedPipe(handle);
     }
     result
 }
 
-fn answer(handle: HANDLE, accept: &impl Fn(Option<PathBuf>) -> bool) -> Result<()> {
+fn connect_overlapped(handle: HANDLE, event: HANDLE) -> Result<()> {
+    unsafe { ResetEvent(event) }.context("Reset activation connect event")?;
+    let mut overlapped = OVERLAPPED {
+        hEvent: event,
+        ..Default::default()
+    };
+    match unsafe { ConnectNamedPipe(handle, Some(&mut overlapped)) } {
+        Ok(()) => Ok(()),
+        Err(error) if error.code() == ERROR_PIPE_CONNECTED.to_hresult() => Ok(()),
+        Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {
+            let wait = unsafe { WaitForSingleObject(event, INFINITE) };
+            if wait != WAIT_OBJECT_0 {
+                let _ = unsafe { CancelIoEx(handle, Some(&overlapped)) };
+                let mut ignored = 0;
+                let _ = unsafe { GetOverlappedResult(handle, &overlapped, &mut ignored, true) };
+                return Err(anyhow!("Wait for activation client failed: {wait:?}"));
+            }
+            let mut transferred = 0;
+            unsafe { GetOverlappedResult(handle, &overlapped, &mut transferred, false) }
+                .context("Complete activation pipe connect")
+        }
+        Err(error) => Err(error).context("Wait for an activation request"),
+    }
+}
+
+fn finish_overlapped(
+    handle: HANDLE,
+    event: HANDLE,
+    overlapped: &OVERLAPPED,
+    timeout_ms: u32,
+    action: &str,
+) -> Result<u32> {
+    let wait = unsafe { WaitForSingleObject(event, timeout_ms) };
+    if wait != WAIT_OBJECT_0 {
+        let _ = unsafe { CancelIoEx(handle, Some(overlapped)) };
+        let mut ignored = 0;
+        let _ = unsafe { GetOverlappedResult(handle, overlapped, &mut ignored, true) };
+        return Err(anyhow!("{action} timed out"));
+    }
+    let mut transferred = 0;
+    unsafe { GetOverlappedResult(handle, overlapped, &mut transferred, false) }
+        .with_context(|| format!("Complete {action}"))?;
+    Ok(transferred)
+}
+
+fn read_overlapped(
+    handle: HANDLE,
+    event: HANDLE,
+    buffer: &mut [u8],
+    timeout_ms: u32,
+) -> Result<usize> {
+    unsafe { ResetEvent(event) }.context("Reset activation read event")?;
+    let mut overlapped = OVERLAPPED {
+        hEvent: event,
+        ..Default::default()
+    };
+    let transferred = match unsafe { ReadFile(handle, Some(buffer), None, Some(&mut overlapped)) } {
+        Ok(()) => {
+            let mut read = 0;
+            unsafe { GetOverlappedResult(handle, &overlapped, &mut read, false) }
+                .context("Complete activation read")?;
+            read
+        }
+        Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {
+            finish_overlapped(handle, event, &overlapped, timeout_ms, "activation read")?
+        }
+        Err(error) => return Err(error).context("Read activation request"),
+    };
+    Ok(transferred as usize)
+}
+
+fn write_overlapped(handle: HANDLE, event: HANDLE, bytes: &[u8], timeout_ms: u32) -> Result<()> {
+    unsafe { ResetEvent(event) }.context("Reset activation write event")?;
+    let mut overlapped = OVERLAPPED {
+        hEvent: event,
+        ..Default::default()
+    };
+    match unsafe { WriteFile(handle, Some(bytes), None, Some(&mut overlapped)) } {
+        Ok(()) => {
+            let mut written = 0;
+            unsafe { GetOverlappedResult(handle, &overlapped, &mut written, false) }
+                .context("Complete activation reply")?;
+            Ok(())
+        }
+        Err(error) if error.code() == ERROR_IO_PENDING.to_hresult() => {
+            finish_overlapped(handle, event, &overlapped, timeout_ms, "activation reply")?;
+            Ok(())
+        }
+        Err(error) => Err(error).context("Reply to activation"),
+    }
+}
+
+fn answer(handle: HANDLE, event: HANDLE, accept: &impl Fn(Option<PathBuf>) -> bool) -> Result<()> {
     let mut buffer = vec![0_u8; MAX_REQUEST_BYTES];
-    let mut read = 0;
     // Message mode: an oversized request fails here instead of being split.
-    let received = unsafe { ReadFile(handle, Some(&mut buffer), Some(&mut read), None) };
-    let accepted = received.is_ok()
-        && decode_request(&buffer[..read as usize])
-            .is_some_and(|request| request.as_deref().is_none_or(Path::is_file) && accept(request));
+    let received = read_overlapped(handle, event, &mut buffer, SERVER_EXCHANGE_TIMEOUT_MS);
+    let accepted = match &received {
+        Ok(read) => decode_request(&buffer[..*read])
+            .is_some_and(|request| request.as_deref().is_none_or(Path::is_file) && accept(request)),
+        Err(_) => false,
+    };
     let reply = [if accepted { ACCEPTED } else { REJECTED }];
-    unsafe { WriteFile(handle, Some(&reply), None, None) }.context("Reply to activation")?;
-    received.context("Read activation request")
+    write_overlapped(handle, event, &reply, SERVER_EXCHANGE_TIMEOUT_MS)?;
+    received.map(|_| ())
 }
 
 /// Hand a request to the running instance. The exchange runs on its own thread

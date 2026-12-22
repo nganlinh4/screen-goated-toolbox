@@ -34,22 +34,22 @@ pub(super) fn audio_import_extension(file_name: &str) -> Result<&'static str, St
         .ok_or_else(|| format!("Unsupported audio file type: .{extension}"))
 }
 
-/// Fills a fresh managed file with `fill`; the copy is removed on failure. A
+/// Fills an exclusively created staging file with `fill`, probes its duration,
+/// and publishes it atomically without overwriting any existing path. A
 /// duration that cannot be probed is reported as 0 for the editor to measure.
 pub(super) fn import_audio_into_managed(
     extension: &'static str,
     trace_id: &str,
-    fill: impl FnOnce(&Path) -> Result<u64, String>,
+    fill: impl FnOnce(&Path) -> Result<(OwnedFile, u64), String>,
 ) -> Result<ImportedAudio, String> {
     let recordings_dir = recordings_dir();
     std::fs::create_dir_all(&recordings_dir)
         .map_err(|error| format!("Create recordings dir: {error}"))?;
-    let output = OwnedFile::new(recordings_dir.join(format!(
-        "imported-audio-{}.{extension}",
-        unique_import_stamp()
-    )));
-    let bytes = fill(output.path())?;
-    let duration_sec = probe_audio_duration_seconds(output.path()).unwrap_or_else(|err| {
+    let stamp = unique_import_stamp();
+    let staging = recordings_dir.join(format!(".importing-audio-{stamp}.{extension}"));
+    let final_path = recordings_dir.join(format!("imported-audio-{stamp}.{extension}"));
+    let (owned, bytes) = fill(&staging)?;
+    let duration_sec = probe_audio_duration_seconds(owned.path()).unwrap_or_else(|err| {
         crate::log_info!(
             "[AudioImport:{}] duration probe failed: {} - falling back to 0",
             trace_id,
@@ -57,8 +57,11 @@ pub(super) fn import_audio_into_managed(
         );
         0.0
     });
+    let published = owned
+        .publish_to(&final_path)
+        .map_err(|error| format!("Publish imported audio failed: {error}"))?;
     Ok(ImportedAudio {
-        path: output.keep(),
+        path: published,
         duration_sec,
         bytes,
     })
@@ -183,12 +186,12 @@ pub fn import_audio_path_to_managed_media_file(
     }
     let extension = audio_import_extension(&source_path.to_string_lossy())?;
     let started_at = Instant::now();
-    let imported = import_audio_into_managed(extension, trace_id, |output| {
-        std::fs::copy(source_path, output).map_err(|error| {
+    let imported = import_audio_into_managed(extension, trace_id, |staging| {
+        OwnedFile::copy_from_exclusive(source_path, staging).map_err(|error| {
             format!(
                 "Copy imported audio failed from '{}' to '{}': {error}",
                 source_path.display(),
-                output.display()
+                staging.display()
             )
         })
     })?;

@@ -106,3 +106,34 @@ fn the_owner_acknowledges_only_admitted_requests() {
     assert!(error.is_err());
     assert!(started.elapsed() < Duration::from_secs(5));
 }
+
+#[test]
+fn stalled_activation_client_does_not_block_later_handoffs() {
+    let sid = current_user_sid().unwrap();
+    let security = ObjectSecurity::for_pipe(&sid).unwrap();
+    let pipe = format!(r"\\.\pipe\{}", unique("stalled-activation"));
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&received);
+    start_server(&pipe, &security, move |request| {
+        sink.lock().unwrap().push(request);
+        true
+    })
+    .unwrap();
+
+    // Connect and never write anything; the server must time out and disconnect
+    // this client so a legitimate launch can still activate the owner.
+    let stalled = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&pipe)
+        .unwrap();
+    deliver(
+        &pipe,
+        &sid,
+        encode_request(None).unwrap(),
+        Duration::from_secs(8),
+    )
+    .unwrap();
+    drop(stalled);
+    assert_eq!(*received.lock().unwrap(), vec![None]);
+}

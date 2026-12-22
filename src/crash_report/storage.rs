@@ -3,10 +3,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
+use std::os::windows::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
-const RETAIN_SESSIONS: usize = 8;
-const RETAIN_BYTES: u64 = 128 * 1024 * 1024;
+pub(super) use super::retention::{
+    EXIT_TEMP_FILE, OBSERVER_LOCK, acquire_observer_lock, prune, purge_finished,
+};
+
 const REPORT_BYTES: usize = 256 * 1024;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -143,6 +146,37 @@ pub(super) fn write_report(path: &Path, message: &str) -> Result<()> {
     file.sync_all().context("sync diagnostic report")
 }
 
+/// Atomically publish a diagnostic report by writing and syncing a sibling
+/// temp file and replacing the destination via `MoveFileExW`.
+pub(super) fn write_report_atomic(path: &Path, message: &str) -> Result<()> {
+    use windows::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+    use windows::core::PCWSTR;
+
+    let parent = path.parent().context("diagnostic path has no parent")?;
+    let name = path
+        .file_name()
+        .context("diagnostic path has no file name")?
+        .to_string_lossy();
+    let temp = parent.join(format!(".{name}.tmp"));
+    write_report(&temp, message)?;
+    let from: Vec<u16> = temp.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let moved = unsafe {
+        MoveFileExW(
+            PCWSTR(from.as_ptr()),
+            PCWSTR(to.as_ptr()),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if let Err(error) = moved {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error).with_context(|| format!("publish diagnostic report {}", path.display()));
+    }
+    Ok(())
+}
+
 pub(super) fn append_event(directory: &Path, message: &str) -> Result<()> {
     static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
     thread_local! {
@@ -195,218 +229,15 @@ pub(super) fn append_event(directory: &Path, message: &str) -> Result<()> {
     write_report(&path, &content)
 }
 
-// Only completed, verified SGT session directories are disposable. Running or
-// uncertain state, legacy dumps, and unfamiliar files are preserved.
-pub(super) fn prune(root: &Path) -> Result<()> {
-    let canonical_root = root.canonicalize()?;
-    let mut sessions = Vec::new();
-    let mut first_error = None;
-    for entry in std::fs::read_dir(root)? {
-        // Another process may be pruning the same root: an entry that vanishes
-        // or cannot be read is skipped instead of abandoning the whole pass.
-        match scan_session(entry, &canonical_root) {
-            Ok(Some(session)) => sessions.push(session),
-            Ok(None) => {}
-            Err(error) => {
-                first_error.get_or_insert(error);
-            }
-        }
-    }
-    // Routine launches must not evict the only evidence of an earlier crash.
-    sessions.sort_by_key(|(incident, newest, created, _, _)| {
-        std::cmp::Reverse((*incident, *newest, *created))
-    });
-    let mut total = 0_u64;
-    let mut retained = [0_usize; 2];
-    for (incident, _, _, path, bytes) in sessions {
-        let count = &mut retained[usize::from(incident)];
-        if *count < RETAIN_SESSIONS && total.saturating_add(bytes) <= RETAIN_BYTES {
-            *count += 1;
-            total = total.saturating_add(bytes);
-            continue;
-        }
-        if let Err(error) = remove_session(&path, &canonical_root) {
-            first_error.get_or_insert(error);
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
-/// Local-data reset: removes every finished session and other processes'
-/// bootstrap logs. Sessions of running processes (this one included) and
-/// anything this module did not write are preserved.
-pub(super) fn purge_finished(root: &Path) -> Result<()> {
-    let canonical_root = match root.canonicalize() {
-        Ok(path) => path,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    let own_bootstrap = format!("bootstrap-{}", std::process::id());
-    let mut first_error = None;
-    for entry in std::fs::read_dir(root)? {
-        let removed = entry.map_err(anyhow::Error::from).and_then(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if !name.starts_with("bootstrap-") {
-                return match scan_session(Ok(entry), &canonical_root)? {
-                    Some((_, _, _, path, _)) => remove_session(&path, &canonical_root),
-                    None => Ok(()),
-                };
-            }
-            let metadata = entry.metadata()?;
-            let path = entry.path();
-            if name != own_bootstrap
-                && metadata.is_dir()
-                && !is_reparse(&metadata)
-                && owned_files(&path)?.is_some()
-            {
-                remove_session(&path, &canonical_root)?;
-            }
-            Ok(())
-        });
-        if let Err(error) = removed {
-            first_error.get_or_insert(error);
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
-type ScannedSession = (bool, std::time::SystemTime, u64, PathBuf, u64);
-
-/// Bootstrap logs are written before a session exists; once stale they hold
-/// nothing a later launch needs.
-const BOOTSTRAP_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
-
-fn scan_session(
-    entry: std::io::Result<std::fs::DirEntry>,
-    canonical_root: &Path,
-) -> Result<Option<ScannedSession>> {
-    let entry = match entry {
-        Ok(entry) => entry,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    let path = entry.path();
-    let metadata = match entry.metadata() {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
-    if !metadata.is_dir() || is_reparse(&metadata) {
-        return Ok(None);
-    }
-    if entry
-        .file_name()
-        .to_string_lossy()
-        .starts_with("bootstrap-")
-    {
-        let stale = metadata
-            .modified()
-            .ok()
-            .and_then(|modified| modified.elapsed().ok())
-            .is_some_and(|age| age >= BOOTSTRAP_MAX_AGE);
-        if stale && owned_files(&path)?.is_some() {
-            remove_session(&path, canonical_root)?;
-        }
-        return Ok(None);
-    }
-    let Ok(identity) = read_identity(&path) else {
-        return Ok(None);
-    };
-    if entry.file_name() != identity.session().as_str()
-        || super::monitor::process_may_be_alive(identity.pid, identity.created)
-    {
-        return Ok(None);
-    }
-    let Some((bytes, newest, has_panic)) = owned_files(&path)? else {
-        return Ok(None);
-    };
-    let exit = std::fs::read_to_string(path.join("exit.txt")).unwrap_or_default();
-    let incident = is_incident(&identity.role, has_panic, &exit);
-    Ok(Some((incident, newest, identity.created, path, bytes)))
-}
-
-/// Sessions retention protects first. A crash artifact always counts. An
-/// unexplained exit counts only for the host: renderers are torn down with
-/// their job whenever the host retires or quits, and the host already logs
-/// each renderer's exit status, so those teardowns must not evict the
-/// evidence of a real crash.
-fn is_incident(role: &str, has_panic: bool, exit: &str) -> bool {
-    has_panic
-        || (role == "host"
-            && (!exit.contains("exit_code=0x00000000\n")
-                || !exit.contains("exit_intent_recorded=true\n")))
-}
-
-/// Total bytes, newest modification and whether a crash artifact exists, or
-/// `None` when the directory holds anything this module did not write.
-fn owned_files(path: &Path) -> Result<Option<(u64, std::time::SystemTime, bool)>> {
-    let mut bytes = 0_u64;
-    let mut newest = std::time::UNIX_EPOCH;
-    let mut has_panic = false;
-    for file in std::fs::read_dir(path)? {
-        let file = file?;
-        let name = file.file_name();
-        let name = name.to_string_lossy();
-        let metadata = file.metadata()?;
-        if !file.file_type()?.is_file() || is_reparse(&metadata) || !owned_file(&name) {
-            return Ok(None);
-        }
-        bytes = bytes.saturating_add(metadata.len());
-        newest = newest.max(metadata.modified()?);
-        has_panic |= name.starts_with("panic-") || name == "native.dmp";
-    }
-    Ok(Some((bytes, newest, has_panic)))
-}
-
-fn remove_session(path: &Path, canonical_root: &Path) -> Result<()> {
-    let resolved = match path.canonicalize() {
-        Ok(resolved) => resolved,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    if resolved.parent() != Some(canonical_root) {
-        bail!("diagnostic retention target escaped root");
-    }
-    // The files that identify and classify a session go last: one interrupted
-    // part way (a file held open, or the process killed) stays recognisable,
-    // keeps its routine/incident class and is retried by a later pass instead
-    // of becoming an orphan or a false incident.
-    const LAST: [&str; 2] = ["exit.txt", "identity.json"];
-    let files = match std::fs::read_dir(&resolved) {
-        Ok(files) => files,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error).context("list old diagnostic session"),
-    };
-    for file in files {
-        let file = file?;
-        if !LAST.iter().any(|name| file.file_name() == *name) {
-            remove_if_present(&file.path(), |path| std::fs::remove_file(path))?;
-        }
-    }
-    for name in LAST {
-        remove_if_present(&resolved.join(name), |path| std::fs::remove_file(path))?;
-    }
-    remove_if_present(&resolved, |path| std::fs::remove_dir(path))
-}
-
-fn remove_if_present(path: &Path, remove: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<()> {
-    match remove(path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => {
-            Err(error).with_context(|| format!("prune old diagnostic file {}", path.display()))
-        }
-    }
-}
-
-fn owned_file(name: &str) -> bool {
+pub(super) fn owned_file(name: &str) -> bool {
     matches!(
         name,
         "identity.json"
             | "events.log"
             | "exit-intent.txt"
             | "exit.txt"
+            | EXIT_TEMP_FILE
+            | OBSERVER_LOCK
             | "observer-error.txt"
             | "snapshot.request"
             | super::monitor::PANIC_DUMP
@@ -417,7 +248,7 @@ fn owned_file(name: &str) -> bool {
         .any(|n| name == format!("panic-{n}.txt") || name == format!("panic-{n}-stack.txt"))
 }
 
-fn is_reparse(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn is_reparse(metadata: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
     metadata.file_attributes() & 0x400 != 0
 }

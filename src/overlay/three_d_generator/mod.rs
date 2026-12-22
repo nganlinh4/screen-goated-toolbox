@@ -42,7 +42,14 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+pub(crate) fn is_removal_requested() -> bool {
+    REMOVAL_REQUESTED.load(Ordering::Acquire)
+}
+
 pub fn show_three_d_generator() {
+    if is_removal_requested() {
+        return;
+    }
     let capability = crate::runtime_support::require_webview2(
         crate::runtime_support::WebViewFeature::ThreeDGenerator,
     );
@@ -90,16 +97,23 @@ pub(crate) fn remove_product() -> anyhow::Result<()> {
 }
 
 fn stop_for_component_removal() -> anyhow::Result<()> {
-    let _ = shutdown();
-    crate::overlay::creation_runtime::stop_for_component_removal();
     let deadline = Instant::now() + Duration::from_secs(8);
+    let mut cancelled_3d = shutdown();
+    let _ = crate::overlay::image_to_svg::shutdown();
+    crate::overlay::image_to_svg::stop_for_component_removal(deadline)?;
     loop {
         if let Some(hwnd) = WINDOW.hwnd() {
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_APP_REMOVE, WPARAM(0), LPARAM(0));
             }
         } else if !WINDOW.is_initializing() {
-            return Ok(());
+            if !cancelled_3d {
+                cancelled_3d = shutdown();
+            }
+            if cancelled_3d {
+                crate::overlay::creation_runtime::stop_for_component_removal();
+                return Ok(());
+            }
         }
         if Instant::now() >= deadline {
             anyhow::bail!("3D Creation did not stop before component removal timed out");

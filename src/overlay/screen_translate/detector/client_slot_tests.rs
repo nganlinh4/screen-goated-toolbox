@@ -154,3 +154,28 @@ fn unwinding_startup_releases_the_active_reservation() {
     });
     assert!(slot.begin_prepare(token()).is_some());
 }
+
+#[test]
+fn shutdown_blocks_new_work_and_drains_active_client() {
+    let slot = ClientSlot::<u32>::new();
+    let cancelled = token();
+    let active = slot.acquire(Arc::clone(&cancelled)).unwrap();
+    let released = Arc::new(AtomicBool::new(false));
+    let released_worker = Arc::clone(&released);
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while !cancelled.load(Ordering::Acquire) {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(40));
+            released_worker.store(true, Ordering::Release);
+            drop(active);
+        });
+        slot.shutdown(Duration::from_secs(2));
+    });
+    assert!(released.load(Ordering::Acquire));
+    assert!(slot.begin_prepare(token()).is_none());
+    assert!(slot.acquire(token()).is_err());
+}

@@ -30,22 +30,26 @@ pub(super) fn video_import_extension(file_name: &str) -> Result<&'static str, St
         .ok_or_else(|| format!("Unsupported video file type: .{extension}"))
 }
 
-/// Fills a fresh managed file with `fill`, then probes it. The managed copy is
-/// removed on any failure, so an unreadable import never leaves an orphan.
+/// Fills an exclusively created staging file with `fill`, probes it, then
+/// publishes it atomically without overwriting any existing path. Any failure
+/// removes only the owned staging file.
 pub(super) fn import_video_into_managed(
     extension: &'static str,
-    fill: impl FnOnce(&Path) -> Result<u64, String>,
+    fill: impl FnOnce(&Path) -> Result<(OwnedFile, u64), String>,
 ) -> Result<ImportedVideo, String> {
     let recordings_dir = recordings_dir();
     std::fs::create_dir_all(&recordings_dir)
         .map_err(|error| format!("Create recordings dir: {error}"))?;
-    let output = OwnedFile::new(
-        recordings_dir.join(format!("imported-{}.{extension}", unique_import_stamp())),
-    );
-    let bytes = fill(output.path())?;
-    let has_audio = probe_media_has_audio(output.path())?;
+    let stamp = unique_import_stamp();
+    let staging = recordings_dir.join(format!(".importing-{stamp}.{extension}"));
+    let final_path = recordings_dir.join(format!("imported-{stamp}.{extension}"));
+    let (owned, bytes) = fill(&staging)?;
+    let has_audio = probe_media_has_audio(owned.path())?;
+    let published = owned
+        .publish_to(&final_path)
+        .map_err(|error| format!("Publish imported video failed: {error}"))?;
     Ok(ImportedVideo {
-        path: output.keep(),
+        path: published,
         has_audio,
         bytes,
     })
@@ -60,12 +64,12 @@ pub fn import_video_path_to_managed_media_file(
     }
     let extension = video_import_extension(&source_path.to_string_lossy())?;
     let started_at = Instant::now();
-    let imported = import_video_into_managed(extension, |output| {
-        std::fs::copy(source_path, output).map_err(|error| {
+    let imported = import_video_into_managed(extension, |staging| {
+        OwnedFile::copy_from_exclusive(source_path, staging).map_err(|error| {
             format!(
                 "Copy imported video failed from '{}' to '{}': {error}",
                 source_path.display(),
-                output.display()
+                staging.display()
             )
         })
     })?;

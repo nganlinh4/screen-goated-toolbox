@@ -61,6 +61,9 @@ pub fn toggle_recording() {
 }
 
 pub fn queue_video_drop_action(path: String, action: String) {
+    if host_launcher::is_shutting_down_or_removing() {
+        return;
+    }
     if VideoDropAction::parse(&action).is_none() {
         crate::log_info!("[ScreenRecord] ignored unsupported video drop action");
         return;
@@ -72,6 +75,9 @@ pub fn queue_video_drop_action(path: String, action: String) {
 }
 
 pub fn queue_audio_drop_action(path: String) {
+    if host_launcher::is_shutting_down_or_removing() {
+        return;
+    }
     PENDING_AUDIO_DROPS
         .lock()
         .unwrap_or_else(|value| value.into_inner())
@@ -79,6 +85,9 @@ pub fn queue_audio_drop_action(path: String) {
 }
 
 pub fn queue_subtitle_drop_action(path: String) {
+    if host_launcher::is_shutting_down_or_removing() {
+        return;
+    }
     PENDING_SUBTITLE_DROPS
         .lock()
         .unwrap_or_else(|value| value.into_inner())
@@ -135,6 +144,14 @@ pub fn notify_external_audio_capture_released(reason: &str) {
     let _ = host_launcher::send_if_running(Command::NotifyAudioReleased {
         reason: reason.to_string(),
     });
+}
+
+pub(crate) struct ExitGuard {
+    _guard: host_launcher::ExitGuard,
+}
+
+pub(crate) fn prepare_exit() -> anyhow::Result<ExitGuard> {
+    host_launcher::prepare_shutdown_for_exit().map(|_guard| ExitGuard { _guard })
 }
 
 pub fn cleanup_on_app_exit() -> anyhow::Result<()> {

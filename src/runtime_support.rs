@@ -19,11 +19,23 @@ pub use webview_capability::{
 };
 
 #[cfg(windows)]
-pub(crate) use restart::{await_previous_process, replaced_executable};
+pub(crate) use restart::{
+    await_previous_process, has_restart_parent_marker, is_restart_handoff, replaced_executable,
+};
 
 #[cfg(not(windows))]
 pub(crate) fn await_previous_process() -> Result<()> {
     Ok(())
+}
+
+#[cfg(not(windows))]
+pub(crate) fn has_restart_parent_marker() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub(crate) fn is_restart_handoff() -> bool {
+    false
 }
 
 #[cfg(not(windows))]

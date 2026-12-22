@@ -4,6 +4,7 @@ static ADMISSION_TEST_LOCK: Mutex<()> = Mutex::new(());
 #[test]
 fn failed_editor_post_rejects_shutdown_with_detached_work() {
     let _test = ADMISSION_TEST_LOCK.lock().unwrap();
+    super::super::close_show::reset_for_test();
     let (started, running) = mpsc::channel();
     let (stop, stopped) = mpsc::channel();
     let job = std::thread::spawn(move || {
@@ -23,9 +24,72 @@ fn failed_editor_post_rejects_shutdown_with_detached_work() {
 }
 
 #[test]
+fn closed_after_save_allows_prepare_once_registered_worker_activity_drains() {
+    let _test = ADMISSION_TEST_LOCK.lock().unwrap();
+    super::super::close_show::set_closed_after_save_for_test();
+    let activity = super::super::worker_activity::enter();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(60));
+        drop(activity);
+    });
+    let owner = prepare(0).expect("verified safe close should allow quiescent shutdown");
+    releaser.join().unwrap();
+    cancel_prepared_owner(owner);
+    super::super::close_show::reset_for_test();
+}
+
+#[test]
+fn duplicate_recording_ack_does_not_clear_a_newer_on_disk_journal() {
+    let _test = ADMISSION_TEST_LOCK.lock().unwrap();
+    let _ = super::super::recording_journal::clear();
+    let old_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let new_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    {
+        let mut receipt = RECORDING.lock().unwrap();
+        receipt.pending = Some(serde_json::json!({"recordingId": old_id}));
+        receipt.last_saved = None;
+        receipt.interrupted = None;
+        receipt.recovery_error = None;
+    }
+    super::super::recording_journal::begin(400).unwrap();
+    let old_result = serde_json::json!({"recordingId": old_id});
+    super::super::recording_journal::ready(&old_result).unwrap();
+    recording_saved(&serde_json::json!({"recordingId": old_id})).unwrap();
+    assert!(
+        super::super::recording_journal::read_for_recovery()
+            .unwrap()
+            .is_none()
+    );
+
+    // A newer recording starts and creates a fresh journal on disk.
+    super::super::recording_journal::begin(401).unwrap();
+    let new_result = serde_json::json!({"recordingId": new_id});
+    super::super::recording_journal::ready(&new_result).unwrap();
+    {
+        let mut receipt = RECORDING.lock().unwrap();
+        receipt.pending = Some(new_result);
+    }
+
+    // Delayed duplicate ack for the old recording must be a no-op on disk.
+    recording_saved(&serde_json::json!({"recordingId": old_id})).unwrap();
+    let on_disk = super::super::recording_journal::read_for_recovery()
+        .unwrap()
+        .expect("newer recording journal must survive a duplicate old ack");
+    assert_eq!(on_disk.result.unwrap()["recordingId"], new_id);
+
+    recording_saved(&serde_json::json!({"recordingId": new_id})).unwrap();
+    assert!(
+        super::super::recording_journal::read_for_recovery()
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn prepare_closes_recording_admission_and_only_its_owner_can_reopen_it() {
     let _test = ADMISSION_TEST_LOCK.lock().unwrap();
     reopen_recording_admission();
+    assert!(!is_shutting_down());
     let before = recording_generation();
     let first = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     assert!(
@@ -33,6 +97,7 @@ fn prepare_closes_recording_admission_and_only_its_owner_can_reopen_it() {
             .compare_exchange(0, first, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
     );
+    assert!(is_shutting_down());
     assert!(close_recording_admission(first));
     let during = recording_generation();
     assert!(!during.is_multiple_of(2));
@@ -40,6 +105,7 @@ fn prepare_closes_recording_admission_and_only_its_owner_can_reopen_it() {
     assert_eq!(recording_generation(), during);
     assert!(start_recording_with_generation(&serde_json::Value::Null, before).is_err());
     cancel_owned(first);
+    assert!(!is_shutting_down());
     assert!(recording_generation().is_multiple_of(2));
     let second = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     assert!(
@@ -321,11 +387,17 @@ fn only_the_saved_recording_can_release_its_pending_receipt() {
     };
     assert!(receipt.acknowledge("b").is_err());
     assert!(receipt.pending.is_some());
-    assert!(receipt.acknowledge("a").is_ok());
+    assert_eq!(receipt.acknowledge("a"), Ok(AcknowledgeOutcome::Applied));
     assert!(receipt.pending.is_none());
-    assert!(receipt.acknowledge("a").is_ok());
+    assert_eq!(
+        receipt.acknowledge("a"),
+        Ok(AcknowledgeOutcome::AlreadyAcknowledged)
+    );
     receipt.pending = Some(serde_json::json!({"recordingId": "c"}));
-    assert!(receipt.acknowledge("a").is_ok());
+    assert_eq!(
+        receipt.acknowledge("a"),
+        Ok(AcknowledgeOutcome::AlreadyAcknowledged)
+    );
     assert_eq!(receipt.pending.unwrap()["recordingId"], "c");
 }
 

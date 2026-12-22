@@ -99,7 +99,7 @@ pub(super) fn retire_unresponsive(session: &mut Option<WorkerSession>, grace: Du
     crate::log_info!(
         "[ScreenRecord] retiring an unresponsive recorder window ({}); the next command relaunches it (recording files may be in {})",
         if exited {
-            "it finalized and exited"
+            "it exited after shutdown request; durability unconfirmed"
         } else {
             "killed after the graceful stop deadline"
         },
@@ -136,7 +136,7 @@ impl WorkerSession {
             .name("sgt-recorder-retire".to_string())
             .spawn(move || {
                 for command in [Command::PrepareShutdown, Command::Shutdown] {
-                    if writer.send(command).is_err() {
+                    if writer.send_before(command, deadline).is_err() {
                         return;
                     }
                 }
@@ -188,11 +188,11 @@ impl WorkerSession {
             // A rejected command never reaches the worker, so it is not a
             // transport failure.
             command.validate().map_err(anyhow::Error::msg)?;
+            let deadline = Instant::now() + timeout;
             let request_id = self
                 .stdin
-                .send(command)
+                .send_before(command, deadline)
                 .map_err(|error| transport(format!("{error:#}")))?;
-            let deadline = Instant::now() + timeout;
             loop {
                 match self
                     .responses

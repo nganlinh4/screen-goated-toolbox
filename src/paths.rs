@@ -28,6 +28,81 @@ pub(crate) fn runtime_state_root() -> Option<PathBuf> {
     runtime_state_root_from(std::env::var_os(RUNTIME_STATE_ROOT_ENV))
 }
 
+#[cfg(test)]
+fn default_test_runtime_state_root() -> PathBuf {
+    use std::sync::OnceLock;
+    static TEST_ROOT: OnceLock<PathBuf> = OnceLock::new();
+    TEST_ROOT
+        .get_or_init(|| {
+            let base = std::env::temp_dir();
+            prune_stale_test_state_roots(&base);
+            let mut random = [0u8; 8];
+            let _ = getrandom::fill(&mut random);
+            let root = base.join(format!(
+                "sgt-unit-test-state-{}-{:016x}",
+                std::process::id(),
+                u64::from_ne_bytes(random)
+            ));
+            for subdir in [
+                root.join("local-app-data").join("screen-goated-toolbox"),
+                root.join("local-app-data").join("SGT"),
+                root.join("roaming-state").join("screen-goated-toolbox"),
+                root.join("temp").join("screen-goated-toolbox"),
+            ] {
+                let _ = std::fs::create_dir_all(subdir);
+            }
+            root
+        })
+        .clone()
+}
+
+#[cfg(test)]
+fn prune_stale_test_state_roots(temp_dir: &std::path::Path) {
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let Ok(entries) = std::fs::read_dir(temp_dir) else {
+        return;
+    };
+    let current_pid = std::process::id();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let Some(rest) = name.strip_prefix("sgt-unit-test-state-") else {
+            continue;
+        };
+        let Some((pid_text, _)) = rest.split_once('-') else {
+            continue;
+        };
+        let Ok(pid) = pid_text.parse::<u32>() else {
+            continue;
+        };
+        if pid == current_pid {
+            continue;
+        }
+        let alive = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .map(|handle| {
+                let _guard = unsafe { crate::win_raii::own_handle(handle) };
+                true
+            })
+            .unwrap_or(false);
+        if !alive {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+pub(crate) fn effective_runtime_state_root() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        runtime_state_root().or_else(|| Some(default_test_runtime_state_root()))
+    }
+    #[cfg(not(test))]
+    {
+        runtime_state_root()
+    }
+}
+
 pub(crate) fn runtime_state_root_from(raw: Option<std::ffi::OsString>) -> Option<PathBuf> {
     let raw = raw?;
     if raw.is_empty() {
@@ -52,7 +127,7 @@ pub fn app_config_dir() -> PathBuf {
 /// [`app_config_dir`]; a run with `SGT_RUNTIME_STATE_ROOT` writes under that
 /// root. Individual stores choose whether any read-only fallback is appropriate.
 pub fn app_runtime_config_dir() -> PathBuf {
-    if let Some(root) = runtime_state_root() {
+    if let Some(root) = effective_runtime_state_root() {
         return root.join("roaming-state").join("screen-goated-toolbox");
     }
     app_config_dir()
@@ -78,7 +153,7 @@ pub fn user_downloads_dir() -> Result<PathBuf, String> {
 /// Writable local state for bootstrap/runtime support files. Installed models
 /// and runtimes continue to be read through [`app_local_data_dir`].
 pub fn app_runtime_local_data_dir() -> PathBuf {
-    if let Some(root) = runtime_state_root() {
+    if let Some(root) = effective_runtime_state_root() {
         return root.join("local-app-data").join("screen-goated-toolbox");
     }
     app_local_data_dir()
@@ -87,7 +162,7 @@ pub fn app_runtime_local_data_dir() -> PathBuf {
 /// `%LOCALAPPDATA%/SGT` — legacy folder for logs and live WebView2 data. Preserved
 /// for backward compatibility; see the module note.
 pub fn app_sgt_dir() -> PathBuf {
-    if let Some(root) = runtime_state_root() {
+    if let Some(root) = effective_runtime_state_root() {
         return root.join("local-app-data").join("SGT");
     }
     dirs::data_local_dir().unwrap_or_default().join("SGT")
@@ -96,7 +171,7 @@ pub fn app_sgt_dir() -> PathBuf {
 /// `<temp>/screen-goated-toolbox` — scratch root for short-lived sidecar artifacts
 /// (TTS wavs, subtitle media renders) under the OS temp directory.
 pub fn app_temp_dir() -> PathBuf {
-    if let Some(root) = runtime_state_root() {
+    if let Some(root) = effective_runtime_state_root() {
         return root.join("temp").join("screen-goated-toolbox");
     }
     std::env::temp_dir().join("screen-goated-toolbox")
@@ -218,6 +293,16 @@ mod tests {
     #[should_panic(expected = "SGT_RUNTIME_STATE_ROOT must be an absolute path")]
     fn runtime_state_override_rejects_relative_paths() {
         let _ = runtime_state_root_from(Some(OsString::from("relative")));
+    }
+
+    #[test]
+    fn unit_tests_default_to_isolated_runtime_directories() {
+        let local = super::app_runtime_local_data_dir();
+        let config = super::app_runtime_config_dir();
+        let sgt = super::app_sgt_dir();
+        assert_ne!(local, super::app_local_data_dir());
+        assert_ne!(config, super::app_config_dir());
+        assert_ne!(sgt, dirs::data_local_dir().unwrap_or_default().join("SGT"));
     }
 
     #[test]

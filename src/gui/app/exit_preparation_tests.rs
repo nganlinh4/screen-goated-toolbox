@@ -16,6 +16,9 @@ fn abandoned_preparation_releases_gate_and_thaws_draft() {
         _lock: TEST_LOCK.lock().unwrap(),
         _settings: None,
         _html_save: None,
+        _recorder: None,
+        restore_creation_3d: false,
+        restore_creation_svg: false,
         thaw: record_thaw,
         _drain: None,
     };
@@ -34,6 +37,10 @@ fn preparation_stops_on_failure_and_finishes_before_launch() {
             Ok(())
         },
         || {
+            events.borrow_mut().push("creation");
+            true
+        },
+        || {
             events.borrow_mut().push("draft");
             Err::<(), _>(std::io::Error::other("unavailable"))
         },
@@ -42,13 +49,38 @@ fn preparation_stops_on_failure_and_finishes_before_launch() {
         events.borrow_mut().push("launch");
     }
     assert!(matches!(failure, Err(ExitPreparationError::Draft(_))));
-    assert_eq!(*events.borrow(), ["recorder", "draft"]);
+    assert_eq!(*events.borrow(), ["recorder", "creation", "draft"]);
+
+    events.borrow_mut().clear();
+    let creation_failure = prepare_exit_steps(
+        || {
+            events.borrow_mut().push("recorder");
+            Ok(())
+        },
+        || {
+            events.borrow_mut().push("creation");
+            false
+        },
+        || {
+            events.borrow_mut().push("draft");
+            Ok(())
+        },
+    );
+    assert!(matches!(
+        creation_failure,
+        Err(ExitPreparationError::Creation)
+    ));
+    assert_eq!(*events.borrow(), ["recorder", "creation"]);
 
     events.borrow_mut().clear();
     let success = prepare_exit_steps(
         || {
             events.borrow_mut().push("recorder");
             Ok(())
+        },
+        || {
+            events.borrow_mut().push("creation");
+            true
         },
         || {
             events.borrow_mut().push("draft");
@@ -58,7 +90,10 @@ fn preparation_stops_on_failure_and_finishes_before_launch() {
     if success.is_ok() {
         events.borrow_mut().push("launch");
     }
-    assert_eq!(*events.borrow(), ["recorder", "draft", "launch"]);
+    assert_eq!(
+        *events.borrow(),
+        ["recorder", "creation", "draft", "launch"]
+    );
 }
 
 #[test]

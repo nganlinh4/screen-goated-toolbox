@@ -10,7 +10,7 @@ use super::super::managed_files::{MediaRefusal, open_playable};
 use super::audio_import::{audio_import_extension, import_audio_into_managed};
 use super::body_io::{
     MAX_IMPORTED_AUDIO_BYTES, MAX_IMPORTED_VIDEO_BYTES, MAX_RESTORED_VIDEO_BYTES,
-    write_body_bounded,
+    expected_body_length, write_body_bounded,
 };
 use super::gate::query_param;
 use super::video_import::{import_video_into_managed, video_import_extension};
@@ -71,6 +71,14 @@ pub(super) fn handle(request: Request) {
 }
 
 fn write_temp(mut request: Request) {
+    let _activity = super::super::super::worker_activity::enter();
+    let expected = match expected_body_length(&request, MAX_RESTORED_VIDEO_BYTES) {
+        Ok(expected) => expected,
+        Err(error) => {
+            respond_text(request, 400, error);
+            return;
+        }
+    };
     let recordings_dir = recordings_dir();
     if let Err(error) = std::fs::create_dir_all(&recordings_dir) {
         respond_text(
@@ -80,13 +88,26 @@ fn write_temp(mut request: Request) {
         );
         return;
     }
-    let dest = recordings_dir.join(format!("restored_{}.mp4", unique_import_stamp()));
-    match write_body_bounded(request.as_reader(), &dest, MAX_RESTORED_VIDEO_BYTES) {
-        Ok(_) => respond_json(
+    let stamp = unique_import_stamp();
+    let staging = recordings_dir.join(format!(".uploading-{stamp}.mp4"));
+    let dest = recordings_dir.join(format!("restored_{stamp}.mp4"));
+    let published = write_body_bounded(
+        request.as_reader(),
+        &staging,
+        expected,
+        MAX_RESTORED_VIDEO_BYTES,
+    )
+    .and_then(|(owned, _)| {
+        owned
+            .publish_to(&dest)
+            .map_err(|error| format!("Publish upload file: {error}"))
+    });
+    match published {
+        Ok(path) => respond_json(
             request,
-            serde_json::json!({ "path": dest.to_string_lossy() }),
+            serde_json::json!({ "path": path.to_string_lossy() }),
         ),
-        Err(_) => respond_text(request, 500, "Write failed"),
+        Err(error) => respond_text(request, 500, error),
     }
 }
 
@@ -98,13 +119,23 @@ fn upload_names(url: &str, default_name: &str, kind: &str) -> (String, String) {
 }
 
 fn import_video(mut request: Request, url: &str) {
+    let _activity = super::super::super::worker_activity::enter();
     let (file_name, trace_id) = upload_names(url, "upload.mp4", "video");
     let started_at = Instant::now();
-    let result = video_import_extension(&file_name).and_then(|extension| {
-        import_video_into_managed(extension, |output| {
-            write_body_bounded(request.as_reader(), output, MAX_IMPORTED_VIDEO_BYTES)
+    let result = expected_body_length(&request, MAX_IMPORTED_VIDEO_BYTES)
+        .and_then(|expected| {
+            video_import_extension(&file_name).map(|extension| (expected, extension))
         })
-    });
+        .and_then(|(expected, extension)| {
+            import_video_into_managed(extension, |staging| {
+                write_body_bounded(
+                    request.as_reader(),
+                    staging,
+                    expected,
+                    MAX_IMPORTED_VIDEO_BYTES,
+                )
+            })
+        });
     match result {
         Ok(imported) => {
             crate::log_info!(
@@ -137,13 +168,23 @@ fn import_video(mut request: Request, url: &str) {
 }
 
 fn import_audio(mut request: Request, url: &str) {
+    let _activity = super::super::super::worker_activity::enter();
     let (file_name, trace_id) = upload_names(url, "upload.mp3", "audio");
     let started_at = Instant::now();
-    let result = audio_import_extension(&file_name).and_then(|extension| {
-        import_audio_into_managed(extension, &trace_id, |output| {
-            write_body_bounded(request.as_reader(), output, MAX_IMPORTED_AUDIO_BYTES)
+    let result = expected_body_length(&request, MAX_IMPORTED_AUDIO_BYTES)
+        .and_then(|expected| {
+            audio_import_extension(&file_name).map(|extension| (expected, extension))
         })
-    });
+        .and_then(|(expected, extension)| {
+            import_audio_into_managed(extension, &trace_id, |staging| {
+                write_body_bounded(
+                    request.as_reader(),
+                    staging,
+                    expected,
+                    MAX_IMPORTED_AUDIO_BYTES,
+                )
+            })
+        });
     match result {
         Ok(imported) => {
             crate::log_info!(

@@ -12,7 +12,18 @@ DEV_CACHE = LOCAL_APP_DATA / "SGT-Development" / "cache"
 EXECUTABLE = DEV_CACHE / "cargo" / "dev" / "debug" / "screen-goated-toolbox.exe"
 EVIDENCE_ROOT = DEV_CACHE / "evidence" / "screen-translate" / "runs"
 QUEUE_ROOT = DEV_CACHE / "screen-translate-lab-queue"
+LAB_STATE_ROOT = DEV_CACHE / "runtime-state" / "screen-translate-lab"
 HOST_PROCESS = None
+
+
+def isolated_lab_env() -> dict[str, str]:
+    environment = os.environ.copy()
+    environment["SGT_DEV_CACHE_ROOT"] = str(DEV_CACHE)
+    environment["SGT_SCREEN_TRANSLATE_AUTO_EVIDENCE"] = "1"
+    if not environment.get("SGT_RUNTIME_STATE_ROOT"):
+        LAB_STATE_ROOT.mkdir(parents=True, exist_ok=True)
+        environment["SGT_RUNTIME_STATE_ROOT"] = str(LAB_STATE_ROOT)
+    return environment
 
 
 def show_source(image_path: Path, ready_path: Path) -> None:
@@ -61,9 +72,7 @@ def ensure_warm_host() -> subprocess.Popen:
         return HOST_PROCESS
     QUEUE_ROOT.mkdir(parents=True, exist_ok=True)
     (QUEUE_ROOT / "request.json").unlink(missing_ok=True)
-    environment = os.environ.copy()
-    environment["SGT_DEV_CACHE_ROOT"] = str(DEV_CACHE)
-    environment["SGT_SCREEN_TRANSLATE_AUTO_EVIDENCE"] = "1"
+    environment = isolated_lab_env()
     HOST_PROCESS = subprocess.Popen(
         [str(EXECUTABLE), "--screen-translate-lab-queue", str(QUEUE_ROOT)],
         env=environment,
@@ -115,9 +124,7 @@ def run(case_directory: Path, timeout_seconds: int = 90) -> dict:
                 host.terminate()
                 host.wait(timeout=3)
                 HOST_PROCESS = None
-                environment = os.environ.copy()
-                environment["SGT_DEV_CACHE_ROOT"] = str(DEV_CACHE)
-                environment["SGT_SCREEN_TRANSLATE_AUTO_EVIDENCE"] = "1"
+                environment = isolated_lab_env()
                 one_shot_host = subprocess.Popen(
                     [str(EXECUTABLE), "--screen-translate-ui-test", str(source)],
                     env=environment,

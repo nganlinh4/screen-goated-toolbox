@@ -5,6 +5,7 @@ use std::os::windows::ffi::OsStringExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use windows::Win32::Foundation::{FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT};
@@ -21,6 +22,15 @@ const WAIT_TIMEOUT_MS: u32 = 30_000;
 const MAX_IMAGE_PATH_UNITS: usize = 32_768;
 
 static REPLACED_EXECUTABLE: OnceLock<PathBuf> = OnceLock::new();
+static IS_RESTART_HANDOFF: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn has_restart_parent_marker() -> bool {
+    std::env::var_os(PARENT_MARKER).is_some()
+}
+
+pub(crate) fn is_restart_handoff() -> bool {
+    IS_RESTART_HANDOFF.load(Ordering::Acquire)
+}
 
 /// The executable image of the exact process this one replaced, read from
 /// that live process before waiting for it to exit. `None` when this launch
@@ -109,6 +119,7 @@ pub(crate) fn await_previous_process() -> Result<()> {
     let Some(marker) = std::env::var_os(PARENT_MARKER) else {
         return Ok(());
     };
+    IS_RESTART_HANDOFF.store(true, Ordering::Release);
     // Process entry runs before this application starts any threads.
     unsafe { std::env::remove_var(PARENT_MARKER) };
     let marker = marker

@@ -1,5 +1,5 @@
 use std::os::windows::io::OwnedHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[path = "instance_channel.rs"]
 mod instance_channel;
@@ -62,8 +62,82 @@ fn current_names() -> anyhow::Result<(InstanceNames, String)> {
     Ok((instance_security::instance_names(&base, &sid)?, sid))
 }
 
-pub(super) fn acquire(args: &StartupArgs, bypass_existing: bool) -> InstanceOutcome {
+fn successor_mutex_name(sid: &str) -> anyhow::Result<String> {
+    let base = crate::app_activation::successor_mutex_name_wide();
+    Ok(instance_security::instance_names(&base, sid)?.mutex)
+}
+
+/// Held by a verified restart/update successor across `await_previous_process`
+/// until it claims the primary singleton mutex, so a third launch racing the
+/// predecessor's exit waits and hands off to the successor instead of stealing
+/// primary ownership.
+pub(super) fn reserve_successor_handoff() -> Option<SingleInstanceGuard> {
+    let sid = instance_security::current_user_sid().ok()?;
+    let name = successor_mutex_name(&sid).ok()?;
+    let security = ObjectSecurity::for_mutex(&sid).ok()?;
+    let (mutex, _) = instance_security::create_singleton_mutex(&name, &security, &sid).ok()?;
+    Some(SingleInstanceGuard { _mutex: mutex })
+}
+
+fn wait_for_active_successor(sid: &str, timeout: Duration) {
+    let Ok(name) = successor_mutex_name(sid) else {
+        return;
+    };
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        match instance_security::open_existing_singleton_mutex(&name, sid) {
+            Ok(Some(_guard)) => std::thread::sleep(Duration::from_millis(50)),
+            Ok(None) | Err(_) => return,
+        }
+    }
+}
+
+fn detect_legacy_production_owner(
+    sid: &str,
+) -> anyhow::Result<Option<(SingleInstanceGuard, InstanceNames)>> {
+    for legacy_base in crate::app_activation::legacy_production_mutex_names_wide() {
+        let names = instance_security::instance_names(&legacy_base, sid)?;
+        if let Some(mutex) = instance_security::open_existing_singleton_mutex(&names.mutex, sid)? {
+            return Ok(Some((SingleInstanceGuard { _mutex: mutex }, names)));
+        }
+    }
+    Ok(None)
+}
+
+fn deliver_to_existing(args: &StartupArgs, names: &InstanceNames, sid: &str) -> InstanceOutcome {
+    let delivery = args
+        .validated_process_with_sgt_file()
+        .and_then(|path| instance_channel::encode_request(path.as_deref()))
+        .and_then(|request| instance_channel::deliver(&names.pipe, sid, request, HANDOFF_TIMEOUT));
+    match delivery {
+        Ok(()) => InstanceOutcome::SecondaryNotified,
+        Err(error) => {
+            crate::log_info!("[Activation] Could not deliver request: {error}");
+            report_activation_failure();
+            InstanceOutcome::SecondaryFailed
+        }
+    }
+}
+
+fn allow_bypass(isolated_ui_test: bool, has_isolated_root: bool) -> bool {
+    isolated_ui_test && has_isolated_root
+}
+
+pub(super) fn acquire(args: &StartupArgs, isolated_ui_test: bool) -> InstanceOutcome {
+    let has_isolated_root = crate::paths::runtime_state_root().is_some();
+    if isolated_ui_test && !has_isolated_root {
+        crate::log_info!(
+            "[Activation] UI-test flag without SGT_RUNTIME_STATE_ROOT will not bypass the production singleton"
+        );
+    }
+    let bypass_existing = allow_bypass(isolated_ui_test, has_isolated_root);
     let coordination = current_names();
+    if !bypass_existing
+        && !crate::runtime_support::is_restart_handoff()
+        && let Ok((_, sid)) = &coordination
+    {
+        wait_for_active_successor(sid, HANDOFF_TIMEOUT);
+    }
     let created = coordination
         .as_ref()
         .map_err(|error| anyhow::anyhow!("{error:#}"))
@@ -77,6 +151,22 @@ pub(super) fn acquire(args: &StartupArgs, bypass_existing: bool) -> InstanceOutc
             guard,
             owns_activation,
         } => {
+            if owns_activation
+                && !has_isolated_root
+                && let Ok((_, sid)) = &coordination
+            {
+                match detect_legacy_production_owner(sid) {
+                    Ok(Some((_legacy_guard, legacy_names))) => {
+                        drop(guard);
+                        return deliver_to_existing(args, &legacy_names, sid);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        drop(guard);
+                        return coordination_unavailable(error);
+                    }
+                }
+            }
             if owns_activation && let Ok((names, sid)) = &coordination {
                 serve_activations(names, sid);
             }
@@ -92,18 +182,7 @@ pub(super) fn acquire(args: &StartupArgs, bypass_existing: bool) -> InstanceOutc
         return coordination_unavailable(anyhow::anyhow!("singleton names are unavailable"));
     };
 
-    let delivery = args
-        .validated_process_with_sgt_file()
-        .and_then(|path| instance_channel::encode_request(path.as_deref()))
-        .and_then(|request| instance_channel::deliver(&names.pipe, sid, request, HANDOFF_TIMEOUT));
-    match delivery {
-        Ok(()) => InstanceOutcome::SecondaryNotified,
-        Err(error) => {
-            crate::log_info!("[Activation] Could not deliver request: {error}");
-            report_activation_failure();
-            InstanceOutcome::SecondaryFailed
-        }
-    }
+    deliver_to_existing(args, names, sid)
 }
 
 /// The owner admits handed-off requests through its own activation queue and
@@ -204,6 +283,13 @@ mod tests {
             decide_mutex::<_, ()>(Ok(((), true)), false),
             MutexDecision::Existing(())
         ));
+    }
+
+    #[test]
+    fn ui_test_bypass_requires_an_explicit_isolated_runtime_root() {
+        assert!(!super::allow_bypass(true, false));
+        assert!(!super::allow_bypass(false, true));
+        assert!(super::allow_bypass(true, true));
     }
 
     #[test]

@@ -20,6 +20,50 @@ pub(super) fn take_close_attempt() -> Option<super::close_show::CloseAttempt> {
     CLOSE_ATTEMPT.with(|attempt| attempt.take())
 }
 
+pub(super) fn restore_after_recording(hwnd: HWND) -> Result<(), String> {
+    // Shutdown also finalizes a recording. Its preview must never reopen the editor.
+    if hwnd != super::sr_hwnd()
+        || super::close_show::is_closing()
+        || super::shutdown::is_shutting_down()
+    {
+        return Ok(());
+    }
+    activate_editor(hwnd)
+}
+
+fn activate_editor(hwnd: HWND) -> Result<(), String> {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else if !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        if GetForegroundWindow() != hwnd {
+            let _ = SetForegroundWindow(hwnd);
+        }
+        // The global hotkey is handled by the host, while this window belongs
+        // to the recorder worker. Windows can deny the worker's first request.
+        let foreground = GetForegroundWindow();
+        if foreground != hwnd
+            && !foreground.is_invalid()
+            && super::window_responsiveness::window_answers_messages(foreground)
+            && GetForegroundWindow() == foreground
+        {
+            let thread = GetWindowThreadProcessId(foreground, None);
+            let _attachment = crate::overlay::shell_policy::ThreadInputAttachment::attach(thread);
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+        if GetForegroundWindow() != hwnd {
+            crate::log_info!("[ScreenRecord] Windows declined editor activation");
+            return Err("Recorder could not obtain foreground focus".into());
+        }
+        // WM_SETFOCUS forwards keyboard input to the embedded editor.
+        let _ = SetFocus(Some(hwnd));
+        Ok(())
+    }
+}
+
 pub(super) unsafe extern "system" fn sr_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -40,9 +84,7 @@ unsafe fn sr_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
                     return LRESULT(0);
                 }
                 super::shutdown::reopen_recording_admission();
-                let _ = ShowWindow(hwnd, SW_SHOW);
-                let _ = SetForegroundWindow(hwnd);
-                let _ = SetFocus(Some(hwnd));
+                let _ = activate_editor(hwnd);
                 super::startup_trace::log("window-shown");
                 // The export compositor pipeline takes 8-10s to compile on first
                 // use. Build it now so it is ready long before the user exports.
@@ -116,9 +158,12 @@ unsafe fn sr_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
                     .filter(|attempt| attempt.hwnd == hwnd.0 as isize && attempt.id == wparam.0)
                     && let Some(owner) = super::close_show::prepared_owner(attempt)
                 {
-                    if super::shutdown::commit_prepared_owner(owner) {
+                    if super::shutdown::commit_prepared_owner(owner)
+                        && super::close_show::mark_committed(attempt)
+                    {
                         cleanup_on_app_exit();
                         if DestroyWindow(hwnd).is_err() {
+                            super::close_show::clear_committed(attempt);
                             super::shutdown::release_closed_window_owner(owner);
                             if IsWindow(Some(hwnd)).as_bool() {
                                 super::shutdown::reopen_recording_admission();
@@ -134,6 +179,7 @@ unsafe fn sr_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
                             }
                         }
                     } else {
+                        super::close_show::clear_committed(attempt);
                         super::shutdown::release_closed_window_owner(owner);
                         let show =
                             matches!(super::close_show::finish_close(attempt), Some((true, _)));

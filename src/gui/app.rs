@@ -14,7 +14,9 @@ mod startup;
 mod types;
 mod utils;
 
-pub(crate) use exit_preparation::{RestartPrepareDenied, exit_prepared, prepare_to_exit};
+pub(crate) use exit_preparation::{
+    RestartPrepareDenied, exit_prepared, prepare_to_exit, release_owned_resources,
+};
 pub(crate) use exit_requests::has_pending_exit_request;
 pub(crate) use exit_requests::request_update_restart;
 pub(crate) use exit_requests::reserve_automatic_restart;
@@ -203,12 +205,12 @@ impl eframe::App for SettingsApp {
 
     fn on_exit(&mut self) {
         self.flush_config_save_now();
-        exit_preparation::release_owned_resources();
         if let Err(error) = crate::overlay::screen_record::cleanup_on_app_exit() {
             crate::log_info!(
                 "[Shutdown] recorder preparation failed during window exit: {error:#}"
             );
         }
+        exit_preparation::release_owned_resources();
         self.tray_icon = None;
     }
 }

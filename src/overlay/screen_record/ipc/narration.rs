@@ -454,6 +454,12 @@ pub(super) fn cancel_all_jobs() {
     }
 }
 
+pub(super) fn has_active_jobs() -> bool {
+    subtitle_narration_jobs()
+        .lock()
+        .is_ok_and(|jobs| job_registry::find_active(&jobs).is_some())
+}
+
 mod alignment;
 use alignment::*;
 

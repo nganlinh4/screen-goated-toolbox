@@ -8,7 +8,7 @@ pub(crate) mod compositor_process;
 pub(crate) mod compositor_renderer;
 pub mod computer_control; // "Điều khiển máy tính" — Gemini Live computer-control agent (probe)
 pub mod continuous_mode; // Continuous mode for image/text presets (hold-to-activate)
-mod creation_close;
+pub(crate) mod creation_close;
 mod creation_commands;
 pub mod creation_delivery;
 pub(crate) mod creation_error;

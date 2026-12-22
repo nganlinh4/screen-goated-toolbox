@@ -1,5 +1,6 @@
 //! Durable process diagnostics, independent of the background session logger.
 mod monitor;
+mod retention;
 mod storage;
 
 #[cfg(test)]
@@ -77,16 +78,6 @@ pub(crate) fn install() {
         match prepare() {
             Ok(reporter) => {
                 let _ = REPORTER.set(reporter);
-                std::thread::spawn(|| {
-                    match storage::remove_legacy_dump_directory(&crate::paths::app_local_data_dir())
-                    {
-                        Ok(true) => record_event("[ProcessDiagnostic] removed legacy crash dumps"),
-                        Ok(false) => {}
-                        Err(error) => record_event(&format!(
-                            "[ProcessDiagnostic] legacy crash dump removal deferred: {error}"
-                        )),
-                    }
-                });
             }
             Err(error) => persist(
                 "bootstrap-error.txt",
@@ -97,6 +88,29 @@ pub(crate) fn install() {
             SetUnhandledExceptionFilter(Some(native_exception));
         }
     }
+}
+
+pub(crate) fn should_cleanup_legacy_dumps(runtime_state_root: Option<&std::path::Path>) -> bool {
+    runtime_state_root.is_none()
+}
+
+/// Remove legacy full-memory `%LOCALAPPDATA%\crash-dumps` only from an
+/// authorized production primary instance, never from isolated, secondary, or
+/// child processes.
+pub(crate) fn cleanup_legacy_dumps_for_primary() {
+    let state_root = crate::paths::runtime_state_root();
+    if !should_cleanup_legacy_dumps(state_root.as_deref()) {
+        return;
+    }
+    std::thread::spawn(|| {
+        match storage::remove_legacy_dump_directory(&crate::paths::app_local_data_dir()) {
+            Ok(true) => record_event("[ProcessDiagnostic] removed legacy crash dumps"),
+            Ok(false) => {}
+            Err(error) => record_event(&format!(
+                "[ProcessDiagnostic] legacy crash dump removal deferred: {error}"
+            )),
+        }
+    });
 }
 
 fn prepare() -> Result<Reporter> {

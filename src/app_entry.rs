@@ -14,6 +14,9 @@ use single_instance::InstanceOutcome;
 use std::process::ExitCode;
 
 pub(crate) fn run() -> eframe::Result<ExitCode> {
+    let successor_reservation = crate::runtime_support::has_restart_parent_marker()
+        .then(single_instance::reserve_successor_handoff)
+        .flatten();
     if let Err(error) = crate::runtime_support::await_previous_process() {
         eprintln!("Could not wait for the previous application instance: {error:#}");
         return Ok(ExitCode::FAILURE);
@@ -100,6 +103,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         InstanceOutcome::SecondaryNotified => return Ok(ExitCode::SUCCESS),
         InstanceOutcome::SecondaryFailed => return Ok(ExitCode::FAILURE),
     };
+    drop(successor_reservation);
     let _single_instance_mutex = primary_instance.guard;
     if let Err(error) = reset_webview::clear_pending_webview(primary_instance.owns_activation) {
         crate::log_info!("[WebViewReset] reset remains pending: {error}");
@@ -107,6 +111,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         return Ok(ExitCode::FAILURE);
     }
     if primary_instance.owns_activation {
+        crate::crash_report::cleanup_legacy_dumps_for_primary();
         crate::app_activation::start_listener();
     }
     let _computer_control_api = if primary_instance.owns_activation {
@@ -151,7 +156,10 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     crate::initialization::init_com_and_dpi();
     crate::initialization::enable_dark_mode_for_app();
 
-    if !isolated_ui_test {
+    let allow_isolated_hotkeys = std::env::var_os("SGT_ENABLE_ISOLATED_HOTKEYS").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    if !isolated_ui_test && (crate::paths::runtime_state_root().is_none() || allow_isolated_hotkeys)
+    {
         std::thread::spawn(crate::hotkey::run_hotkey_listener);
     }
 

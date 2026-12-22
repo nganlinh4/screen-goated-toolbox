@@ -12,3 +12,7 @@ pub(super) fn prepare(cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>) 
 pub(super) fn stop() {
     incremental::stop();
 }
+
+pub(super) fn shutdown_for_exit() {
+    incremental::shutdown_for_exit();
+}

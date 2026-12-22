@@ -2,7 +2,7 @@
 pub(super) fn perform_restart(prepared: ExitPreparation) -> anyhow::Result<()> {
     let mut command =
         crate::runtime_support::restart_command(&std::env::current_exe()?, ["--restarted"])?;
-    super::exit_requests::reserve_explicit_exit(|| command.spawn())?;
+    let (_child, _reservation) = super::exit_requests::reserve_explicit_exit(|| command.spawn())?;
     exit_prepared(prepared)
 }
 
@@ -18,27 +18,42 @@ pub(crate) struct ExitPreparation {
     _lock: std::sync::MutexGuard<'static, ()>,
     _settings: Option<super::settings_exit_gate::Exit<'static>>,
     _html_save: Option<crate::overlay::result::markdown_view::file_ops::HtmlSaveExitGuard>,
+    _recorder: Option<crate::overlay::screen_record::ExitGuard>,
+    restore_creation_3d: bool,
+    restore_creation_svg: bool,
     thaw: fn(),
     _drain: Option<crate::overlay::tts_playground::ExitDrainGuard>,
 }
 
 impl Drop for ExitPreparation {
     fn drop(&mut self) {
+        if self.restore_creation_3d {
+            crate::overlay::creation_close::reset_product("3d");
+        }
+        if self.restore_creation_svg {
+            crate::overlay::creation_close::reset_product("svg");
+        }
         (self.thaw)();
     }
 }
 
 enum ExitPreparationError {
     Recorder(anyhow::Error),
+    Creation,
     Draft(std::io::Error),
 }
 
-fn prepare_exit_steps<T>(
-    recorder: impl FnOnce() -> anyhow::Result<()>,
+fn prepare_exit_steps<R, T>(
+    recorder: impl FnOnce() -> anyhow::Result<R>,
+    creation: impl FnOnce() -> bool,
     draft: impl FnOnce() -> std::io::Result<T>,
-) -> std::result::Result<T, ExitPreparationError> {
-    recorder().map_err(ExitPreparationError::Recorder)?;
-    draft().map_err(ExitPreparationError::Draft)
+) -> std::result::Result<(R, T), ExitPreparationError> {
+    let recorder = recorder().map_err(ExitPreparationError::Recorder)?;
+    if !creation() {
+        return Err(ExitPreparationError::Creation);
+    }
+    let draft = draft().map_err(ExitPreparationError::Draft)?;
+    Ok((recorder, draft))
 }
 
 /// Complete all fallible preparation before launching a restart/update helper.
@@ -108,24 +123,59 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
         }
         Err(super::settings_exit_gate::Denied::Busy) => return Err(DetailedDenied::Busy),
     };
+    if crate::app_activation::has_pending_files() {
+        return Err(DetailedDenied::Busy);
+    }
     let Some(html_save) = crate::overlay::result::markdown_view::file_ops::prepare_html_save_exit()
     else {
         crate::overlay::result::markdown_view::file_ops::notify_pending_save_exit();
         return Err(DetailedDenied::Failed);
     };
-    let drain = match prepare_exit_steps(crate::overlay::screen_record::cleanup_on_app_exit, || {
-        let drain = crate::overlay::tts_playground::drain_draft_for_exit()?;
-        crate::overlay::tts_playground::freeze_draft_for_exit()?;
-        Ok(drain)
-    }) {
-        Ok(drain) => drain,
+    let was_closing_3d = crate::overlay::creation_close::is_closing("3d");
+    let was_closing_svg = crate::overlay::creation_close::is_closing("svg");
+    let (recorder, drain) = match prepare_exit_steps(
+        crate::overlay::screen_record::prepare_exit,
+        || {
+            let ok_3d = crate::overlay::three_d_generator::shutdown();
+            let ok_svg = crate::overlay::image_to_svg::shutdown();
+            if ok_3d && ok_svg {
+                true
+            } else {
+                if !was_closing_3d {
+                    crate::overlay::creation_close::reset_product("3d");
+                }
+                if !was_closing_svg {
+                    crate::overlay::creation_close::reset_product("svg");
+                }
+                false
+            }
+        },
+        || {
+            let drain = crate::overlay::tts_playground::drain_draft_for_exit()?;
+            crate::overlay::tts_playground::freeze_draft_for_exit()?;
+            Ok(drain)
+        },
+    ) {
+        Ok(result) => result,
         Err(error) => {
+            if !was_closing_3d {
+                crate::overlay::creation_close::reset_product("3d");
+            }
+            if !was_closing_svg {
+                crate::overlay::creation_close::reset_product("svg");
+            }
             let text = crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language());
             match error {
                 ExitPreparationError::Recorder(error) => {
                     crate::log_info!("[Shutdown] recorder preparation failed: {error:#}");
                     crate::overlay::auto_copy_badge::show_error_notification(
                         text.shell.recorder_shutdown_failed,
+                    );
+                }
+                ExitPreparationError::Creation => {
+                    crate::log_info!("[Shutdown] Creation durable cancellation failed");
+                    crate::overlay::auto_copy_badge::show_error_notification(
+                        text.shell.restart_launch_failed_title,
                     );
                 }
                 ExitPreparationError::Draft(error) => {
@@ -143,6 +193,9 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
         _lock: lock,
         _settings: Some(settings),
         _html_save: Some(html_save),
+        _recorder: Some(recorder),
+        restore_creation_3d: !was_closing_3d,
+        restore_creation_svg: !was_closing_svg,
         thaw: crate::overlay::tts_playground::thaw_draft_after_aborted_exit,
         _drain: Some(drain),
     })
@@ -174,7 +227,7 @@ pub(crate) fn release_owned_resources() {
             let _ = icon.set_visible(false);
         }
     });
-    crate::overlay::screen_translate::subtitles::stop();
+    crate::overlay::screen_translate::shutdown_for_exit();
     let _ = crate::overlay::three_d_generator::shutdown();
     let _ = crate::overlay::image_to_svg::shutdown();
     crate::overlay::creation_runtime::shutdown();

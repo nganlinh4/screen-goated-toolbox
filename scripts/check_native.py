@@ -3,6 +3,8 @@
 import argparse
 import os
 import re
+import shutil
+import tempfile
 from pathlib import Path
 import subprocess
 
@@ -76,9 +78,9 @@ def main():
         raise ValueError("Native Cargo development artifacts must stay outside the repository")
     environment = {**os.environ, "CARGO_TARGET_DIR": str(target)}
 
-    def run(*command):
+    def run(*command, env=None):
         print("Running: " + " ".join(command), flush=True)
-        subprocess.run(command, cwd=repo, env=environment, check=True)
+        subprocess.run(command, cwd=repo, env=env or environment, check=True)
 
     if needs_egui_checkouts(repo, crates, selected):
         run("pwsh", "-NoProfile", "-File", "scripts/ensure-egui-dependencies.ps1")
@@ -88,7 +90,18 @@ def main():
             run("pwsh", "-NoProfile", "-File", "scripts/check-recorder-worker-format.ps1")
         else:
             run("cargo", "fmt", "--manifest-path", manifest, "--check")
-        run("cargo", "test", "--manifest-path", manifest, "--locked")
+        isolated_root = None
+        test_env = dict(environment)
+        if not test_env.get("SGT_RUNTIME_STATE_ROOT"):
+            state_parent = managed_cache_root() / "runtime-state"
+            state_parent.mkdir(parents=True, exist_ok=True)
+            isolated_root = Path(tempfile.mkdtemp(prefix=f"check-native-{name}-", dir=state_parent))
+            test_env["SGT_RUNTIME_STATE_ROOT"] = str(isolated_root)
+        try:
+            run("cargo", "test", "--manifest-path", manifest, "--locked", env=test_env)
+        finally:
+            if isolated_root is not None:
+                shutil.rmtree(isolated_root, ignore_errors=True)
         run("cargo", "clippy", "--manifest-path", manifest, "--all-targets", "--locked", "--", "-D", "warnings")
     print(f"Native development checks passed for {len(selected)} packages", flush=True)
 

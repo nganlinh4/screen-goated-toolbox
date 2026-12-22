@@ -44,11 +44,14 @@ use response_reader::start_response_reader;
 use session_writer::SessionWriter;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+static DISPATCHER_STARTED: AtomicBool = AtomicBool::new(false);
+static HEADLESS_STARTED: AtomicBool = AtomicBool::new(false);
 static REMOVAL_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 static SHUTDOWN_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 static DISPATCH_GATE: Mutex<()> = Mutex::new(());
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 static DISPATCHER: LazyLock<mpsc::Sender<DispatchMessage>> = LazyLock::new(|| {
+    DISPATCHER_STARTED.store(true, Ordering::Release);
     let (sender, receiver) = mpsc::channel();
     std::thread::Builder::new()
         .name("sgt-recorder-dispatch".to_string())
@@ -83,6 +86,20 @@ impl Drop for RemovalGuard {
     fn drop(&mut self) {
         REMOVAL_IN_PROGRESS.store(false, Ordering::Release);
     }
+}
+
+/// Keeps recorder launch/headless admission closed from exit preparation
+/// through exit commit, reopening only if exit is aborted and the guard drops.
+pub(super) struct ExitGuard;
+
+impl Drop for ExitGuard {
+    fn drop(&mut self) {
+        SHUTDOWN_IN_PROGRESS.store(false, Ordering::Release);
+    }
+}
+
+pub(super) fn is_shutting_down_or_removing() -> bool {
+    SHUTDOWN_IN_PROGRESS.load(Ordering::Acquire) || REMOVAL_IN_PROGRESS.load(Ordering::Acquire)
 }
 
 impl Drop for WorkerSession {
@@ -139,46 +156,72 @@ pub(super) fn send_if_running(command: Command) -> Result<serde_json::Value> {
 }
 
 pub(super) fn run_headless(command: Command) -> Result<serde_json::Value> {
-    if REMOVAL_IN_PROGRESS.load(Ordering::Acquire) {
-        bail!("recorder removal is in progress");
-    }
     let (sender, receiver) = mpsc::sync_channel(1);
-    HEADLESS_DISPATCHER
-        .send(HeadlessMessage::Run(command, sender))
-        .map_err(|_| anyhow!("recorder headless dispatcher is unavailable"))?;
+    {
+        let _gate = DISPATCH_GATE
+            .lock()
+            .map_err(|_| anyhow!("recorder dispatch unavailable"))?;
+        if SHUTDOWN_IN_PROGRESS.load(Ordering::Acquire) {
+            bail!("recorder shutdown is in progress");
+        }
+        if REMOVAL_IN_PROGRESS.load(Ordering::Acquire) {
+            bail!("recorder removal is in progress");
+        }
+        HEADLESS_DISPATCHER
+            .send(HeadlessMessage::Run(command, sender))
+            .map_err(|_| anyhow!("recorder headless dispatcher is unavailable"))?;
+    }
     receiver
         .recv_timeout(HEADLESS_TIMEOUT + NORMAL_TIMEOUT)
         .context("recorder headless dispatcher timed out")?
         .map_err(anyhow::Error::msg)
 }
 
-pub(super) fn shutdown() -> Result<()> {
-    let gate = DISPATCH_GATE
-        .lock()
-        .map_err(|_| anyhow!("recorder dispatch unavailable"))?;
-    if !ACTIVE.load(Ordering::Acquire) {
-        return Ok(());
-    }
-    SHUTDOWN_IN_PROGRESS
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .map_err(|_| anyhow!("recorder shutdown is already in progress"))?;
+pub(super) fn prepare_shutdown_for_exit() -> Result<ExitGuard> {
     let cancelled = Arc::new(AtomicBool::new(false));
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let dispatched = DISPATCHER.send(DispatchMessage::Exit(cancelled.clone(), sender));
-    drop(gate);
-    let result = dispatched
-        .map_err(|_| anyhow!("recorder dispatcher is unavailable"))
-        .and_then(|_| {
-            receiver
-                .recv_timeout(EXIT_TIMEOUT)
-                .context("recorder shutdown timed out")
-        })
-        .and_then(|result| result.map_err(anyhow::Error::msg));
-    if result.is_err() {
-        cancelled.store(true, Ordering::Release);
+    let (guard, exit_receiver, headless_started) = {
+        let _gate = DISPATCH_GATE
+            .lock()
+            .map_err(|_| anyhow!("recorder dispatch unavailable"))?;
+        SHUTDOWN_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| anyhow!("recorder shutdown is already in progress"))?;
+        let guard = ExitGuard;
+        let headless_started = HEADLESS_STARTED.load(Ordering::Acquire);
+        let exit_receiver = if DISPATCHER_STARTED.load(Ordering::Acquire) {
+            // Submit a dispatcher barrier even when `ACTIVE` is false so any
+            // already-queued Show/Toggle completes or is skipped before exit.
+            let (sender, receiver) = mpsc::sync_channel(1);
+            DISPATCHER
+                .send(DispatchMessage::Exit(cancelled.clone(), sender))
+                .map_err(|_| anyhow!("recorder dispatcher is unavailable"))?;
+            Some(receiver)
+        } else {
+            None
+        };
+        (guard, exit_receiver, headless_started)
+    };
+    if headless_started {
+        session_lifecycle::cancel_slot_work(session_lifecycle::JobSlot::Headless);
     }
-    SHUTDOWN_IN_PROGRESS.store(false, Ordering::Release);
-    result
+    if let Some(receiver) = exit_receiver {
+        let result = receiver
+            .recv_timeout(EXIT_TIMEOUT)
+            .context("recorder shutdown timed out")
+            .and_then(|result| result.map_err(anyhow::Error::msg));
+        if let Err(error) = result {
+            cancelled.store(true, Ordering::Release);
+            return Err(error);
+        }
+    }
+    if headless_started {
+        dispatch::drain_headless(&HEADLESS_DISPATCHER, PREPARE_TIMEOUT)?;
+    }
+    Ok(guard)
+}
+
+pub(super) fn shutdown() -> Result<()> {
+    prepare_shutdown_for_exit().map(|_guard| ())
 }
 
 #[cfg(test)]
@@ -187,40 +230,46 @@ pub(super) fn worker_process_is_active() -> bool {
 }
 
 pub(super) fn stop_for_removal() -> Result<RemovalGuard> {
-    let gate = DISPATCH_GATE
-        .lock()
-        .map_err(|_| anyhow!("recorder dispatch unavailable"))?;
-    REMOVAL_IN_PROGRESS
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .map_err(|_| anyhow!("recorder removal is already in progress"))?;
-    let guard = RemovalGuard;
-    let active = ACTIVE.load(Ordering::Acquire);
-    drop(gate);
+    let (guard, dispatcher_started, headless_started) = {
+        let _gate = DISPATCH_GATE
+            .lock()
+            .map_err(|_| anyhow!("recorder dispatch unavailable"))?;
+        REMOVAL_IN_PROGRESS
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| anyhow!("recorder removal is already in progress"))?;
+        (
+            RemovalGuard,
+            DISPATCHER_STARTED.load(Ordering::Acquire),
+            HEADLESS_STARTED.load(Ordering::Acquire),
+        )
+    };
     // A headless job runs in its own worker beside the window; stop it too.
     session_lifecycle::cancel_slot_work(session_lifecycle::JobSlot::Headless);
-    if active {
+    if dispatcher_started {
         shutdown()?;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if DISPATCHER
+            .send(DispatchMessage::Stop(cancelled.clone(), sender))
+            .is_err()
+        {
+            drop(guard);
+            bail!("recorder dispatcher is unavailable");
+        }
+        let result = receiver
+            .recv_timeout(REMOVAL_STOP_TIMEOUT)
+            .context("recorder worker did not stop before removal")
+            .and_then(|result| result.map_err(anyhow::Error::msg));
+        if result.is_err() {
+            cancelled.store(true, Ordering::Release);
+        }
+        result?;
     } else {
         session_lifecycle::cancel_active_work();
     }
-    let (sender, receiver) = mpsc::sync_channel(1);
-    let cancelled = Arc::new(AtomicBool::new(false));
-    if DISPATCHER
-        .send(DispatchMessage::Stop(cancelled.clone(), sender))
-        .is_err()
-    {
-        drop(guard);
-        bail!("recorder dispatcher is unavailable");
+    if headless_started {
+        dispatch::drain_headless(&HEADLESS_DISPATCHER, REMOVAL_STOP_TIMEOUT)?;
     }
-    let result = receiver
-        .recv_timeout(REMOVAL_STOP_TIMEOUT)
-        .context("recorder worker did not stop before removal")
-        .and_then(|result| result.map_err(anyhow::Error::msg));
-    if result.is_err() {
-        cancelled.store(true, Ordering::Release);
-    }
-    result?;
-    dispatch::drain_headless(&HEADLESS_DISPATCHER, REMOVAL_STOP_TIMEOUT)?;
     Ok(guard)
 }
 

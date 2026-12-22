@@ -202,6 +202,10 @@ pub(super) fn run(session: &str) -> Result<()> {
     if identity.session() != session {
         bail!("diagnostic session identity mismatch");
     }
+    // Hold an OS-enforced completion lock for the observer's full lifetime so
+    // concurrent retention passes never delete or race against this directory
+    // before `exit.txt` is atomically published.
+    let observer_lock = storage::acquire_observer_lock(&directory)?;
     let process = open_process(
         identity.pid,
         PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -279,9 +283,12 @@ pub(super) fn run(session: &str) -> Result<()> {
     if let Err(error) = storage::prune(&storage::root()) {
         let _ = storage::append_event(&directory, &format!("retention deferred: {error:#}"));
     }
-    // Publish exit.txt last: readers may release or remove isolated state as
-    // soon as the complete exit record is visible. No later write may recreate it.
-    storage::write_report(&directory.join("exit.txt"), &report)?;
+    // Publish exit.txt atomically last: readers may release or remove isolated
+    // state as soon as the complete exit record is visible. Release the
+    // observer lock only after publication completes so retention never races.
+    storage::write_report_atomic(&directory.join("exit.txt"), &report)?;
+    drop(observer_lock);
+    let _ = std::fs::remove_file(directory.join(storage::OBSERVER_LOCK));
     Ok(())
 }
 
