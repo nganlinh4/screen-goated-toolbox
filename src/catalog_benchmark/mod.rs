@@ -10,6 +10,7 @@ mod runner;
 mod scoring;
 mod search_probe;
 pub(crate) mod setup;
+mod text_probe;
 mod transport_probe;
 
 #[test]
@@ -72,6 +73,12 @@ fn catalog_benchmark_search_probe() {
         "set CATALOG_BENCH_SEARCH_PROBE=1 for the non-history search diagnostic"
     );
     search_probe::run().expect("run catalog benchmark search probe");
+}
+
+#[test]
+#[ignore = "requires CATALOG_BENCH_TEXT_PROBE_INPUT and real provider credentials"]
+fn catalog_benchmark_text_probe() {
+    text_probe::run().expect("run catalog benchmark text probe");
 }
 
 #[test]

@@ -229,6 +229,17 @@
 
 ## Provider Contract
 
+- A text request marks the user's text: the instruction, a blank line, then the text
+  between `[TEXT]` and `[/TEXT]`. Without the marks, models answered or obeyed texts
+  that look like a request. Nothing else explains the marks: a one-line note made one
+  model stop translating, and HTML-like tags came back in the answer when the text was
+  markup. Three requests are sent unmarked: one that expects JSON (Screen Translate,
+  Computer Control and Phone Control checks), one without an instruction or without
+  text, and Google Translate. Gemini Live gets the marked text as its user turn.
+  A model sometimes copies the marks around its answer (3 of 499 answers), so the app
+  removes them again, unless the user's own text contains them.
+  Both platforms replay `parity-fixtures/preset-system/text-prompt.json`. Compare any
+  new wording with `catalog_benchmark_text_probe` before changing it.
 - OpenAI-compatible text and vision adapters preserve provider error events,
   including errors carried by an HTTP-success stream. Malformed data events,
   empty output, incomplete streams, and non-success completion reasons fail the
@@ -471,6 +482,7 @@
 - [Android WebView overlay rendering](../../parity-fixtures/android-webview-overlays/rendering-contract.json)
 - [retry-runtime.json](../../parity-fixtures/preset-system/retry-runtime.json)
 - [text-input-overlay.json](../../parity-fixtures/preset-system/text-input-overlay.json)
+- [text-prompt.json](../../parity-fixtures/preset-system/text-prompt.json)
 - [text-provider-routing.json](../../parity-fixtures/preset-system/text-provider-routing.json)
 - [vision-payload.json](../../parity-fixtures/preset-system/vision-payload.json)
 - [gemini-completion.json](../../parity-fixtures/preset-system/gemini-completion.json)

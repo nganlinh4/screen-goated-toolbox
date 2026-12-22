@@ -26,6 +26,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
         streamingEnabled: Boolean = true,
         searchEnabled: Boolean = false,
         targetLanguage: String? = null,
+        expectsJson: Boolean = false,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val model = resolveModel(modelId)
@@ -36,15 +37,16 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
             require(!searchEnabled || PresetModelCatalog.supportsTextSearch(model)) {
                 "SEARCH_UNSUPPORTED:${model.provider.name.lowercase()}:${model.fullName}"
             }
+            val textPrompt = PresetTextPrompt(prompt, inputText, expectsJson)
             val normalizer = InitialLineBreakNormalizer()
             val normalizedOnChunk: (String) -> Unit = { chunk ->
-                normalizer.observe(chunk)?.let(onChunk)
+                normalizer.observe(textPrompt.observe(chunk))?.let(onChunk)
             }
             val result = when (model.provider) {
                 PresetModelProvider.GOOGLE -> streamGemini(
                     model = model,
                     prompt = prompt,
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     apiKey = apiKeys.geminiKey,
                     uiLanguage = uiLanguage,
                     onChunk = normalizedOnChunk,
@@ -58,7 +60,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                             apiKey = apiKeys.groqKey,
                             model = model,
                             prompt = prompt,
-                            inputText = inputText,
+                            inputText = textPrompt.markedText,
                             searchLabel = searchLabel,
                             onChunk = normalizedOnChunk,
                         )
@@ -69,7 +71,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                             providerName = "Groq",
                             model = model,
                             prompt = prompt,
-                            inputText = inputText,
+                            inputText = textPrompt.markedText,
                             uiLanguage = uiLanguage,
                             onChunk = normalizedOnChunk,
                             streamingEnabled = streamingEnabled,
@@ -84,7 +86,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                     providerName = "OpenRouter",
                     model = model,
                     prompt = prompt,
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     uiLanguage = uiLanguage,
                     onChunk = normalizedOnChunk,
                     streamingEnabled = streamingEnabled,
@@ -96,7 +98,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                     providerName = "NVIDIA",
                     model = model,
                     prompt = prompt,
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     uiLanguage = uiLanguage,
                     onChunk = normalizedOnChunk,
                     streamingEnabled = streamingEnabled,
@@ -113,14 +115,14 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                     baseUrl = apiKeys.ollamaBaseUrl,
                     model = model,
                     prompt = prompt,
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     uiLanguage = uiLanguage,
                     onChunk = normalizedOnChunk,
                     streamingEnabled = streamingEnabled,
                 )
 
                 PresetModelProvider.TAALAS -> translateTaalas(
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     prompt = prompt,
                     onChunk = normalizedOnChunk,
                 )
@@ -129,14 +131,14 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                     model = model,
                     apiKey = apiKeys.geminiKey,
                     prompt = prompt,
-                    inputText = inputText,
+                    inputText = textPrompt.markedText,
                     onChunk = normalizedOnChunk,
                 )
 
                 else ->
                     throw IOException("Unsupported text provider: ${model.provider.name.lowercase()}")
             }
-            normalizer.finish(result)
+            normalizer.finish(textPrompt.finish(result))
         }
     }
 

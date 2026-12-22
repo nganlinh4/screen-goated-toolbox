@@ -67,6 +67,7 @@ internal class AndroidRequestContractCandidates(context: Context) :
         searchLabel = null,
         onChunk = {},
         streamingEnabled = false,
+        expectsJson = true,
     )
 
     private companion object {

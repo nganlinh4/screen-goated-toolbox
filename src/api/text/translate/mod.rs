@@ -4,6 +4,7 @@
 mod groq;
 #[cfg(test)]
 mod live_tests;
+mod prompt;
 mod providers;
 #[cfg(test)]
 mod recovery_tests;
@@ -58,6 +59,12 @@ pub struct TranslateTextRequest<'a> {
     pub target_language: Option<String>,
 }
 
+impl TranslateTextRequest<'_> {
+    fn expects_json(&self) -> bool {
+        self.use_json_format || self.response_schema.is_some()
+    }
+}
+
 #[derive(Clone, Copy)]
 struct TranslateTransportOptions<'a> {
     locally_validated_schema: bool,
@@ -76,18 +83,21 @@ pub fn translate_text_streaming<F>(
 where
     F: FnMut(&str),
 {
+    let mut copied_marks =
+        prompt::CopiedMarks::new(&request.instruction, &request.text, request.expects_json());
     let mut normalizer = crate::api::output_normalization::InitialLineBreakNormalizer::default();
     let result = {
-        let mut normalized_on_chunk = |chunk: &str| match normalizer.observe(chunk) {
-            crate::api::output_normalization::NormalizedChunk::Paint(text) => on_chunk(text),
-            crate::api::output_normalization::NormalizedChunk::Replace(text) => {
-                on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
-            }
-            crate::api::output_normalization::NormalizedChunk::Suppress => {}
-        };
+        let mut normalized_on_chunk =
+            |chunk: &str| match normalizer.observe(&copied_marks.observe(chunk)) {
+                crate::api::output_normalization::NormalizedChunk::Paint(text) => on_chunk(text),
+                crate::api::output_normalization::NormalizedChunk::Replace(text) => {
+                    on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
+                }
+                crate::api::output_normalization::NormalizedChunk::Suppress => {}
+            };
         translate_text_streaming_inner(request, &mut normalized_on_chunk)
     };
-    result.map(|output| normalizer.finish(output))
+    result.map(|output| normalizer.finish(copied_marks.finish(output)))
 }
 
 /// Keep the provider router monomorphic. Callers still get a zero-cost generic
@@ -97,6 +107,7 @@ fn translate_text_streaming_inner(
     request: TranslateTextRequest<'_>,
     mut on_chunk: &mut dyn FnMut(&str),
 ) -> Result<String> {
+    let expects_json = request.expects_json();
     let TranslateTextRequest {
         groq_api_key,
         gemini_api_key,
@@ -137,7 +148,8 @@ fn translate_text_streaming_inner(
         crate::api::provider_credentials::resolve("NVIDIA_API_KEY", &saved_nvidia_api_key);
 
     let full_content;
-    let prompt = format!("{}\n\n{}", instruction, text);
+    let marked_text = prompt::mark_text(&instruction, &text, expects_json);
+    let prompt = format!("{instruction}\n\n{marked_text}");
     let locally_validated_schema = matches!(
         response_schema,
         Some(TranslationSchema::LocallyValidated(_))
@@ -211,7 +223,7 @@ fn translate_text_streaming_inner(
                 crate::api::gemini_live::GeminiLiveGenerateRequest {
                     api_key: gemini_api_key.to_string(),
                     model,
-                    text,
+                    text: marked_text.into_owned(),
                     instruction,
                     image_data: None,
                     audio_data: None,

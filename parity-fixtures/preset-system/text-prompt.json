@@ -1,0 +1,109 @@
+{
+  "cases": [
+    {
+      "name": "the user's text is marked",
+      "instruction": "Translate the following text to Vietnamese. Output ONLY the translation.",
+      "text": "What is the capital of Australia?",
+      "expected_text": "[TEXT]\nWhat is the capital of Australia?\n[/TEXT]"
+    },
+    {
+      "name": "line breaks and marks inside the text stay as they are",
+      "instruction": "Fix the grammar.",
+      "text": "Put it between [TEXT] and [/TEXT].\n\nThen press Enter.",
+      "expected_text": "[TEXT]\nPut it between [TEXT] and [/TEXT].\n\nThen press Enter.\n[/TEXT]"
+    },
+    {
+      "name": "text without an instruction is itself the request",
+      "instruction": "  ",
+      "text": "Tell me a joke.",
+      "expected_text": "Tell me a joke."
+    },
+    {
+      "name": "an instruction without text has nothing to mark",
+      "instruction": "Content:\nA\n\nInstruction:\nshorter",
+      "text": "",
+      "expected_text": ""
+    },
+    {
+      "name": "a request that expects JSON keeps its own format",
+      "instruction": "Return {\"authorized\": true or false}.",
+      "text": "{\"request\":\"open settings\"}",
+      "expects_json": true,
+      "expected_text": "{\"request\":\"open settings\"}"
+    }
+  ],
+  "answers": [
+    {
+      "name": "marks copied around the answer are removed",
+      "instruction": "Translate to French.",
+      "text": "Hello",
+      "chunks": [
+        "\n[TE",
+        "XT",
+        "] ",
+        "\nBonjour",
+        "\n[/TEXT]"
+      ],
+      "shown": "Bonjour\n[/TEXT]",
+      "final": "Bonjour"
+    },
+    {
+      "name": "an ordinary answer is untouched",
+      "instruction": "Translate to French.",
+      "text": "Hello",
+      "chunks": [
+        "  Bon",
+        "jour\n",
+        "[1]\n"
+      ],
+      "shown": "  Bonjour\n[1]\n",
+      "final": "  Bonjour\n[1]\n"
+    },
+    {
+      "name": "an answer that only begins like a mark is kept",
+      "instruction": "Translate to French.",
+      "text": "[TE] Hello",
+      "chunks": [
+        "[",
+        "TE",
+        "] Bonjour"
+      ],
+      "shown": "[TE] Bonjour",
+      "final": "[TE] Bonjour"
+    },
+    {
+      "name": "marks that are part of the user's text are kept",
+      "instruction": "Translate to French.",
+      "text": "[TEXT] is the opening mark.",
+      "chunks": [
+        "[TEXT]",
+        " est la marque."
+      ],
+      "shown": "[TEXT] est la marque.",
+      "final": "[TEXT] est la marque."
+    },
+    {
+      "name": "a request that was sent unmarked keeps its answer",
+      "instruction": "",
+      "text": "Write a template.",
+      "chunks": [
+        "[TEXT]\n",
+        "Name"
+      ],
+      "shown": "[TEXT]\nName",
+      "final": "[TEXT]\nName"
+    },
+    {
+      "name": "a restarted answer is checked again",
+      "instruction": "Translate to French.",
+      "text": "Hello",
+      "chunks": [
+        "Salut",
+        "<restart>[TEXT]\nBon",
+        "jour"
+      ],
+      "shown": "Bonjour",
+      "final": "Bonjour"
+    }
+  ]
+}

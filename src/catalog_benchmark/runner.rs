@@ -109,7 +109,7 @@ pub fn run() -> Result<()> {
     recorder.finish()
 }
 
-fn refresh_production_model_feed(credentials: &Credentials) {
+pub(super) fn refresh_production_model_feed(credentials: &Credentials) {
     if !credentials.supports("nvidia") {
         return;
     }
