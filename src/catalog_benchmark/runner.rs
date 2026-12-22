@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::json;
 
+use super::answer_cap::AnswerCap;
 use super::manifest::{Manifest, OcrCase, OcrInputMode, TextCase};
 use super::reasoning::reasoning_policy_label;
 use super::report::Attempt;
@@ -136,6 +137,7 @@ fn run_text(
     timeout: Option<Duration>,
 ) -> Attempt {
     let instruction = case.instruction.clone();
+    let mut cap = AnswerCap::start();
     let started = Instant::now();
     let result = credentials.with_provider_key(&model.provider, |provider_key| {
         translate_text_streaming(
@@ -155,11 +157,11 @@ fn run_text(
                 response_schema: None,
                 search_label: None,
                 ui_language: "en",
-                cancel_token: None,
+                cancel_token: cap.cancel_token(),
                 request_timeout: timeout.map(crate::api::client::RequestTimeouts::uniform),
                 target_language: case.target_language.clone(),
             },
-            |_| {},
+            |chunk| cap.text.push_str(chunk),
         )
     });
     let latency_ms = started.elapsed().as_millis();
@@ -228,7 +230,7 @@ fn run_text(
             round,
             TimingMetrics::failure(latency_ms),
         )
-        .failure("request_error", error.to_string()),
+        .failure("request_error", cap.describe(&error)),
     }
 }
 
@@ -266,6 +268,7 @@ fn run_ocr(
         &crate::config::Config::default(),
         crate::retry_model_chain::InteractiveRequestWorkload::for_input(prompt.len(), image_bytes),
     );
+    let mut cap = AnswerCap::start();
     let started = Instant::now();
     let result = credentials.with_provider_key(&model.provider, |provider_key| {
         translate_image_streaming(
@@ -279,10 +282,10 @@ fn run_ocr(
                 original_bytes: Some(original_bytes),
                 streaming_enabled,
                 response_schema: None,
-                cancel_token: None,
+                cancel_token: cap.cancel_token(),
                 request_timeout: Some(timeouts),
             },
-            |_| {},
+            |chunk| cap.text.push_str(chunk),
         )
     });
     let latency_ms = started.elapsed().as_millis();
@@ -344,7 +347,7 @@ fn run_ocr(
             round,
             TimingMetrics::failure(latency_ms),
         )
-        .failure("request_error", error.to_string()),
+        .failure("request_error", cap.describe(&error)),
     }
 }
 

@@ -111,10 +111,12 @@ class VisionImageBudgetTest {
     @Test
     fun openRouterParticleUsesNestedReasoningAndTextFirstInput() {
         val payload = openAiVisionPayload(
-            model = requireNotNull(
-                PresetModelCatalog.getById(
-                    "openrouter-particle-1-vision",
-                ),
+            model = PresetModelDescriptor(
+                id = "openrouter-particle-1-vision",
+                provider = PresetModelProvider.OPENROUTER,
+                fullName = "particle-ai/particle-1:free",
+                modelType = PresetModelType.VISION,
+                displayName = "O Flexible",
             ),
             prompt = "Read this image",
             imageBase64 = "AA==",

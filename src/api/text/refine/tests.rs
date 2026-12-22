@@ -287,18 +287,37 @@ fn fallback_selection_follows_priority_and_provider_availability() {
     );
 
     state.use_groq = false;
+    let first_google_fallback = crate::model_config::default_text_to_text_priority_chain_ids()
+        .iter()
+        .copied()
+        .find(|id| id.starts_with("google-"));
+    assert!(first_google_fallback.is_some());
     assert_eq!(
         state
             .preferred_text_model("", "gemini", "openrouter", "")
             .map(|model| model.0),
-        Some("google-gemini-3-5-flash-lite-text".to_string())
+        first_google_fallback.map(str::to_string)
     );
 
     state.use_gemini = false;
+    assert_eq!(state.preferred_text_model("", "", "openrouter", ""), None);
+
+    state
+        .custom_models
+        .push(crate::config::types::CustomModelDefinition {
+            id: "custom-openrouter-text".to_string(),
+            provider: "openrouter".to_string(),
+            full_name: "example/custom:free".to_string(),
+            enabled: true,
+            ..Default::default()
+        });
+    state
+        .text_priority
+        .push("custom-openrouter-text".to_string());
     assert_eq!(
         state
             .preferred_text_model("", "", "openrouter", "")
             .map(|model| model.0),
-        Some("openrouter-particle-1-text".to_string())
+        Some("custom-openrouter-text".to_string())
     );
 }

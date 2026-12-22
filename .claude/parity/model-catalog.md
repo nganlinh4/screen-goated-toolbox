@@ -14,19 +14,15 @@
   the shared catalog on both platforms. Historical rejection does not substitute
   for a current evaluation; provisional candidates do not enter recommended
   defaults or chains until their complete benchmark is reviewed.
-- The 2026-11-18 protocol-17 decisions updated the shared image default, both
-  recommendation chains, and measured performance metadata. See the
-  [decision record](../../tests/catalog-benchmark/RESULTS-2026-11-18-PROTOCOL17.md).
-- On 2026-11-23 both Dots 3 Note free rows were disabled after OpenRouter
-  reported zero serving endpoints. The catalog retains their IDs and request
-  profiles and omits them from both shipped retry chains.
-- Groq Qwen 3.8 returns to the image default and first image retry position
-  after completing all ten protocol-17 OCR levels at the interactive deadline.
-  Gemini 3.5 Flash Lite and Gemini 3 Flash follow it after same-policy recovery.
-  GPT-OSS 120B leads the GPT-OSS retry pair, and Particle-1 joins the text
-  catalog and chain. The
-  [November 23 decision record](../../tests/catalog-benchmark/RESULTS-2026-11-23-PROTOCOL17.md)
-  contains the evidence for both recommendations.
+- This spec holds contracts, not dated decisions. The current admissions, order,
+  tiers, and timings, with their evidence, are in the
+  [December 22 decision record](../../tests/catalog-benchmark/RESULTS-2026-12-22-PROTOCOL18.md).
+- A provider's removal of a route disables its rows and takes them out of both
+  shipped chains while the catalog keeps their IDs and request profiles. A temporary
+  overload or an exhausted shared quota does not retire an established row.
+- Intelligence tiers are curated from reviewed text answers. Automatic OCR similarity
+  never assigns them. `typical_latency_ms` also sets the interactive deadlines on both
+  platforms, so a row with sparse evidence keeps its previous timing.
 - Built-in model IDs, endpoint profiles, localized names, quotas, search
   capability, default search-tool behavior, reasoning policy, intelligence
   tiers, and typical latency come only from the shared catalog.
@@ -135,42 +131,6 @@
   head only after the production request path shows no output-restatement defect.
   A clean but less-proven successor occupies the second slot until that evidence
   is complete.
-- The 2026-09-16 protocol-15 checkpoint keeps Qwen 3.8 as both generic heads.
-  Flash Lite 3.1 leads the Google text fallbacks; Flash Lite 3.5 is the immediate
-  image fallback. Gemini 3.8 Live is a text fallback. Quality, reliability and
-  representative OCR completion latency own these choices; coordinate evidence
-  remains separate and does not change the control chain.
-- The 2026-09-21 protocol-16 checkpoint keeps Qwen 3.8 as both generic heads
-  and keeps Gemini 3.5 Flash Lite as the immediate image fallback. Gemini 3
-  Flash now precedes 3.1 Flash Lite for image fallback after returning 9/10 OCR
-  results with higher reviewed similarity and lower representative latency.
-  Gemini 3.8 Flash moves ahead of 3.8 Live and 3.5 Flash in the late text stack.
-  Shared project/account quota exhaustion does not retire established rows.
-- The 2026-09-21 lifecycle checkpoint withdraws Groq Compound and Compound Mini
-  at their provider shutdown. The Search preset falls back to Gemini 3.1 Flash
-  Lite through the existing explicit-search path; retired provider-managed
-  search endpoints do not remain selectable on either platform. It also vetoes
-  NVIDIA Nemotron 3 Nano Omni reasoning after a complete protocol-16 ordinary
-  vision row produced no usable OCR result and no strict coordinate success.
-- The 2026-10-18 protocol-16 checkpoint retains Qwen 3.8 as both generic heads
-  and Gemini 3.5 Flash Lite as the immediate image fallback. Flash Lite 3.5
-  becomes the first Google text fallback; the canonical 3.6 Flash replaces
-  its 3.5 alias in the text chain. The complete dots 3 Note text row replaces
-  the less reliable OpenRouter Nemotron tail. Gemini 3.8 Live precedes 3.8
-  Flash for text, and 3.1 Flash Lite moves to the image tail after four OCR
-  timeouts. Gemma 4 26B's vision row is disabled after ten OCR timeouts;
-  its text row and endpoint profile remain available. NVIDIA Step 5's current
-  ordinary profile is withdrawn for reasoning leakage in all ten text outputs.
-  Feed availability cannot override that reviewed veto. Existing tiers remain
-  curated; automatic OCR similarity does not assign intelligence tiers. Control,
-  audio, explicit-search defaults and persisted user choices remain separate.
-- The 2026-10-29 protocol-16 checkpoint keeps every head and leading fallback.
-  Gemini 3.8 Flash moves to the tail of both generic chains after a complete
-  run returned 5/10 text and 0/10 OCR answers under provider overload, and
-  dots 3 Note now precedes it for text. The OpenRouter Nemotron 3 Super free
-  route is withdrawn because the provider retired it; the NVIDIA-hosted
-  Nemotron row is unaffected. Latency metadata, and therefore interactive
-  deadlines, refresh from rows with at least eight of ten successful cells.
 - Every model-selection surface, including the Android node editor, observes
   live-feed revisions and applies the shared provider-enabled predicate. A
   newly offered NVIDIA endpoint therefore appears without reopening the editor,

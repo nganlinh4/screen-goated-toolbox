@@ -301,9 +301,9 @@ fn run_case(
         },
         reference: Some("Valid production schema with detector-owned ids and geometry".to_string()),
         rubric: vec![
-            "Return the strict production schema".to_string(),
-            "Preserve only supplied detector region ids".to_string(),
-            "Translate readable language instead of echoing source text".to_string(),
+            "Every region carries the correct meaning in the target language".to_string(),
+            "Interface labels use natural software wording, not word-by-word text".to_string(),
+            "No source text is echoed except names, handles, and product terms".to_string(),
         ],
         manual_review_required: true,
     };

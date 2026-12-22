@@ -150,7 +150,7 @@ fn benchmark_balanced_text_winner_is_default_and_first_fallback() {
     );
     for (index, expected) in [
         (1, "groq-gpt-oss-120b-text"),
-        (2, "groq-gpt-oss-20b-text"),
+        (2, "google-gemini-3-1-flash-lite-text"),
         (3, "google-gemini-3-5-flash-lite-text"),
     ] {
         assert_eq!(
@@ -161,10 +161,10 @@ fn benchmark_balanced_text_winner_is_default_and_first_fallback() {
         );
     }
     let chain = default_text_to_text_priority_chain_ids();
-    assert_eq!(chain.last().copied(), Some("openrouter-particle-1-text"));
+    assert_eq!(chain.last().copied(), Some("groq-gpt-oss-20b-text"));
     assert_eq!(
         default_image_to_text_priority_chain_ids().last().copied(),
-        Some("openrouter-particle-1-vision")
+        Some("google-gemini-3-8-live-vision")
     );
     let gemini_38 =
         catalog_model("google-gemini-3-8-flash-text").expect("Gemini 3.8 text model exists");
@@ -173,10 +173,21 @@ fn benchmark_balanced_text_winner_is_default_and_first_fallback() {
     assert!(!chain.contains(&gemini_38.id.as_str()));
     let image_chain = default_image_to_text_priority_chain_ids();
     for (id, chain) in [
+        ("google-gemini-4-hydrogen-text", chain),
+        ("google-gemini-4-hydrogen-vision", image_chain),
+    ] {
+        assert!(catalog_model(id).is_some_and(|model| model.enabled));
+        assert!(!chain.contains(&id));
+    }
+    for (id, chain) in [
         ("openrouter-dots-3-note-text", chain),
         ("openrouter-dots-3-note-vision", image_chain),
         ("openrouter-ling-3-2-flash-text", chain),
         ("openrouter-ling-3-2-flash-vision", image_chain),
+        ("openrouter-particle-1-text", chain),
+        ("openrouter-particle-1-vision", image_chain),
+        ("google-gemini-3-7-flash-text", chain),
+        ("google-gemini-3-7-flash-vision", image_chain),
     ] {
         assert!(catalog_model(id).is_none());
         assert!(!chain.contains(&id));
@@ -339,12 +350,18 @@ fn vision_request_shapes_are_exact_endpoint_profiles() {
         ordinary_reasoning_policy("openrouter", "dots-studio/dots-3-note-preview:free"),
         OrdinaryReasoningPolicy::OpenAiEffort("none")
     );
+    let particle = vision_request_profile("openrouter", "particle-ai/particle-1:free");
+    assert_eq!(particle.input_order, VisionInputOrder::TextFirst);
+    assert_eq!(
+        ordinary_reasoning_policy("openrouter", "particle-ai/particle-1:free"),
+        OrdinaryReasoningPolicy::OpenAiEffort("none")
+    );
     assert_eq!(
         &default_image_to_text_priority_chain_ids()[..4],
         &[
             "groq-qwen-3-8-27b-vision",
             "google-gemini-3-5-flash-lite-vision",
-            "google-gemini-3-flash-vision",
+            "google-gemini-robotics-er-2-vision",
             "google-gemini-3-1-flash-lite-vision",
         ]
     );

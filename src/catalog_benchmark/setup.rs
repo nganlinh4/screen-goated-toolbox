@@ -382,6 +382,8 @@ pub struct Pacer {
 }
 
 const OPENROUTER_FREE_MIN_INTERVAL: Duration = Duration::from_millis(3_100);
+/// Groq's Free Plan allows ten requests a minute per organization and model.
+const GROQ_TEXT_PER_CREDENTIAL_INTERVAL: Duration = Duration::from_millis(6_500);
 const GROQ_VISION_PER_CREDENTIAL_INTERVAL: Duration = Duration::from_secs(31);
 
 impl Pacer {
@@ -416,12 +418,15 @@ impl Pacer {
     fn interval_for(&self, model: &ModelConfig) -> Duration {
         match (model.provider.as_str(), model.model_type) {
             ("openrouter", _) => self.min_interval.max(OPENROUTER_FREE_MIN_INTERVAL),
-            ("groq", ModelType::Vision) => self.min_interval.max(
-                GROQ_VISION_PER_CREDENTIAL_INTERVAL
-                    / u32::try_from(self.groq_credential_count.max(1)).unwrap_or(u32::MAX),
-            ),
+            ("groq", ModelType::Vision) => self.groq_interval(GROQ_VISION_PER_CREDENTIAL_INTERVAL),
+            ("groq", _) => self.groq_interval(GROQ_TEXT_PER_CREDENTIAL_INTERVAL),
             _ => self.min_interval,
         }
+    }
+
+    fn groq_interval(&self, per_credential: Duration) -> Duration {
+        let credentials = u32::try_from(self.groq_credential_count.max(1)).unwrap_or(u32::MAX);
+        self.min_interval.max(per_credential / credentials)
     }
 }
 

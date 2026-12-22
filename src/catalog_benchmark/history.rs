@@ -26,6 +26,8 @@ struct HistoryPolicy {
     latency_statistic: String,
     accuracy_statistic: String,
     reliability_statistic: String,
+    /// Catalog timing keeps its value unless a new median moves by this factor.
+    minimum_timing_change_ratio: f64,
 }
 
 impl HistoryPolicy {
@@ -36,7 +38,7 @@ impl HistoryPolicy {
             &std::fs::read(&path).with_context(|| format!("read {}", path.display()))?,
         )
         .with_context(|| format!("parse {}", path.display()))?;
-        ensure!(policy.version == 3, "unsupported history policy version");
+        ensure!(policy.version == 4, "unsupported history policy version");
         ensure!(
             policy.benchmark_protocol_version > 0,
             "benchmark protocol version cannot be zero"
@@ -58,12 +60,16 @@ impl HistoryPolicy {
             "unsupported catalog latency statistic"
         );
         ensure!(
-            policy.accuracy_statistic == "human_review_for_manual_suites_else_latest_run_scores",
+            policy.accuracy_statistic == "reviewed_rubric_share_else_latest_run_scores",
             "unsupported catalog accuracy statistic"
         );
         ensure!(
             policy.reliability_statistic == "latest_run_success_rate_including_errors",
             "unsupported catalog reliability statistic"
+        );
+        ensure!(
+            policy.minimum_timing_change_ratio > 1.0,
+            "timing dead-band must be a ratio above one"
         );
         Ok(policy)
     }

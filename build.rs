@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let model_manifest_path = manifest_dir.join("catalog/model_catalog.json");
+    let model_manifest_path = selected_model_catalog(&manifest_dir);
 
     // Declare the custom configuration 'nopack' to avoid warnings
     println!("cargo::rustc-check-cfg=cfg(nopack)");
@@ -104,6 +104,29 @@ fn main() {
     println!("cargo:rerun-if-changed=src/component_registry/screen_text_detector/protocol.rs");
     println!("cargo:rerun-if-changed=build_support/vc_runtime_delivery.rs");
     println!("cargo:rerun-if-changed={}", model_manifest_path.display());
+}
+
+/// Benchmark day compiles provisional endpoints from a superset catalog outside
+/// the repository, so the tracked catalog is never swapped under a build. Only
+/// debug builds accept it: a release can never ship provisional rows.
+fn selected_model_catalog(manifest_dir: &Path) -> PathBuf {
+    const CANDIDATE_CATALOG: &str = "SGT_CATALOG_BENCH_MANIFEST";
+    println!("cargo:rerun-if-env-changed={CANDIDATE_CATALOG}");
+    let Some(candidate) = std::env::var_os(CANDIDATE_CATALOG).filter(|path| !path.is_empty())
+    else {
+        return manifest_dir.join("catalog/model_catalog.json");
+    };
+    assert_eq!(
+        std::env::var("PROFILE").as_deref(),
+        Ok("debug"),
+        "{CANDIDATE_CATALOG} is allowed only for debug-profile benchmark builds"
+    );
+    let candidate = PathBuf::from(candidate);
+    assert!(
+        candidate.is_absolute(),
+        "{CANDIDATE_CATALOG} must be an absolute path"
+    );
+    candidate
 }
 
 /// The portable exe often runs from a shared folder such as Downloads, where a

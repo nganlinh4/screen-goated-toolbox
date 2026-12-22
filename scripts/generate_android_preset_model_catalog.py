@@ -194,6 +194,21 @@ def generate_preset_kotlin(manifest: dict, output_path: Path) -> None:
         [
             "    )",
             "",
+            "    val endpointReasoningPolicies: Map<Pair<PresetModelProvider, String>, PresetReasoningPolicy> = mapOf(",
+        ]
+    )
+    for profile_key, profile in manifest["model_profiles"].items():
+        provider, full_name = profile_key.split(":", 1)
+        if provider not in PROVIDER_MAP:
+            continue
+        policy = REASONING_POLICY_MAP[profile["reasoning_policy"]]
+        lines.append(
+            f"        (PresetModelProvider.{PROVIDER_MAP[provider]} to {kotlin_string(full_name)}) to PresetReasoningPolicy.{policy},"
+        )
+    lines.extend(
+        [
+            "    )",
+            "",
             "    val withdrawnEndpoints: Set<String> = setOf(",
             *[
                 f"        {kotlin_string(endpoint)},"

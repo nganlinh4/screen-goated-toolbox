@@ -405,7 +405,7 @@ fn markdown(summary: &Summary) -> String {
             format_optional(model.latency_cv),
         ));
     }
-    output.push_str("\nEvery latency is measured from request start until the complete result returns. Catalog vision latency uses only the representative small-image cohort. Automatic scores are triage aids; human-review suites are never decision-ready until every successful response has a completed review.\n");
+    output.push_str("\nEvery latency is measured from request start until the complete result returns. Catalog vision latency uses only the representative small-image cohort. Automatic scores are triage aids; directly reviewed suites are never decision-ready until every successful response has a completed review.\n");
     let streaming = summary
         .models
         .iter()

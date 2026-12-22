@@ -128,8 +128,10 @@ because provider tiers and project-specific limits can change.
 
 Quota is a distinct axis from latency and accuracy, and it can disqualify an
 endpoint from leading a chain on its own: a token-per-minute ceiling low enough to
-throttle normal bursts makes an otherwise excellent model a poor first choice. See
-the 2026-08-18 decision record for the worked example.
+throttle normal bursts makes an otherwise excellent model a poor first choice.
+Worked example: at 8K tokens per minute and about 2,450 tokens per image, a model
+serves roughly three images a minute, yet a round-by-round benchmark spaces its
+calls about 40 seconds apart and shows 10/10. Check a chain leader with a burst.
 
 ## Performance Metadata
 
@@ -150,11 +152,13 @@ Catalog performance changes require a catalog-ready row in the local latest-run
 report described by `tests/catalog-benchmark/README.md`. The selector uses only
 the newest complete protocol-compatible run for each model, suite, endpoint,
 and reasoning policy. Older runs remain auditable history but never contribute
-to current values.
+to current values. Rewrite `typical_latency_ms` only when the new median differs by
+at least the policy's `minimum_timing_change_ratio`; smaller moves are day-to-day
+noise, and rewriting them hides real changes.
 
 Text latency is the latest run's median end-to-end completion time across all
-ten levels. Vision uses the OCR row's successful inputs whose effective longest
-edge is at most 1024 px. This representative small-image OCR cohort owns
+ten levels, with the app's own 30-second limit for the first text. Vision uses the
+OCR row's successful inputs whose effective longest edge is at most 1024 px. This representative small-image OCR cohort owns
 `typical_latency_ms`; all ten OCR levels still own accuracy and reliability,
 while all-case median/P95 remain large-image stress diagnostics. Coordinate
 rows are separate Computer/Phone Control evidence and never enter the general
@@ -285,6 +289,10 @@ path. Retired search-specialized endpoints are removed from the model rows and
 recorded in `withdrawn_models` so saved IDs cannot expose them again.
 
 Verify each true value against the provider's current model-capability page.
+Capability is not allowance: a free plan can refuse the tool on a model that
+supports it. `PRESET_SEARCH_MODEL_ID` must therefore be a model that really
+searches with a free key. Confirm it with `catalog_benchmark_search_probe`, which
+sends the built-in Internet Search prompt.
 Ordinary requests omit search tools so grounding billing/quota cannot turn a
 normal model call into a quota error. Search-specialized models and explicitly
 requested Computer/Phone Control turns may attach the tool through their
@@ -315,9 +323,12 @@ the exact built-in rows that may display the marker.
 Default retry chains optimize interactive completion: latency is weighted more
 heavily than small intelligence differences once a model clears the task's
 accuracy floor. Availability and consistency are hard gates, followed by
-latency, accuracy, provider diversity, quota, and endpoint lifecycle. A
-translation-only service, search-specialized model, soon-retired endpoint, or
-model with nonrepresentative sparse evidence must not lead a general chain.
+latency, accuracy, provider diversity, quota, and endpoint lifecycle. The text
+accuracy floor is a rubric share of 0.75 in the newest run. A model below it may only
+close the chain, where a weak answer is still better than none. Compare availability
+per try, not after recovery. A translation-only service, search-specialized model,
+soon-retired endpoint, or model with nonrepresentative sparse evidence must not lead a
+general chain.
 
 Signed-feed adaptation starts after four configured text leaders or two configured
 image leaders. This keeps the authored leading choices ahead of availability-only
@@ -338,7 +349,7 @@ Record a reviewed dated decision from the newest complete protocol-compatible
 run before changing intelligence tier, latency, or default priority. Focused
 quota/error recoveries may be merged into that one logical run before it is
 registered; recovery fragments must never be registered as separate results.
-Automatic text accuracy remains only an aid for rubric-based human judgment.
+Automatic text accuracy remains only an aid for rubric-based direct review.
 
 ## Default Adoption
 

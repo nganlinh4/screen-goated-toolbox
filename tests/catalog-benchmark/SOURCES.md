@@ -1,6 +1,6 @@
 # Catalog benchmark fixture sources
 
-The benchmark keeps the downloaded source image unchanged apart from source-provided thumbnail scaling. Ground-truth overlays live in `review.html`; they are not baked into model inputs. OCR fixture files 03 and 04 define deterministic runtime crops in `manifest.json` (difficulty levels 4 and 5); no generative image editing is used. Each OCR manifest entry also declares whether runtime bytes match a PNG screen selection or an unchanged dropped file.
+The benchmark keeps the downloaded source image unchanged apart from source-provided thumbnail scaling. Ground-truth overlays live in `review.html`; they are not baked into model inputs. Crops are defined in `manifest.json` and applied at run time; no generative image editing is used. Each OCR manifest entry also declares whether runtime bytes match a PNG screen selection or an unchanged dropped file.
 
 | Fixture | Source | License / status | Local treatment |
 | --- | --- | --- | --- |
@@ -14,12 +14,10 @@ The benchmark keeps the downloaded source image unchanged apart from source-prov
 | `coordinate/08-filter-chip.png` | [ScreenSpot test row 861](https://huggingface.co/datasets/bevaya/ScreenSpot) | Apache-2.0 dataset | Source-provided 2560×1440 image; ground-truth box converted from the normalized dataset box |
 | `coordinate/09-nested-comments.png` | [ScreenSpot test row 1020](https://huggingface.co/datasets/bevaya/ScreenSpot) | Apache-2.0 dataset | Source-provided 2560×1440 image; ground-truth box converted from the normalized dataset box |
 | `coordinate/10-rating-stars.png` | [ScreenSpot test row 1262](https://huggingface.co/datasets/bevaya/ScreenSpot) | Apache-2.0 dataset | Source-provided 2560×1440 image; ground-truth box converted from the normalized dataset box |
-| `ocr/01-vietnamese-street-sign.jpg` | [Nhà Chung street signs](https://commons.wikimedia.org/wiki/File:Nha_Chung_street_signs.jpg) | CC BY 2.0, Nam-ho Park | Wikimedia 1200 px thumbnail |
 | `ocr/02-receipt.jpg` | [Sample Product Receipt](https://commons.wikimedia.org/wiki/File:Sample_Product_Receipt.jpg) | CC0 | Original file |
-| `ocr/03-multilingual-sign.jpg` | [Nakano Station sign](https://commons.wikimedia.org/wiki/File:A_station_sign_at_Nakano_Station_Tokyo.jpg) | CC0 | Wikimedia 960 px thumbnail |
 | `ocr/04-vietnamese-wikipedia.jpg` | [Vietnamese Wikipedia main page](https://commons.wikimedia.org/wiki/File:Screenshot_Vietnamese_Wikipedia_main_page_v1-vi-25.jpg) | CC BY-SA 4.0 | Original file; deterministic 760×270 crop |
 | `ocr/05-newspaper.jpg` | [The Sun, January 11, 1920](https://www.loc.gov/resource/sn83030431/1920-01-11/ed-1/?sp=1) | Public-domain historic newspaper via Library of Congress | IIIF 6.25% rendition |
-| `ocr/12-near-duplicate-filenames.png` | Screen capture supplied by the maintainer | Own work | Replaced the perspective-diacritics case at difficulty 2, which every endpoint passed at 0.996. Two file names differing only in their timestamp, and short enough for the model to finish, which is the condition under which the upstream Qwen3-VL repetition defect appears; reproduced on this image before it was adopted |
+| `ocr/12-near-duplicate-filenames.png` | Screen capture supplied by the maintainer | Own work | Unused since protocol 18; kept until the maintainer decides |
 | `ocr/07-status-bar.png` | [ScreenSpot test row 291](https://huggingface.co/datasets/bevaya/ScreenSpot) | Apache-2.0 dataset | Source-provided 2190×1706 image |
 | `ocr/13-railway-timetable.jpg` | [Oodnadatta–Marree timetable, SAR Central Australia Railway, 1953](https://commons.wikimedia.org/wiki/File:Oodnadatta%E2%80%93Marree_timetable_(on_SAR_Central_Australia_Railway)_1953.jpg) | Public domain via Wikimedia Commons | Replaced the dense-issue-metadata case at difficulty 7, which every endpoint passed at 0.998 with a 0.021 spread. Scoped to the station column so the task stays objective and short enough to avoid the output ceiling; measured 0.532 to 1.000 across five endpoints before adoption |
 | `ocr/09-product-grid.png` | [ScreenSpot test row 1250](https://huggingface.co/datasets/bevaya/ScreenSpot) | Apache-2.0 dataset | Source-provided 2560×1440 image |
@@ -28,7 +26,7 @@ The benchmark keeps the downloaded source image unchanged apart from source-prov
 | `localization/02-mobile-settings.png` | [Commons app Settings screen](https://commons.wikimedia.org/wiki/File:Commons_app_Settings_screen.png) | CC BY-SA 4.0, Misaochan | Original 1080×1920 PNG |
 | `localization/03-desktop-audio.png` | [KDE System Settings audio screenshot](https://commons.wikimedia.org/wiki/File:KDE_System_Settings_5.23.90_audio_screenshot.png) | GPL free-software screenshot; screenshot by VulcanSphere | Original 1365×857 PNG |
 | `localization/04-vlc-korean.png` | [Korean VLC Media Player screenshot](https://commons.wikimedia.org/wiki/File:VLC_Screenshot_Korean.png) | GPL free-software screenshot; source metadata also records CC BY-SA 3.0 | Original 824×546 PNG |
-| `localization/05-mobile-wikipedia-japanese.png` | [Related pages on mobile Japanese Wikipedia](https://commons.wikimedia.org/wiki/File:Screenshot_of_related_pages_on_beta_mobile_Japanese_Wikipedia.png) | CC BY-SA 4.0, Melamrawy (WMF) | Original 640×1136 PNG |
+| `localization/05-mobile-wikipedia-japanese.png` | [Related pages on mobile Japanese Wikipedia](https://commons.wikimedia.org/wiki/File:Screenshot_of_related_pages_on_beta_mobile_Japanese_Wikipedia.png) | CC BY-SA 4.0, Melamrawy (WMF) | Original 640×1136 PNG; `ocr-14-japanese-mobile` uses a 640×520 crop |
 | `localization/06-firefox-arabic.png` | [Arabic Firefox screenshot](https://commons.wikimedia.org/wiki/File:Firefox_Version_141.0.3_Arabic.png) | CC0 1.0, LAnwalt | Original 1920×1017 PNG |
 
 Review source pages before redistributing fixtures outside this repository; they remain the authority for attribution and license details.

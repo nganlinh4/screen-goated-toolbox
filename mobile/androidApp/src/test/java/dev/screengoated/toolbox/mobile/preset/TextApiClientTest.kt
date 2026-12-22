@@ -215,23 +215,21 @@ class TextApiClientTest {
 
     @Test
     fun openRouterParticleUsesNestedReasoningPolicy() {
-        val payload = json.parseToJsonElement(
-            client.debugBuildRequestBody(
-                modelId = "openrouter-particle-1-text",
-                prompt = "Translate.",
-                inputText = "Hello",
-            ),
-        ).jsonObject
+        val payload = openAiPayload(
+            provider = PresetModelProvider.OPENROUTER,
+            fullName = "particle-ai/particle-1:free",
+            prompt = "Translate.",
+            inputText = "Hello",
+        )
         assertEquals(
             "particle-ai/particle-1:free",
-            payload.getValue("model").jsonPrimitive.content,
+            payload.getString("model"),
         )
         assertEquals(
             "none",
-            payload.getValue("reasoning").jsonObject
-                .getValue("effort").jsonPrimitive.content,
+            payload.getJSONObject("reasoning").getString("effort"),
         )
-        assertFalse(payload.containsKey("reasoning_effort"))
+        assertFalse(payload.has("reasoning_effort"))
     }
 
     @Test

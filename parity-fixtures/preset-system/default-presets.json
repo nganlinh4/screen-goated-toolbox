@@ -455,7 +455,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "Fact-check the following claims/information. Search the internet to verify accuracy. Provide a clear verdict (TRUE/FALSE/PARTIALLY TRUE/UNVERIFIABLE) for each claim with evidence and sources. Respond in {language1}. Format as markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
@@ -537,7 +537,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "Search the internet to ensure of the accuracy of the following text as well as getting as much source information as possible. Summarize the following text into a detailed markdown summary with clickable links to the sources. Structure it clearly. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
@@ -1042,7 +1042,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
@@ -1154,7 +1154,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "Search the internet to ensure of the accuracy of the following text as well as getting as much source information as possible. Summarize the following text into a detailed markdown summary with clickable links to the sources. Structure it clearly. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
@@ -1359,7 +1359,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "Search the internet for information about the following query and provide a comprehensive summary. Include key facts, recent developments, and relevant details with clickable links to sources if possible. Format the output as markdown creatively. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks. SEARCH FOR:",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
@@ -1749,7 +1749,7 @@
           "languageVars": {
             "language1": "Vietnamese"
           },
-          "model": "google-gemini-3-1-flash-lite-text",
+          "model": "google-gemini-robotics-er-2-text",
           "prompt": "Search the internet for information about the following query and provide a comprehensive summary. Include key facts, recent developments, and relevant details with clickable links to sources if possible. Format the output as markdown creatively. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
           "renderMode": "markdown_stream",
           "searchEnabled": true,

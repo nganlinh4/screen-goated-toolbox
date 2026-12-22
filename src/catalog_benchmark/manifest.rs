@@ -58,23 +58,17 @@ pub struct TextCase {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextTask {
-    Classification,
-    Extraction,
     Translation,
     Rewrite,
-    Summarization,
     StructuredExtraction,
     Reasoning,
     Synthesis,
 }
 
 impl TextTask {
-    const ALL: [Self; 8] = [
-        Self::Classification,
-        Self::Extraction,
+    const ALL: [Self; 5] = [
         Self::Translation,
         Self::Rewrite,
-        Self::Summarization,
         Self::StructuredExtraction,
         Self::Reasoning,
         Self::Synthesis,
@@ -82,11 +76,8 @@ impl TextTask {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Classification => "classification",
-            Self::Extraction => "extraction",
             Self::Translation => "translation",
             Self::Rewrite => "rewrite",
-            Self::Summarization => "summarization",
             Self::StructuredExtraction => "structured-extraction",
             Self::Reasoning => "reasoning",
             Self::Synthesis => "synthesis",
@@ -95,7 +86,7 @@ impl TextTask {
 
     pub fn reference_similarity_weight(self) -> f64 {
         match self {
-            Self::Rewrite | Self::Summarization | Self::Synthesis => 0.35,
+            Self::Rewrite | Self::Synthesis => 0.35,
             _ => 0.65,
         }
     }
@@ -160,7 +151,7 @@ impl Manifest {
     pub fn validate(&self) -> Result<()> {
         let latency_policy = super::history::vision_latency_policy()?;
         ensure!(
-            self.version == 4,
+            self.version == 5,
             "unsupported manifest version {}",
             self.version
         );
@@ -252,25 +243,22 @@ impl Manifest {
                 .iter()
                 .filter(|case| case.task == TextTask::Translation)
                 .count()
-                >= 2,
-            "text suite must retain multiple translation cases"
+                >= 5,
+            "translation is the app's main text job and must stay at least half the suite"
         );
-        ensure!(
-            has_translation_pair(&self.text_cases, "Korean", "Vietnamese"),
-            "text suite must retain Korean-to-Vietnamese coverage"
-        );
-        ensure!(
-            has_translation_pair(&self.text_cases, "Simplified Chinese", "Vietnamese"),
-            "text suite must retain Chinese-to-Vietnamese coverage"
-        );
+        for source in ["Korean", "Japanese", "Simplified Chinese"] {
+            ensure!(
+                has_translation_pair(&self.text_cases, source, "Vietnamese"),
+                "text suite must retain {source}-to-Vietnamese coverage"
+            );
+        }
         let easiest = self
             .text_cases
             .iter()
             .find(|case| case.difficulty == 1)
             .expect("validated difficulty");
         ensure!(
-            easiest.task == TextTask::Classification
-                && easiest.input.split_whitespace().count() <= 8,
+            easiest.input.split_whitespace().count() <= 8,
             "difficulty-one text case must stay a several-word task"
         );
         let hardest = self

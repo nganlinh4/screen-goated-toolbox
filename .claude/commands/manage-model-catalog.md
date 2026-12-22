@@ -39,7 +39,8 @@ rg -n '<internal-id>|<api-model>|supports_thinking|supports_search|model_is_non_
    protocol-compatible live run under
    `tests/catalog-benchmark/history-policy.json`. Use only the latest complete
    row for each model/suite: latest-run median latency and reliability including
-   every attempt and error. For vision, use the OCR row's representative small-image
+   every attempt and error. Keep a stored timing unless the new median passes the
+   policy's `minimum_timing_change_ratio`. For vision, use the OCR row's representative small-image
    `catalog_latency_ms`; coordinate rows are control-task evidence, while the
    all-case median and P95 retain large-image stress evidence.
    Focused recovery reports may be merged into the same logical run before that

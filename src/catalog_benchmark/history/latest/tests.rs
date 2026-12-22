@@ -7,14 +7,15 @@ use crate::catalog_benchmark::review::ReviewState;
 
 fn policy() -> HistoryPolicy {
     HistoryPolicy {
-        version: 3,
+        version: 4,
         benchmark_protocol_version: 3,
         selection: "latest_complete_run_per_model_suite".to_string(),
         vision_representative_max_edge_px: 1024,
         minimum_representative_cases_per_vision_suite: 4,
         latency_statistic: "latest_run_median".to_string(),
-        accuracy_statistic: "human_review_for_manual_suites_else_latest_run_scores".to_string(),
+        accuracy_statistic: "reviewed_rubric_share_else_latest_run_scores".to_string(),
         reliability_statistic: "latest_run_success_rate_including_errors".to_string(),
+        minimum_timing_change_ratio: 1.25,
     }
 }
 
@@ -178,7 +179,7 @@ fn representative_ocr_latency_excludes_large_stress_inputs() {
             vision_attempt(4, 130, 900),
             vision_attempt(5, 10_000, 2_560),
         ],
-        human_scores: Vec::new(),
+        review_scores: Vec::new(),
         reviewed_attempts: 0,
         review_required_attempts: 0,
     };
@@ -200,13 +201,13 @@ fn representative_ocr_latency_excludes_large_stress_inputs() {
 }
 
 #[test]
-fn missing_human_reviews_block_decision_readiness() {
+fn missing_answer_reviews_block_decision_readiness() {
     let sample = GroupSample {
         run_id: "latest".to_string(),
         completed_at: "2026-07-26T12:00:00+00:00".to_string(),
         model_name: "api/model".to_string(),
         attempts: vec![attempt(1, "none", 100, None)],
-        human_scores: Vec::new(),
+        review_scores: Vec::new(),
         reviewed_attempts: 9,
         review_required_attempts: 10,
     };
@@ -222,5 +223,5 @@ fn missing_human_reviews_block_decision_readiness() {
         &policy(),
     );
     assert!(!row.decision_ready);
-    assert_eq!(row.human_reviews, "9/10");
+    assert_eq!(row.answer_reviews, "9/10");
 }

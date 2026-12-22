@@ -25,7 +25,7 @@ struct GroupSample {
     completed_at: String,
     model_name: String,
     attempts: Vec<Attempt>,
-    human_scores: Vec<f64>,
+    review_scores: Vec<f64>,
     reviewed_attempts: usize,
     review_required_attempts: usize,
 }
@@ -145,7 +145,7 @@ fn complete_groups(
                         == cases.len();
                 complete.then(|| {
                     let model_name = attempts[0].model_name.clone();
-                    let human_scores = attempts
+                    let review_scores = attempts
                         .iter()
                         .filter_map(|attempt| reviews.score(attempt))
                         .collect();
@@ -163,7 +163,7 @@ fn complete_groups(
                             completed_at: metadata.completed_at.clone(),
                             model_name,
                             attempts,
-                            human_scores,
+                            review_scores,
                             reviewed_attempts,
                             review_required_attempts,
                         },
@@ -205,7 +205,7 @@ struct LatestRow {
     success_rate: f64,
     mean_accuracy_score: Option<f64>,
     strict_pass_rate: Option<f64>,
-    human_reviews: String,
+    answer_reviews: String,
     catalog_latency_attempts: usize,
     catalog_latency_ms: Option<u64>,
     catalog_p95_latency_ms: Option<f64>,
@@ -231,17 +231,19 @@ pub(super) fn refresh(
     }
     let mut runs = BTreeMap::new();
     for path in paths {
-        match load_stored_run(&path) {
-            Ok(run)
-                if run.metadata.fixture_fingerprint == fingerprint
-                    && run.metadata.benchmark_protocol_version
-                        == policy.benchmark_protocol_version
-                    && run.metadata.manifest_version == manifest.version
-                    && run.metadata.rounds == manifest.rounds =>
-            {
+        // Older protocols are filtered by metadata alone: their attempts and
+        // reviews may use formats this version no longer reads.
+        let compatible = |metadata: &RunMetadata| {
+            metadata.fixture_fingerprint == fingerprint
+                && metadata.benchmark_protocol_version == policy.benchmark_protocol_version
+                && metadata.manifest_version == manifest.version
+                && metadata.rounds == manifest.rounds
+        };
+        match load_compatible_run(&path, compatible) {
+            Ok(Some(run)) => {
                 runs.entry(run.metadata.run_id.clone()).or_insert(run);
             }
-            Ok(_) => {}
+            Ok(None) => {}
             Err(error) => eprintln!("BENCH_HISTORY_SKIP path={} error={error:#}", path.display()),
         }
     }
@@ -307,7 +309,7 @@ fn summarize_latest(key: GroupKey, sample: GroupSample, policy: &HistoryPolicy) 
             *errors.entry(attempt.status.clone()).or_insert(0) += 1;
         }
     }
-    scores.extend(sample.human_scores.iter().copied());
+    scores.extend(sample.review_scores.iter().copied());
     catalog_latencies.sort_by(f64::total_cmp);
     all_case_latencies.sort_by(f64::total_cmp);
     let required_catalog_cases = match key.suite.as_str() {
@@ -339,7 +341,7 @@ fn summarize_latest(key: GroupKey, sample: GroupSample, policy: &HistoryPolicy) 
         mean_accuracy_score: mean(&scores),
         strict_pass_rate: (!strict.is_empty())
             .then(|| strict.iter().filter(|passed| **passed).count() as f64 / strict.len() as f64),
-        human_reviews: format!(
+        answer_reviews: format!(
             "{}/{}",
             sample.reviewed_attempts, sample.review_required_attempts
         ),
@@ -354,7 +356,10 @@ fn summarize_latest(key: GroupKey, sample: GroupSample, policy: &HistoryPolicy) 
     }
 }
 
-fn load_stored_run(metadata_path: &Path) -> Result<StoredRun> {
+fn load_compatible_run(
+    metadata_path: &Path,
+    compatible: impl Fn(&RunMetadata) -> bool,
+) -> Result<Option<StoredRun>> {
     let metadata: RunMetadata = serde_json::from_slice(
         &std::fs::read(metadata_path)
             .with_context(|| format!("read {}", metadata_path.display()))?,
@@ -366,16 +371,19 @@ fn load_stored_run(metadata_path: &Path) -> Result<StoredRun> {
     );
     chrono::DateTime::parse_from_rfc3339(&metadata.completed_at)
         .context("invalid completion timestamp")?;
+    if !compatible(&metadata) {
+        return Ok(None);
+    }
     let output = metadata_path
         .parent()
         .context("run metadata has no parent")?;
     let attempts = read_attempts(&output.join("attempts.jsonl"))?;
     let reviews = super::super::review::load(output, &attempts)?;
-    Ok(StoredRun {
+    Ok(Some(StoredRun {
         metadata,
         attempts,
         reviews,
-    })
+    }))
 }
 
 fn metadata_paths(root: &Path) -> Result<Vec<PathBuf>> {
@@ -417,7 +425,7 @@ fn latest_markdown(report: &LatestReport) -> String {
             .policy
             .minimum_representative_cases_per_vision_suite
     ));
-    output.push_str("| Suite | Model | Provider endpoint | Reasoning | Run | Ready | Human reviews | Success | Reviewed quality / automatic aid | Strict | Catalog n | Catalog full-result median ms | Catalog P95 ms | All-case full-result median ms | All-case P95 ms |\n");
+    output.push_str("| Suite | Model | Provider endpoint | Reasoning | Run | Ready | Reviewed answers | Success | Reviewed quality / automatic aid | Strict | Catalog n | Catalog full-result median ms | Catalog P95 ms | All-case full-result median ms | All-case P95 ms |\n");
     output.push_str(
         "| --- | --- | --- | --- | --- | :---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
@@ -431,7 +439,7 @@ fn latest_markdown(report: &LatestReport) -> String {
             row.reasoning_policy,
             row.run_id,
             if row.decision_ready { "yes" } else { "no" },
-            row.human_reviews,
+            row.answer_reviews,
             row.successes,
             row.attempts,
             format_optional(row.mean_accuracy_score),
@@ -444,7 +452,7 @@ fn latest_markdown(report: &LatestReport) -> String {
             format_optional(row.all_case_p95_latency_ms),
         ));
     }
-    output.push_str("\nEvery latency runs from request start through the complete returned result. Human-review suites remain not ready until every successful response has a verdict, 1–5 rating, and a judgment for each rubric item. Automatic metrics only triage the queue.\n");
+    output.push_str("\nEvery latency runs from request start through the complete returned result. Directly reviewed suites remain not ready until every successful response has a verdict and a judgment for each rubric item; the share of met items is the quality score. Automatic metrics only triage the queue.\n");
     output
 }
 

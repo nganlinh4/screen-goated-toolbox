@@ -43,15 +43,47 @@ class CatalogBenchmarkShardTests(unittest.TestCase):
         self.assertEqual(len(covered), len(set(covered)))
 
     def test_openrouter_and_nvidia_use_provider_wide_shards(self):
+        import copy
+
+        catalog = copy.deepcopy(self.catalog)
+        for row in catalog["models"]:
+            if row["provider"] == "openrouter":
+                row["enabled"] = True
         shards = MODULE.build_shards(
-            self.catalog, set(), {"text", "coordinate", "ocr"}
+            catalog, set(), {"text", "coordinate", "ocr"}
         )
         for provider in ("openrouter", "nvidia"):
             provider_shards = [shard for shard in shards if shard["provider"] == provider]
             self.assertEqual(len(provider_shards), 1)
         nvidia = next(shard for shard in shards if shard["provider"] == "nvidia")
         self.assertEqual(nvidia["models"], "")
-        self.assertEqual(nvidia["suites"], "text,coordinate,ocr")
+        self.assertEqual(nvidia["suites"], "text,ocr")
+
+    def test_focused_suites_never_share_an_output_folder(self):
+        model = {self.catalog["feature_model_chains"]["computer_control_grounding"][0]}
+        ids = {
+            MODULE.build_shards(self.catalog, model, suites)[0]["id"]
+            for suites in ({"ocr"}, {"coordinate"}, {"ocr", "coordinate"})
+        }
+        self.assertEqual(len(ids), 3)
+
+    def test_coordinates_run_only_for_control_grounding_or_on_request(self):
+        suites = {"text", "coordinate", "ocr"}
+        grounding = set(self.catalog["feature_model_chains"]["computer_control_grounding"])
+        selected = {
+            model_id
+            for shard in MODULE.build_shards(self.catalog, set(), suites)
+            if "coordinate" in shard["suites"].split(",")
+            for model_id in shard["catalog_models"].split(",")
+        }
+        self.assertEqual(selected, grounding)
+        other = next(
+            row["id"]
+            for row in self.catalog["models"]
+            if row.get("enabled") and row["model_type"] == "Vision" and row["id"] not in grounding
+        )
+        requested = MODULE.build_shards(self.catalog, {other}, suites)
+        self.assertEqual(requested[0]["suites"], "coordinate,ocr")
 
     def test_feed_vision_is_selected_without_catalog_vision_rows(self):
         shards = MODULE.build_shards(self.catalog, set(), {"ocr"})

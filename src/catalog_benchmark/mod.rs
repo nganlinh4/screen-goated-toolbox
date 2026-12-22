@@ -1,3 +1,4 @@
+mod answer_cap;
 mod history;
 mod live_grounding_probe;
 mod localization_probe;
@@ -7,6 +8,7 @@ mod report;
 mod review;
 mod runner;
 mod scoring;
+mod search_probe;
 pub(crate) mod setup;
 mod transport_probe;
 
@@ -59,6 +61,17 @@ fn catalog_benchmark_register_history_run() {
         .map(std::path::PathBuf::from)
         .expect("set CATALOG_BENCH_REGISTER_OUTPUT to a complete live run directory");
     history::register_existing_live_run(&output).expect("register existing live benchmark run");
+}
+
+#[test]
+#[ignore = "requires CATALOG_BENCH_SEARCH_PROBE=1 and real provider credentials"]
+fn catalog_benchmark_search_probe() {
+    assert_eq!(
+        std::env::var("CATALOG_BENCH_SEARCH_PROBE").as_deref(),
+        Ok("1"),
+        "set CATALOG_BENCH_SEARCH_PROBE=1 for the non-history search diagnostic"
+    );
+    search_probe::run().expect("run catalog benchmark search probe");
 }
 
 #[test]

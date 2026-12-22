@@ -63,6 +63,29 @@ fn canonical_ocr_cases_match_the_built_in_rust_preset() {
 }
 
 #[test]
+fn preset_text_cases_send_the_built_in_prompts() {
+    let presets = crate::config::preset::defaults::create_text_presets();
+    let manifest = Manifest::load().unwrap();
+    for (preset_id, cases) in [("preset_translate_select", 3), ("preset_fix_grammar", 1)] {
+        let block = &presets
+            .iter()
+            .find(|preset| preset.id == preset_id)
+            .expect("built-in text preset")
+            .blocks[0];
+        let prompt = block.prompt.replace("{language1}", "Vietnamese");
+        assert_eq!(
+            manifest
+                .text_cases
+                .iter()
+                .filter(|case| case.instruction == prompt)
+                .count(),
+            cases,
+            "{preset_id}"
+        );
+    }
+}
+
+#[test]
 fn visual_review_uses_the_manifest_boxes_crops_and_input_modes() {
     let manifest = Manifest::load().unwrap();
     let review = std::fs::read_to_string(

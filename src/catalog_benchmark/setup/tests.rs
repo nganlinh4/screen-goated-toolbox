@@ -41,19 +41,33 @@ fn groq_rotates_across_indexed_credentials_like_the_other_pools() {
     assert_eq!(Credentials::groq_key_for("google", "rotated"), "");
 }
 
+fn sample_openrouter_model(
+    id: &str,
+    full_name: &str,
+    model_type: ModelType,
+) -> crate::model_config::ModelConfig {
+    let mut model = get_all_models()[0].clone();
+    model.id = id.to_string();
+    model.provider = "openrouter".to_string();
+    model.full_name = full_name.to_string();
+    model.model_type = model_type;
+    model
+}
+
 #[test]
 fn pacer_respects_provider_free_tier_rates() {
-    let openrouter = get_all_models()
-        .iter()
-        .find(|model| model.provider == "openrouter")
-        .unwrap();
+    let openrouter = sample_openrouter_model(
+        "openrouter-sample-text",
+        "example/sample:free",
+        ModelType::Text,
+    );
     let default = Pacer {
         min_interval: Duration::from_millis(2_500),
         groq_credential_count: 1,
         last_call: Default::default(),
     };
     assert_eq!(
-        default.interval_for(openrouter),
+        default.interval_for(&openrouter),
         Duration::from_millis(3_100)
     );
     let slower_override = Pacer {
@@ -62,13 +76,17 @@ fn pacer_respects_provider_free_tier_rates() {
         last_call: Default::default(),
     };
     assert_eq!(
-        slower_override.interval_for(openrouter),
+        slower_override.interval_for(&openrouter),
         Duration::from_millis(5_000)
     );
 }
 
 #[test]
-fn groq_vision_pacing_uses_independent_credential_capacity() {
+fn groq_pacing_uses_independent_credential_capacity() {
+    let text = get_all_models()
+        .iter()
+        .find(|model| model.provider == "groq" && model.model_type == ModelType::Text)
+        .unwrap();
     let vision = get_all_models()
         .iter()
         .find(|model| model.provider == "groq" && model.model_type == ModelType::Vision)
@@ -79,12 +97,14 @@ fn groq_vision_pacing_uses_independent_credential_capacity() {
         last_call: Default::default(),
     };
     assert_eq!(one_key.interval_for(vision), Duration::from_secs(31));
+    assert_eq!(one_key.interval_for(text), Duration::from_millis(6_500));
     let two_keys = Pacer {
         min_interval: Duration::from_millis(2_500),
         groq_credential_count: 2,
         last_call: Default::default(),
     };
     assert_eq!(two_keys.interval_for(vision), Duration::from_millis(15_500));
+    assert_eq!(two_keys.interval_for(text), Duration::from_millis(3_250));
 }
 
 #[test]
@@ -94,12 +114,20 @@ fn pacer_shares_only_provider_wide_quota_scopes() {
         groq_credential_count: 1,
         last_call: Default::default(),
     };
-    let mut openrouter = get_all_models()
-        .iter()
-        .filter(|model| model.provider == "openrouter");
-    let openrouter_text = openrouter.next().unwrap();
-    let openrouter_vision = openrouter.next().unwrap();
-    assert_eq!(pacer.scope(openrouter_text), pacer.scope(openrouter_vision));
+    let openrouter_text = sample_openrouter_model(
+        "openrouter-sample-a-text",
+        "example/sample-a:free",
+        ModelType::Text,
+    );
+    let openrouter_vision = sample_openrouter_model(
+        "openrouter-sample-b-vision",
+        "example/sample-b:free",
+        ModelType::Vision,
+    );
+    assert_eq!(
+        pacer.scope(&openrouter_text),
+        pacer.scope(&openrouter_vision)
+    );
 
     let mut google = get_all_models()
         .iter()

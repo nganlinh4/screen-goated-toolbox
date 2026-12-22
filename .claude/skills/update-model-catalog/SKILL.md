@@ -45,6 +45,8 @@ applies evidence-supported decisions to the shared catalog.
 - OpenRouter: define free only from parseable zero prompt and completion pricing;
   confirm the current [shared free allowance](https://openrouter.ai/docs/faq).
   Its free request allowance is account-wide, so keep one provider-wide shard.
+  Read each candidate's route page: a route that forbids confidential or personal
+  data cannot carry screenshots or selected text, so do not spend quota on it.
 - NVIDIA: verify the current
   [hosted LLM API](https://docs.api.nvidia.com/nim/reference/llm-apis), then refresh
   the signed availability feed before selection. Benchmark every
@@ -54,10 +56,10 @@ applies evidence-supported decisions to the shared catalog.
   policy as different findings. Never expose credentials or authenticated URLs.
 - Reconcile every discovered endpoint with prior decision records and the current
   disabled/withdrawn catalog state by exact provider and API identity. Record the
-  prior reason, any later reversal, and this run's disposition. Prior rejection is
-  historical evidence, not a permanent benchmark exclusion. When all candidates
-  are requested, retest every currently eligible endpoint, including previously
-  rejected and disabled candidates. Keep paid-only and incompatible dedicated
+  prior reason, any later reversal, and this run's disposition. A rejection is not
+  permanent, but retest it only when something changed: the endpoint, its price or
+  terms, its upstream health, or our request. When the user asks for all candidates,
+  retest every eligible endpoint. Keep paid-only and incompatible dedicated
   contracts explicitly accounted for instead of silently dropping them.
 
 Generate the current OpenRouter inventory with:
@@ -120,37 +122,36 @@ diagnostic until the applicable feature's production acceptance passes.
 
 ## Run the benchmark day
 
-1. Use the ignored Rust benchmark in `tests/catalog-benchmark`; do not replace it with ad hoc HTTP timing.
-2. Ensure child processes receive the intended `.env` values explicitly. A saved app key can otherwise mask an edited `.env`. Compare only non-secret fingerprints when diagnosing key selection.
-3. Run all ten round-major levels for every runnable general model, including
-   NVIDIA feed candidates. Use focused filters only for screening or recovery.
-   The enabled catalog is not the discovery boundary. Prepare exact production
-   profiles for uncataloged candidates within the requested scope and
-   test them before deciding final admission. Reuse completed same-day cells only
-   when their protocol, fixtures, endpoint, and request policy remain compatible.
-4. Preserve request errors, malformed responses, overloads, retries, and quota failures. They are reliability evidence, not latency samples.
-5. Use resume inputs to skip successful cells. Merge recovery reports left-to-right into one logical run; never register a recovery fragment independently.
-6. Use only the latest complete protocol-compatible run. Do not average older runs.
-7. Measure latency only from request start until the complete result returns.
-   Never rank with time-to-first-token or post-first-token throughput.
-8. Automatic similarity and constraint metrics only triage review. Complete every
-   text verdict, 1–5 rating, and rubric check in `reviews.json`; an unreviewed row
-   is not decision-ready. Use OCR scores as aids and coordinate strict success as
-   control evidence.
-9. Keep ordinary reasoning disabled or at the endpoint's documented minimum.
-10. Maximize legitimate quota: rotate independent credential arrays, shard
-    model-scoped providers, keep account-wide providers serialized, retain
-    structural retry/quota failures, and use resume/merge instead of wasting
-    successful cells.
-    Budget baseline, verifier, retry, and supplemental calls together before
-    starting. Multiple keys do not imply independent account allowances. A full
-    grid of attempted cells is not full quality coverage when later rounds hit
-    quota; preserve the missing-case recovery list and defer unsupported decisions.
+Follow the steps in `tests/catalog-benchmark/README.md`. They use one script,
+`scripts/catalog_benchmark_day.py` (`build`, `run`, `recover`, `status`, `packets`,
+`finish`); do not copy helper scripts between day folders or time ad hoc requests.
 
-For shortest wall time, dispatch `.github/workflows/catalog-benchmark-day.yml`.
-It compiles one Windows test binary, distributes quota-safe shards across hosted
-runners, merges fragments, and uploads one human-review queue. Local runs remain
-the fallback for credentials or runtimes that are intentionally not hosted.
+1. Prepare exact production profiles for uncataloged candidates in the day's
+   `candidate-catalog.json`. The enabled catalog is not the discovery boundary, and
+   the tracked catalog is never swapped for a test build. If another session is
+   building in this tree, use a separate git worktree and target directory.
+2. Run all ten round-major levels for every runnable general model, including
+   NVIDIA feed candidates. A single easy prompt may screen a candidate but never
+   ranks one.
+3. Preserve request errors, malformed responses, overloads, and quota failures.
+   They are reliability evidence, not latency samples. Recover missing cells into
+   the same logical run and report what stays missing.
+4. Judge every text and localization answer directly, one case at a time across all
+   models and without model names. Mark each rubric item met or not met; the share
+   of met items is the quality score. Before failing a whole model, check that our
+   request, parser, or deadline did not cause it.
+5. Rank by the complete result only, never time-to-first-token. Keep ordinary
+   reasoning disabled or at the endpoint's documented minimum.
+6. Run `catalog_benchmark_search_probe` for the search default and its fallbacks.
+   Ordinary calls omit the search tool, so nothing else shows a free-key refusal.
+7. Read case health. Replace saturated or inverted cases as the README describes,
+   and prune rules or records that no longer change a decision.
+8. Budget baseline, verifier, retry, and supplemental calls before starting.
+   Several keys do not prove independent allowances.
+
+`.github/workflows/catalog-benchmark-day.yml` runs the same shards on hosted
+runners. It benchmarks the pushed revision only, so provisional candidates and
+uncommitted harness changes need a local run.
 
 Do not update vision latency without the catalog policy's minimum representative successful small-image cohort.
 
@@ -164,9 +165,13 @@ Edit `catalog/model_catalog.json` as the sole owner. Update all affected section
 - constants, provider defaults, presets, and retry chains;
 - lifecycle data and aliases where permitted.
 
-Base retry order on reviewed quality and reliability first, then full-result
-latency, provider diversity, quota, and lifecycle. Keep authority-bearing
-Computer/Phone Control on its separate validated chain.
+Rewrite a timing only when `finish` marks it `apply`. Write
+`DISCOVERY-<date>.md` and `RESULTS-<date>-PROTOCOL<n>.md`, point the benchmark
+README and parity spec at them, and delete records older than the previous one.
+
+Order retry chains by the Priority Policy in `catalog/README.md`, and only when two
+benchmark days agree. Keep authority-bearing Computer/Phone Control on its separate
+validated chain.
 
 Update parity specs, fixtures, focused assertions, and post-update recommendation expectations with the same decision. Never create a second platform model registry.
 

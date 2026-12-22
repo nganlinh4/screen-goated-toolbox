@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::report::{Attempt, AttemptKey};
 
-const REVIEW_VERSION: u32 = 1;
+const REVIEW_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -17,15 +17,15 @@ pub enum ReviewVerdict {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct HumanReview {
+pub struct AnswerReview {
     pub suite: String,
     pub model_id: String,
     pub round: u8,
     pub case_id: String,
     pub verdict: Option<ReviewVerdict>,
-    /// Human quality judgment from 1 (unusable) to 5 (excellent).
-    pub rating: Option<u8>,
     /// One judgment per authored rubric item. `null` means not reviewed yet.
+    /// The share of met items is the quality score: a free-form rating drifted
+    /// between reviewers far more than these concrete checks did.
     pub rubric_checks: Vec<Option<bool>>,
     pub notes: String,
     /// Immutable context copied into the template for convenient offline review.
@@ -37,18 +37,25 @@ pub struct HumanReview {
 #[derive(Debug, Deserialize, Serialize)]
 struct ReviewFile {
     version: u32,
-    reviews: Vec<HumanReview>,
+    reviews: Vec<AnswerReview>,
 }
 
 #[derive(Default)]
 pub struct ReviewState {
-    entries: BTreeMap<AttemptKey, HumanReview>,
+    entries: BTreeMap<AttemptKey, AnswerReview>,
 }
 
 impl ReviewState {
     pub fn score(&self, attempt: &Attempt) -> Option<f64> {
         let review = self.entries.get(&attempt_key(attempt))?;
-        complete_review(review, attempt).then(|| f64::from(review.rating.unwrap()) / 5.0)
+        complete_review(review, attempt).then(|| {
+            let met = review
+                .rubric_checks
+                .iter()
+                .filter(|check| **check == Some(true))
+                .count();
+            met as f64 / review.rubric_checks.len() as f64
+        })
     }
 
     pub fn counts(&self, attempts: &[Attempt]) -> (usize, usize) {
@@ -104,13 +111,12 @@ pub fn write_template(output: &Path, attempts: &[Attempt]) -> Result<()> {
     let reviews = attempts
         .iter()
         .filter(|attempt| review_is_required(attempt))
-        .map(|attempt| HumanReview {
+        .map(|attempt| AnswerReview {
             suite: attempt.suite.clone(),
             model_id: attempt.model_id.clone(),
             round: attempt.round,
             case_id: attempt.case_id.clone(),
             verdict: None,
-            rating: None,
             rubric_checks: vec![None; attempt.rubric.len()],
             notes: String::new(),
             response: attempt.response.clone().unwrap_or_default(),
@@ -129,15 +135,13 @@ pub fn write_template(output: &Path, attempts: &[Attempt]) -> Result<()> {
         output.join("review-template.json"),
         serde_json::to_vec_pretty(&file)?,
     )?;
-    std::fs::write(output.join("human-review.md"), markdown(&file))?;
+    std::fs::write(output.join("review-queue.md"), markdown(&file))?;
     Ok(())
 }
 
-fn complete_review(review: &HumanReview, attempt: &Attempt) -> bool {
+fn complete_review(review: &AnswerReview, attempt: &Attempt) -> bool {
     review.verdict.is_some()
-        && review
-            .rating
-            .is_some_and(|rating| (1..=5).contains(&rating))
+        && !attempt.rubric.is_empty()
         && review.rubric_checks.len() == attempt.rubric.len()
         && review.rubric_checks.iter().all(Option::is_some)
         && review.response == attempt.response.as_deref().unwrap_or_default()
@@ -158,7 +162,7 @@ fn attempt_key(attempt: &Attempt) -> AttemptKey {
     )
 }
 
-fn review_key(review: &HumanReview) -> AttemptKey {
+fn review_key(review: &AnswerReview) -> AttemptKey {
     (
         review.suite.clone(),
         review.model_id.clone(),
@@ -169,7 +173,7 @@ fn review_key(review: &HumanReview) -> AttemptKey {
 
 fn markdown(file: &ReviewFile) -> String {
     let mut output = String::from(
-        "# Catalog benchmark human review\n\nCopy `review-template.json` to `reviews.json`. For every entry, set `verdict`, a 1–5 `rating`, every `rubric_checks` value, and optional notes. Automatic metrics are triage aids only.\n\n",
+        "# Catalog benchmark answer review\n\nCopy `review-template.json` to `reviews.json`. For every entry, set `verdict`, every `rubric_checks` value, and optional notes. Judge all answers to one case together and without model names. Automatic metrics are triage aids only.\n\n",
     );
     for review in &file.reviews {
         output.push_str(&format!(
@@ -193,7 +197,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn incomplete_human_judgment_never_becomes_a_score() {
+    fn incomplete_judgment_never_becomes_a_score() {
         let attempt = Attempt {
             suite: "text".into(),
             round: 1,
@@ -219,13 +223,12 @@ mod tests {
         let mut state = ReviewState::default();
         state.entries.insert(
             attempt_key(&attempt),
-            HumanReview {
+            AnswerReview {
                 suite: "text".into(),
                 model_id: "model".into(),
                 round: 1,
                 case_id: "case".into(),
                 verdict: Some(ReviewVerdict::Pass),
-                rating: Some(5),
                 rubric_checks: vec![None],
                 notes: String::new(),
                 response: "ok".into(),
@@ -234,6 +237,13 @@ mod tests {
             },
         );
         assert_eq!(state.score(&attempt), None);
-        assert_eq!(state.counts(&[attempt]), (0, 1));
+        assert_eq!(state.counts(std::slice::from_ref(&attempt)), (0, 1));
+
+        let mut attempt = attempt;
+        attempt.rubric = vec!["correct".into(), "natural".into()];
+        let review = state.entries.values_mut().next().unwrap();
+        review.rubric = attempt.rubric.clone();
+        review.rubric_checks = vec![Some(true), Some(false)];
+        assert_eq!(state.score(&attempt), Some(0.5));
     }
 }

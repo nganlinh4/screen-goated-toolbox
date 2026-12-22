@@ -292,7 +292,8 @@ object PresetModelCatalog {
         provider: PresetModelProvider,
         fullName: String,
     ): PresetReasoningPolicy =
-        modelProfile(provider, fullName)?.reasoningPolicy
+        GeneratedPresetModelCatalogData.endpointReasoningPolicies[provider to fullName]
+            ?: modelProfile(provider, fullName)?.reasoningPolicy
             ?: PresetReasoningPolicy.NOT_APPLICABLE
 
     private fun modelProfile(

@@ -123,7 +123,7 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         if: inputs.resume_run_id != ''
         with:
-          name: catalog-benchmark-complete-human-review
+          name: catalog-benchmark-complete-review
           path: resume
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ github.token }}
@@ -162,7 +162,7 @@ jobs:
           CATALOG_BENCH_SUITES: ${{ matrix.suites }}
           CATALOG_BENCH_SHARD_INDEX: ${{ matrix.index }}
           CATALOG_BENCH_OUTPUT: benchmark-output
-          CATALOG_BENCH_REQUEST_TIMEOUT_SECS: "120"
+          CATALOG_BENCH_REQUEST_TIMEOUT_SECS: "30"
           CATALOG_BENCH_RESUME_INPUTS: ${{ inputs.resume_run_id != '' && 'resume/complete-benchmark/attempts.jsonl' || '' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEYS_JSON: ${{ secrets.GEMINI_API_KEYS_JSON }}
@@ -196,7 +196,7 @@ jobs:
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         if: inputs.resume_run_id != ''
         with:
-          name: catalog-benchmark-complete-human-review
+          name: catalog-benchmark-complete-review
           path: resume
           run-id: ${{ inputs.resume_run_id }}
           github-token: ${{ github.token }}
@@ -204,7 +204,7 @@ jobs:
         with:
           pattern: catalog-benchmark-fragment-*
           path: fragments
-      - name: Merge fragments and generate the human-review queue
+      - name: Merge fragments and generate the review queue
         shell: pwsh
         run: |
           $inputs = Get-ChildItem -Path fragments -Filter attempts.jsonl -Recurse |
@@ -222,7 +222,7 @@ jobs:
           .\catalog-benchmark-tests.exe catalog_benchmark_register_history_run --ignored --nocapture
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: catalog-benchmark-complete-human-review
+          name: catalog-benchmark-complete-review
           path: |
             complete-benchmark
             benchmark-history/latest.json

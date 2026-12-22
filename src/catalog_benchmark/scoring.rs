@@ -161,7 +161,36 @@ fn normalize(value: &str) -> String {
     normalized
 }
 
+/// Blank-form rules and Markdown table scaffolding are layout, not recognized
+/// text: a transcript that draws them must score like one that omits them.
+fn without_layout_marks(value: &str) -> String {
+    let is_table_rule = |line: &str| {
+        line.contains('|') && line.contains('-') && line.chars().all(|c| " \t|:-".contains(c))
+    };
+    let characters: Vec<char> = value
+        .lines()
+        .filter(|line| !is_table_rule(line))
+        .flat_map(|line| line.chars().chain(['\n']))
+        .collect();
+    (0..characters.len())
+        .map(|index| {
+            let underscore_at = |at: Option<usize>| {
+                at.and_then(|at| characters.get(at))
+                    .is_some_and(|c| *c == '_')
+            };
+            let in_blank_rule = characters[index] == '_'
+                && (underscore_at(index.checked_sub(1)) || underscore_at(Some(index + 1)));
+            if in_blank_rule || characters[index] == '|' {
+                ' '
+            } else {
+                characters[index]
+            }
+        })
+        .collect()
+}
+
 fn normalize_ocr(value: &str) -> String {
+    let value = without_layout_marks(value);
     let mut normalized = String::new();
     let mut pending_space = false;
     for character in value.nfkc() {
@@ -243,6 +272,20 @@ mod tests {
         );
         assert!(ocr_similarity("the Sun", "The Sun.") < 1.0);
         assert!(ocr_similarity("PRIBRAM II", "PŘÍBRAM II") < 1.0);
+    }
+
+    #[test]
+    fn ocr_scoring_ignores_form_rules_and_table_scaffolding() {
+        let reference = "Receipt\nItem\nPrice\nTotal";
+        assert_eq!(
+            ocr_similarity(
+                "Receipt\n\n| Item | Price |\n| :--- | ---: |\n| | |\n\nTotal ________",
+                reference
+            ),
+            1.0
+        );
+        assert!(ocr_similarity("Receipt\nItem\nTotal", reference) < 1.0);
+        assert!(ocr_similarity("dd_error.txt", "dderror.txt") < 1.0);
     }
 
     #[test]

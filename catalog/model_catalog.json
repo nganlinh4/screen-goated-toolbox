@@ -120,12 +120,12 @@
     "particle-ai/particle-1:free": {
       "lifecycle": "stable",
       "replacement": null,
-      "verified_at": "2026-12-07"
+      "verified_at": "2026-12-17"
     },
     "gemini-3.7-flash": {
-      "lifecycle": "stable",
-      "replacement": null,
-      "verified_at": "2026-08-19"
+      "lifecycle": "deprecated",
+      "replacement": "gemini-3.8-flash",
+      "verified_at": "2026-12-17"
     },
     "gemini-3.8-flash": {
       "lifecycle": "stable",
@@ -184,6 +184,11 @@
       "live_automatic_activity_detection_default": true,
       "live_protocol": "native-audio",
       "live_completion": "interaction-idle"
+    },
+    "gemini-4-hydrogen": {
+      "lifecycle": "stable",
+      "replacement": null,
+      "verified_at": "2026-12-22"
     }
   },
   "defaults": {
@@ -203,7 +208,7 @@
     "PRESET_TRANSLATE_ARENA_GTX_MODEL_ID": "google-gtx-translate-text",
     "PRESET_TEXT_ARENA_FAST_MODEL_ID": "groq-gpt-oss-20b-text",
     "PRESET_TEXT_GAME_MODEL_ID": "google-gemini-3-5-flash-lite-text",
-    "PRESET_SEARCH_MODEL_ID": "google-gemini-3-1-flash-lite-text",
+    "PRESET_SEARCH_MODEL_ID": "google-gemini-robotics-er-2-text",
     "PRESET_AUDIO_TRANSCRIBE_MODEL_ID": "groq-whisper-large-v3-audio",
     "PRESET_AUDIO_CONTINUOUS_MODEL_ID": "google-gemini-3-5-transcribe-live-audio",
     "PRESET_AUDIO_DIRECT_TRANSLATE_MODEL_ID": "google-gemini-3-5-flash-lite-audio",
@@ -220,23 +225,21 @@
     "image_to_text": [
       "groq-qwen-3-8-27b-vision",
       "google-gemini-3-5-flash-lite-vision",
-      "google-gemini-3-flash-vision",
-      "google-gemini-3-1-flash-lite-vision",
       "google-gemini-robotics-er-2-vision",
-      "google-gemini-3-8-live-vision",
-      "openrouter-particle-1-vision"
+      "google-gemini-3-1-flash-lite-vision",
+      "google-gemini-3-flash-vision",
+      "google-gemini-3-8-live-vision"
     ],
     "text_to_text": [
       "groq-qwen-3-8-27b-text",
       "groq-gpt-oss-120b-text",
-      "groq-gpt-oss-20b-text",
+      "google-gemini-3-1-flash-lite-text",
       "google-gemini-3-5-flash-lite-text",
       "google-gemini-robotics-er-2-text",
       "google-gemini-3-flash-text",
-      "google-gemma-4-26b-a4b-text",
-      "google-gemini-3-1-flash-lite-text",
       "google-gemini-3-8-live-text",
-      "openrouter-particle-1-text"
+      "google-gemma-4-26b-a4b-text",
+      "groq-gpt-oss-20b-text"
     ]
   },
   "feature_model_chains": {
@@ -428,6 +431,13 @@
       "sampling": "provider-default",
       "max_output_tokens": null,
       "structured_output": "strict-json-schema"
+    },
+    "google:gemini-4-hydrogen": {
+      "input_order": "image-first",
+      "media_resolution": "provider-default",
+      "sampling": "provider-default",
+      "max_output_tokens": null,
+      "structured_output": "strict-json-schema"
     }
   },
   "model_profiles": {
@@ -459,9 +469,9 @@
       "name_vi": "G Tối ưu",
       "name_ko": "G 최적",
       "name_en": "G Optimized",
-      "quota_vi": "1000 lượt/ngày",
-      "quota_ko": "1000회/일",
-      "quota_en": "1000 requests/day",
+      "quota_vi": "100 lượt/ngày",
+      "quota_ko": "100회/일",
+      "quota_en": "100 requests/day",
       "intelligence_tier": 5,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
@@ -487,7 +497,7 @@
       "quota_vi": "Không giới hạn",
       "quota_ko": "무제한",
       "quota_en": "Unlimited",
-      "intelligence_tier": 3,
+      "intelligence_tier": 4,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "live-profile"
@@ -559,7 +569,7 @@
       "quota_vi": "500 lượt/ngày",
       "quota_ko": "500회/일",
       "quota_en": "500 requests/day",
-      "intelligence_tier": 6,
+      "intelligence_tier": 5,
       "supports_search": true,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "gemini-minimal"
@@ -616,9 +626,9 @@
       "name_vi": "G Nhanh",
       "name_ko": "G 빠름",
       "name_en": "G Fast",
-      "quota_vi": "1000 lượt/ngày",
-      "quota_ko": "1000회/일",
-      "quota_en": "1000 requests/day",
+      "quota_vi": "100 lượt/ngày",
+      "quota_ko": "100회/일",
+      "quota_en": "100 requests/day",
       "intelligence_tier": 5,
       "supports_search": true,
       "search_tool_enabled_by_default": false,
@@ -629,9 +639,9 @@
       "name_vi": "G Gọn",
       "name_ko": "G 간결",
       "name_en": "G Compact",
-      "quota_vi": "1000 lượt/ngày",
-      "quota_ko": "1000회/일",
-      "quota_en": "1000 requests/day",
+      "quota_vi": "100 lượt/ngày",
+      "quota_ko": "100회/일",
+      "quota_en": "100 requests/day",
       "intelligence_tier": 4,
       "supports_search": true,
       "search_tool_enabled_by_default": false,
@@ -643,9 +653,9 @@
       "name_vi": "G Chép nhanh",
       "name_ko": "G 빠른 받아쓰기",
       "name_en": "G Fast transcription",
-      "quota_vi": "2000 lượt/ngày",
-      "quota_ko": "2000회/일",
-      "quota_en": "2000 requests/day",
+      "quota_vi": "100 lượt/ngày",
+      "quota_ko": "100회/일",
+      "quota_en": "100 requests/day",
       "intelligence_tier": 4,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
@@ -657,9 +667,9 @@
       "name_vi": "G Chép chính xác",
       "name_ko": "G 정확한 받아쓰기",
       "name_en": "G Accurate transcription",
-      "quota_vi": "2000 lượt/ngày",
-      "quota_ko": "2000회/일",
-      "quota_en": "2000 requests/day",
+      "quota_vi": "100 lượt/ngày",
+      "quota_ko": "100회/일",
+      "quota_en": "100 requests/day",
       "intelligence_tier": 5,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
@@ -792,7 +802,7 @@
       "quota_vi": "Không giới hạn",
       "quota_ko": "무제한",
       "quota_en": "Unlimited",
-      "intelligence_tier": 4,
+      "intelligence_tier": 3,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "openai-none"
@@ -844,6 +854,18 @@
       "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "live-profile"
+    },
+    "google:gemini-4-hydrogen": {
+      "name_vi": "GG Kỹ",
+      "name_ko": "GG 꼼꼼",
+      "name_en": "GG Thorough",
+      "quota_vi": "20 lượt/ngày",
+      "quota_ko": "20회/일",
+      "quota_en": "20 requests/day",
+      "intelligence_tier": 6,
+      "supports_search": true,
+      "search_tool_enabled_by_default": false,
+      "reasoning_policy": "gemini-low"
     }
   },
   "models": [
@@ -853,8 +875,8 @@
       "full_name": "gemini-3.8-live",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 3767,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 4388,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemini-3-8-live-custom-audio",
@@ -889,8 +911,8 @@
       "full_name": "qwen/qwen3.8-27b",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1278,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 1836,
+      "performance_source": "benchmark-2026-12-22-protocol18:ocr-small-1024"
     },
     {
       "id": "google-gemini-2-5-live-vision",
@@ -898,8 +920,8 @@
       "full_name": "gemini-2.5-flash-native-audio-preview-12-2025",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 3779,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 3706,
+      "performance_source": "benchmark-2026-12-22-protocol18:ocr-small-1024"
     },
     {
       "id": "google-gemini-3-1-live-vision",
@@ -907,8 +929,8 @@
       "full_name": "gemini-3.1-flash-live-preview",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 3657,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 3953,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemma-4-26b-a4b-vision",
@@ -943,8 +965,8 @@
       "full_name": "gemini-3.1-flash-lite",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1877,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 2287,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemini-3-5-flash-lite-vision",
@@ -952,8 +974,8 @@
       "full_name": "gemini-3.5-flash-lite",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1457,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 1271,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemini-robotics-er-2-vision",
@@ -961,8 +983,8 @@
       "full_name": "gemini-robotics-er-2-preview",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1550,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 2213,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemini-3-flash-vision",
@@ -970,8 +992,8 @@
       "full_name": "gemini-3-flash-preview",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1484,
-      "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
+      "typical_latency_ms": 1752,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "google-gemini-3-5-flash-vision",
@@ -988,8 +1010,8 @@
       "full_name": "gemini-3.6-flash",
       "model_type": "Vision",
       "enabled": true,
-      "typical_latency_ms": 1722,
-      "performance_source": "benchmark-2026-10-29-protocol16:ocr-small-1024"
+      "typical_latency_ms": 2142,
+      "performance_source": "benchmark-2026-12-17-protocol17:ocr-small-1024"
     },
     {
       "id": "openrouter-dots-3-note-vision",
@@ -1006,8 +1028,8 @@
       "full_name": "taalas/llama-3.1-8b",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 221,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 215,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "openrouter-dots-3-note-text",
@@ -1024,8 +1046,8 @@
       "full_name": "openai/gpt-oss-120b",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 861,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 819,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "groq-gpt-oss-20b-text",
@@ -1033,8 +1055,8 @@
       "full_name": "openai/gpt-oss-20b",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 664,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 772,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "groq-qwen-3-8-27b-text",
@@ -1042,8 +1064,8 @@
       "full_name": "qwen/qwen3.8-27b",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 563,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 651,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "google-gemini-2-5-live-text",
@@ -1051,8 +1073,8 @@
       "full_name": "gemini-2.5-flash-native-audio-preview-12-2025",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 2896,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 3944,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "google-gemini-3-1-live-text",
@@ -1060,8 +1082,8 @@
       "full_name": "gemini-3.1-flash-live-preview",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1878,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 2788,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "google-gemma-4-26b-a4b-text",
@@ -1069,8 +1091,8 @@
       "full_name": "gemma-4-26b-a4b-it",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1949,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 2963,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "google-gemma-4-31b-text",
@@ -1096,8 +1118,8 @@
       "full_name": "gemini-3.1-flash-lite",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1289,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 1088,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "google-gemini-3-5-flash-lite-text",
@@ -1105,8 +1127,8 @@
       "full_name": "gemini-3.5-flash-lite",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1004,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 925,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "google-gemini-3-flash-text",
@@ -1114,8 +1136,8 @@
       "full_name": "gemini-3-flash-preview",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1388,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 2280,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "google-gemini-3-5-flash-text",
@@ -1132,8 +1154,8 @@
       "full_name": "gemini-3.6-flash",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 13865,
-      "performance_source": "benchmark-2026-11-23-protocol17:text"
+      "typical_latency_ms": 4085,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "google-gemini-robotics-er-2-text",
@@ -1141,8 +1163,8 @@
       "full_name": "gemini-robotics-er-2-preview",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 1227,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 1274,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "groq-whisper-large-v3-turbo-audio",
@@ -1313,7 +1335,7 @@
       "provider": "google",
       "full_name": "gemini-3.7-flash",
       "model_type": "Text",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 4547,
       "performance_source": "benchmark-2026-10-18-protocol16:text"
     },
@@ -1322,7 +1344,7 @@
       "provider": "google",
       "full_name": "gemini-3.7-flash",
       "model_type": "Vision",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 2173,
       "performance_source": "benchmark-2026-10-18-protocol16:ocr-small-1024"
     },
@@ -1376,7 +1398,7 @@
       "provider": "openrouter",
       "full_name": "particle-ai/particle-1:free",
       "model_type": "Text",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 1783,
       "performance_source": "benchmark-2026-12-07-protocol17:text"
     },
@@ -1385,7 +1407,7 @@
       "provider": "openrouter",
       "full_name": "particle-ai/particle-1:free",
       "model_type": "Vision",
-      "enabled": true,
+      "enabled": false,
       "typical_latency_ms": 2138,
       "performance_source": "benchmark-2026-12-07-protocol17:ocr-small-1024"
     },
@@ -1404,8 +1426,8 @@
       "full_name": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 623,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 753,
+      "performance_source": "benchmark-2026-12-17-protocol17:text"
     },
     {
       "id": "nvidia-nemotron-3-super-120b-text",
@@ -1440,8 +1462,8 @@
       "full_name": "gemini-3.8-live",
       "model_type": "Text",
       "enabled": true,
-      "typical_latency_ms": 2498,
-      "performance_source": "benchmark-2026-12-07-protocol17:text"
+      "typical_latency_ms": 2992,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
     },
     {
       "id": "google-gemini-3-8-live-transcribe-audio",
@@ -1452,6 +1474,24 @@
       "enabled": true,
       "typical_latency_ms": 7510,
       "performance_source": "acceptance-2026-09-17:input-transcription-6-8s"
+    },
+    {
+      "id": "google-gemini-4-hydrogen-text",
+      "provider": "google",
+      "full_name": "gemini-4-hydrogen",
+      "model_type": "Text",
+      "enabled": true,
+      "typical_latency_ms": 3788,
+      "performance_source": "benchmark-2026-12-22-protocol18:text"
+    },
+    {
+      "id": "google-gemini-4-hydrogen-vision",
+      "provider": "google",
+      "full_name": "gemini-4-hydrogen",
+      "model_type": "Vision",
+      "enabled": true,
+      "typical_latency_ms": 4007,
+      "performance_source": "benchmark-2026-12-22-protocol18:ocr-small-1024"
     }
   ],
   "withdrawn_models": {
