@@ -34,13 +34,16 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::core::{BOOL, Interface, PCWSTR};
 
-/// Installed before any page script: the page bridge plus uncaught-error
-/// reporting through it.
-pub(crate) const RENDERER_BOOTSTRAP: &str = r#"
+/// Installed before any page script: the page bridge, uncaught-error reporting
+/// through it, and the shared presentation signal.
+pub(crate) const RENDERER_BOOTSTRAP: &str = concat!(
+    r#"
 window.ipc={postMessage:function(m){window.chrome.webview.postMessage(m);}};
 window.addEventListener('error',function(e){window.ipc.postMessage(JSON.stringify({type:'renderer_error',source:'page',error:String(e.message)+' @ '+e.lineno+':'+e.colno}));});
 window.addEventListener('unhandledrejection',function(e){window.ipc.postMessage(JSON.stringify({type:'renderer_error',source:'promise',error:String(e.reason)}));});
-"#;
+"#,
+    include_str!("presented_frame.js")
+);
 
 /// A WebView2 process failure that requires the supervisor to act.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]

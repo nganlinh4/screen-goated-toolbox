@@ -8,7 +8,9 @@ use super::protocol::{
 use super::state::*;
 use crate::config::get_all_languages;
 use crate::gui::locale::LocaleText;
+use crate::overlay::presented_frame;
 use crate::overlay::realtime_html::{RealtimeHtmlOptions, get_realtime_html};
+use crate::overlay::renderer_activity::RendererActivity;
 use std::cell::RefCell;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,11 +20,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetSystemMetrics, IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SW_HIDE,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, ShowWindow,
 };
-use wry::{Rect, WebViewBuilder};
+use wry::{Rect, WebViewBuilder, WebViewExtWindows};
 
 #[path = "script_queue.rs"]
 mod script_queue;
-thread_local! { static SCRIPTS: RefCell<script_queue::ScriptQueue> = RefCell::new(script_queue::ScriptQueue::default()); }
+thread_local! {
+    static SCRIPTS: RefCell<script_queue::ScriptQueue> = RefCell::new(script_queue::ScriptQueue::default());
+    static ACTIVITY: RefCell<Option<RendererActivity>> = const { RefCell::new(None) };
+}
 static SCRIPT_CLOCK: LazyLock<Instant> = LazyLock::new(Instant::now);
 static SCRIPT_STARTED_MS: AtomicU64 = AtomicU64::new(0);
 
@@ -96,6 +101,7 @@ pub fn create_realtime_webview(
                 size: wry::dpi::Size::Physical(wry::dpi::PhysicalSize::new(width, height)),
             })
             .with_url(&page_url)
+            .with_initialization_script(presented_frame::SCRIPT)
             .with_transparent(true)
             .with_ipc_handler(move |request: wry::http::Request<String>| {
                 super::ipc::handle(hwnd, request.body());
@@ -106,11 +112,14 @@ pub fn create_realtime_webview(
     gate.finish(webview.is_ok());
     let webview = webview?;
     super::webview_failure::attach(hwnd, &webview);
+    let activity = RendererActivity::asleep(webview.controller())?;
+    ACTIVITY.with(|slot| *slot.borrow_mut() = Some(activity));
     REALTIME_WEBVIEW.with(|slot| *slot.borrow_mut() = Some(webview));
     Ok(())
 }
 
 pub fn destroy_realtime_webview(_hwnd: HWND) {
+    ACTIVITY.with(|slot| *slot.borrow_mut() = None);
     REALTIME_WEBVIEW.with(|slot| *slot.borrow_mut() = None);
 }
 
@@ -158,9 +167,7 @@ fn apply_snapshot(hwnd: HWND, scene: &RealtimeScene) {
         PAINT_REQUEST.fetch_add(1, Ordering::SeqCst);
         super::text_input_focus::end(hwnd);
         layout::set_interaction_active(hwnd, false);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
+        hide_host(hwnd);
     }
     layout::replace(scene.layout);
     update_settings(&scene.settings);
@@ -328,8 +335,28 @@ fn run_all_cards_script(label: &'static str, script: &str) {
     }
 }
 
+/// Redraws the current layout. A closed overlay stays closed: a display change
+/// also lands here and must not bring the cards back.
 pub(super) fn sync_compositor_layout(hwnd: HWND) {
-    apply_layout(hwnd, true, None);
+    apply_layout(hwnd, LAYOUT_ACTIVE.load(Ordering::SeqCst), None);
+}
+
+/// Hides the overlay and stops rendering it until it is shown again.
+pub(super) fn hide_host(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+    set_renderer_awake(false);
+}
+
+fn set_renderer_awake(awake: bool) {
+    ACTIVITY.with(|slot| {
+        if let Some(activity) = slot.borrow().as_ref()
+            && let Err(error) = activity.set_awake(awake)
+        {
+            eprintln!("renderer activity change failed awake={awake}: {error}");
+        }
+    });
 }
 
 fn apply_layout(hwnd: HWND, active: bool, session_id: Option<u64>) {
@@ -337,6 +364,9 @@ fn apply_layout(hwnd: HWND, active: bool, session_id: Option<u64>) {
     layout::apply_native_region(hwnd);
     let payload = serde_json::to_string(&snapshot).unwrap_or_else(|_| "{}".into());
     LAYOUT_ACTIVE.store(active, Ordering::SeqCst);
+    if active {
+        set_renderer_awake(true);
+    }
     let already_visible = unsafe { IsWindowVisible(hwnd).as_bool() };
     let paint_request = PAINT_REQUEST.fetch_add(1, Ordering::SeqCst) + 1;
     let session = session_id
@@ -357,9 +387,7 @@ fn apply_layout(hwnd: HWND, active: bool, session_id: Option<u64>) {
     if active && already_visible {
         show_for_layout(hwnd);
     } else if !active {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
+        hide_host(hwnd);
     }
 }
 
@@ -383,7 +411,7 @@ fn show_for_layout(hwnd: HWND) {
             );
         } else {
             super::text_input_focus::end(hwnd);
-            let _ = ShowWindow(hwnd, SW_HIDE);
+            hide_host(hwnd);
         }
     }
 }

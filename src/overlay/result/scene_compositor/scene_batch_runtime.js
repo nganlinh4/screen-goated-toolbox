@@ -6,8 +6,8 @@ window.__SGT_APPLY_SCENE_BATCH__ = function(apply, acknowledgement, paintToken, 
     window.__SGT_VERIFY_SCENE_GEOMETRY__();
     if (batchId != null) window.ipc.postMessage(JSON.stringify({action: 'scene_batch_complete', batch_id: String(batchId)}));
     if (acknowledgement) window.ipc.postMessage(JSON.stringify(acknowledgement));
-    if (paintToken) requestAnimationFrame(() => requestAnimationFrame(() =>
-      window.ipc.postMessage('scene_painted:' + paintToken)));
+    if (paintToken) window.__sgtAfterPresent(() =>
+      window.ipc.postMessage('scene_painted:' + paintToken));
   } catch (error) {
     window.ipc.postMessage(JSON.stringify({
       type: 'command_error', command: 'scene_batch', id: null,

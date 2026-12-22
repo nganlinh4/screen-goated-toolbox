@@ -58,6 +58,7 @@ pub(super) fn current_paint_token(token: u64) -> bool {
 
 fn first_paint_token(visible: bool) -> u64 {
     if !visible {
+        visual_region::forget_painted_scene();
         FIRST_PAINT_REQUESTED.store(false, Ordering::SeqCst);
         FIRST_PAINT_TOKEN.fetch_add(1, Ordering::SeqCst);
     } else if !visual_region::first_scene_painted()
@@ -202,6 +203,25 @@ mod tests {
         assert!(!button_input::keeps_refine_focus(true, &controls));
         controls.edit_session = Some("0".into());
         assert!(!button_input::keeps_refine_focus(true, &controls));
+    }
+
+    #[test]
+    fn content_after_an_empty_screen_waits_for_its_own_paint() {
+        let _state = visual_region::PAINTED_STATE_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert_eq!(first_paint_token(false), 0);
+        let first = first_paint_token(true);
+        assert_ne!(first, 0);
+        assert_eq!(first_paint_token(true), 0, "one request is enough");
+        visual_region::mark_first_scene_painted();
+        assert_eq!(first_paint_token(true), 0, "visible content stays revealed");
+
+        assert_eq!(first_paint_token(false), 0);
+        assert!(!visual_region::first_scene_painted());
+        assert!(!current_paint_token(first), "a late answer reveals nothing");
+        assert_ne!(first_paint_token(true), 0);
+        first_paint_token(false);
     }
 
     #[test]

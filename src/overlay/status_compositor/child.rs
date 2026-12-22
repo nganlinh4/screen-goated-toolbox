@@ -14,9 +14,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
 
 const WM_DRAIN_COMMANDS: u32 = WM_APP + 81;
+const HEARTBEAT_TIMER_ID: usize = 1;
 static HOST_HWND: AtomicIsize = AtomicIsize::new(0);
 pub(super) static INPUT_HWND: AtomicIsize = AtomicIsize::new(0);
 static RENDERER_READY: AtomicBool = AtomicBool::new(false);
+/// The page is drawing overlays for practice and must stay awake until it is done.
+static REHEARSING: AtomicBool = AtomicBool::new(false);
 static SCRIPT_RESYNC_PENDING: AtomicBool = AtomicBool::new(false);
 static REGISTER_CLASS: Once = Once::new();
 static COMMANDS: LazyLock<Mutex<CommandBuffer>> =
@@ -33,13 +36,16 @@ pub(super) fn run() -> anyhow::Result<()> {
     let _com = crate::com_scope::ComScope::enter_strict(COINIT_APARTMENTTHREADED)?;
     let hwnd = create_window()?;
     HOST_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
-    let input_hwnd = create_input_window()?;
+    let input_hwnd = super::recording_pointer::create_input_window()?;
     INPUT_HWND.store(input_hwnd.0 as isize, Ordering::SeqCst);
     start_input_thread();
     let host = super::dcomp::build_host(hwnd).map_err(|error| anyhow::anyhow!("{error:?}"))?;
     HOST.with(|slot| *slot.borrow_mut() = Some(host));
 
     unsafe {
+        if SetTimer(Some(hwnd), HEARTBEAT_TIMER_ID, 250, None) == 0 {
+            anyhow::bail!("status compositor heartbeat timer unavailable");
+        }
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
@@ -97,41 +103,13 @@ fn create_window() -> anyhow::Result<HWND> {
     }
 }
 
-fn create_input_window() -> anyhow::Result<HWND> {
-    unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let class_name = w!("SGTStatusCompositorInput");
-        let class = WNDCLASSW {
-            lpfnWndProc: Some(input_window_proc),
-            hInstance: instance.into(),
-            lpszClassName: class_name,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: HBRUSH(std::ptr::null_mut()),
-            ..Default::default()
-        };
-        RegisterClassW(&class);
-        Ok(CreateWindowExW(
-            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            class_name,
-            w!("SGT Status Input"),
-            WS_POPUP,
-            -32_000,
-            -32_000,
-            1,
-            1,
-            None,
-            None,
-            Some(instance.into()),
-            None,
-        )
-        .and_then(crate::overlay::shell_policy::prepare)?)
-    }
-}
-
 #[cfg(test)]
 #[test]
 fn status_visual_and_input_hosts_are_nonfullscreen_before_show() {
-    for hwnd in [create_window().unwrap(), create_input_window().unwrap()] {
+    for hwnd in [
+        create_window().unwrap(),
+        super::recording_pointer::create_input_window().unwrap(),
+    ] {
         unsafe {
             assert!(!IsWindowVisible(hwnd).as_bool());
             assert_eq!(GetPropW(hwnd, w!("NonRudeHWND")).0 as usize, 1);
@@ -186,6 +164,10 @@ unsafe extern "system" fn window_proc(
                 drain_commands(hwnd);
                 LRESULT(0)
             }
+            WM_TIMER if wparam.0 == HEARTBEAT_TIMER_ID => {
+                poll_heartbeat();
+                LRESULT(0)
+            }
             WM_DISPLAYCHANGE | WM_DPICHANGED | WM_SETTINGCHANGE => {
                 resize_host(hwnd);
                 LRESULT(0)
@@ -198,42 +180,6 @@ unsafe extern "system" fn window_proc(
                 PostQuitMessage(0);
                 LRESULT(0)
             }
-            _ => DefWindowProcW(hwnd, message, wparam, lparam),
-        }
-    }
-}
-
-unsafe extern "system" fn input_window_proc(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    unsafe {
-        match message {
-            WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
-            WM_MOUSEMOVE if super::input::active() => {
-                move_recording_drag();
-                LRESULT(0)
-            }
-            WM_MOUSEMOVE => {
-                update_recording_pointer_feedback();
-                LRESULT(0)
-            }
-            WM_LBUTTONDOWN => {
-                begin_recording_interaction(hwnd);
-                LRESULT(0)
-            }
-            WM_LBUTTONUP => {
-                finish_recording_interaction();
-                LRESULT(0)
-            }
-            WM_CAPTURECHANGED | WM_CANCELMODE => {
-                cancel_recording_interaction();
-                LRESULT(0)
-            }
-            WM_SETCURSOR => set_recording_cursor(hwnd, message, wparam, lparam),
-            WM_ERASEBKGND => LRESULT(1),
             _ => DefWindowProcW(hwnd, message, wparam, lparam),
         }
     }
@@ -253,17 +199,70 @@ fn drain_commands(hwnd: HWND) {
             return;
         }
         apply_native_state(&command);
-        scene_changed = true;
+        // A level only moves the waveform; no window has to change for it.
+        scene_changed |= !matches!(command, HostCommand::RecordingUpdate { .. });
         if let Ok(json) = serde_json::to_string(&command) {
             execute_script(&format!("window.applyStatusCommand({json});"));
         }
     }
     if scene_changed {
-        let scene = SCENE.lock().unwrap();
-        if let Some(request) = super::first_frame::request(&scene) {
-            execute_script(&format!("window.statusFirstFrame({request});"));
+        present_scene(hwnd);
+    }
+}
+
+/// Matches renderer activity and the native window to the current scene: awake
+/// and revealed once presented while it has content, hidden and asleep when not.
+fn present_scene(hwnd: HWND) {
+    let has_content = super::region::has_visible_content(&SCENE.lock().unwrap());
+    if has_content {
+        REHEARSING.store(false, Ordering::SeqCst);
+        set_renderer_awake(true);
+    }
+    if let Some(request) = super::first_frame::request(has_content) {
+        execute_script(&format!("window.statusFirstFrame({request});"));
+    }
+    super::region::update(hwnd, &SCENE.lock().unwrap());
+    if !has_content && !REHEARSING.load(Ordering::SeqCst) {
+        set_renderer_awake(false);
+    }
+}
+
+/// Lets a renderer that starts with nothing to show draw each overlay once in
+/// its hidden window, so the first real one does not wait for the graphics driver.
+fn rehearse_if_idle(hwnd: HWND) {
+    if super::region::has_visible_content(&SCENE.lock().unwrap()) {
+        return;
+    }
+    REHEARSING.store(true, Ordering::SeqCst);
+    set_renderer_awake(true);
+    execute_script("window.statusRehearse();");
+    present_scene(hwnd);
+}
+
+/// The native window is already hidden whenever the renderer sleeps, so a
+/// rejected request costs idle frames, never a wrong picture.
+fn set_renderer_awake(awake: bool) {
+    HOST.with(|slot| {
+        if let Some(host) = slot.borrow().as_ref()
+            && let Err(error) = host.activity.set_awake(awake)
+        {
+            eprintln!("renderer activity change failed awake={awake}: {error}");
         }
-        super::region::update(hwnd, &scene);
+    });
+}
+
+fn poll_heartbeat() {
+    // A page that has not reported ready is held to its startup budget.
+    if !RENDERER_READY.load(Ordering::SeqCst) {
+        return;
+    }
+    let due = HOST.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|host| host.activity.heartbeat_due())
+    });
+    if due {
+        execute_script("window.statusHeartbeat();");
     }
 }
 
@@ -292,6 +291,7 @@ fn apply_native_state(command: &HostCommand) {
                 recording.state.clone_from(state);
                 recording.rms = *rms;
             }
+            return;
         }
         HostCommand::RecordingHide => {
             if let Some(recording) = scene.recording.as_mut() {
@@ -347,6 +347,11 @@ pub(super) fn handle_renderer_message(body: &str) {
         }
         return;
     }
+    if value.get("type").and_then(|item| item.as_str()) == Some("rehearsed") {
+        REHEARSING.store(false, Ordering::SeqCst);
+        present_scene(HWND(HOST_HWND.load(Ordering::SeqCst) as _));
+        return;
+    }
     if value.get("type").and_then(|item| item.as_str()) == Some("recording_regions") {
         let pause = value
             .get("pause")
@@ -375,111 +380,27 @@ pub(super) fn handle_renderer_message(body: &str) {
                 display.x, display.y, display.width, display.height, display.scale
             ));
             drain_commands(hwnd);
-            super::region::update(hwnd, &SCENE.lock().unwrap());
+            present_scene(hwnd);
+            rehearse_if_idle(hwnd);
         }
     } else if let ChildEvent::NotificationFinished {
         through_id,
         through_progress_order,
     } = &event
     {
-        let mut scene = SCENE.lock().unwrap();
-        scene.finish_notifications(*through_id, *through_progress_order);
+        SCENE
+            .lock()
+            .unwrap()
+            .finish_notifications(*through_id, *through_progress_order);
         let value = HOST_HWND.load(Ordering::SeqCst);
         if value != 0 {
-            super::region::update(HWND(value as *mut std::ffi::c_void), &scene);
+            present_scene(HWND(value as *mut std::ffi::c_void));
         }
     }
     emit_event(event);
 }
 
-fn move_recording_drag() {
-    let Some(rect) = super::input::update() else {
-        return;
-    };
-    if let Some(recording) = SCENE.lock().unwrap().recording.as_mut() {
-        recording.rect = rect;
-    }
-    super::first_frame::sync_input_window(Some(&RecordingScene {
-        session_id: String::new(),
-        rect,
-        visible: true,
-        state: String::new(),
-        rms: 0.0,
-        subtext: String::new(),
-    }));
-    if let Ok(rect) = serde_json::to_string(&rect) {
-        execute_script(&format!("window.moveStatusRecording({rect});"));
-    }
-}
-
-fn finish_recording_drag() -> bool {
-    if !super::input::finish() {
-        return false;
-    }
-    if let Some(recording) = SCENE.lock().unwrap().recording.as_ref() {
-        emit_event(ChildEvent::RecordingMoved {
-            rect: recording.rect,
-        });
-    }
-    true
-}
-
-fn begin_recording_interaction(hwnd: HWND) {
-    let recording = SCENE
-        .lock()
-        .unwrap()
-        .recording
-        .as_ref()
-        .filter(|recording| recording.visible)
-        .cloned();
-    if let Some(recording) = recording {
-        if let Some(target) = super::input::target_at_cursor() {
-            super::input::begin_button(hwnd, target, recording.session_id);
-        } else {
-            super::input::begin(hwnd, recording.rect);
-        }
-    }
-    update_recording_pointer_feedback();
-}
-
-fn finish_recording_interaction() {
-    if super::input::active() {
-        finish_recording_drag();
-    } else if super::input::button_pressed() {
-        match super::input::finish_button() {
-            Some((super::input::RecordingTarget::Pause, session_id)) => {
-                emit_event(ChildEvent::RecordingPauseToggle { session_id })
-            }
-            Some((super::input::RecordingTarget::Cancel, session_id)) => {
-                emit_event(ChildEvent::RecordingCancel { session_id })
-            }
-            None => {}
-        }
-    }
-    update_recording_pointer_feedback();
-}
-
-fn cancel_recording_interaction() {
-    finish_recording_drag();
-    super::input::cancel_button();
-    update_recording_pointer_feedback();
-}
-
-fn update_recording_pointer_feedback() {
-    let Some((hovered, active)) = super::input::feedback_change() else {
-        return;
-    };
-    let hovered = match hovered {
-        Some(super::input::RecordingTarget::Pause) => "pause",
-        Some(super::input::RecordingTarget::Cancel) => "cancel",
-        None => "",
-    };
-    execute_script(&format!(
-        "window.setStatusRecordingPointer({hovered:?},{active});"
-    ));
-}
-
-fn execute_script(script: &str) {
+pub(super) fn execute_script(script: &str) {
     HOST.with(|slot| {
         if let Some(host) = slot.borrow().as_ref() {
             let script = HSTRING::from(script);
@@ -517,21 +438,6 @@ pub(super) fn emit_event(event: ChildEvent) {
         let _ = stdout.write_all(b"\n");
         let _ = stdout.flush();
     }
-}
-
-unsafe fn set_recording_cursor(
-    _hwnd: HWND,
-    _message: u32,
-    _wparam: WPARAM,
-    _lparam: LPARAM,
-) -> LRESULT {
-    let resource = if super::input::target_at_cursor().is_some() {
-        IDC_HAND
-    } else {
-        IDC_ARROW
-    };
-    unsafe { SetCursor(Some(LoadCursorW(None, resource).unwrap_or_default())) };
-    LRESULT(1)
 }
 
 fn resize_host(hwnd: HWND) {

@@ -122,7 +122,6 @@ html, body {{
     padding: 12px 36px;
     margin-bottom: 16px;
     background: {dismiss_bg};
-    backdrop-filter: blur(16px);
     border: 1px solid {dismiss_border};
     border-radius: 24px;
     cursor: pointer;
@@ -186,7 +185,6 @@ html, body {{
     justify-content: center;
     padding: 9px 14px;
     min-width: 85px;
-    backdrop-filter: blur(12px);
     border: 1px solid {item_border};
     border-radius: 15px;
     cursor: pointer;

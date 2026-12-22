@@ -95,19 +95,6 @@ pub fn get_html(initial_text: &str) -> String {
             transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
         }}
 
-        /* Sliding animations for badge stack */
-        .badges-wrapper.only-image {{
-            /* When only image badge is visible, center it */
-        }}
-
-        .badges-wrapper.only-text {{
-            /* When only text badge is visible, center it */
-        }}
-
-        .badges-wrapper.both-visible {{
-            /* When both badges are visible, stack them */
-        }}
-
         /* Clip the glow to the container shape to prevent "inside out" giant square */
         .badge-container {{
             position: relative;
@@ -119,23 +106,25 @@ pub fn get_html(initial_text: &str) -> String {
             transform: translateY(10px);
             /* Remove default animation, handled by classes */
             box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-            transition: box-shadow 0.2s, transform 0.2s, margin 0.25s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s;
+            transition: box-shadow 0.12s;
         }}
 
         .badge-container.entering {{
-            animation: slideIn 0.25s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            animation: slideIn 0.16s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
         }}
 
         .badge-container.exiting {{
-            animation: slideOut 0.2s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            animation: slideOut 0.12s cubic-bezier(0.4, 0, 1, 1) forwards;
         }}
 
         .badge-glow {{
             position: absolute;
-            top: -50%;
-            left: -50%;
-            width: 200%;
-            height: 200%;
+            /* A square wider than the pill's diagonal covers it at every angle. */
+            top: 50%;
+            left: 50%;
+            width: 110%;
+            aspect-ratio: 1;
+            margin: -55% 0 0 -55%;
             background: conic-gradient(
                 from 0deg,
                 var(--c1),
@@ -144,10 +133,9 @@ pub fn get_html(initial_text: &str) -> String {
                 var(--c2),
                 var(--c1)
             );
-            animation: spin 4s linear infinite; /* Slower, smoother flow */
+            animation: spin var(--glint-time) cubic-bezier(0.45, 0.05, 0.25, 1) both;
             opacity: 1;
             z-index: 0;
-            filter: blur(2px); /* Soften the gradient blends */
         }}
 
         .badge-inner {{
@@ -191,71 +179,112 @@ pub fn get_html(initial_text: &str) -> String {
             }}
         }}
 
-        /* Legacy fadeIn for compatibility */
-        @keyframes fadeIn {{
-            to {{ opacity: 1; transform: translateY(0); }}
-        }}
-
         @keyframes spin {{
             from {{ transform: rotate(0deg); }}
             to {{ transform: rotate(360deg); }}
         }}
 
-        @keyframes waveColor {{
-            0% {{
-                color: var(--a1);
-                font-variation-settings: 'GRAD' 0, 'wght' 500, 'ROND' 100;
-                transform: translateY(0px) scale(1);
-            }}
-            33% {{
-                color: var(--a2);
-                font-variation-settings: 'GRAD' 200, 'wght' 900, 'ROND' 100;
-                transform: translateY(-2px) scale(1.1);
-            }}
-            66% {{
-                color: var(--a3);
-                font-variation-settings: 'GRAD' 200, 'wght' 900, 'ROND' 100;
-                transform: translateY(-1px) scale(1.1);
-            }}
-            100% {{
-                color: var(--a1);
-                font-variation-settings: 'GRAD' 0, 'wght' 500, 'ROND' 100;
-                transform: translateY(0px) scale(1);
-            }}
+        /* At rest the badge is a still aurora. A glint, one turn of the border and
+           one colour wave through the label, plays when the badge appears, when a
+           selection ends, and every few seconds so the badge still feels alive.
+           Between glints nothing moves and the browser draws no frames, which
+           a badge on screen for a whole working session has to afford. */
+        :root {{
+            --glint-time: 1.5s;
         }}
 
-        @keyframes idleWave {{
-            0% {{
-                color: var(--g1);
-                font-variation-settings: 'GRAD' 0, 'wght' 400, 'ROND' 100;
-            }}
-            50% {{
-                color: var(--g2);
-                font-variation-settings: 'GRAD' 50, 'wght' 600, 'ROND' 100;
-            }}
-            100% {{
-                color: var(--g1);
-                font-variation-settings: 'GRAD' 0, 'wght' 400, 'ROND' 100;
-            }}
+        /* Colour wave across the label. A second copy of the text in the highlight
+           colour shows through a soft window that slides over the first copy,
+           while the copy itself moves the opposite way and so stays in place.
+           Only `transform` animates, so the browser moves finished pixels
+           instead of rasterizing text every frame. */
+        .wave {{
+            position: relative;
+            display: inline-block;
+            white-space: pre;
+            font-variation-settings: 'ROND' 100;
+            --wave-base: var(--g1);
+            --wave-rest: color-mix(in oklab, var(--g1) 55%, var(--g2));
+            --wave-ink: linear-gradient(var(--g2), var(--g2));
         }}
 
-        @keyframes fadeOut {{
-            from {{ opacity: 1; transform: translateY(0); }}
-            to {{ opacity: 0; transform: translateY(-10px); }}
+        .wave-base {{
+            background: linear-gradient(90deg, var(--wave-base), var(--wave-rest));
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
         }}
 
-        /* State: Selecting (Active) */
+        .wave-window, .wave-ink {{
+            position: absolute;
+            inset: 0;
+            animation: waveWindow var(--glint-time) linear both;
+        }}
+
+        .wave-window {{
+            overflow: hidden;
+            -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%, #000 60%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 40%, #000 60%, transparent);
+        }}
+
+        .wave-ink {{
+            background: var(--wave-ink);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            /* Grade thickens the strokes without changing any glyph's width. */
+            font-variation-settings: 'GRAD' 100, 'ROND' 100;
+            animation-name: waveInk;
+        }}
+
+        @keyframes waveWindow {{
+            from {{ transform: translateX(-100%); }}
+            to {{ transform: translateX(100%); }}
+        }}
+
+        @keyframes waveInk {{
+            from {{ transform: translateX(100%); }}
+            to {{ transform: translateX(-100%); }}
+        }}
+
+        @keyframes waveHop {{
+            from {{ transform: translateY(0.5px); }}
+            to {{ transform: translateY(-1.5px); }}
+        }}
+
+        @media (prefers-reduced-motion: reduce) {{
+            .badge-glow, .wave, .wave-window, .wave-ink {{ animation: none !important; }}
+        }}
+
+        /* State: Selecting (Active). Nothing grows here: painting a layer at another
+           size needs graphics programs of its own, and building them holds back the
+           first selection by up to half a second. */
         body.selecting .badge-glow {{
             --c1: var(--a1);
             --c2: var(--a2);
             --c3: var(--a3);
-            animation: spin 0.8s linear infinite; /* Faster spin for urgency */
+            animation: spin 0.8s linear infinite;
         }}
 
         body.selecting .badge-container {{
-            transform: scale(1.05);
             /* Soft orange outer glow */
             box-shadow: 0 0 15px rgba(255, 94, 0, 0.4), 0 4px 12px rgba(0,0,0,0.3);
+        }}
+
+        body.selecting #text .wave {{
+            --wave-base: var(--a1);
+            --wave-rest: var(--a1);
+            --wave-ink: linear-gradient(90deg, var(--a2), var(--a3), var(--a2));
+            animation: waveHop 0.3s ease-in-out infinite alternate;
+        }}
+
+        body.selecting #text .wave-window, body.selecting #text .wave-ink {{
+            animation-duration: 0.6s;
+            animation-iteration-count: infinite;
+        }}
+
+        body.selecting #text .wave-ink {{
+            font-variation-settings: 'GRAD' 200, 'ROND' 100;
         }}
 
         /* State: Idle */
@@ -327,34 +356,12 @@ pub fn get_html(initial_text: &str) -> String {
                 // Small delay to allow display:block to take effect before animation
                 requestAnimationFrame(() => {{
                     el.classList.add('entering');
-                    updateWrapperState();
                 }});
-            }}
-        }}
-
-        // Helper to update badge wrapper state classes
-        function updateWrapperState() {{
-            const wrapper = document.querySelector('.badges-wrapper');
-            const imageBadge = document.getElementById('image-badge');
-            const textBadge = document.getElementById('text-badge');
-
-            const imageVisible = imageBadge && imageBadge.style.display !== 'none';
-            const textVisible = textBadge && textBadge.style.display !== 'none';
-
-            wrapper.classList.remove('only-image', 'only-text', 'both-visible');
-
-            if (imageVisible && textVisible) {{
-                wrapper.classList.add('both-visible');
-            }} else if (imageVisible) {{
-                wrapper.classList.add('only-image');
-            }} else if (textVisible) {{
-                wrapper.classList.add('only-text');
             }}
         }}
 
         function playExit() {{
             const el = document.getElementById('text-badge');
-            console.log('[JS] playExit called, el=', el);
             if(el) {{
                 el.classList.remove('entering');
                 el.classList.add('exiting');
@@ -367,8 +374,7 @@ pub fn get_html(initial_text: &str) -> String {
                     el.style.display = 'none';
                     el.classList.remove('exiting');
                     window.textBadgeExitTimer = null;
-                    updateWrapperState();
-                }}, 200);
+                }}, 120);
             }}
         }}
 
@@ -386,7 +392,6 @@ pub fn get_html(initial_text: &str) -> String {
                 // Small delay to allow display:block to take effect before animation
                 requestAnimationFrame(() => {{
                     el.classList.add('entering');
-                    updateWrapperState();
                 }});
             }}
         }}
@@ -402,57 +407,48 @@ pub fn get_html(initial_text: &str) -> String {
                     el.classList.remove('visible', 'exiting');
                     el.style.display = 'none';
                     window.imageBadgeTimer = null;
-                    updateWrapperState();
-                }}, 200);
+                }}, 120);
             }}
         }}
 
-        // Update image badge text with wave animation (same as text badge)
+        // Show `text` as a colour wave. Unchanged text keeps its running wave.
+        function setWaveText(element, text) {{
+            if (!element || element.dataset.waveText === text) return;
+            element.dataset.waveText = text;
+            const layer = (className, ...children) => {{
+                const span = document.createElement('span');
+                span.className = className;
+                span.append(...children);
+                return span;
+            }};
+            const highlight = layer('wave-window', layer('wave-ink', text));
+            highlight.setAttribute('aria-hidden', 'true');
+            element.replaceChildren(layer('wave', layer('wave-base', text), highlight));
+        }}
+
         function updateImageText(newText) {{
-            const title = document.getElementById('image-text');
-            if (title) {{
-                // Apply gentle idle wave animation to each character
-                const chars = newText.split('');
-                title.innerHTML = chars.map((char, i) =>
-                    `<span style="
-                        display: inline-block;
-                        animation: idleWave 3s ease-in-out infinite;
-                        animation-delay: ${{i * 0.1}}s;
-                    ">${{char === ' ' ? '&nbsp;' : char}}</span>`
-                ).join('');
-            }}
+            setWaveText(document.getElementById('image-text'), newText);
         }}
 
         function updateState(isSelecting, newText) {{
-            if (isSelecting) {{
-                document.body.classList.add('selecting');
-            }} else {{
-                document.body.classList.remove('selecting');
-            }}
-
-            const title = document.getElementById('text');
-            if (isSelecting) {{
-                // Apply DRAMATIC, SPEEDY, LOOPING Wave Animation
-                const chars = newText.split('');
-                title.innerHTML = chars.map((char, i) =>
-                    `<span style="
-                        display: inline-block;
-                        animation: waveColor 0.6s linear infinite;
-                        animation-delay: ${{i * 0.05}}s;
-                    ">${{char === ' ' ? '&nbsp;' : char}}</span>`
-                ).join('');
-            }} else {{
-                // Idle State: Gentle Blue Wave
-                const chars = newText.split('');
-                title.innerHTML = chars.map((char, i) =>
-                    `<span style="
-                        display: inline-block;
-                        animation: idleWave 3s ease-in-out infinite;
-                        animation-delay: ${{i * 0.1}}s;
-                    ">${{char === ' ' ? '&nbsp;' : char}}</span>`
-                ).join('');
-            }}
+            const ended = document.body.classList.contains('selecting') && !isSelecting;
+            document.body.classList.toggle('selecting', isSelecting);
+            setWaveText(document.getElementById('text'), newText);
+            if (ended) glint();
         }}
+
+        // Badges that are not displayed have no animations to replay.
+        function glint() {{
+            document.querySelectorAll('.badge-glow, .wave-window, .wave-ink').forEach(layer => {{
+                layer.getAnimations().forEach(animation => {{
+                    animation.currentTime = 0;
+                    animation.play();
+                }});
+            }});
+        }}
+        setInterval(() => {{
+            if (!document.hidden && !document.body.classList.contains('selecting')) glint();
+        }}, 8000);
 
         function updateTheme(isDark) {{
             if (isDark) {{
@@ -467,4 +463,99 @@ pub fn get_html(initial_text: &str) -> String {
         font_css = font_css,
         text = initial_text
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bodies of every `@keyframes` rule in `html`.
+    fn keyframes(html: &str) -> Vec<&str> {
+        html.split("@keyframes ")
+            .skip(1)
+            .map(|rule| {
+                let mut depth = 0;
+                let end = rule
+                    .char_indices()
+                    .find_map(|(index, character)| {
+                        match character {
+                            '{' => depth += 1,
+                            '}' => depth -= 1,
+                            _ => return None,
+                        }
+                        (depth == 0).then_some(index + 1)
+                    })
+                    .expect("keyframes rule must close");
+                &rule[..end]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_badge_left_on_screen_animates_without_repainting() {
+        let contract: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../parity-fixtures/android-webview-overlays/rendering-contract.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            contract["invariants"]["selectionBadgeAnimatedProperties"],
+            "transform_opacity_only"
+        );
+        let html = get_html("Select text...");
+        let rules = keyframes(&html);
+        assert!(rules.iter().any(|rule| rule.starts_with("waveWindow")));
+        for rule in rules {
+            for declaration in rule
+                .split(['{', '}', ';'])
+                .filter(|part| part.contains(':'))
+            {
+                let property = declaration.split(':').next().unwrap().trim();
+                assert!(
+                    matches!(property, "transform" | "opacity"),
+                    "`{property}` repaints every frame in @keyframes {rule}"
+                );
+            }
+        }
+        assert!(!html.contains("filter: blur"));
+    }
+
+    #[test]
+    fn selecting_never_repaints_the_badge_at_another_size() {
+        let html = get_html("Select text...");
+        let hop = html.split("@keyframes waveHop").nth(1).expect("hop");
+        let hop = hop.split("prefers-reduced-motion").next().expect("hop end");
+        assert!(!hop.contains("scale"));
+        for rule in html.split("body.selecting").skip(1) {
+            let rule = rule.split('}').next().expect("rule end");
+            assert!(!rule.contains("scale"), "{rule}");
+        }
+    }
+
+    #[test]
+    fn a_resting_badge_draws_nothing() {
+        let html = get_html("Select text...");
+        for (index, _) in html.match_indices("infinite") {
+            let rule = html[..index].rsplit('}').next().unwrap();
+            assert!(
+                rule.contains("body.selecting"),
+                "endless motion outside a selection: {rule}"
+            );
+        }
+        assert!(html.contains("if (ended) glint();"));
+    }
+
+    #[test]
+    fn android_keeps_the_entry_points_it_calls() {
+        let html = get_html("Select text...");
+        for contract in [
+            "function updateTheme(",
+            "function hideImageBadge(",
+            "function playEntry(",
+            r#"id="text-badge""#,
+            r#"class="badges-wrapper""#,
+            r#"<span id="text">Select text...</span>"#,
+        ] {
+            assert!(html.contains(contract), "missing {contract}");
+        }
+    }
 }

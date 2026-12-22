@@ -6,6 +6,9 @@ use std::sync::{
 use wry::WebView;
 
 // Constants
+/// The size the user chose, in CSS pixels.
+pub static BUBBLE_CSS_SIZE: AtomicI32 = AtomicI32::new(28);
+/// That size in physical pixels on the display the bubble is on.
 pub static BUBBLE_SIZE: AtomicI32 = AtomicI32::new(28);
 pub const PANEL_WIDTH: i32 = 200;
 pub const DRAG_THRESHOLD: i32 = 5; // Pixels of movement before counting as a drag
@@ -17,6 +20,10 @@ pub const OPACITY_INACTIVE: u8 = 80; // ~31% opacity when not hovered
 pub const OPACITY_ACTIVE: u8 = 255; // 100% opacity when hovered/expanded
 
 pub const PHYSICS_TIMER_ID: usize = 2;
+/// One-shot: loads the panel once the pointer rests on the bubble.
+pub const PANEL_WARM_TIMER_ID: usize = 3;
+/// Long enough to ignore a pointer that only passes over the bubble.
+pub const PANEL_WARM_DELAY_MS: u32 = 120;
 
 // Statics / Atomics
 pub static REGISTER_BUBBLE_CLASS: Once = Once::new();

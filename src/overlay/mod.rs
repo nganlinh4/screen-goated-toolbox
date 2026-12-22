@@ -37,11 +37,13 @@ pub mod image_continuous_mode; // Non-blocking image selection mode (right-click
 pub mod image_to_svg;
 pub mod input_history; // Persistent input history for arrow up/down navigation
 pub(crate) mod magnifier;
+pub(crate) mod presented_frame;
 pub mod preset_wheel;
 pub mod process;
 pub mod prompt_dj;
 pub mod recording;
 pub(crate) mod region_handle;
+pub(crate) mod renderer_activity;
 pub(crate) mod renderer_supervisor;
 pub mod result;
 pub(crate) mod rounded_selection;
@@ -58,6 +60,7 @@ pub mod translation_gummy;
 pub(crate) mod trusted_page;
 pub mod tts_playground; // WRY mini-app TTS Playground
 pub(crate) mod wake_event;
+pub(crate) mod warm_start;
 pub(crate) mod webview_reset;
 
 use std::sync::LazyLock;

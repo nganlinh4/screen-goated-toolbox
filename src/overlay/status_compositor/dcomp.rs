@@ -2,6 +2,7 @@ use crate::overlay::compositor_renderer::{
     RENDERER_BOOTSTRAP, add_document_script, attach_navigation_probe, attach_process_failure,
     create_composition_device, create_composition_webview,
 };
+use crate::overlay::renderer_activity::RendererActivity;
 use webview2_com::{
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2, ICoreWebView2CompositionController, ICoreWebView2Controller,
@@ -18,6 +19,7 @@ use windows::core::{Interface, PCWSTR};
 const NAVIGATION_PROBE: &str = "JSON.stringify({state:document.readyState,bridge:typeof window.ipc,apply:typeof window.applyStatusCommand,frames:document.querySelectorAll('iframe').length})";
 
 pub(super) struct DcompHost {
+    pub activity: RendererActivity,
     controller_parent: HWND,
     _device: IDCompositionDevice,
     _target: IDCompositionTarget,
@@ -71,7 +73,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
             (display.width, display.height),
             display.scale,
         )?;
-        controller.SetIsVisible(true)?;
+        let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;
         add_document_script(&webview, RENDERER_BOOTSTRAP)?;
@@ -88,6 +90,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
         device.Commit()?;
 
         Ok(DcompHost {
+            activity,
             controller_parent,
             _device: device,
             _target: target,

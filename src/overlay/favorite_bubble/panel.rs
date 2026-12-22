@@ -2,6 +2,7 @@
 // Show, close, destroy, move, and refresh the favorites panel.
 // Window/WebView creation is in panel_window.rs, actions in panel_actions.rs.
 
+use super::geometry::{bubble_center_in_panel, to_css};
 use super::html::{escape_js, generate_panel_css, get_favorite_presets_html};
 use super::panel_actions;
 use super::panel_window;
@@ -10,7 +11,6 @@ use super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     DestroyWindow, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, PostMessageW, SW_HIDE,
     SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
@@ -38,8 +38,7 @@ pub fn show_panel(bubble_hwnd: HWND) {
         }
     }
 
-    // Ensure window AND webview exist (webview creation is deferred to here to avoid focus steal)
-    let just_created = ensure_panel_created(bubble_hwnd, true);
+    let loading = ensure_panel_created(bubble_hwnd);
 
     let panel_val = PANEL_HWND.load(Ordering::SeqCst);
     if panel_val == 0 {
@@ -54,23 +53,10 @@ pub fn show_panel(bubble_hwnd: HWND) {
         // will see that we are now EXPANDED and ignore the hide command.
         IS_EXPANDED.store(true, Ordering::SeqCst);
 
-        if just_created {
-            // If just created, it might take a moment for WebView2 to be ready for scripts.
+        if loading {
+            // Still parked off screen. The page's `page_ready` message lays it
+            // out and opens it.
             let _ = ShowWindow(panel_hwnd, SW_SHOWNOACTIVATE);
-
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(600));
-                let panel_val = PANEL_HWND.load(Ordering::SeqCst);
-                if panel_val != 0 {
-                    let panel_hwnd = HWND(panel_val as *mut std::ffi::c_void);
-                    let _ = PostMessageW(
-                        Some(panel_hwnd),
-                        panel_window::WM_REFRESH_PANEL,
-                        WPARAM(0),
-                        LPARAM(0),
-                    );
-                }
-            });
         } else if let Ok(app) = APP.lock() {
             let is_dark = app.config.theme_mode.is_dark();
 
@@ -98,29 +84,18 @@ pub fn update_favorites_panel() {
     }
 }
 
-/// Ensure the panel window exists.
-/// If `with_webview` is true, also create the WebView2 (deferred to avoid focus stealing during warmup).
-pub fn ensure_panel_created(bubble_hwnd: HWND, with_webview: bool) -> bool {
-    let mut created = false;
-    let panel_exists = PANEL_HWND.load(Ordering::SeqCst) != 0;
-
-    if !panel_exists {
+/// Creates whatever is missing of the panel window and its page. Returns whether
+/// the page has only just started loading.
+pub fn ensure_panel_created(bubble_hwnd: HWND) -> bool {
+    if PANEL_HWND.load(Ordering::SeqCst) == 0 {
         panel_window::create_panel_window_internal(bubble_hwnd);
     }
-
-    // Create WebView2 only when requested AND it doesn't exist yet
-    if with_webview {
-        let has_webview = PANEL_WEBVIEW.with(|wv| wv.borrow().is_some());
-        if !has_webview {
-            let panel_val = PANEL_HWND.load(Ordering::SeqCst);
-            if panel_val != 0 {
-                let panel_hwnd = HWND(panel_val as *mut std::ffi::c_void);
-                panel_window::create_panel_webview(panel_hwnd);
-                created = true;
-            }
-        }
+    let panel = PANEL_HWND.load(Ordering::SeqCst);
+    if panel == 0 || PANEL_WEBVIEW.with(|wv| wv.borrow().is_some()) {
+        return false;
     }
-    created
+    panel_window::create_panel_webview(HWND(panel as *mut std::ffi::c_void));
+    true
 }
 
 // Triggers the animation-based close
@@ -225,43 +200,40 @@ pub fn move_panel_to_bubble(bubble_x: i32, bubble_y: i32) {
         let bubble_size = BUBBLE_SIZE.load(Ordering::SeqCst);
         let bubble_overlap = bubble_size + 4;
 
-        let dpi = GetDpiForWindow(panel_hwnd);
-        let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
-
         // Panel extends behind bubble - calculate position accordingly
-        let (panel_x, panel_y, side) = if bubble_x > area.x + area.width / 2 {
+        let (panel_x, panel_y) = if bubble_x > area.x + area.width / 2 {
             // Bubble on right - panel content is to the left, overlap extends right
             (
                 bubble_x - (panel_w - bubble_overlap) - 4,
                 bubble_y - panel_h / 2 + bubble_size / 2,
-                "right",
             )
         } else {
             // Bubble on left - panel starts at bubble's left edge
-            (bubble_x, bubble_y - panel_h / 2 + bubble_size / 2, "left")
+            (bubble_x, bubble_y - panel_h / 2 + bubble_size / 2)
         };
 
         let fitted = area.fit(panel_x, panel_y, panel_w, panel_h);
-        let actual_panel_y = fitted.top;
 
         let _ = SetWindowPos(
             panel_hwnd,
             None,
             fitted.left,
-            actual_panel_y,
+            fitted.top,
             0,
             0,
             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
 
         // Update bubble center in JS for correct collapse direction
-        let panel_w_css = physical_to_css(panel_w, scale);
-        let bx = if side == "left" {
-            bubble_size / 2
-        } else {
-            panel_w_css + (bubble_size / 2) + 4
-        };
-        let by = (bubble_y + bubble_size / 2) - actual_panel_y;
+        let (bx, by) = bubble_center_in_panel(
+            POINT {
+                x: bubble_x,
+                y: bubble_y,
+            },
+            bubble_size,
+            fitted,
+            crate::overlay::display_placement::window_scale(panel_hwnd),
+        );
 
         PANEL_WEBVIEW.with(|wv| {
             if let Some(webview) = wv.borrow().as_ref() {
@@ -341,12 +313,14 @@ pub(super) unsafe fn refresh_panel_layout_and_content(
         };
         let panel_height = panel_height.max(50);
 
-        // Get DPI scale
-        let dpi = GetDpiForWindow(panel_hwnd);
-        let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+        // The panel opens on the bubble's display, wherever it was last.
+        let scale = crate::overlay::display_placement::scale_at_point(POINT {
+            x: bubble_rect.left,
+            y: bubble_rect.top,
+        });
 
-        let panel_width_physical = (panel_width as f32 * scale).ceil() as i32;
-        let panel_height_physical = (panel_height as f32 * scale).ceil() as i32;
+        let panel_width_physical = (f64::from(panel_width) * scale).ceil() as i32;
+        let panel_height_physical = (f64::from(panel_height) * scale).ceil() as i32;
 
         let area = crate::overlay::display_placement::work_area_at_point(POINT {
             x: bubble_rect.left,
@@ -378,13 +352,12 @@ pub(super) unsafe fn refresh_panel_layout_and_content(
             panel_width_with_overlap,
             panel_height_physical,
         );
-        let actual_panel_y = fitted.top;
 
         let _ = SetWindowPos(
             panel_hwnd,
             None,
             fitted.left,
-            actual_panel_y,
+            fitted.top,
             fitted.right - fitted.left,
             fitted.bottom - fitted.top,
             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS,
@@ -441,37 +414,27 @@ pub(super) unsafe fn refresh_panel_layout_and_content(
             .favorites_keep_open;
         panel_actions::update_panel_content(&favorites_html, num_cols, keep_open_label);
 
-        let bx = if side == "left" {
-            bubble_size / 2
-        } else {
-            physical_to_css(panel_width_physical, scale) + (bubble_size / 2) + 4
-        };
-        let by = (bubble_rect.top + bubble_size / 2) - actual_panel_y;
+        let (bx, by) = bubble_center_in_panel(
+            POINT {
+                x: bubble_rect.left,
+                y: bubble_rect.top,
+            },
+            bubble_size,
+            fitted,
+            scale,
+        );
 
         PANEL_WEBVIEW.with(|wv| {
             if let Some(webview) = wv.borrow().as_ref() {
                 let script = format!(
                     "if(window.setSide) window.setSide('{}', {}); if(window.animateIn) window.animateIn({}, {});",
-                    side, bubble_overlap, bx, by
+                    side,
+                    to_css(bubble_overlap, scale),
+                    bx,
+                    by
                 );
                 let _ = webview.evaluate_script(&script);
             }
         });
-    }
-}
-
-/// Converts a physical length to CSS pixels in floating point, so 125% and
-/// 150% scales are not truncated to 100%.
-fn physical_to_css(physical: i32, scale: f32) -> i32 {
-    (physical as f32 / scale).round() as i32
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn fractional_scales_convert_panel_width_to_css_pixels() {
-        assert_eq!(super::physical_to_css(500, 1.25), 400);
-        assert_eq!(super::physical_to_css(450, 1.5), 300);
-        assert_eq!(super::physical_to_css(400, 1.0), 400);
     }
 }

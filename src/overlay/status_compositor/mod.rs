@@ -6,6 +6,7 @@ mod input;
 mod mailbox;
 mod parent;
 pub(crate) mod protocol;
+mod recording_pointer;
 mod region;
 pub(crate) mod smoke;
 
@@ -41,6 +42,11 @@ pub(crate) fn is_child_process() -> bool {
 
 pub(crate) fn run_child() -> anyhow::Result<()> {
     child::run()
+}
+
+/// Starts the renderer ahead of its first use. It sleeps until it has content.
+pub(crate) fn warmup() {
+    parent::warmup();
 }
 
 pub(crate) fn shutdown_for_exit() {

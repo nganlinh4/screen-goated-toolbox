@@ -24,6 +24,11 @@
     "externalNavigationLoadingHandoff": "result_processing_outline_until_page_finished",
     "phoneControlRendererLayoutMutation": "attachment_or_configuration_only",
     "phoneControlPositionPersistence": "gesture_terminal_only",
+    "selectionBadgeAnimatedProperties": "transform_opacity_only",
+    "selectionBadgeAtRest": "still_with_glint_every_8_seconds",
+    "selectionBadgeSelecting": "constant_size_glow_spin_and_hop",
+    "waveformInSilence": "still_until_next_audible_level",
+    "waveformBeforeRecording": "still",
     "visualEffects": "canonical_windows_html_unchanged"
   }
 }

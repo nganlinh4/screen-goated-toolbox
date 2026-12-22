@@ -14,6 +14,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 static FIRST_SCENE_PAINTED: AtomicBool = AtomicBool::new(false);
+/// Held by every test that changes the process-wide painted state.
+#[cfg(test)]
+pub(super) static PAINTED_STATE_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 thread_local! { static TOOLTIP_RECT: RefCell<Option<SceneRect>> = const { RefCell::new(None) }; }
 
@@ -34,6 +37,12 @@ pub(super) fn first_scene_painted() -> bool {
 
 pub(super) fn mark_first_scene_painted() {
     FIRST_SCENE_PAINTED.store(true, Ordering::SeqCst);
+}
+
+/// An emptied renderer sleeps holding its last picture. The next content has to
+/// be painted before the window uncovers it, or the previous result flashes.
+pub(super) fn forget_painted_scene() {
+    FIRST_SCENE_PAINTED.store(false, Ordering::SeqCst);
 }
 
 pub(super) fn stack_below_input(visual: HWND, input: HWND) -> bool {
@@ -195,6 +204,9 @@ mod tests {
 
     #[test]
     fn visual_host_starts_empty_and_returns_to_empty_after_content() {
+        let _state = PAINTED_STATE_TEST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         FIRST_SCENE_PAINTED.store(false, Ordering::SeqCst);
         let hwnd = super::super::child::create_host_window().unwrap();
         unsafe {

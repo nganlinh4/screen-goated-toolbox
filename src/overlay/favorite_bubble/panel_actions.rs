@@ -7,7 +7,6 @@ use super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
 use windows::Win32::Foundation::*;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowRect, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
@@ -115,11 +114,10 @@ pub(super) fn resize_panel_height(content_height: i32) {
         let panel_hwnd = HWND(panel_val as *mut std::ffi::c_void);
 
         // Get DPI to scale the CSS pixels (content_height) to Physical pixels
-        let dpi = GetDpiForWindow(panel_hwnd);
-        let scale = if dpi == 0 { 1.0 } else { dpi as f32 / 96.0 };
+        let scale = crate::overlay::display_placement::window_scale(panel_hwnd);
 
         // Small buffer for DPI rounding
-        let new_height_pixels = (content_height as f32 * scale).ceil() as i32 + 16;
+        let new_height_pixels = (f64::from(content_height) * scale).ceil() as i32 + 16;
 
         let mut panel_rect = RECT::default();
         let _ = GetWindowRect(panel_hwnd, &mut panel_rect);

@@ -53,15 +53,28 @@ fn desktop_startup_phases_remain_in_dependency_order() {
 }
 
 #[test]
-fn desktop_startup_leaves_optional_status_overlays_on_demand() {
+fn desktop_startup_warms_hotkey_renderers_and_leaves_the_rest_on_demand() {
     let source = read_source("src/app_entry.rs");
+    let warm_start = read_source("src/overlay/warm_start.rs");
     let gui_startup = read_source("src/gui/app/logic.rs");
     let screen_translate = read_source("src/overlay/screen_translate/mod.rs");
     let footer = read_source("src/gui/app/rendering/footer.rs");
     assert!(!source.contains("spawn_warmup_thread"));
     assert!(!source.contains("warm_up_orb"));
-    assert!(source.contains("result::scene_compositor::warmup"));
-    assert!(!source.contains("status_compositor::warmup"));
+    assert!(source.contains("overlay::warm_start::begin()"));
+    // The result renderer starts first; status follows once it is ready.
+    assert_markers_in_order(
+        &warm_start,
+        "src/overlay/warm_start.rs",
+        &[
+            "result::scene_compositor::warmup()",
+            "result::scene_compositor::wait_until_ready(",
+            "status_compositor::warmup()",
+        ],
+    );
+    for on_demand in ["realtime_webview", "computer_control", "preset_wheel"] {
+        assert!(!warm_start.contains(on_demand));
+    }
     assert!(!gui_startup.contains("screen_translate::prepare"));
     assert!(screen_translate.contains("prepare: prepare_detector"));
     assert!(footer.contains("screen_translate::prepare_detector"));

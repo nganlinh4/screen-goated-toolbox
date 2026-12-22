@@ -114,19 +114,20 @@ fn current_language() -> String {
         .unwrap_or_else(|_| "en".to_string())
 }
 
-fn cursor_rect() -> crate::overlay::status_compositor::protocol::PhysicalRect {
+pub(super) fn cursor_rect() -> crate::overlay::status_compositor::protocol::PhysicalRect {
     let mut point = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut point);
     }
     let area = crate::overlay::display_placement::work_area_at_point(point);
-    let scale = crate::overlay::display_placement::primary_scale();
+    let scale = crate::overlay::display_placement::scale_at_point(point);
+    let physical = |css: i32| (f64::from(css) * scale).round() as i32;
     let rect = area.near_point(
         point,
-        OFFSET_X,
-        OFFSET_Y,
-        (f64::from(BADGE_WIDTH) * scale).round() as i32,
-        (f64::from(BADGE_HEIGHT) * scale).round() as i32,
+        physical(OFFSET_X),
+        physical(OFFSET_Y),
+        physical(BADGE_WIDTH),
+        physical(BADGE_HEIGHT),
     );
     crate::overlay::status_compositor::physical_rect(
         rect.left,

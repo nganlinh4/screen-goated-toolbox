@@ -137,9 +137,9 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         crate::log_info!("[WebView2] Runtime not detected — starting auto-install in background.");
         crate::runtime_support::start_webview2_runtime_install();
     } else {
-        // Begin the only result renderer as early as possible and overlap its
-        // WebView/font bootstrap with the rest of application startup.
-        crate::overlay::result::scene_compositor::warmup();
+        // Overlap the renderers' WebView/font bootstrap with the rest of
+        // application startup, so the first hotkey finds them ready.
+        crate::overlay::warm_start::begin();
     }
 
     if !isolated_ui_test && crate::paths::runtime_state_root().is_none() {

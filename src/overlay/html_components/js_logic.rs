@@ -371,18 +371,40 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
         const BAR_SPACING = BAR_WIDTH + BAR_GAP;
         const VISIBLE_BARS = 12;
 
+        const REST_HEIGHT = 3;
+        // A 100 Hz or 144 Hz display draws every second frame of this slow scroll.
+        const MIN_FRAME_MS = 13;
+
         // Each bar has its own height that persists as it scrolls
-        const barHeights = new Array(VISIBLE_BARS + 2).fill(3);
+        const barHeights = new Array(VISIBLE_BARS + 2).fill(REST_HEIGHT);
         let latestRMS = 0;
         let scrollProgress = 0; // 0 to 1, represents progress to next bar shift
         let lastTime = 0;
+        let waveformRunning = false;
 
+        // RMS typically 0-0.3 for speech, multiply by 180 for better visibility.
+        // A lift too small to notice counts as silence.
+        function levelHeight(rms) {{
+            const lift = rms * 180;
+            return lift < 2 ? REST_HEIGHT : Math.min(volumeCanvas.height - 2, REST_HEIGHT + lift);
+        }}
+
+        // In silence the bars settle into a still row of dots and drawing stops
+        // until the next audible level.
         function updateVolume(rms) {{
             latestRMS = rms;
+            if (volumeCtx && !waveformRunning && levelHeight(rms) > REST_HEIGHT) {{
+                waveformRunning = true;
+                lastTime = 0;
+                requestAnimationFrame(drawWaveform);
+            }}
         }}
 
         function drawWaveform(timestamp) {{
-            if (!volumeCtx) return;
+            if (lastTime && timestamp - lastTime < MIN_FRAME_MS) {{
+                requestAnimationFrame(drawWaveform);
+                return;
+            }}
 
             // Delta time
             const dt = lastTime ? (timestamp - lastTime) / 1000 : 0.016;
@@ -397,10 +419,7 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
                 // Shift all bars left (oldest falls off)
                 barHeights.shift();
                 // Add new bar on right with current RMS
-                const h = volumeCanvas.height;
-                // RMS typically 0-0.3 for speech, multiply by 180 for better visibility
-                const newHeight = Math.max(3, Math.min(h - 2, latestRMS * 180 + 3));
-                barHeights.push(newHeight);
+                barHeights.push(levelHeight(latestRMS));
             }}
 
             // Clear
@@ -453,11 +472,14 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
 
             volumeCtx.restore();
 
-            requestAnimationFrame(drawWaveform);
+            waveformRunning = levelHeight(latestRMS) > REST_HEIGHT
+                || barHeights.some(height => height > REST_HEIGHT);
+            if (waveformRunning) requestAnimationFrame(drawWaveform);
         }}
 
-        // Start animation
-        if (volumeCanvas) {{
+        // Draw the resting row once
+        if (volumeCtx) {{
+            waveformRunning = true;
             requestAnimationFrame(drawWaveform);
         }}
 

@@ -1,7 +1,8 @@
+use super::geometry::{choose_bubble_size, follow_display};
 use super::lifecycle::{self, Action};
 use super::panel::{
-    WM_FORCE_SHOW_PANEL, close_panel, destroy_panel, move_panel_to_bubble, save_bubble_position,
-    show_panel,
+    WM_FORCE_SHOW_PANEL, close_panel, destroy_panel, ensure_panel_created, move_panel_to_bubble,
+    save_bubble_position, show_panel,
 };
 use super::render::update_bubble_visual;
 use super::state::*;
@@ -102,10 +103,16 @@ fn create_bubble_window() {
 
         // Get saved position or use default
         let (initial_x, initial_y, current_size) = if let Ok(app) = APP.lock() {
-            let size = app.config.favorite_bubble_size as i32;
-            BUBBLE_SIZE.store(size, Ordering::SeqCst);
-
             let primary = crate::overlay::display_placement::primary_work_area();
+            let corner = POINT {
+                x: primary.x + primary.width - 1,
+                y: primary.y + primary.height - 1,
+            };
+            let anchor = app
+                .config
+                .favorite_bubble_position
+                .map_or(corner, |(x, y)| POINT { x, y });
+            let size = choose_bubble_size(app.config.favorite_bubble_size, anchor);
 
             let pos = app.config.favorite_bubble_position.unwrap_or_else(|| {
                 // Start at far bottom-right of primary screen
@@ -162,8 +169,8 @@ fn create_bubble_window() {
         let _ = SetTimer(Some(hwnd), OPACITY_TIMER_ID, 16, None);
         run_lifecycle(lifecycle::Lifecycle::created);
 
-        // Do not pre-create the favorites panel/WebView on startup.
-        // The panel now initializes on first open to keep launch cost minimal.
+        // The favorites panel is not created here, to keep launch cost minimal:
+        // it loads when the pointer first rests on the bubble.
 
         // Message loop
         let mut msg = MSG::default();
@@ -266,6 +273,7 @@ unsafe extern "system" fn bubble_wnd_proc(
                         let fitted = area.fit(candidate_x, candidate_y, bubble_size, bubble_size);
                         let new_x = fitted.left;
                         let new_y = fitted.top;
+                        let (resized, _) = follow_display(area.center());
 
                         // Track velocity (instantaneous delta) with smoothing and boost
                         let raw_vx = (new_x - rect.left) as f32;
@@ -297,6 +305,10 @@ unsafe extern "system" fn bubble_wnd_proc(
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                         );
 
+                        if resized {
+                            update_bubble_visual(hwnd);
+                        }
+
                         // Move panel if open
                         if IS_EXPANDED.load(Ordering::SeqCst) {
                             move_panel_to_bubble(new_x, new_y);
@@ -309,6 +321,7 @@ unsafe extern "system" fn bubble_wnd_proc(
 
                     // Start animation timer
                     let _ = SetTimer(Some(hwnd), OPACITY_TIMER_ID, 16, None); // ~60 FPS
+                    let _ = SetTimer(Some(hwnd), PANEL_WARM_TIMER_ID, PANEL_WARM_DELAY_MS, None);
 
                     // Track mouse leave
                     let mut tme = TRACKMOUSEEVENT {
@@ -324,6 +337,7 @@ unsafe extern "system" fn bubble_wnd_proc(
 
             WM_MOUSELEAVE => {
                 IS_HOVERED.store(false, Ordering::SeqCst);
+                let _ = KillTimer(Some(hwnd), PANEL_WARM_TIMER_ID);
                 // Start animation timer to fade out (unless expanded)
                 let _ = SetTimer(Some(hwnd), OPACITY_TIMER_ID, 16, None);
                 LRESULT(0)
@@ -387,6 +401,9 @@ unsafe extern "system" fn bubble_wnd_proc(
                             let _ = KillTimer(Some(hwnd), OPACITY_TIMER_ID);
                         }
                     }
+                } else if wparam.0 == PANEL_WARM_TIMER_ID {
+                    let _ = KillTimer(Some(hwnd), PANEL_WARM_TIMER_ID);
+                    ensure_panel_created(hwnd);
                 } else if wparam.0 == PHYSICS_TIMER_ID {
                     PHYSICS_STATE.with(|p| {
                         let (mut vx, mut vy) = *p.borrow();
@@ -418,6 +435,7 @@ unsafe extern "system" fn bubble_wnd_proc(
                             x: next_x as i32 + bubble_size / 2,
                             y: next_y as i32 + bubble_size / 2,
                         });
+                        let (resized, _) = follow_display(area.center());
                         let min_x = area.x as f32;
                         let max_x = (area.x + area.width) as f32 - bubble_size_f;
 
@@ -454,6 +472,10 @@ unsafe extern "system" fn bubble_wnd_proc(
                             0,
                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                         );
+
+                        if resized {
+                            update_bubble_visual(hwnd);
+                        }
 
                         if IS_EXPANDED.load(Ordering::SeqCst) {
                             move_panel_to_bubble(next_x as i32, next_y as i32);

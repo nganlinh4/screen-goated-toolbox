@@ -96,7 +96,6 @@ html, body {{
     font-size: 13px;
     font-variation-settings: 'wght' 500, 'wdth' 100, 'ROND' 100;
     background: {item_bg};
-    backdrop-filter: blur(12px);
     box-shadow: {item_shadow};
     margin-bottom: 4px;
     break-inside: avoid;
@@ -139,13 +138,13 @@ html, body {{
 }}
 
 .preset-item.blooming, .empty.blooming {{
-    animation: bloom 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    animation: bloom 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }}
 
 .preset-item.retreating, .empty.retreating {{
     /* 'both' is CRITICAL here: it makes the element stick to the 0% keyframe
        (opacity: 1) during the animation-delay, preventing the blink */
-    animation: retreat 0.35s cubic-bezier(0.4, 0, 1, 1) both;
+    animation: retreat 0.18s cubic-bezier(0.4, 0, 1, 1) both;
 }}
 
 /* HOVER EFFECT */
@@ -166,7 +165,7 @@ html, body {{
 .keep-open-row {{
     display: flex; align-items: center; justify-content: center; gap: 12px;
     padding: 8px 16px; margin-bottom: 12px; background: {row_bg};
-    backdrop-filter: blur(12px); box-shadow: {item_shadow}; border-radius: 20px;
+    box-shadow: {item_shadow}; border-radius: 20px;
     width: fit-content; margin-left: auto; margin-right: auto;
 
     /* Initially hidden & offset */
@@ -176,8 +175,8 @@ html, body {{
 
     /* Smooth transition for hover state */
     transition:
-        opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
-        transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+        opacity 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+        transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
 }}
 
 /* Only visible when hovering the container */

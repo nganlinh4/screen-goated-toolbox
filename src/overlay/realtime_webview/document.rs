@@ -134,8 +134,8 @@ window.applyRealtimeLayout = function(next, paintRequest, nextSession) {{
   applyCard('transcription');
   applyCard('translation');
   syncCardVisibility();
-  if (paintRequest) requestAnimationFrame(() => requestAnimationFrame(() =>
-    postToHost({{role:'compositor',body:'layout_painted:' + paintRequest,scale:physicalScale()}})));
+  if (paintRequest) window.__sgtAfterPresent(() =>
+    postToHost({{role:'compositor',body:'layout_painted:' + paintRequest,scale:physicalScale()}}));
 }};
 window.runRealtimeCardScript = function(role, script) {{
   const target = cards[role] && cards[role].contentWindow;
@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(document.matches("window.ipc.postMessage").count(), 1);
         assert!(document.contains("card_init_failed:"));
         assert!(document.contains("syncCardVisibility"));
-        assert!(document.contains("layout_painted:"));
+        assert!(document.contains("if (paintRequest) window.__sgtAfterPresent("));
         assert!(document.contains("applyRealtimeLayout"));
         assert!(document.contains("runRealtimeCardScript"));
         assert_eq!(document.matches("</script>").count(), 1);

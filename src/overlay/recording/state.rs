@@ -321,28 +321,6 @@ pub fn update_audio_viz(rms: f32) {
     CURRENT_RMS.store(bits, Ordering::Relaxed);
 }
 
-pub(super) fn ui_dimensions_for(
-    area: crate::overlay::display_placement::WorkArea,
-    scale: f64,
-) -> (i32, i32) {
-    let screen_w = area.width;
-    let screen_h = area.height;
-
-    // Width scales inversely with aspect ratio for consistent UI appearance
-    // At 16:9 (1.78:1): 450px width
-    // At 21:9 (2.37:1): 375px width (narrower on ultrawide)
-    let aspect_ratio = screen_w as f64 / screen_h as f64;
-    let base_aspect = 16.0 / 9.0; // 1.778
-    let width =
-        ((450.0 - (aspect_ratio - base_aspect) * 127.0).clamp(350.0, 500.0) * scale).round() as i32;
-    let width = width.min(screen_w);
-
-    // Height stays constant at 70px
-    let height = ((70.0 * scale).round() as i32).min(screen_h);
-
-    (width, height)
-}
-
 #[cfg(test)]
 mod recording_cancellation_tests {
     use super::*;

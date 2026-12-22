@@ -2,6 +2,8 @@
 // Audio recording overlay with WebView-based waveform visualization.
 
 mod hint;
+pub(crate) mod layout;
+mod level_gate;
 mod lifecycle;
 mod messages;
 mod state;

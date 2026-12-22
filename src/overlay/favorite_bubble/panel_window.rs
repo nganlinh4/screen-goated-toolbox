@@ -1,6 +1,7 @@
 // --- PANEL WINDOW CREATION & WNDPROC ---
 // Contains the Win32 window creation, WebView2 creation, and window procedure for the panel.
 
+use super::geometry::choose_bubble_size;
 use super::html::generate_panel_html;
 use super::panel::{close_panel, close_panel_internal, ensure_bubble_on_top};
 use super::render::update_bubble_visual;
@@ -16,9 +17,9 @@ use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetClientRect, IDC_ARROW, LoadCursorW, RegisterClassW, WM_ACTIVATE, WM_APP,
-    WM_CLOSE, WM_KILLFOCUS, WM_NCCALCSIZE, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    DefWindowProcW, GetClientRect, GetWindowRect, IDC_ARROW, LoadCursorW, PostMessageW,
+    RegisterClassW, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_KILLFOCUS, WM_NCCALCSIZE, WNDCLASSW,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
 use wry::{Rect, WebViewBuilder};
@@ -79,8 +80,6 @@ pub(super) fn create_panel_window_internal(_bubble_hwnd: HWND) {
                 cyBottomHeight: -1,
             };
             let _ = DwmExtendFrameIntoClientArea(panel_hwnd, &margins);
-
-            // NOTE: WebView2 creation is deferred to show_panel()
         }
     }
 }
@@ -147,6 +146,8 @@ pub(super) fn create_panel_webview(panel_hwnd: HWND) {
                 })
                 .with_url(&page_url)
                 .with_transparent(true)
+                // Loaded in the background while the user works in another app.
+                .with_focused(false)
                 .with_ipc_handler(move |msg: wry::http::Request<String>| {
                     handle_ipc_message(msg.body(), panel_hwnd);
                 })
@@ -183,6 +184,10 @@ pub(super) fn create_panel_webview(panel_hwnd: HWND) {
 fn handle_ipc_message(body: &str, panel_hwnd: HWND) {
     if body == "drag" {
         crate::overlay::utils::begin_window_drag(panel_hwnd);
+    } else if body == "page_ready" {
+        unsafe {
+            let _ = PostMessageW(Some(panel_hwnd), WM_REFRESH_PANEL, WPARAM(0), LPARAM(0));
+        }
     } else if body == "close" {
         close_panel();
     } else if body == "close_now" {
@@ -224,27 +229,43 @@ fn handle_ipc_message(body: &str, panel_hwnd: HWND) {
             super::panel_actions::resize_panel_height(h);
         }
     } else if body == "increase_size" {
-        if let Ok(mut app) = APP.lock() {
-            let new_size = (app.config.favorite_bubble_size + 4).min(56);
-            app.config.favorite_bubble_size = new_size;
-            crate::config::save_config(&app.config);
-            BUBBLE_SIZE.store(new_size as i32, Ordering::SeqCst);
-        }
-        super::panel::update_favorites_panel();
+        change_bubble_size(4);
     } else if body == "decrease_size" {
-        if let Ok(mut app) = APP.lock() {
-            let new_size = (app.config.favorite_bubble_size.saturating_sub(4)).max(16);
-            app.config.favorite_bubble_size = new_size;
-            crate::config::save_config(&app.config);
-            BUBBLE_SIZE.store(new_size as i32, Ordering::SeqCst);
-        }
-        super::panel::update_favorites_panel();
+        change_bubble_size(-4);
     }
 }
 
+/// Grows or shrinks the bubble by `step` CSS pixels.
+fn change_bubble_size(step: i32) {
+    let bubble = HWND(BUBBLE_HWND.load(Ordering::SeqCst) as *mut std::ffi::c_void);
+    if bubble.is_invalid() {
+        return;
+    }
+    if let Ok(mut app) = APP.lock() {
+        let new_size = app
+            .config
+            .favorite_bubble_size
+            .saturating_add_signed(step)
+            .clamp(16, 56);
+        app.config.favorite_bubble_size = new_size;
+        crate::config::save_config(&app.config);
+        let mut rect = RECT::default();
+        let _ = unsafe { GetWindowRect(bubble, &mut rect) };
+        choose_bubble_size(
+            new_size,
+            POINT {
+                x: rect.left,
+                y: rect.top,
+            },
+        );
+    }
+    update_bubble_visual(bubble);
+    super::panel::update_favorites_panel();
+}
+
 /// Runs a queued panel refresh only while the panel is still open. Refreshes
-/// are posted (the first one 600 ms after the panel is created), so the user
-/// may close the panel before one arrives; refreshing then would show it again.
+/// are posted (the first one when the page has loaded), so the user may close
+/// the panel before one arrives; refreshing then would show it again.
 fn refresh_if_open(refresh: impl FnOnce()) -> bool {
     if !IS_EXPANDED.load(Ordering::SeqCst) {
         return false;

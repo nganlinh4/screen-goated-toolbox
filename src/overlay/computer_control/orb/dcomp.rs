@@ -42,6 +42,8 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{Interface, PCWSTR};
 
+use crate::overlay::renderer_activity::RendererActivity;
+
 /// Bootstrap injected before the page loads: provide the `window.ipc` shim wry would
 /// normally give us, so `orb.html` posts to us unchanged (`window.ipc.postMessage` →
 /// `window.chrome.webview.postMessage`).
@@ -61,8 +63,8 @@ pub(super) struct DcompHost {
 
 /// Build the DirectComposition device + visual tree bound to `hwnd` and host WebView2 in
 /// composition mode over it, navigated to the orb page. The window stays hidden; `show_orb`
-/// reveals it after the page reports `orbReady`.
-pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
+/// reveals it after the page reports `orbReady`. The page starts asleep.
+pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, RendererActivity)> {
     unsafe {
         // --- DirectComposition device + visual tree bound to the window ---
         let mut d3d: Option<ID3D11Device> = None;
@@ -163,7 +165,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
             G: 0,
             B: 0,
         })?;
-        controller.SetIsVisible(true)?;
+        let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview: ICoreWebView2 = controller.CoreWebView2()?;
         inject_bootstrap(&webview)?;
@@ -179,13 +181,16 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
 
         device.Commit()?;
 
-        Ok(DcompHost {
-            _device: device,
-            _target: target,
-            _root: root,
-            comp,
-            webview,
-        })
+        Ok((
+            DcompHost {
+                _device: device,
+                _target: target,
+                _root: root,
+                comp,
+                webview,
+            },
+            activity,
+        ))
     }
 }
 

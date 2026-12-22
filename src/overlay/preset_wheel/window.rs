@@ -39,6 +39,7 @@ impl Drop for WheelRequest {
     }
 }
 
+/// Loads the wheel in the background so its first use does not wait for it.
 pub fn warmup() {
     if IS_WARMED_UP.load(Ordering::SeqCst) {
         return;

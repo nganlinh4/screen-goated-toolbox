@@ -157,8 +157,6 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
             border: 1px solid {border_color};
             border-radius: 12px;
             box-shadow: {box_shadow};
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
         }}
         #container:active {{
             cursor: grabbing;
@@ -173,8 +171,6 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
             transition: all 0.3s cubic-bezier(0.2, 0.0, 0, 1.0);
             overflow: hidden;
             max-height: 40px;
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
             border-radius: 8px;
         }}
         #header.collapsed {{

@@ -507,6 +507,28 @@ reports ready. A supervisor scheduling pause grants a fresh heartbeat
 observation window; it does not itself prove a renderer hang. Intentional console shutdown
 does not restart compositors or report their expected disconnects as failures.
 
+The result and status renderers start shortly after launch, one after the other
+(`src/overlay/warm_start.rs`), because a hotkey can need either at any moment.
+Live Translate, Phone Control, and the preset wheel start on demand; a master
+preset's hotkey loads the wheel while the user is still selecting. A renderer
+with nothing on screen is put to sleep (`renderer_activity.rs`): it stays loaded
+but draws no frames, so its host probes liveness from a native timer. It sleeps
+only after 1.5 seconds without content, because a browser hidden and shown again
+within milliseconds can take over half a second to draw. The idle status renderer
+first draws each of its overlays once while hidden (`rehearsal.js`), so the
+graphics driver has built what they need before the first real one. A page is
+uncovered only after `__sgtAfterPresent` (`presented_frame.js`) reports that its
+current content reached the screen. `requestAnimationFrame` runs before that
+point and must not be used to decide a reveal.
+
+Author every size in CSS pixels and convert it with the scaling of the display it
+appears on (`WorkArea::physical_size` and `window_size` in
+`src/overlay/display_placement.rs`), never with the primary display's, and never
+from the shape of the screen. The status page spans all displays but is drawn at
+the primary one's scaling. A frame with an entry in `designSizes`
+(`status_compositor/html.rs`) is therefore laid out at that size and scaled as a
+whole, so it keeps its shape on a display with other scaling.
+
 On an unlocked Windows desktop, exercise real result/status controllers against
 Explorer context menus, ordinary application input, and each visible taskbar:
 

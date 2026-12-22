@@ -21,8 +21,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, Interface, PCWSTR};
 
 use super::{
-    HIDE_TIMER_ID, LEAVE_TIMER_ID, ORB_COMP, ORB_TEXT_MODE, ORB_WEBVIEW, WM_APP_HIDE_ORB,
-    WM_APP_ORB_PROCESS_FAILED, WM_APP_RUN_ORB_SCRIPT, WM_APP_SHOW_ORB,
+    HIDE_TIMER_ID, LEAVE_TIMER_ID, ORB_ACTIVITY, ORB_COMP, ORB_TEXT_MODE, ORB_WEBVIEW,
+    WM_APP_HIDE_ORB, WM_APP_ORB_PROCESS_FAILED, WM_APP_RUN_ORB_SCRIPT, WM_APP_SHOW_ORB,
     visibility_message_is_current,
 };
 
@@ -67,9 +67,7 @@ unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             WM_TIMER => {
                 if wparam.0 == HIDE_TIMER_ID {
                     let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
-                    super::ipc::end_text_mode(hwnd);
-                    let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
-                    let _ = ShowWindow(hwnd, SW_HIDE);
+                    put_away(hwnd);
                 } else if wparam.0 == LEAVE_TIMER_ID && super::ipc::cursor_left_orb(hwnd) {
                     // Cursor left the orb's footprint → auto-dismiss the command box (visual + focus).
                     exec_script("window.cc&&window.cc.closeCmd&&window.cc.closeCmd();");
@@ -120,9 +118,7 @@ unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             // A user close only hides the orb; the host stays warm for the next show.
             WM_CLOSE => {
                 exec_script("window.cc&&window.cc.closeCmd&&window.cc.closeCmd();");
-                super::ipc::end_text_mode(hwnd);
-                let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
-                let _ = ShowWindow(hwnd, SW_HIDE);
+                put_away(hwnd);
                 LRESULT(0)
             }
 
@@ -144,6 +140,26 @@ unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
     }
 }
 
+/// Hide the window and stop the page rendering until the next show.
+unsafe fn put_away(hwnd: HWND) {
+    super::ipc::end_text_mode(hwnd);
+    unsafe {
+        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+    set_page_awake(false);
+}
+
+fn set_page_awake(awake: bool) {
+    ORB_ACTIVITY.with(|cell| {
+        if let Some(activity) = cell.borrow().as_ref()
+            && let Err(error) = activity.set_awake(awake)
+        {
+            cc_log!("[CCOrb] page visibility change failed awake={awake}: {error}");
+        }
+    });
+}
+
 /// Reveal the orb clipped to an empty region until its first animation frame
 /// reports the orb's tight box (so transitions never swallow clicks across the
 /// desktop). Positions, raises to topmost, and shows atomically without
@@ -156,6 +172,7 @@ unsafe fn handle_show(hwnd: HWND) {
 
         let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
         sync_webview_bounds(hwnd, vw, vh);
+        set_page_awake(true);
         let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
         let _ = crate::overlay::shell_policy::show_topmost_noactivate(hwnd, vx, vy, vw, vh);
 

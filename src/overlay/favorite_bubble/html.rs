@@ -154,7 +154,12 @@ function resizeBubble(dir) {
     if (dir === 'inc') window.ipc.postMessage('increase_size');
     else window.ipc.postMessage('decrease_size');
 }
-window.onload = fitText;
+// The first layout must measure names in their real font. A font that fails to
+// arrive must not keep the panel closed.
+window.onload = () => Promise.race([
+    document.fonts.ready,
+    new Promise(resolve => setTimeout(resolve, 500))
+]).then(() => window.ipc.postMessage('page_ready'));
 
 function sendHeight() {
     const container = document.querySelector('.container');
@@ -267,6 +272,9 @@ function animateIn(bx, by) {
         metrics.push({ dx, dy });
     }
 
+    // The stagger takes the same short time however many favourites there are.
+    const step = Math.min(10, 90 / items.length);
+
     // 2. BATCH WRITE: Apply vars and animate
     requestAnimationFrame(() => {
         items.forEach((item, i) => {
@@ -281,7 +289,7 @@ function animateIn(bx, by) {
             item.style.setProperty('--dy', m.dy + 'px');
 
             // Stagger
-            item.style.animationDelay = (i * 10) + 'ms';
+            item.style.animationDelay = (i * step) + 'ms';
 
             // Trigger
             item.classList.add('blooming');
@@ -289,7 +297,7 @@ function animateIn(bx, by) {
             // Cleanup
             setTimeout(() => {
                 item.classList.add('animate-done');
-            }, 400 + (i * 10));
+            }, 240 + (i * step));
         });
         // Note: KeepOpenRow visibility handled purely by CSS hover now
     });
@@ -303,6 +311,7 @@ function closePanel() {
     container.classList.add('closing');
 
     const items = Array.from(document.querySelectorAll('.preset-item, .empty'));
+    const step = Math.min(6, 50 / items.length);
 
     // Recalculate --dx/--dy toward the CURRENT bubble center
     items.forEach((item, i) => {
@@ -315,7 +324,7 @@ function closePanel() {
         }
 
         // Reverse stagger
-        item.style.animationDelay = ((items.length - 1 - i) * 6) + 'ms';
+        item.style.animationDelay = ((items.length - 1 - i) * step) + 'ms';
 
         // Remove 'animate-done' (which has hover effects) and 'blooming'
         item.classList.remove('blooming', 'animate-done');
@@ -328,7 +337,7 @@ function closePanel() {
     currentTimeout = setTimeout(() => {
         window.ipc.postMessage('close_now');
         currentTimeout = null;
-    }, items.length * 6 + 350);
+    }, items.length * step + 180);
 }
 
 window.setSide = (side, bubbleOverlap) => {

@@ -11,7 +11,8 @@ window.__SGT_CREATE_RECTANGLE_GLOW__ = function() {
   element.className = 'processing-glow'; element.setAttribute('aria-hidden', 'true');
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   let canvas = null, gpu = null, frame = null, active = false, destroyed = false;
-  let width = 1, height = 1, started = 0, closed = null;
+  const MIN_FRAME_MS = 13;
+  let width = 1, height = 1, started = 0, closed = null, drawnAt = -Infinity;
   const ease = t => { t = Math.max(0,Math.min(1,t)); return t*t*(3-2*t); };
   function schedule() { if (frame === null && !destroyed) frame = requestAnimationFrame(draw); }
   function release() {
@@ -39,6 +40,9 @@ window.__SGT_CREATE_RECTANGLE_GLOW__ = function() {
   }
   function draw(now) {
     frame = null;
+    const steady = closed == null && now >= started+160;
+    if (steady && now-drawnAt < MIN_FRAME_MS) { schedule(); return; }
+    drawnAt = now;
     const alpha = ease((now-started)/160)*(closed == null ? 1 : 1-ease((now-closed)/160));
     element.style.opacity = String(alpha);
     gpu?.draw(width,height,0,reduced.matches ? 0 : (now-started)/1800,1,0,0,now,reduced.matches);

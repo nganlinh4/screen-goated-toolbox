@@ -218,6 +218,10 @@ fn handle_hotkey(id: i32) {
         }
     }
 
+    if !is_audio_stopping {
+        warm_wheel_for_master(preset_idx);
+    }
+
     // Dispatch based on preset type
     match preset_type.as_str() {
         "audio" => handle_audio_preset(preset_idx),
@@ -232,6 +236,14 @@ fn handle_hotkey(id: i32) {
             id,
             Some(preset_idx),
         ),
+    }
+}
+
+/// A master preset ends in the wheel, so load it while the user is still
+/// selecting, typing or speaking.
+fn warm_wheel_for_master(preset_idx: usize) {
+    if ImageCaptureTarget::Preset(preset_idx).is_master() {
+        overlay::preset_wheel::warmup();
     }
 }
 

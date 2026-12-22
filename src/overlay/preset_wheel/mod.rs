@@ -13,5 +13,5 @@ pub(crate) use window::should_show_preset;
 
 pub use window::{
     dismiss_wheel, is_wheel_active, show_custom_wheel, show_preset_wheel, show_preset_wheel_id,
-    show_preset_wheel_with_extra,
+    show_preset_wheel_with_extra, warmup,
 };

@@ -53,6 +53,8 @@
   ],
   "recording_shell_contract": {
     "source": "windows_webview_template",
+    "css_size": { "width": 280, "height": 70 },
+    "css_size_varies_with": "nothing_scaled_down_whole_only_when_the_screen_is_too_small",
     "bridge_methods": ["resetState", "updateState", "hideState", "updateTheme"],
     "ipc_messages": ["ready", "pause_toggle", "cancel", "drag_window"]
   },

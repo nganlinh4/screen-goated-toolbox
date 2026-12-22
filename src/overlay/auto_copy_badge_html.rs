@@ -59,8 +59,6 @@ pub(super) fn get_badge_html() -> String {
         border-radius: 12px;
         box-shadow: 0 0 12px var(--this-bloom),
                     0 4px 15px var(--this-shadow);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -69,7 +67,7 @@ pub(super) fn get_badge_html() -> String {
         position: relative;
         opacity: 0;
         transform: translateY(20px) scale(0.92);
-        transition: all 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+        transition: opacity 0.16s ease-out, transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
     }}
 
     .badge.visible {{
@@ -107,8 +105,8 @@ pub(super) fn get_badge_html() -> String {
         display: flex;
         align-items: center;
         justify-content: center;
-        animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
-        animation-delay: 0.1s;
+        animation: pop 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        animation-delay: 0.05s;
         opacity: 0;
         transform: scale(0);
         filter: drop-shadow(0 0 5px var(--this-accent));
@@ -370,6 +368,12 @@ pub(super) fn get_badge_html() -> String {
             return `{done_icon}`;
         }}
 
+        // Laying out the hidden state first gives the entry a starting point.
+        function enter(badge) {{
+            void badge.offsetWidth;
+            badge.classList.add('visible');
+        }}
+
         function maybeHideWindow() {{
             const container = document.getElementById('notifications');
             if (container.children.length === 0) {{
@@ -417,18 +421,14 @@ pub(super) fn get_badge_html() -> String {
 
             container.appendChild(badge);
 
-            requestAnimationFrame(() => {{
-                requestAnimationFrame(() => {{
-                    badge.classList.add('visible');
-                }});
-            }});
+            enter(badge);
 
             setTimeout(() => {{
                 badge.classList.remove('visible');
                 setTimeout(() => {{
                     if (badge.parentNode) badge.parentNode.removeChild(badge);
                     maybeHideWindow();
-                }}, 400);
+                }}, 240);
             }}, duration);
         }};
 
@@ -455,11 +455,7 @@ pub(super) fn get_badge_html() -> String {
                     </div>
                 `;
                 container.appendChild(badge);
-                requestAnimationFrame(() => {{
-                    requestAnimationFrame(() => {{
-                        badge.classList.add('visible');
-                    }});
-                }});
+                enter(badge);
             }}
 
             if (badge._progressRemovalTimer) {{

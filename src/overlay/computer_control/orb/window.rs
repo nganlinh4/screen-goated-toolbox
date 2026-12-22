@@ -19,9 +19,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 use super::{
-    ORB_COMP, ORB_HWND, ORB_INITIALIZING, ORB_PAGE_READY, ORB_SHOW_POSTED, ORB_SHOW_REQUESTED,
-    ORB_WARMED_UP, ORB_WEBVIEW, REGISTER_ORB_CLASS, dcomp::build_host, virtual_screen,
-    wnd_proc::orb_wnd_proc,
+    ORB_ACTIVITY, ORB_COMP, ORB_HWND, ORB_INITIALIZING, ORB_PAGE_READY, ORB_SHOW_POSTED,
+    ORB_SHOW_REQUESTED, ORB_WARMED_UP, ORB_WEBVIEW, REGISTER_ORB_CLASS, dcomp::build_host,
+    virtual_screen, wnd_proc::orb_wnd_proc,
 };
 
 /// Thread entry: bring up the orb window + WebView2 host and run its message loop.
@@ -44,7 +44,7 @@ pub(super) fn create_orb_window() {
         // 19041); no-op below that.
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
-        let host = match build_host(hwnd) {
+        let (host, activity) = match build_host(hwnd) {
             Ok(h) => h,
             Err(e) => {
                 cc_log!("[CCOrb] DComp host build failed: {e:?}");
@@ -60,6 +60,7 @@ pub(super) fn create_orb_window() {
         // `ExecuteScript`, the other forwards mouse input + the cursor.
         ORB_WEBVIEW.with(|c| *c.borrow_mut() = Some(host.webview.clone()));
         ORB_COMP.with(|c| *c.borrow_mut() = Some(host.comp.clone()));
+        ORB_ACTIVITY.with(|c| *c.borrow_mut() = Some(activity));
         ORB_WARMED_UP.store(true, Ordering::SeqCst);
 
         // The window stays hidden until `show_orb` posts WM_APP_SHOW_ORB (after the page reports
@@ -80,6 +81,7 @@ pub(super) fn create_orb_window() {
         super::ipc::reset_text_mode_state();
         ORB_WEBVIEW.with(|c| *c.borrow_mut() = None);
         ORB_COMP.with(|c| *c.borrow_mut() = None);
+        ORB_ACTIVITY.with(|c| *c.borrow_mut() = None);
         if ORB_SHOW_REQUESTED.load(Ordering::SeqCst) {
             super::ensure_started();
         }

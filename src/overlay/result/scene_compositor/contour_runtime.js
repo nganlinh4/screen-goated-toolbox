@@ -23,7 +23,9 @@ window.__SGT_PROCESSING_TIMELINE__ = function(entry, now, reduced) {
 };
 window.__SGT_PROCESSING_CONTOURS__ = (function() {
   const effects = new Map(), reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const MIN_FRAME_MS = 13;
   let frame = null, worker = null, workerUrl = null, busy = false;
+  let drawnAt = -Infinity, steady = false;
   const queued = new Map();
   function dispatchGeometry() {
     if (busy || !queued.size) return;
@@ -126,6 +128,10 @@ window.__SGT_PROCESSING_CONTOURS__ = (function() {
   }
   function draw(now) {
     frame = null;
+    // The steady shimmer is slow, so a 100 Hz or 144 Hz display draws every
+    // second frame of it. Appearing, morphing, and leaving keep the full rate.
+    if (steady && now - drawnAt < MIN_FRAME_MS) { schedule(); return; }
+    drawnAt = now; steady = true;
     let alive = false, animating = false;
     for (const entry of effects.values()) {
       if (entry.done) continue;
@@ -137,6 +143,8 @@ window.__SGT_PROCESSING_CONTOURS__ = (function() {
         continue;
       }
       alive = true;
+      steady &&= now >= entry.startedAt + 160 && entry.closedAt == null && entry.emptyAt == null
+        && (entry.morphAt == null || now >= entry.morphAt + 900);
       animating ||= now < entry.startedAt + 160 || (state.opacity > 0
         && (!reduced.matches || entry.closedAt != null || entry.emptyAt != null));
       entry.gpu?.draw(entry.rect.width, entry.rect.height, state.morph, state.phase, state.opacity,

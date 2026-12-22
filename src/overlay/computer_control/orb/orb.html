@@ -10,7 +10,7 @@
   body { font-family:'Google Sans Flex','Google Sans','Product Sans',system-ui,'Segoe UI',sans-serif;
          color:#eef0f6; -webkit-font-smoothing:antialiased; user-select:none; }
   /*FONT_CSS*/
-  #c { position:fixed; inset:0; display:block; touch-action:none; pointer-events:auto; }
+  #c { position:fixed; left:0; top:0; display:block; will-change:transform; touch-action:none; pointer-events:auto; }
   #caption { position:fixed; right:0; bottom:0; text-align:right; pointer-events:none;
              font-size:17px; font-weight:450; line-height:1.32;
              text-shadow:0 2px 18px rgba(0,0,0,.92),0 0 10px rgba(0,0,0,.65); }
@@ -46,9 +46,15 @@
   // window.cc.moveTo glides the orb to a new corner (dodge the agent / return home): a smoothstep
   // tween of the anchor, with the orb locked to it (spring bypassed) so the moving region never clips it.
   let CX_TARGET=CX_FRAC, CY_TARGET=CY_FRAC, relocFromX=CX_FRAC, relocFromY=CY_FRAC, relocT=0, relocating=false;
-  function resize(){ DPR=Math.min(devicePixelRatio||1,1.5); W=innerWidth; H=innerHeight;   // cap DPR: the canvas spans the whole virtual screen
-    cv.width=Math.round(W*DPR); cv.height=Math.round(H*DPR); cv.style.width=W+'px'; cv.style.height=H+'px'; ctx.setTransform(DPR,0,0,DPR,0,0);
-    oc.width=cv.width; oc.height=cv.height; reportRegion(); }
+  // The canvas covers only the orb and its glow, and travels with the orb. The page spans the whole
+  // virtual screen, so a canvas that size would repaint millions of empty pixels every frame.
+  let BOX=0, boxX=0, boxY=0;
+  function sizeCanvas(){ BOX=2*Math.ceil(Math.min(W,H)*0.16*mag*4+8);   // 4 radii: past the glow of a loud, wobbling orb
+    cv.width=cv.height=oc.width=oc.height=Math.round(BOX*DPR); cv.style.width=cv.style.height=BOX+'px'; }
+  function placeCanvas(cx,cy){ boxX=Math.round(cx-BOX/2); boxY=Math.round(cy-BOX/2);
+    cv.style.transform=`translate(${boxX}px,${boxY}px)`;
+    for(const c of [ctx,octx]){ c.setTransform(DPR,0,0,DPR,-boxX*DPR,-boxY*DPR); c.clearRect(boxX,boxY,BOX,BOX); } }
+  function resize(){ DPR=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; sizeCanvas(); reportRegion(); }
   addEventListener('resize',resize);
 
   const lerp=(a,b,t)=>a+(b-a)*t, clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -216,7 +222,7 @@
     let vA = vis==='in' ? Math.min(1,vp/0.1) : vis==='out' ? Math.max(0,1-Math.max(0,(vp-0.72)/0.28)) : vis==='gone' ? 0 : 1;
     R*=oscS.x;
     const amp = ampC + audio*0.15; // volume -> stronger edge wobble
-    ctx.clearRect(0,0,W,H);
+    placeCanvas(cx,cy);
     if(vA<=0.002){ glyphEl.style.opacity='0'; if(vis==='in'||vis==='out'||vis==='gone') postEmptyRegion(); return; }
     if(vis==='in'||vis==='out'){
       const tr=Math.max(R, base*0.45)*2.5;
@@ -233,10 +239,7 @@
     const blurAmt=Math.max(0,blurC*(0.65+0.6*noise1(tNow*0.27+40)));
     ctx.save(); ctx.filter=`blur(${R*(0.03+0.16*Math.min(1.2,blurAmt))}px)`; ctx.globalAlpha=vA;
     ctx.fillStyle=gradFrom(cx,cy,R,ang,curPal,false); ctx.fill(blob); ctx.restore();
-    // restrict the costly offscreen pass to the orb's bounding box (the canvas spans the whole screen)
-    const bx=Math.max(0,(cx-R*2.2)|0), by=Math.max(0,(cy-R*2.2)|0);
-    const bw=Math.min(W,Math.ceil(cx+R*2.2))-bx, bh=Math.min(H,Math.ceil(cy+R*2.2))-by;
-    octx.setTransform(DPR,0,0,DPR,0,0); octx.clearRect(bx,by,bw,bh); octx.globalCompositeOperation='source-over';
+    octx.globalCompositeOperation='source-over';
     octx.fillStyle=gradFrom(cx,cy,R,ang,curPal,false); octx.fill(blob);
     octx.globalCompositeOperation='destination-in';
     const eH2=0.30+0.55*noise1(tNow*0.21+2), eH3=0.32+0.55*noise1(tNow*0.17+9), eH5=0.22+0.50*noise1(tNow*0.13+17), eB=0.1+0.5*noise1(tNow*0.10+25);
@@ -245,8 +248,8 @@
     for(let s=0;s<=24;s++){ const u=s/24, t2=u*TAU;
       const soft=blurAmt*(eB + eH2*Math.sin(t2*2+p2) + eH3*Math.sin(t2*3+p3) + eH5*Math.sin(t2*5+p5));
       cg.addColorStop(u,`rgba(0,0,0,${clamp(1-soft,0,1).toFixed(3)})`); }
-    octx.fillStyle=cg; octx.fillRect(bx,by,bw,bh); octx.globalCompositeOperation='source-over';
-    if(bw>0&&bh>0){ ctx.save(); ctx.globalAlpha=vA; ctx.drawImage(oc, bx*DPR,by*DPR,bw*DPR,bh*DPR, bx,by,bw,bh); ctx.restore(); }
+    octx.fillStyle=cg; octx.fillRect(boxX,boxY,BOX,BOX);
+    ctx.save(); ctx.globalAlpha=vA; ctx.drawImage(oc,boxX,boxY,BOX,BOX); ctx.restore();
     if(vis==='live' && curIcon){ const ic=easeOut(surface);
       if(glyphEl.dataset.icon!==curIcon){ glyphEl.dataset.icon=curIcon; const b=ICONS[curIcon];
         glyphEl.innerHTML = b || ''; }
@@ -256,7 +259,16 @@
     } else { glyphEl.style.opacity='0'; }
   }
   function easeOut(t){return 1-Math.pow(1-t,3);}
-  function frame(now){ const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); requestAnimationFrame(frame); }
+  const MIN_FRAME_MS=13;   // the motion is slow and soft: a 100 Hz or 144 Hz display draws every second frame
+  let running=false;
+  function frame(now){
+    if(vis==='gone'){ running=false; return; }   // dismissed: nothing to draw until show()
+    if(now-last>=MIN_FRAME_MS){ const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); }
+    requestAnimationFrame(frame); }
+  function run(){ if(running) return; running=true; last=performance.now(); settleLook(); requestAnimationFrame(frame); }
+  // A dismissed orb does not animate, so a new one starts in its current state's look, not mid-change.
+  function settleLook(){ const S=STATES[idx]; ampC=S.amp; flowC=S.flow; dirC=S.dir; blurC=S.blur; glow=S.glow;
+    curPal=S.rgb.map(c=>c.slice()); curIcon=tgtIcon; surface=0; swingC=0; }
 
   // ---- Rust bridge (wry IPC) ----
   function postIPC(obj){ try{ if(window.ipc&&window.ipc.postMessage) window.ipc.postMessage(JSON.stringify(obj)); }catch(_){} }
@@ -347,9 +359,9 @@
     setCaption(text){ captionText=stripMd(text); renderCaption(); },
     setAudio(level){ audioExt=clamp(+level||0,0,1); audioExtActive=true; },
     setIcon(name){ iconOverride=(name&&ICONS[name])?name:null; }, // live glyph override (e.g. sentiment); auto-cleared on next setState
-    show(){ lastRegionKey=''; if(vis==='gone'||vis==='out'){ vis='in'; vp=0; flowBurst=5; reseed=true; } reportRegion(); },
+    show(){ lastRegionKey=''; if(vis==='gone'||vis==='out'){ vis='in'; vp=0; flowBurst=5; reseed=true; run(); } reportRegion(); },
     hide(){ if(cmdOpen) dismissCmd(); if(vis==='in'||vis==='live'){ vis='out'; vp=0; flowBurst=4; launchOut=true; } captionText=""; renderCaption(); },
-    configurePlacement(cfg){ cfg=cfg||{}; if(cfg.mag!=null)mag=cfg.mag;
+    configurePlacement(cfg){ cfg=cfg||{}; if(cfg.mag!=null&&cfg.mag!==mag){ mag=cfg.mag; sizeCanvas(); }
       if(cfg.cxFrac!=null)CX_FRAC=clamp(cfg.cxFrac,0.04,0.96); if(cfg.cyFrac!=null)CY_FRAC=clamp(cfg.cyFrac,0.06,0.94);
       CX_TARGET=CX_FRAC; CY_TARGET=CY_FRAC; relocating=false; reportRegion(); },
     // Glide to a new corner (Rust dodges the orb away from where the agent is about to act, or sends
@@ -359,7 +371,7 @@
     closeCmd(){ hideBox(); },   // Rust calls this to hide the box when the cursor leaves the orb
   };
 
-  resize(); enter(0); requestAnimationFrame(frame);
+  resize(); enter(0);
   // Tell Rust the page has parsed + initialised, so it reveals the window only once we can paint our
   // transparent canvas — otherwise the very FIRST show flashes the WebView's white default background.
   postIPC({type:'orbReady'});

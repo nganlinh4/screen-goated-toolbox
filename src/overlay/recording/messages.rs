@@ -1,15 +1,19 @@
+use super::level_gate::LevelGate;
 use super::state::*;
 use super::window::start_audio_thread;
 use crate::APP;
 use crate::overlay::store_support::now_ms;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 thread_local! {
     static VISUAL_OWNER: RefCell<super::lifecycle::VisualOwner> = RefCell::default();
+    static SHOWN_STATE: Cell<&'static str> = const { Cell::new("") };
+    static LEVELS: RefCell<LevelGate> = const { RefCell::new(LevelGate::new()) };
 }
 static NEXT_SHOW_TIMER: AtomicUsize = AtomicUsize::new(1_000);
 
@@ -129,6 +133,7 @@ fn show_visual(hwnd: HWND) {
     unsafe {
         let _ = SetTimer(Some(hwnd), 1, 16, None);
     }
+    SHOWN_STATE.set("");
     push_visual_state();
 }
 
@@ -194,7 +199,16 @@ fn push_visual_state() {
         "recording"
     };
     let rms = f32::from_bits(CURRENT_RMS.load(Ordering::Relaxed));
-    crate::overlay::status_compositor::recording_update(state, rms);
+    let state_changed = SHOWN_STATE.replace(state) != state;
+    let level_changed = LEVELS.with_borrow_mut(|levels| {
+        if state_changed {
+            levels.reset();
+        }
+        levels.admit(rms, Instant::now())
+    });
+    if level_changed {
+        crate::overlay::status_compositor::recording_update(state, rms);
+    }
 
     if let Ok(app) = APP.try_lock() {
         let is_dark = app.config.theme_mode.is_dark();
@@ -218,11 +232,11 @@ fn handle_close(hwnd: HWND) {
 fn recording_rect() -> crate::overlay::status_compositor::protocol::PhysicalRect {
     let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
     let scale = crate::overlay::display_placement::scale_at_point(cursor);
-    let (width, height) = ui_dimensions_for(area, scale);
+    let (width, height) = super::layout::physical_size(area, scale);
     let centered = area.centered(width, height);
     let rect = area.fit(
         centered.left,
-        centered.top + (area.height / 10).min(100),
+        centered.top + (area.height / 10).min((100.0 * scale) as i32),
         width,
         height,
     );

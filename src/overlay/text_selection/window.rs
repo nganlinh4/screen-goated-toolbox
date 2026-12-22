@@ -164,26 +164,7 @@ pub fn internal_create_tag_thread() {
                     crate::overlay::status_compositor::update_theme(current_is_dark);
                 }
 
-                let mut pt = POINT::default();
-                let _ = GetCursorPos(&mut pt);
-                let area = crate::overlay::display_placement::work_area_at_point(pt);
-                let scale = crate::overlay::display_placement::primary_scale();
-                let badge = area.near_point(
-                    pt,
-                    OFFSET_X,
-                    OFFSET_Y,
-                    (f64::from(BADGE_WIDTH) * scale).round() as i32,
-                    (f64::from(BADGE_HEIGHT) * scale).round() as i32,
-                );
-
-                crate::overlay::status_compositor::selection_position(
-                    crate::overlay::status_compositor::physical_rect(
-                        badge.left,
-                        badge.top,
-                        badge.right - badge.left,
-                        badge.bottom - badge.top,
-                    ),
-                );
+                crate::overlay::status_compositor::selection_position(wnd_proc::cursor_rect());
 
                 // EARLY CONTINUOUS MODE TRIGGER
                 let cm_active = crate::overlay::continuous_mode::is_active();

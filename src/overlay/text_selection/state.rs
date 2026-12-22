@@ -141,6 +141,7 @@ pub const WM_APP_UPDATE_CONTINUOUS: u32 = WM_USER + 204;
 pub const WM_APP_RESTORE_AFTER_CAPTURE: u32 = WM_USER + 205;
 
 // Positioning constants
+/// CSS pixels, scaled for the display under the cursor.
 pub const OFFSET_X: i32 = -20;
 pub const OFFSET_Y: i32 = -90;
 pub const BADGE_WIDTH: i32 = 240;

@@ -2,6 +2,7 @@ use crate::overlay::compositor_renderer::{
     RENDERER_BOOTSTRAP, add_document_script, attach_navigation_probe, attach_process_failure,
     create_composition_device, create_composition_webview,
 };
+use crate::overlay::renderer_activity::RendererActivity;
 use anyhow::Context;
 use webview2_com::{
     ExecuteScriptCompletedHandler, FrameCreatedEventHandler, FrameNavigationStartingEventHandler,
@@ -22,8 +23,7 @@ use windows::core::{Interface, PCWSTR};
 const NAVIGATION_PROBE: &str = "JSON.stringify({state:document.readyState,bridge:typeof window.ipc,apply:typeof window.applyHostCommand,frames:document.querySelectorAll('iframe').length})";
 
 pub(super) struct DcompHost {
-    heartbeat_at: std::cell::Cell<std::time::Instant>,
-    visible: std::cell::Cell<bool>,
+    activity: RendererActivity,
     controller_parent: HWND,
     _device: IDCompositionDevice,
     _target: IDCompositionTarget,
@@ -34,23 +34,13 @@ pub(super) struct DcompHost {
 
 impl DcompHost {
     pub(super) fn poll_heartbeat(&self) {
-        // Native scheduling also probes hidden pages whose JavaScript timers are throttled.
-        if self.heartbeat_at.get().elapsed() >= std::time::Duration::from_secs(1) {
-            self.heartbeat_at.set(std::time::Instant::now());
+        if self.activity.heartbeat_due() {
             self.evaluate_script("window.ipc.postMessage('renderer_heartbeat');");
         }
     }
 
     pub(super) fn set_visible(&self, visible: bool) -> windows::core::Result<()> {
-        if self.visible.get() == visible {
-            return Ok(());
-        }
-        unsafe {
-            let controller: ICoreWebView2Controller = self.comp.cast()?;
-            controller.SetIsVisible(visible)?;
-            self.visible.set(visible);
-            Ok(())
-        }
+        self.activity.set_awake(visible)
     }
 
     pub(super) fn update_display(
@@ -161,7 +151,7 @@ pub(super) fn build_host(
             scale,
         )
         .context("create compositor WebView2 composition controller")?;
-        controller.SetIsVisible(false)?;
+        let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;
         // Shared overlay geometry is authored in physical pixels. Browser zoom
@@ -188,8 +178,7 @@ pub(super) fn build_host(
         device.Commit()?;
 
         Ok(DcompHost {
-            heartbeat_at: std::cell::Cell::new(std::time::Instant::now()),
-            visible: std::cell::Cell::new(false),
+            activity,
             controller_parent,
             _device: device,
             _target: target,

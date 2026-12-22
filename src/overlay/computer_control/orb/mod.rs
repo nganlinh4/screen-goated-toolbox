@@ -31,6 +31,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_APP};
 
+use crate::overlay::renderer_activity::RendererActivity;
 use window::create_orb_window;
 
 static ORB_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -88,6 +89,8 @@ thread_local! {
     /// through it (composition-hosted WebView2 receives no input automatically).
     static ORB_COMP: RefCell<Option<ICoreWebView2CompositionController>> =
         const { RefCell::new(None) };
+    /// Lets the page render only while the orb is on screen.
+    static ORB_ACTIVITY: RefCell<Option<RendererActivity>> = const { RefCell::new(None) };
 }
 
 fn get_dpi_scale(hwnd: HWND) -> f64 {

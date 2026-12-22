@@ -1,3 +1,4 @@
+mod geometry;
 pub mod html;
 mod lifecycle;
 pub mod panel;

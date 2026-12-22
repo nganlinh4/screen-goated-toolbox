@@ -1,8 +1,31 @@
+/// The recording page redraws its waveform on every display frame for as long as
+/// the document lives. Hold that loop while its frame is not displayed, so a
+/// badge or notification does not pay for an invisible waveform.
+const PARKED_FRAME_LOOP: &str = r#"<script>(() => {
+  const request = window.requestAnimationFrame.bind(window);
+  let shown = false;
+  let held = [];
+  window.requestAnimationFrame = callback => {
+    if (shown) return request(callback);
+    held.push(callback);
+    return -1;
+  };
+  window.__sgtSetFrameShown = value => {
+    shown = value;
+    if (shown) held.splice(0).forEach(callback => request(callback));
+  };
+})();</script>"#;
+
 fn bridged_document(name: &str, document: &str) -> String {
     let bridge = format!(
         r#"<script>window.ipc={{postMessage:(message)=>parent.__sgtStatusFrameMessage({name:?},message)}};</script>"#
     );
-    let document = document.replacen("<head>", &format!("<head>{bridge}"), 1);
+    let frame_loop = if name == "recording" {
+        PARKED_FRAME_LOOP
+    } else {
+        ""
+    };
+    let document = document.replacen("<head>", &format!("<head>{bridge}{frame_loop}"), 1);
     if name == "recording" {
         document
             .replace(".btn:hover {", ".btn:hover, .btn.sgt-native-hover {")
@@ -48,6 +71,10 @@ let virtualX = 0;
 let virtualY = 0;
 let displayScale = 1;
 const frameRects = {{}};
+const designSizes = {{
+  recording: {{width: {recording_width}, height: {recording_height}}},
+  selection: {{width: {badge_width}, height: {badge_height}}}
+}};
 let textVisible = false;
 let imageVisible = false;
 let captureVisible = true;
@@ -55,36 +82,42 @@ let notificationWatermark = 0;
 let progressWatermark = 0;
 
 function post(value) {{ window.ipc.postMessage(JSON.stringify(value)); }}
+// Removing the last content also puts the renderer to sleep, and a sleeping page
+// presents nothing further.
+function afterRemoval(done) {{ window.__sgtAfterPresent(done, {{hiddenCounts:true}}); }}
 function frameWindow(name) {{ return frames[name].contentWindow; }}
 function invoke(name, method, ...args) {{
   const fn = frameWindow(name)?.[method];
   if (typeof fn === 'function') fn(...args);
 }}
+{frame_placement}
 function place(name, rect) {{
   frameRects[name] = rect;
-  const scale = displayScale;
-  const frame = frames[name];
-  frame.style.left = `${{(rect.x - virtualX) / scale}}px`;
-  frame.style.top = `${{(rect.y - virtualY) / scale}}px`;
-  frame.style.width = `${{rect.width / scale}}px`;
-  frame.style.height = `${{rect.height / scale}}px`;
+  placeFrame(frames[name], rect, {{x: virtualX, y: virtualY, scale: displayScale}}, designSizes[name]);
   if (name === 'recording') requestAnimationFrame(reportRecordingRegions);
 }}
-function show(name) {{ frames[name].style.display = 'block'; }}
-function hide(name) {{ frames[name].style.display = 'none'; }}
+function show(name) {{ frames[name].style.display = 'block'; invoke(name, '__sgtSetFrameShown', true); }}
+function hide(name) {{ frames[name].style.display = 'none'; invoke(name, '__sgtSetFrameShown', false); }}
+// Laying out the hidden state first gives its fade-in a starting point.
+function revealRecording() {{
+  const body = frameWindow('recording').document.body;
+  void body.offsetWidth;
+  body.classList.add('visible');
+}}
 function recordingElementRect(selector) {{
   const frameRect = frames.recording.getBoundingClientRect();
   const elementRect = frameWindow('recording')?.document.querySelector(selector)?.getBoundingClientRect();
   if (!elementRect) return null;
-  const scale = displayScale;
+  const fit = frameRect.width / frames.recording.offsetWidth;
   return {{
-    x: Math.round(virtualX + (frameRect.left + elementRect.left) * scale),
-    y: Math.round(virtualY + (frameRect.top + elementRect.top) * scale),
-    width: Math.round(elementRect.width * scale),
-    height: Math.round(elementRect.height * scale)
+    x: Math.round(virtualX + (frameRect.left + elementRect.left * fit) * displayScale),
+    y: Math.round(virtualY + (frameRect.top + elementRect.top * fit) * displayScale),
+    width: Math.round(elementRect.width * fit * displayScale),
+    height: Math.round(elementRect.height * fit * displayScale)
   }};
 }}
 function reportRecordingRegions() {{
+  if (rehearsal.running()) return;
   const pause = recordingElementRect('#btn-pause');
   const cancel = recordingElementRect('.btn-close');
   if (pause && cancel) post({{type:'recording_regions',pause,cancel}});
@@ -153,6 +186,7 @@ function applySnapshot(scene) {{
   updateSelectionFrameVisibility();
 }}
 window.applyStatusCommand = command => {{
+  if (command.type !== 'theme') rehearsal.end();
   switch (command.type) {{
     case 'snapshot': applySnapshot(command.scene); break;
     case 'theme': applyTheme(command.is_dark); break;
@@ -161,7 +195,7 @@ window.applyStatusCommand = command => {{
       place('recording', command.scene.rect); hide('recording'); invoke('recording', 'resetState', command.scene.session_id); break;
     case 'recording_show':
       place('recording', command.rect); show('recording');
-      setTimeout(() => frameWindow('recording').document.body.classList.add('visible'), 50); break;
+      revealRecording(); break;
     case 'recording_update': invoke('recording', 'updateState', command.state, command.rms); break;
     case 'recording_hide': invoke('recording', 'hideState'); hide('recording'); break;
     case 'notification_add':
@@ -182,8 +216,7 @@ window.applyStatusCommand = command => {{
       notificationDocument?.getElementById('progress-badge')?.remove();
       const container = notificationDocument?.getElementById('notifications');
       if (!container || container.children.length === 0) hide('notification');
-      requestAnimationFrame(() => requestAnimationFrame(() =>
-        post({{type:'progress_removal_applied',request_id:command.request_id}})));
+      afterRemoval(() => post({{type:'progress_removal_applied',request_id:command.request_id}}));
       break;
     }}
     case 'selection_show':
@@ -201,7 +234,7 @@ window.applyStatusCommand = command => {{
     case 'image_badge_hide': imageVisible = false; invoke('selection', 'hideImageBadge'); updateSelectionFrameVisibility(); break;
     case 'selection_capture':
       captureVisible = command.visible; updateSelectionFrameVisibility();
-      requestAnimationFrame(() => requestAnimationFrame(() => post({{type:'selection_capture_applied',request_id:command.request_id}}))); break;
+      afterRemoval(() => post({{type:'selection_capture_applied',request_id:command.request_id}})); break;
   }}
 }};
 window.moveStatusRecording = rect => place('recording', rect);
@@ -211,8 +244,8 @@ window.statusDisplayChanged = display => {{
   displayScale = Math.max(1, Number(display.scale) || 1);
   for (const [name, rect] of Object.entries(frameRects)) place(name, rect);
 }};
-window.statusFirstFrame = request => requestAnimationFrame(() => requestAnimationFrame(() =>
-  post({{type:'scene_painted',request}})));
+window.statusFirstFrame = request => window.__sgtAfterPresent(() => post({{type:'scene_painted',request}}));
+window.statusHeartbeat = () => post({{type:'heartbeat'}});
 window.setStatusRecordingPointer = (target, active) => {{
   const pause = frameWindow('recording')?.document.querySelector('#btn-pause');
   const cancel = frameWindow('recording')?.document.querySelector('.btn-close');
@@ -222,23 +255,55 @@ window.setStatusRecordingPointer = (target, active) => {{
   }}
 }};
 window.__sgtStatusFrameMessage = (frame, message) => {{
+  const failed = String(message).startsWith('error:');
+  if (rehearsal.running() && !failed) return;
   if (frame === 'recording') {{
     if (message?.type === 'ready' && typeof message.session_id === 'string') post({{type:'recording_ready',session_id:message.session_id}});
     else if (message?.type === 'pause_toggle' && typeof message.session_id === 'string') post({{type:'recording_pause_toggle',session_id:message.session_id}});
     else if (message?.type === 'cancel' && typeof message.session_id === 'string') post({{type:'recording_cancel',session_id:message.session_id}});
   }} else if (frame === 'notification' && message === 'finished') {{
     hide('notification'); post({{type:'notification_finished',through_id:notificationWatermark,through_progress_order:progressWatermark}});
-  }} else if (String(message).startsWith('error:')) {{
+  }} else if (failed) {{
     post({{type:'renderer_error',source:frame,error:String(message)}});
   }}
 }};
+{rehearsal}
+const rehearsal = createRehearsal({{
+  invoke,
+  place: (name, rect) => place(name, {{
+    x: virtualX + rect.x * displayScale, y: virtualY + rect.y * displayScale,
+    width: rect.width * displayScale, height: rect.height * displayScale }}),
+  reveal: () => {{ Object.keys(frames).forEach(show); revealRecording(); }},
+  clear: () => {{
+    invoke('recording', 'updateState', 'warmup', 0);
+    invoke('recording', 'hideState');
+    invoke('notification', 'resetNotifications');
+    invoke('selection', 'updateState', false, '');
+    invoke('selection', 'playExit');
+    invoke('selection', 'hideImageBadge');
+    for (const name of Object.keys(frames)) {{ hide(name); delete frameRects[name]; }}
+  }},
+  // Layers that grow or fade need programs of their own, so a scene stays up until
+  // its longest transition has been drawn, not only its first frame.
+  played: () => new Promise(resolve => window.__sgtAfterPresent(() => setTimeout(resolve, 400))),
+  finished: () => post({{type:'rehearsed'}}),
+}});
+window.statusRehearse = () => rehearsal.run();
 Promise.all(Object.entries(frames).map(([name, frame]) => new Promise(resolve => {{
   frame.addEventListener('load', resolve, {{once:true}}); frame.srcdoc = documents[name];
-}}))).then(() => Promise.all(Object.values(frames).map(frame => frame.contentDocument.fonts?.ready))).then(() => {{
-  post({{type:'ready'}}); setInterval(() => post({{type:'heartbeat'}}), 1000);
-}}).catch(error => post({{type:'renderer_error',source:'bootstrap',error:String(error)}}));
+}}))).then(() => Promise.all(Object.values(frames).map(frame =>
+  // A frame that is not displayed never requests its font, so load it by name
+  // here instead of during the first reveal.
+  frame.contentDocument.fonts.load("400 16px 'Google Sans Flex'")
+))).then(() => post({{type:'ready'}})).catch(error => post({{type:'renderer_error',source:'bootstrap',error:String(error)}}));
 </script></body></html>"#,
-        documents = documents
+        documents = documents,
+        rehearsal = include_str!("rehearsal.js"),
+        frame_placement = include_str!("frame_placement.js"),
+        recording_width = crate::overlay::recording::layout::WIDTH,
+        recording_height = crate::overlay::recording::layout::HEIGHT,
+        badge_width = crate::overlay::text_selection::BADGE_WIDTH,
+        badge_height = crate::overlay::text_selection::BADGE_HEIGHT,
     )
 }
 
@@ -260,5 +325,35 @@ mod tests {
         assert!(html.contains("progress_removal_applied"));
         assert!(html.contains("getElementById('progress-badge')?.remove()"));
         assert!(html.contains("classList.toggle('visible', scene.recording.visible)"));
+    }
+
+    #[test]
+    fn acknowledgements_follow_presentation_not_animation_frames() {
+        let html = document();
+        assert!(html.contains("window.statusFirstFrame = request => window.__sgtAfterPresent("));
+        for event in ["progress_removal_applied", "selection_capture_applied"] {
+            assert!(html.contains(&format!("afterRemoval(() => post({{type:'{event}'")));
+        }
+        assert!(html.contains("window.__sgtAfterPresent(done, {hiddenCounts:true})"));
+        assert!(
+            crate::overlay::compositor_renderer::RENDERER_BOOTSTRAP.contains("__sgtAfterPresent")
+        );
+    }
+
+    #[test]
+    fn a_real_command_ends_the_rehearsal_before_it_is_applied() {
+        let html = document();
+        assert!(html.contains("window.statusRehearse = () => rehearsal.run()"));
+        assert!(html.contains(
+            "window.applyStatusCommand = command => {\n  if (command.type !== 'theme') rehearsal.end();"
+        ));
+        assert!(html.contains("if (rehearsal.running() && !failed) return;"));
+    }
+
+    #[test]
+    fn a_sleeping_page_is_probed_by_its_host() {
+        let html = document();
+        assert!(html.contains("window.statusHeartbeat = () => post({type:'heartbeat'})"));
+        assert!(!html.contains("setInterval(() => post({type:'heartbeat'})"));
     }
 }

@@ -670,6 +670,9 @@ device timeout or release a still-running production operation.
   path data, icon loops, and directional scroll overrides come from the canonical
   renderer and `parity-fixtures/phone-control/orb-contract.json`; Android must not
   redraw a substitute circle or maintain a second icon catalog.
+- The renderer draws only while the orb is shown. `cc.hide()` retires it and stops
+  its loop; `cc.show()` restarts it in the current state. Its canvas follows the
+  orb and covers the orb and glow, never the whole display.
 - Orb audio receives the same signal as Windows: normalized PCM16 RMS is treated
   as voiced at `120 / 32768`, multiplied by `32768 / 4000`, clamped to `[0, 1]`,
   and otherwise sent as zero. This is a visual mapping only and cannot affect

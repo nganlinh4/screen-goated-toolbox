@@ -16,6 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 // Re-export public API
 pub use clipboard::try_instant_process;
 pub use state::TAG_ABORT_SIGNAL;
+pub(crate) use state::{BADGE_HEIGHT, BADGE_WIDTH};
 
 fn valid_tag_hwnd() -> Option<HWND> {
     let hwnd_val = TAG_HWND.load(Ordering::SeqCst);

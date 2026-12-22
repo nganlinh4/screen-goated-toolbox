@@ -5,6 +5,7 @@
 - Windows result scene compositor: [src/overlay/result/scene_compositor](../../src/overlay/result/scene_compositor)
 - Windows Phone Control orb: [src/overlay/computer_control/orb/orb.html](../../src/overlay/computer_control/orb/orb.html)
 - Windows realtime overlay: [src/overlay/realtime_webview](../../src/overlay/realtime_webview)
+- Windows selection badge: [src/overlay/text_selection/html.rs](../../src/overlay/text_selection/html.rs)
 - Android shared rendering policy: [OverlayWebViewRendering.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/overlay/OverlayWebViewRendering.kt)
 - Android Phone Control orb host: [PhoneControlOverlayController.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/phonecontrol/overlay/PhoneControlOverlayController.kt)
 
@@ -31,8 +32,20 @@
   changes. Its durable normalized position is written only when the gesture
   ends outside the dismiss target.
 - Performance work must preserve the canonical HTML, transparent pixels,
-  backdrop/blur treatment, animations, controls, capture exclusion, and touch
+  visible blur treatment, animations, controls, capture exclusion, and touch
   regions. It cannot replace a WebView effect with a reduced native redesign.
+- Overlays move when something happens and rest when nothing does, because any
+  endless animation makes the browser and the desktop redraw at the display's
+  full rate. A waveform stops drawing in silence or while paused and restarts on
+  the next audible level. Slow continuous drawing is limited to 75 frames per
+  second, and a dismissed renderer draws nothing.
+- The selection badge can stay on screen for a whole working session. At rest it
+  is still; a short glint plays when it appears, when a selection ends, and every
+  8 seconds. Only the selecting state animates without end. Its keyframes use
+  only `transform` and `opacity`, and selecting never changes the badge's size: a
+  layer painted at another size makes the graphics driver build new programs first.
+  Android builds its badge from the same page and
+  calls only `updateTheme`, `hideImageBadge`, and `playEntry`.
 - Authored result HTML stays inside the platform result renderer, fills its
   complete content surface, and is clipped and moved by the exact same rounded
   bounds as the result overlay. A nested native browser surface is reserved for

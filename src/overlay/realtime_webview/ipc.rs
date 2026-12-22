@@ -4,7 +4,6 @@
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
 
 use super::layout::{self, CardRole};
 use super::protocol::ChildEvent;
@@ -134,9 +133,7 @@ fn handle_card_message(hwnd: HWND, role: CardRole, body: &str, scale: f64, sessi
         crate::overlay::utils::copy_to_clipboard(text, hwnd);
     } else if body == "close" {
         super::text_input_focus::end(hwnd);
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
+        super::webview::hide_host(hwnd);
         super::child::emit_event(ChildEvent::Close { session_id });
     } else {
         emit_input(role, body, scale, session_id);

@@ -54,10 +54,12 @@ function getItemCenter(item) {
     if (cached) return cached;
 
     const rect = item.getBoundingClientRect();
-    return {
+    const center = {
         x: rect.left + rect.width / 2,
         y: rect.top + rect.height / 2
     };
+    itemCenters.set(item, center);
+    return center;
 }
 
 function isMouseInRect(rect) {
@@ -66,6 +68,12 @@ function isMouseInRect(rect) {
 }
 
 function updateFisheye() {
+    // Read every position before changing any style: alternating the two makes
+    // the browser lay the page out again for each item.
+    const hovered = isMouseInGrid
+        ? items.find(item => isMouseInRect(item.getBoundingClientRect()))
+        : undefined;
+    items.forEach(getItemCenter);
     items.forEach(item => {
         if (!item.classList.contains('visible')) return;
 
@@ -78,10 +86,8 @@ function updateFisheye() {
         influence = influence * influence * (3 - 2 * influence);
 
         const scale = MIN_SCALE + (MAX_SCALE - MIN_SCALE) * influence;
-        const rect = item.getBoundingClientRect();
-        const isHovered = isMouseInGrid && isMouseInRect(rect);
 
-        if (isHovered) {
+        if (item === hovered) {
             item.classList.add('hovered');
             item.style.fontVariationSettings = '';
             item.style.letterSpacing = '';
@@ -158,15 +164,28 @@ function animateIn() {
 
     setTimeout(() => dismissBtn.classList.add('visible'), 0);
 
+    // The ripple takes the same short time however many presets there are.
+    const step = Math.min(12, 90 / itemsWithDistance.length);
     itemsWithDistance.forEach(({ item }, i) => {
-        setTimeout(() => item.classList.add('visible'), i * 12);
+        setTimeout(() => item.classList.add('visible'), i * step);
     });
 
-    const totalAnimationTime = itemsWithDistance.length * 12 + 150;
+    const totalAnimationTime = itemsWithDistance.length * step + 150;
     setTimeout(() => cacheItemPositions(), totalAnimationTime);
 }
 
+// The button outlives a request, so it must vanish without its fade: a fading
+// button is still on screen when the next wheel is uncovered.
+function hideDismissButton() {
+    dismissBtn.style.transition = 'none';
+    dismissBtn.classList.remove('visible');
+    void dismissBtn.offsetWidth;
+    dismissBtn.style.transition = '';
+}
+
 window.updateContent = function(itemsHtml, dismissLabel, requestId) {
+    // The host repeats a request until the page answers it.
+    if (currentRequestId === requestId) return;
     stopHeartbeat();
     currentRequestId = requestId;
     grid.innerHTML = itemsHtml;
@@ -174,10 +193,9 @@ window.updateContent = function(itemsHtml, dismissLabel, requestId) {
     items = Array.from(document.querySelectorAll('.preset-item'));
     itemCenters.clear();
 
-    dismissBtn.classList.remove('visible');
-    items.forEach(item => item.classList.remove('visible'));
+    hideDismissButton();
 
-    setTimeout(() => {
+    window.__sgtAfterPresent(() => {
         if (currentRequestId !== requestId) return;
         window.ipc.postMessage('ready_to_show:' + requestId);
         heartbeatTimer = setInterval(() => {
@@ -190,7 +208,7 @@ window.updateContent = function(itemsHtml, dismissLabel, requestId) {
             dismissBtn.classList.add('visible');
             items.forEach(item => item.classList.add('visible'));
         }, 300);
-    }, 0);
+    });
 };
 
 window.clearContent = function(requestId) {
@@ -198,6 +216,7 @@ window.clearContent = function(requestId) {
     stopHeartbeat();
     currentRequestId = '';
     grid.innerHTML = '';
+    hideDismissButton();
 };
 
 document.addEventListener('keydown', (e) => {

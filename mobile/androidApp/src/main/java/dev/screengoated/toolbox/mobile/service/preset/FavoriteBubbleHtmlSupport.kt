@@ -123,7 +123,6 @@ internal fun favoriteBubblePanelCss(isDark: Boolean): String {
             font-size: 13px;
             font-variation-settings: 'wght' 500, 'wdth' 100, 'ROND' 100;
             background: $itemBg;
-            backdrop-filter: blur(12px);
             box-shadow: $itemShadow;
             margin-bottom: 4px;
             break-inside: avoid;
@@ -143,10 +142,10 @@ internal fun favoriteBubblePanelCss(isDark: Boolean): String {
             100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.1); }
         }
         .preset-item.blooming, .empty.blooming {
-            animation: bloom 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+            animation: bloom 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
         }
         .preset-item.retreating, .empty.retreating {
-            animation: retreat 0.35s cubic-bezier(0.4, 0, 1, 1) both;
+            animation: retreat 0.18s cubic-bezier(0.4, 0, 1, 1) both;
         }
         .preset-item.animate-done:hover {
             background: $itemHoverBg;
@@ -165,7 +164,6 @@ internal fun favoriteBubblePanelCss(isDark: Boolean): String {
             padding: 8px 16px;
             margin-bottom: 12px;
             background: $rowBg;
-            backdrop-filter: blur(12px);
             box-shadow: $itemShadow;
             border-radius: 20px;
             width: fit-content;
@@ -175,8 +173,8 @@ internal fun favoriteBubblePanelCss(isDark: Boolean): String {
             transform: translateY(15px) scale(0.95);
             pointer-events: none;
             transition:
-                opacity 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
-                transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+                opacity 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
+                transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
         }
         .keep-open-row.visible,
         .container:hover .keep-open-row {
@@ -402,6 +400,8 @@ internal fun favoriteBubblePanelJavascript(): String {
                 const ix = rect.left + rect.width / 2;
                 metrics.push({ dx: bx - ix, dy: by - iy });
             }
+            // The stagger takes the same short time however many favourites there are.
+            const step = Math.min(10, 90 / items.length);
             requestAnimationFrame(() => {
                 items.forEach((item, i) => {
                     const m = metrics[i];
@@ -409,9 +409,9 @@ internal fun favoriteBubblePanelJavascript(): String {
                     item.classList.remove('retreating', 'animate-done');
                     item.style.setProperty('--dx', m.dx + 'px');
                     item.style.setProperty('--dy', m.dy + 'px');
-                    item.style.animationDelay = (i * 10) + 'ms';
+                    item.style.animationDelay = (i * step) + 'ms';
                     item.classList.add('blooming');
-                    setTimeout(() => item.classList.add('animate-done'), 400 + (i * 10));
+                    setTimeout(() => item.classList.add('animate-done'), 240 + (i * step));
                 });
             });
         }
@@ -435,6 +435,7 @@ internal fun favoriteBubblePanelJavascript(): String {
             const container = document.querySelector('.container');
             container.classList.add('closing');
             const items = Array.from(document.querySelectorAll('.preset-item, .empty'));
+            const step = Math.min(6, 50 / items.length);
             items.forEach((item, i) => {
                 const rect = item.getBoundingClientRect();
                 if (rect.width > 0) {
@@ -443,14 +444,14 @@ internal fun favoriteBubblePanelJavascript(): String {
                     item.style.setProperty('--dx', (bubbleCX - ix) + 'px');
                     item.style.setProperty('--dy', (bubbleCY - iy) + 'px');
                 }
-                item.style.animationDelay = ((items.length - 1 - i) * 6) + 'ms';
+                item.style.animationDelay = ((items.length - 1 - i) * step) + 'ms';
                 item.classList.remove('blooming', 'animate-done');
                 item.classList.add('retreating');
             });
             currentTimeout = setTimeout(() => {
                 window.ipc.postMessage('close_now');
                 currentTimeout = null;
-            }, items.length * 6 + 350);
+            }, items.length * step + 180);
         }
         window.setSide = function(side, bubbleOverlap) {
             const container = document.querySelector('.container');

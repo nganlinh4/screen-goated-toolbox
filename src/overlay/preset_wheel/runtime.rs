@@ -172,6 +172,9 @@ pub(crate) fn internal_create_window_loop() {
                     .with_transparent(true)
                     .with_background_color((0, 0, 0, 0))
                     .with_url(&page_url)
+                    .with_initialization_script(crate::overlay::presented_frame::SCRIPT)
+                    // Warmed while the user is still selecting in another app.
+                    .with_focused(false)
                     .with_bounds(Rect {
                         position: wry::dpi::Position::Physical(wry::dpi::PhysicalPosition::new(
                             0, 0,

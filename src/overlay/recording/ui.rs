@@ -83,7 +83,7 @@ pub fn generate_html() -> String {
         justify-content: center;
         align-items: center;
         opacity: 0;
-        transition: opacity 0.15s ease-out;
+        transition: opacity 0.12s ease-out;
     }}
 
     body.visible {{
@@ -94,16 +94,14 @@ pub fn generate_html() -> String {
         width: calc(100% - 20px);
         height: calc(100% - 20px);
         background: {container_bg};
-        backdrop-filter: blur(20px);
-        -webkit-backdrop-filter: blur(20px);
         border: 1px solid {container_border};
         border-radius: 50px;
         display: flex;
         flex-direction: row;
         align-items: center;
         justify-content: space-between;
-        padding: 0 3px;
-        gap: 6px;
+        padding: 0 6px;
+        gap: 4px;
         position: relative;
         color: {text_color};
         font-family: 'Google Sans Flex', sans-serif;
@@ -116,7 +114,6 @@ pub fn generate_html() -> String {
         justify-content: center;
         flex: 1 1 0;
         min-width: 0;
-        margin-left: 5px;
     }}
 
     .status-text {{
@@ -124,7 +121,7 @@ pub fn generate_html() -> String {
         font-weight: 700;
         margin-bottom: 2px;
         text-shadow: {text_shadow};
-        font-stretch: expanded;
+        font-variation-settings: 'wdth' 125;
         white-space: nowrap;
     }}
 
@@ -142,13 +139,12 @@ pub fn generate_html() -> String {
 
     #volume-canvas {{
         height: 30px;
-        width: 100px;
-        margin-right: 5px;
+        width: 56px;
     }}
 
     .volume-group {{ display: flex; align-items: center; }}
 
-    @media (max-width: 360px) {{
+    @media (max-width: 250px) {{
         .volume-group {{ display: none; }}
     }}
 
@@ -166,7 +162,6 @@ pub fn generate_html() -> String {
         transition: background 0.2s, transform 0.1s;
         color: {btn_color};
         flex-shrink: 0;
-        margin: 0 2px;
     }}
 
     .btn:hover {{
@@ -213,7 +208,7 @@ pub fn generate_html() -> String {
         </div>
 
         <div class="volume-group">
-            <canvas id="volume-canvas" width="200" height="60" style="width: 100px; height: 30px;"></canvas>
+            <canvas id="volume-canvas" width="112" height="60"></canvas>
         </div>
 
         <div class="btn btn-close" onclick="closeApp(event)">
@@ -233,36 +228,32 @@ pub fn generate_html() -> String {
         const iconPause = document.getElementById('icon-pause');
         const iconPlay = document.getElementById('icon-play');
 
-        let currentState = "warmup";
+        let currentState = '';
 
         const subtextEl = document.querySelector('.sub-text');
         const textGroup = document.querySelector('.text-group');
 
-        function fitSubtext() {{
+        {fit_letters}
+        const STATUS_TEXTS = [TEXT_REC, TEXT_PROC, TEXT_WAIT, TEXT_INIT, TEXT_PAUSED];
+
+        function fitText(element, texts, letters) {{
             const available = textGroup.getBoundingClientRect().width - 1;
-            if (!available) return;
-            const range = document.createRange();
-            range.selectNodeContents(subtextEl);
-            const setWidth = width => {{
-                subtextEl.style.fontVariationSettings = `'opsz' 14, 'wdth' ${{width}}`;
-            }};
-            setWidth(100);
-            if (range.getBoundingClientRect().width <= available) return;
-            let low = 25;
-            let high = 100;
-            setWidth(low);
-            if (range.getBoundingClientRect().width > available) return;
-            for (let step = 0; step < 8; step++) {{
-                const middle = (low + high) / 2;
-                setWidth(middle);
-                if (range.getBoundingClientRect().width <= available) low = middle;
-                else high = middle;
-            }}
-            setWidth(low);
+            if (available <= 0) return;
+            Object.assign(element.style, lettersThatFit(element, texts, available, letters));
         }}
 
-        new ResizeObserver(fitSubtext).observe(textGroup);
-        document.fonts.ready.then(fitSubtext);
+        function fitSubtext() {{
+            fitText(subtextEl, [subtextEl.textContent], {{ widest: 100, narrowest: 25, otherAxes: "'opsz' 14, " }});
+        }}
+
+        // Fitted for all states at once, so the letters do not change with the state.
+        function fitTexts() {{
+            fitText(statusEl, STATUS_TEXTS, {{ widest: 125, narrowest: 60 }});
+            fitSubtext();
+        }}
+
+        new ResizeObserver(fitTexts).observe(textGroup);
+        document.fonts.ready.then(fitTexts);
 
         function updateSubtext(text) {{
             subtextEl.textContent = text;
@@ -276,9 +267,14 @@ pub fn generate_html() -> String {
         const BAR_WIDTH = 8;
         const BAR_GAP = 6;
         const BAR_SPACING = BAR_WIDTH + BAR_GAP;
-        const VISIBLE_BARS = 20;
 
-        const barHeights = new Array(VISIBLE_BARS + 2).fill(6);
+        const REST_HEIGHT = 6;
+        // A 100 Hz or 144 Hz display draws every second frame of this scroll.
+        const MIN_FRAME_MS = 13;
+
+        // One more than fits: the newest bar slides in from just past the edge, so a
+        // sound shows at once.
+        const barHeights = new Array(Math.ceil(volumeCanvas.width / BAR_SPACING) + 1).fill(REST_HEIGHT);
         let latestRMS = 0;
         let scrollProgress = 0;
         let lastTime = 0;
@@ -306,8 +302,13 @@ pub fn generate_html() -> String {
         let currentColors = COLORS.warmup;
 
         function updateState(state, rms) {{
+            const changed = state !== currentState;
             currentState = state;
             latestRMS = rms;
+            if (changed || incomingHeight(0) > REST_HEIGHT) wakeWaveform();
+            // Levels arrive many times a second; rewriting the same labels would
+            // repaint the whole overlay each time.
+            if (!changed) return;
 
             if (state === 'processing') {{
                  statusEl.innerText = TEXT_PROC;
@@ -324,13 +325,13 @@ pub fn generate_html() -> String {
             }} else if (state === 'initializing') {{
                  statusEl.innerText = TEXT_INIT;
                  currentColors = COLORS.initializing;
-                 for (let i = 0; i < barHeights.length; i++) barHeights[i] = 6;
+                 barHeights.fill(REST_HEIGHT);
                  pauseBtn.style.visibility = 'hidden';
                  pauseBtn.style.pointerEvents = 'none';
             }} else if (state === 'warmup') {{
                  statusEl.innerText = TEXT_WAIT;
                  currentColors = COLORS.warmup;
-                 for (let i = 0; i < barHeights.length; i++) barHeights[i] = 6;
+                 barHeights.fill(REST_HEIGHT);
                  pauseBtn.style.visibility = 'hidden';
                  pauseBtn.style.pointerEvents = 'none';
             }} else {{
@@ -343,8 +344,39 @@ pub fn generate_html() -> String {
             }}
         }}
 
+        function wakeWaveform() {{
+            if (!volumeCtx || animationFrame) return;
+            lastTime = 0;
+            animationFrame = requestAnimationFrame(drawWaveform);
+        }}
+
+        // Height of the next bar to scroll in. A lift too small to notice counts
+        // as silence.
+        function incomingHeight(timestamp) {{
+            let level = latestRMS;
+            if (currentState === 'processing') {{
+                level = 0.12 + 0.2 * Math.abs(Math.sin(timestamp / 120));
+            }} else if (currentState !== 'recording') {{
+                // Bars before the microphone is live would read as sound.
+                level = 0;
+            }}
+            const lift = level * 250;
+            return lift < 3 ? REST_HEIGHT : Math.min(volumeCanvas.height - 4, REST_HEIGHT + lift);
+        }}
+
+        // A paused wave is frozen and a silent one is a still row of dots; both
+        // stop drawing until the state or the level changes.
+        function waveformMoves() {{
+            if (currentState === 'paused') return false;
+            return currentState === 'processing' || incomingHeight(0) > REST_HEIGHT
+                || barHeights.some(height => height > REST_HEIGHT);
+        }}
+
         function drawWaveform(timestamp) {{
-            if (!volumeCtx) return;
+            if (lastTime && timestamp - lastTime < MIN_FRAME_MS) {{
+                animationFrame = requestAnimationFrame(drawWaveform);
+                return;
+            }}
 
             const dt = lastTime ? (timestamp - lastTime) / 1000 : 0.016;
             lastTime = timestamp;
@@ -367,19 +399,7 @@ pub fn generate_html() -> String {
             while (scrollProgress >= 1) {{
                 scrollProgress -= 1;
                 barHeights.shift();
-
-                const h = volumeCanvas.height;
-                let displayRMS = latestRMS;
-                if (currentState === 'processing') {{
-                    displayRMS = 0.12 + 0.2 * Math.abs(Math.sin(timestamp / 120));
-                }} else if (currentState === 'initializing') {{
-                    displayRMS = 0.08 + 0.12 * Math.abs(Math.sin(timestamp / 300));
-                }} else if (currentState === 'warmup') {{
-                    displayRMS = 0.02;
-                }}
-
-                let v = Math.max(6, Math.min(h - 4, displayRMS * 250 + 6));
-                barHeights.push(v);
+                barHeights.push(incomingHeight(timestamp));
             }}
 
             const w = volumeCanvas.width;
@@ -435,7 +455,7 @@ pub fn generate_html() -> String {
                 }}
             }}
 
-            const fadeWidth = 30;
+            const fadeWidth = 18;
 
             volumeCtx.save();
             volumeCtx.globalCompositeOperation = 'destination-out';
@@ -454,12 +474,10 @@ pub fn generate_html() -> String {
 
             volumeCtx.restore();
 
-            animationFrame = requestAnimationFrame(drawWaveform);
+            animationFrame = waveformMoves() ? requestAnimationFrame(drawWaveform) : null;
         }}
 
-        if (!animationFrame) {{
-            animationFrame = requestAnimationFrame(drawWaveform);
-        }}
+        wakeWaveform();
 
         {control_ownership}
         const controlOwner = createRecordingControlOwner();
@@ -488,6 +506,8 @@ pub fn generate_html() -> String {
         function resetState(sessionId) {{
             setRecordingSessionId(sessionId);
             hideState();
+            barHeights.fill(REST_HEIGHT);
+            currentState = '';
             setTimeout(() => {{
                  window.ipc.postMessage({{type: 'ready', session_id: sessionId}});
             }}, 10);
@@ -528,6 +548,7 @@ pub fn generate_html() -> String {
             else if (currentState === 'warmup') currentColors = COLORS.warmup;
             else if (currentState === 'initializing') currentColors = COLORS.initializing;
             else if (currentState === 'processing') currentColors = COLORS.processing;
+            wakeWaveform();
         }};
     </script>
 </body>
@@ -535,6 +556,7 @@ pub fn generate_html() -> String {
     "#,
         font_css = font_css,
         control_ownership = include_str!("control_ownership.js"),
+        fit_letters = include_str!("fit_letters.js"),
         tx_rec = text_rec,
         tx_proc = text_proc,
         tx_wait = text_wait,

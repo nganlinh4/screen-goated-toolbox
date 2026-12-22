@@ -15,10 +15,11 @@ function wheelPage() {
     timers.set(id, { fn, due: now + delay, delay, repeat });
     return id;
   }
-  const element = () => ({ addEventListener() {}, innerHTML: '', innerText: '',
+  const element = () => ({ addEventListener() {}, innerHTML: '', innerText: '', style: {},
     classList: { add() {}, remove() {} }, getBoundingClientRect: () => ({ left: 0, right: 1, top: 0, bottom: 1 }) });
   const grid = element(), dismiss = element(), container = element();
-  const window = { innerWidth: 1200, innerHeight: 700, ipc: { postMessage: (value) => sent.push(value) } };
+  const window = { innerWidth: 1200, innerHeight: 700, ipc: { postMessage: (value) => sent.push(value) },
+    __sgtAfterPresent: (done) => schedule(done, 0) };
   const context = { window, document: { getElementById: () => grid, querySelectorAll: () => [],
     querySelector: (selector) => selector === '.dismiss-btn' ? dismiss : container, addEventListener() {} },
     setTimeout: (fn, delay) => schedule(fn, delay), clearTimeout: (id) => timers.delete(id),
