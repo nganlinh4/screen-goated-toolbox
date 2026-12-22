@@ -9,8 +9,17 @@ const controller = fs.readFileSync(path.join(__dirname, '../controller/browser.r
 const io = fs.readFileSync(path.join(__dirname, 'controller_io.rs'), 'utf8');
 const fill = fs.readFileSync(path.join(__dirname, 'controller_io/fill.rs'), 'utf8');
 const isolated = fs.readFileSync(path.join(__dirname, 'controller_isolated.rs'), 'utf8');
-const perception = controller.match(/const PERCEPTION_JS: &str = r#"([\s\S]*?)"#;/)[1];
+const perceptionSource = fs.readFileSync(path.join(__dirname, '../controller/browser/perception.rs'), 'utf8');
+const perception = concatenatedScript(perceptionSource, 'PERCEPTION_JS');
 const documentId = isolated.match(/const DOCUMENT_ID_JS: &str = r#"([\s\S]*?)"#;/)[1];
+
+// Joins a Rust `concat!` constant whose parts are raw strings and macros that
+// expand to one raw string.
+function concatenatedScript(source, name) {
+  const parts = source.match(new RegExp(`const ${name}: &str = concat!\\(([\\s\\S]*?)\\n\\);`))[1];
+  return [...parts.matchAll(/r#"([\s\S]*?)"#|(\w+)!\(\)/g)].map(([, text, macro]) => text
+    ?? source.match(new RegExp(`macro_rules! ${macro} \\{[\\s\\S]*?r#"([\\s\\S]*?)"#`))[1]).join('');
+}
 
 function expression(name, expected) {
   const source = name === 'selection_expression' ? fill : io;
