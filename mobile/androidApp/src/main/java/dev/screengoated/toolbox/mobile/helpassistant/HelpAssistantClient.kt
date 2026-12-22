@@ -15,8 +15,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import dev.screengoated.toolbox.mobile.preset.providerFailureMessage
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
-class HelpAssistantClient private constructor(
+class HelpAssistantClient internal constructor(
     private val httpClient: OkHttpClient,
     private val helpIndexLoader: () -> List<ChunkEntry>,
 ) {
@@ -25,11 +26,6 @@ class HelpAssistantClient private constructor(
     constructor(context: Context, httpClient: OkHttpClient) : this(
         httpClient,
         { HelpIndexStore(context.applicationContext, httpClient).load() },
-    )
-
-    internal constructor(httpClient: OkHttpClient) : this(
-        httpClient,
-        { error("Help data must not be requested without an Android context") },
     )
 
     suspend fun ask(request: HelpAssistantRequest): Result<String> = withContext(Dispatchers.IO) {
@@ -48,10 +44,10 @@ class HelpAssistantClient private constructor(
 
             // Try primary model, fall back on error
             try {
-                askGemini(apiKey, PRIMARY_MODEL, request.question.trim(), context)
+                askGemini(apiKey, PRIMARY_MODEL, PRIMARY_TIMEOUT_MS, request.question.trim(), context)
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                askGemini(apiKey, FALLBACK_MODEL, request.question.trim(), context)
+                askGemini(apiKey, FALLBACK_MODEL, FALLBACK_TIMEOUT_MS, request.question.trim(), context)
             }
         }
     }
@@ -65,6 +61,7 @@ class HelpAssistantClient private constructor(
     private fun askGemini(
         apiKey: String,
         modelId: String,
+        timeoutMillis: Long,
         question: String,
         context: String,
     ): String {
@@ -109,7 +106,9 @@ class HelpAssistantClient private constructor(
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        val call = httpClient.newCall(request)
+        call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
+        call.execute().use { response ->
             if (!response.isSuccessful) {
                 if (response.code == 401) {
                     throw IOException(invalidApiKeyMessage("google"))

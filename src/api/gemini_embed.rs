@@ -3,9 +3,10 @@
 //! vector space, so a typed/spoken query can match a conversation by its words
 //! OR by the screenshots it contains ("the session with the Fandom page").
 
-use crate::api::client::UREQ_AGENT;
+use crate::api::client::{UREQ_AGENT, with_request_timeout};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 /// Diagnostic overrides apply to debug builds only, so an inherited variable
 /// can never change what a release build sends or how it sizes stored vectors.
@@ -64,20 +65,25 @@ pub fn embed(parts: &[EmbedPart], api_key: &str) -> Result<Vec<f32>> {
         let url =
             format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent");
         for attempt in 0..2u64 {
-            match try_embed(&url, api_key, &payload) {
+            match try_embed(&url, api_key, &payload, None) {
                 Ok(v) if !v.is_empty() => {
                     return Ok(v);
                 }
                 Ok(_) => last_err = Some(anyhow::anyhow!("empty embedding")),
                 Err(e) => last_err = Some(e),
             }
-            std::thread::sleep(std::time::Duration::from_millis(300 * (attempt + 1)));
+            std::thread::sleep(Duration::from_millis(300 * (attempt + 1)));
         }
     }
     Err(last_err.unwrap_or_else(|| anyhow::anyhow!("embed failed")))
 }
 
-pub(crate) fn embed_text(text: &str, api_key: &str, dimensions: usize) -> Result<Vec<f32>> {
+pub(crate) fn embed_text(
+    text: &str,
+    api_key: &str,
+    dimensions: usize,
+    timeout: Duration,
+) -> Result<Vec<f32>> {
     let model = crate::model_config::GEMINI_EMBEDDING_API_MODEL;
     let url =
         format!("https://generativelanguage.googleapis.com/v1beta/models/{model}:embedContent");
@@ -88,6 +94,7 @@ pub(crate) fn embed_text(text: &str, api_key: &str, dimensions: usize) -> Result
             "content": { "parts": [{ "text": text }] },
             "outputDimensionality": dimensions,
         }),
+        Some(timeout),
     )?;
     anyhow::ensure!(
         values.len() == dimensions
@@ -98,10 +105,14 @@ pub(crate) fn embed_text(text: &str, api_key: &str, dimensions: usize) -> Result
     Ok(values)
 }
 
-fn try_embed(url: &str, api_key: &str, payload: &Value) -> Result<Vec<f32>> {
-    let resp = UREQ_AGENT
-        .post(url)
-        .header("x-goog-api-key", api_key)
+fn try_embed(
+    url: &str,
+    api_key: &str,
+    payload: &Value,
+    timeout: Option<Duration>,
+) -> Result<Vec<f32>> {
+    let request = UREQ_AGENT.post(url).header("x-goog-api-key", api_key);
+    let resp = with_request_timeout(request, timeout)
         .send_json(payload)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let root: Value = resp

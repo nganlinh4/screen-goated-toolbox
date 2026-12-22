@@ -8,6 +8,7 @@ mod semantic;
 use index::{ChunkEntry, get_help_index};
 
 use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::time::Duration;
 
 static HELP_SHOW_LOCK: Mutex<()> = Mutex::new(());
 static HELP_INPUT_OWNER: LazyLock<Mutex<Weak<()>>> = LazyLock::new(|| Mutex::new(Weak::new()));
@@ -17,6 +18,9 @@ const TOP_K: usize = 20;
 const PRIMARY_MODEL: &str = crate::model_config::HELP_ASSISTANT_MODEL_CHAIN_IDS[0];
 const FALLBACK_MODEL: &str = crate::model_config::HELP_ASSISTANT_MODEL_CHAIN_IDS[1];
 const MAX_OUTPUT_TOKENS: u32 = 4096;
+/// How long the primary model may take before the fallback model is asked.
+const PRIMARY_TIMEOUT: Duration = Duration::from_secs(30);
+const FALLBACK_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub fn is_modal_open() -> bool {
     crate::overlay::text_input::is_active() && HELP_INPUT_OWNER.lock().unwrap().upgrade().is_some()
@@ -74,6 +78,7 @@ fn ask_gemini(
     question: &str,
     context: &str,
     model_id: &str,
+    timeout: Duration,
 ) -> Result<String, String> {
     if gemini_api_key.trim().is_empty() {
         return Err("Gemini API key not configured. Please set it in Global Settings.".to_string());
@@ -112,10 +117,11 @@ fn ask_gemini(
         body["generationConfig"]["thinkingConfig"] = thinking;
     }
 
-    let response = crate::api::client::UREQ_STREAM_AGENT
+    let request = crate::api::client::UREQ_STREAM_AGENT
         .post(&url)
         .header("x-goog-api-key", gemini_api_key)
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    let response = crate::api::client::with_request_timeout(request, Some(timeout))
         .send(&body.to_string())
         .map_err(|e| format!("API request failed: {}", e))?;
 
@@ -279,11 +285,12 @@ fn run_help_request(gemini_key: String, ui_language: String, question: String) {
         if request_owner.is_cancelled() {
             return;
         }
-        let result = ask_gemini(&gemini_key, &question, &context, PRIMARY_MODEL).or_else(|error| {
+        let ask = |model, timeout| ask_gemini(&gemini_key, &question, &context, model, timeout);
+        let result = ask(PRIMARY_MODEL, PRIMARY_TIMEOUT).or_else(|error| {
             if request_owner.is_cancelled() {
                 Err(error)
             } else {
-                ask_gemini(&gemini_key, &question, &context, FALLBACK_MODEL)
+                ask(FALLBACK_MODEL, FALLBACK_TIMEOUT)
             }
         });
 
@@ -495,6 +502,14 @@ mod tests {
         assert_eq!(model_chain["primary"], PRIMARY_MODEL);
         assert_eq!(model_chain["fallback"], FALLBACK_MODEL);
         assert_eq!(model_chain["max_output_tokens"], MAX_OUTPUT_TOKENS);
+        for (name, limit) in [
+            ("lookup_timeout_ms", semantic::LOOKUP_TIMEOUT),
+            ("primary_timeout_ms", PRIMARY_TIMEOUT),
+            ("fallback_timeout_ms", FALLBACK_TIMEOUT),
+        ] {
+            let expected = Duration::from_millis(model_chain[name].as_u64().unwrap());
+            assert_eq!(limit, expected, "{name}");
+        }
         for model_id in [PRIMARY_MODEL, FALLBACK_MODEL] {
             let api_model = crate::model_config::get_model_by_id(model_id)
                 .unwrap()

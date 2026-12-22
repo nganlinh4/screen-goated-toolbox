@@ -10,15 +10,23 @@ import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.json.JSONObject
+import java.io.InterruptedIOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 class HelpAssistantClientTest {
     private val json = Json { ignoreUnknownKeys = true }
@@ -101,6 +109,9 @@ class HelpAssistantClientTest {
         assertEquals(PRIMARY_MODEL, modelChain.getValue("primary").jsonPrimitive.content)
         assertEquals(FALLBACK_MODEL, modelChain.getValue("fallback").jsonPrimitive.content)
         assertEquals(MAX_OUTPUT_TOKENS, modelChain.getValue("max_output_tokens").jsonPrimitive.content.toInt())
+        assertEquals(LOOKUP_TIMEOUT_MS, modelChain.getValue("lookup_timeout_ms").jsonPrimitive.long)
+        assertEquals(PRIMARY_TIMEOUT_MS, modelChain.getValue("primary_timeout_ms").jsonPrimitive.long)
+        assertEquals(FALLBACK_TIMEOUT_MS, modelChain.getValue("fallback_timeout_ms").jsonPrimitive.long)
         assertEquals(0.7, modelChain.getValue("temperature").jsonPrimitive.double, 0.0)
         val thinking = modelChain.getValue("thinking_config").jsonObject
         for (modelId in listOf(PRIMARY_MODEL, FALLBACK_MODEL)) {
@@ -206,7 +217,7 @@ class HelpAssistantClientTest {
 
     @Test
     fun missingKeyUsesSharedApiKeyNoticeMarker() = runTest {
-        val result = HelpAssistantClient(okhttp3.OkHttpClient()).ask(
+        val result = HelpAssistantClient(OkHttpClient()) { error("Help data must not be requested") }.ask(
             HelpAssistantRequest(
                 question = "How do I use it?",
                 uiLanguage = "en",
@@ -216,6 +227,33 @@ class HelpAssistantClientTest {
 
         assertTrue(result.isFailure)
         assertEquals("NO_API_KEY:gemini", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun silentPrimaryModelHandsTheQuestionToTheFallback() = runTest {
+        val limits = mutableListOf<Pair<String, Long>>()
+        val provider = Interceptor { chain ->
+            val model = chain.request().url.pathSegments.last().substringBefore(':')
+            limits += model to TimeUnit.NANOSECONDS.toMillis(chain.call().timeout().timeoutNanos())
+            if (limits.size == 1) throw InterruptedIOException("timeout")
+            Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("""{"candidates":[{"content":{"parts":[{"text":"Tap it."}]}}]}""".toResponseBody())
+                .build()
+        }
+        val client = HelpAssistantClient(OkHttpClient.Builder().addInterceptor(provider).build()) {
+            listOf(ChunkEntry(path = "bubble", text = "Tap the bubble."))
+        }
+
+        val answer = client.ask(HelpAssistantRequest("How do I use the bubble?", "en", "test-key"))
+
+        assertEquals("Tap it.", answer.getOrThrow())
+        val primary = requireNotNull(PresetModelCatalog.getById(PRIMARY_MODEL)).fullName
+        val fallback = requireNotNull(PresetModelCatalog.getById(FALLBACK_MODEL)).fullName
+        assertEquals(listOf(primary to PRIMARY_TIMEOUT_MS, fallback to FALLBACK_TIMEOUT_MS), limits)
     }
 
     private fun fixturePath(): Path {

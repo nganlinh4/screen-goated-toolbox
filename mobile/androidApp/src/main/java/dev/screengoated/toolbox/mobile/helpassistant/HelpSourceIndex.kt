@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 import kotlin.math.sqrt
 
 internal const val HELP_SOURCE_DIMENSIONS = 768
@@ -89,7 +90,9 @@ private fun embedQuestion(client: OkHttpClient, question: String, key: String): 
         .header("x-goog-api-key", key)
         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
         .build()
-    return client.newCall(request).execute().use { response ->
+    val call = client.newCall(request)
+    call.timeout().timeout(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+    return call.execute().use { response ->
         if (!response.isSuccessful) throw IOException("Embedding request failed: HTTP ${response.code}")
         val root = JSONObject(response.body.string())
         val values = (root.optJSONArray("embeddings")?.optJSONObject(0)

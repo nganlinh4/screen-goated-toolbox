@@ -1,7 +1,11 @@
+use std::time::Duration;
+
 use super::index::{ChunkEntry, SOURCE_DIMENSIONS};
 
 const QUERY_PREFIX: &str = "task: question answering | query: ";
 const TOP_K: usize = 6;
+/// How long to look up excerpts by meaning before ranking them by keywords.
+pub(super) const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn retrieve<'a>(
     index: &'a [ChunkEntry],
@@ -16,6 +20,7 @@ pub(super) fn retrieve<'a>(
         &format!("{QUERY_PREFIX}{question}"),
         key,
         SOURCE_DIMENSIONS,
+        LOOKUP_TIMEOUT,
     ) {
         Ok(query) => rank(index, &query),
         Err(_) => super::search_chunks(index, question)
