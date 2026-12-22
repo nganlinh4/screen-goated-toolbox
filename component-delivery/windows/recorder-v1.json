@@ -2,13 +2,13 @@
   "architecture": "x64",
   "components": [
     {
-      "asset": "screen-recorder-5.7.0-6104c647726747d1.zip",
-      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-recorder-5.7.0-6104c647726747d1.zip",
+      "asset": "screen-recorder-5.7.0-b41b87cd86a64a90.zip",
+      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-recorder-5.7.0-b41b87cd86a64a90.zip",
       "files": [
         {
           "path": "bin/x64/sgt-recorder-worker.exe",
-          "sha256": "6b6b4ac17ade61751f02380022b10e49be12f0aec437c8bafbeed626f9c60d93",
-          "sizeBytes": 9000960
+          "sha256": "35e26d584ac4f8b0253c99603165410e5f941963d5a5e25346a1d8c20e1f00c0",
+          "sizeBytes": 9001984
         },
         {
           "path": "licenses/worker/THIRD-PARTY-LICENSES.json",
@@ -1077,9 +1077,9 @@
         }
       ],
       "id": "screen-recorder",
-      "sha256": "6104c647726747d1ab59288387dd1435af16e56df495784a47f1120436b71fcb",
-      "sizeBytes": 5746200,
-      "unpackedSizeBytes": 15170735,
+      "sha256": "b41b87cd86a64a9073a7dc525ad4e1ee397371482087aaf53357e7b5f0fa0a98",
+      "sizeBytes": 5746767,
+      "unpackedSizeBytes": 15171759,
       "version": "5.7.0"
     }
   ],
