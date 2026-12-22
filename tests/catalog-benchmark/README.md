@@ -132,11 +132,17 @@ slow a run further.
 These never enter catalog history. Each is an ignored test, run with
 `cargo test <name> -- --ignored --nocapture`.
 
+Diagnostics spend the same daily allowance as the app on the same keys. Before a
+comparison, multiply cases, variants, and tries per model, and keep the total under
+half of the daily limit in the latest discovery record. Models with a small allowance
+get only the final wording, not every variant.
+
 | Test | Purpose | Inputs |
 | --- | --- | --- |
 | `catalog_benchmark_live` | One filtered run without the day script | `CATALOG_BENCH_LIVE=1`, `CATALOG_BENCH_MODELS`, `_PROVIDERS`, `_SUITES`, `_OUTPUT`, `_RESUME_INPUTS` |
 | `catalog_benchmark_localization_probe` | Screen Translate output with overlay images | `CATALOG_BENCH_LOCALIZATION_PROBE=1`, `_LOCALIZATION_MODELS`, `_LEVELS`, `_CASES` |
-| `catalog_benchmark_search_probe` | Whether search-capable rows really search with these keys, using the Internet Search preset | `CATALOG_BENCH_SEARCH_PROBE=1`, `CATALOG_BENCH_MODELS` |
+| `catalog_benchmark_search_probe` | Which models really search with these keys, using the Internet Search preset. Models named in `CATALOG_BENCH_MODELS` are tried even without `supports_search` | `CATALOG_BENCH_SEARCH_PROBE=1`, `CATALOG_BENCH_MODELS` |
+| `catalog_benchmark_text_probe` | Compare prompt wording or a text request change on many models | `CATALOG_BENCH_TEXT_PROBE_INPUT` (JSON list of `id`, `instruction`, `text`, and optional `expects_json`, which sends the text unmarked), `_OUTPUT` (JSON lines), `CATALOG_BENCH_MODELS` |
 | `catalog_benchmark_transport_probe` | Compare vision request shapes before changing a profile | `CATALOG_BENCH_TRANSPORT_PROBE=1`, `CATALOG_BENCH_PROBE_MODELS`, `_CASES`, `_VARIANTS`, `_OUTPUT` |
 | `ocr_paired_diagnostic` | Streaming against unary for identical images | `OCR_DIAGNOSTIC_PLAN` (JSON), `OCR_DIAGNOSTIC_OUTPUT` (new file) |
 | `preset_image_chain_diagnostic` | The OCR preset with its real fallback chain | `OCR_CHAIN_PLAN` (JSON) |
