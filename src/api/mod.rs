@@ -26,9 +26,8 @@ pub use reasoning_policy::{
     apply_ordinary_openai_reasoning_policy, apply_ordinary_openrouter_reasoning_policy,
     gemini_important_task_thinking_config, gemini_thinking_config,
 };
-pub use text::{
-    RefineTextRequest, TranslateTextRequest, refine_text_streaming, translate_text_streaming,
-};
+pub(crate) use text::{RefineTextRequest, refine_text_streaming};
+pub use text::{TranslateTextRequest, translate_text_streaming};
 pub use vision::{QrNotFound, TranslateImageRequest, translate_image_streaming};
 // realtime_audio types/functions are used directly where needed via crate::api::realtime_audio::
 

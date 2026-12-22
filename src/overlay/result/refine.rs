@@ -6,7 +6,8 @@ use windows::Win32::Foundation::HWND;
 
 use super::refine_session::RefineSubmission;
 use super::state::{WINDOW_STATES, WindowState};
-use crate::user_failure::{FailureKind, UserFailure};
+use crate::overlay::process::chain::StepFailure;
+use crate::user_failure::FailureKind;
 
 fn same_request(current: Option<&Arc<AtomicBool>>, candidate: &Arc<AtomicBool>) -> bool {
     current.is_some_and(|current| Arc::ptr_eq(current, candidate))
@@ -233,7 +234,7 @@ fn cancel_refine(hwnd: HWND, session: Option<u64>) {
 
 fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<AtomicBool>) {
     let hwnd_key = hwnd.0 as isize;
-    let (context_data, model_id, provider, streaming, chain) = {
+    let (context_data, model_id, streaming, chain) = {
         let states = WINDOW_STATES.lock().unwrap();
         if let Some(state) = states
             .get(&hwnd_key)
@@ -242,7 +243,6 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
             (
                 state.context_data.clone(),
                 state.model_id.clone(),
-                state.provider.clone(),
                 state.streaming_enabled,
                 state.cancellation_token.clone(),
             )
@@ -261,13 +261,7 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
             return;
         }
 
-        let (groq_key, gemini_key) = {
-            let app = crate::APP.lock().unwrap();
-            (
-                app.config.api_key.clone(),
-                app.config.gemini_api_key.clone(),
-            )
-        };
+        let config = crate::APP.lock().unwrap().config.clone();
 
         let api_cancel_cb = api_cancel.clone();
         let api_cancel_model = api_cancel.clone();
@@ -275,27 +269,23 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
         let mut acc_text = String::new();
         let mut first_chunk = true;
 
-        let ui_language = {
-            let app = crate::APP.lock().unwrap();
-            app.config.ui_language.clone()
-        };
-
-        let mut selected = (model_id.clone(), provider.clone());
         let result = crate::api::refine_text_streaming(
             crate::api::RefineTextRequest {
-                groq_api_key: &groq_key,
-                gemini_api_key: &gemini_key,
-                context: context_data,
-                previous_text: submission.original_text,
-                user_prompt: submission.instruction,
+                config: &config,
+                context: &context_data,
+                previous_text: &submission.original_text,
+                user_prompt: &submission.instruction,
                 original_model_id: &model_id,
-                original_provider: &provider,
                 streaming_enabled: streaming,
-                ui_language: &ui_language,
-                cancel_token: Some(api_cancel.clone()),
-                on_model_selected: &mut |model, name, provider| {
-                    update_refine_model(capture_hwnd, &api_cancel_model, model, name, provider);
-                    selected = (model.to_string(), provider.to_string());
+                cancel_token: api_cancel.clone(),
+                on_model_selected: &mut |model| {
+                    update_refine_model(
+                        capture_hwnd,
+                        &api_cancel_model,
+                        &model.id,
+                        &model.full_name,
+                        &model.provider,
+                    );
                 },
             },
             move |chunk| {
@@ -321,41 +311,15 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
         if !is_current_window(capture_hwnd, &api_cancel) {
             return;
         }
-        let accumulated_len = WINDOW_STATES
-            .lock()
-            .unwrap()
-            .get(&(capture_hwnd.0 as isize))
-            .map(|state| state.full_text.len())
-            .unwrap_or(0);
         let (final_text, notification) = match result {
-            Ok(final_text) => {
-                if final_text.trim().is_empty() {
-                    crate::log_info!(
-                        "[MarkdownDiag] blank_model_result hwnd={} provider={} model={} final_len={} accumulated_len={}",
-                        capture_hwnd.0 as isize,
-                        provider,
-                        model_id,
-                        final_text.len(),
-                        accumulated_len
-                    );
-                }
-                (final_text, None)
-            }
-            Err(e) => {
-                crate::log_info!("[Refine] failed: {e:#}");
-                let (lang, model) = {
-                    let app = crate::APP.lock().unwrap();
-                    let label = crate::overlay::process::chain::model_label(
-                        &selected.0,
-                        &selected.0,
-                        &app.config,
-                    );
-                    (app.config.ui_language.clone(), label)
-                };
-                let failure = UserFailure::from_error(&e).at(&selected.1, Some(&model));
-                let text = crate::overlay::utils::outcome_message(&e, &lang).unwrap_or_else(|| {
-                    crate::overlay::utils::failure_message(&failure, &lang, None)
-                });
+            Ok(final_text) => (final_text, None),
+            Err(StepFailure { failure, error }) => {
+                crate::log_info!("[Refine] failed: {error:#}");
+                let lang = &config.ui_language;
+                let text =
+                    crate::overlay::utils::outcome_message(&error, lang).unwrap_or_else(|| {
+                        crate::overlay::utils::failure_message(&failure, lang, None)
+                    });
                 (text, Some(failure))
             }
         };

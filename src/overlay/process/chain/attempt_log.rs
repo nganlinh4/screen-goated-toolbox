@@ -4,9 +4,10 @@
 use crate::config::Config;
 use crate::user_failure::{FailureKind, UserFailure};
 
-/// A step that produced no value: the cause worded for the user, and the
+/// A request that produced no value: the cause worded for the user, and the
 /// error itself for its log line and for outcomes with their own words.
-pub(super) struct StepFailure {
+#[derive(Debug)]
+pub(crate) struct StepFailure {
     pub failure: UserFailure,
     pub error: anyhow::Error,
 }

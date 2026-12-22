@@ -9,6 +9,7 @@ use std::sync::{
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNA, ShowWindow};
 
+use super::WalkModel;
 use super::execution_result::decode_image;
 use crate::api::{
     TranslateImageRequest, TranslateTextRequest, translate_image_streaming,
@@ -27,9 +28,7 @@ pub(super) struct AttemptRequest<'a> {
     pub(super) gemini_key: &'a str,
     pub(super) input_text: &'a str,
     pub(super) final_prompt: &'a str,
-    pub(super) model_id: &'a str,
-    pub(super) model_full_name: &'a str,
-    pub(super) provider: &'a str,
+    pub(super) model: &'a WalkModel,
     pub(super) surface_streaming_enabled: bool,
     pub(super) workload: InteractiveRequestWorkload,
     pub(super) preset_id: &'a str,
@@ -41,7 +40,7 @@ pub(super) struct AttemptRequest<'a> {
     pub(super) cancel_token: &'a Arc<ChainCancelToken>,
 }
 
-/// One request to one model; an empty answer counts as a failure.
+/// One request to one model.
 pub(super) fn run_attempt(request: AttemptRequest<'_>) -> anyhow::Result<String> {
     let AttemptRequest {
         block,
@@ -51,9 +50,7 @@ pub(super) fn run_attempt(request: AttemptRequest<'_>) -> anyhow::Result<String>
         gemini_key,
         input_text,
         final_prompt,
-        model_id,
-        model_full_name,
-        provider,
+        model,
         surface_streaming_enabled,
         workload,
         preset_id,
@@ -64,13 +61,18 @@ pub(super) fn run_attempt(request: AttemptRequest<'_>) -> anyhow::Result<String>
         processing_hwnd,
         cancel_token,
     } = request;
+    let WalkModel {
+        id: model_id,
+        full_name: model_full_name,
+        provider,
+    } = model;
     let streaming_enabled =
         crate::api::endpoint_supports_progress_streaming(provider, model_full_name);
     if let Some(hwnd) = my_hwnd {
         crate::overlay::result::update_model(hwnd, model_id, model_full_name, provider);
     }
     let request_timeout = Some(interactive_request_timeouts(model_id, config, workload));
-    let result = if is_first_processing_block
+    if is_first_processing_block
         && block.block_type == "image"
         && matches!(context, RefineContext::Image(_))
     {
@@ -115,12 +117,6 @@ pub(super) fn run_attempt(request: AttemptRequest<'_>) -> anyhow::Result<String>
             my_hwnd: my_hwnd.filter(|_| surface_streaming_enabled),
             cancel_token,
         })
-    };
-    match result {
-        Ok(value) if value.trim().is_empty() => {
-            Err(anyhow::anyhow!("EMPTY_MODEL_RESPONSE:{model_full_name}"))
-        }
-        other => other,
     }
 }
 

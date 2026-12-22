@@ -3,13 +3,7 @@
 
 use crate::config::{Config, ProcessingBlock};
 use crate::overlay::result::{ChainCancelToken, RefineContext, WINDOW_STATES, update_window_text};
-use crate::retry_model_chain::{
-    ChainFailure, InteractiveRequestWorkload, PresetRetryOrder, RetryChainKind,
-    claim_model_attempt, preflight_skip_reason, record_chain_failure, record_model_success,
-    release_model_probe, skip_failure,
-};
-use crate::user_failure::UserFailure;
-use std::collections::HashSet;
+use crate::retry_model_chain::{InteractiveRequestWorkload, PresetRetryOrder, RetryChainKind};
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -24,7 +18,8 @@ mod execution_diagnostic;
 mod execution_result;
 #[path = "execution_trace.rs"]
 mod execution_trace;
-use super::attempt_log::{AttemptLog, StepFailure, model_label};
+use super::attempt_log::{StepFailure, model_label};
+use super::model_walk::{ModelWalk, WalkModel};
 use execution_attempt::{AttemptRequest, run_attempt};
 use execution_result::{InvalidImage, handle_execution_result};
 
@@ -101,24 +96,18 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
     let surface_streaming_enabled = block.streaming_enabled && block.render_mode != "markdown";
 
     let accumulated = Arc::new(Mutex::new(String::new()));
-    // Retry variables
-    let mut current_model_id = model_id.to_string();
-    let mut current_provider = provider.to_string();
-    let mut current_model_full_name = model_full_name.to_string();
-    let mut failed_model_ids: Vec<String> = Vec::new();
-    let mut blocked_providers: HashSet<String> = HashSet::new();
-    let mut attempts = AttemptLog::new(model_id);
-    let retry_chain_kind = RetryChainKind::from_block_type(&block.block_type)
-        .filter(|_| !crate::model_config::model_is_non_llm(model_id));
-    let retry_order = retry_chain_kind.map(|kind| PresetRetryOrder::new(kind, model_id, config));
-    if let Some(first) = retry_order
+    let chosen = WalkModel {
+        id: model_id.to_string(),
+        full_name: model_full_name.to_string(),
+        provider: provider.to_string(),
+    };
+    let retry_order = RetryChainKind::from_block_type(&block.block_type)
+        .filter(|_| !crate::model_config::model_is_non_llm(model_id))
+        .map(|kind| PresetRetryOrder::new(kind, model_id, config));
+    let first = retry_order
         .as_ref()
         .and_then(|order| order.before_chosen(model_id, block.search_enabled, config))
-    {
-        current_model_id = first.id;
-        current_provider = first.provider;
-        current_model_full_name = first.full_name;
-    }
+        .map_or(chosen, WalkModel::from);
 
     let media_bytes = match context {
         RefineContext::Image(bytes) => bytes.len(),
@@ -131,42 +120,32 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
     let window_shown = Arc::new(Mutex::new(block.block_type != "image"));
     let processing_hwnd_arc = Arc::new(Mutex::new(processing_hwnd_shared));
 
-    let trace = execution_trace::ExecutionTrace::start(block_idx, &current_model_id);
-    let _retry_owner =
-        crate::api::client::retry_policy::ChainRetryGuard::new(retry_chain_kind.is_some());
-    // Retry loop. Each failed attempt is logged with its cause; a skipped or
-    // failed model hands over to the next one only when that can help.
-    let res = loop {
-        let acc_clone = accumulated.clone();
-        let window_shown_clone = window_shown.clone();
-        let processing_hwnd_clone = processing_hwnd_arc.clone();
-
-        if !failed_model_ids.is_empty()
-            && let Ok(mut lock) = acc_clone.lock()
-        {
-            lock.clear();
-        }
-        let current_label = model_label(&current_model_id, &current_model_full_name, config);
-
-        // A skipped model sent nothing, so the next one is always worth trying.
-        let (error, worded, advances, blocks_provider) = if let Some(skip_reason) =
-            retry_order.as_ref().and_then(|_| {
-                preflight_skip_reason(
-                    &current_model_id,
-                    &current_provider,
-                    config,
-                    &blocked_providers,
-                )
-                .or_else(|| claim_model_attempt(&current_model_id))
-            }) {
-            (
-                anyhow::anyhow!(skip_reason.clone()),
-                skip_failure(&skip_reason),
-                true,
-                ChainFailure::of_text(&skip_reason).blocks_provider(),
-            )
-        } else {
-            let res_inner = run_attempt(AttemptRequest {
+    let trace = execution_trace::ExecutionTrace::start(block_idx, &first.id);
+    let walk = ModelWalk {
+        first,
+        chosen_id: model_id,
+        order: retry_order.as_ref(),
+        search_enabled: block.search_enabled,
+        config,
+    };
+    let (last_model, res) = walk.run(
+        // Never retry after explicit user cancellation.
+        |error| cancel_token.is_cancelled() || error.is::<InvalidImage>(),
+        |step| {
+            trace.fallback(&step.from.id, &step.to.id, &format!("{:#}", step.error));
+            if let Ok(mut text) = accumulated.lock() {
+                text.clear();
+            }
+            if let Some(h) = my_hwnd {
+                let next = step.to.label(config);
+                update_window_text(
+                    h,
+                    &crate::overlay::utils::retry_message(&config.ui_language, step.failure, &next),
+                );
+            }
+        },
+        |model| {
+            run_attempt(AttemptRequest {
                 block,
                 is_first_processing_block,
                 context,
@@ -174,81 +153,22 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
                 gemini_key: &gemini_key,
                 input_text,
                 final_prompt,
-                model_id: &current_model_id,
-                model_full_name: &current_model_full_name,
-                provider: &current_provider,
+                model,
                 surface_streaming_enabled,
                 workload,
                 preset_id,
                 config,
-                accumulated: acc_clone,
+                accumulated: accumulated.clone(),
                 my_hwnd,
-                window_shown: window_shown_clone,
-                processing_hwnd: processing_hwnd_clone,
+                window_shown: window_shown.clone(),
+                processing_hwnd: processing_hwnd_arc.clone(),
                 cancel_token,
-            });
-            match res_inner {
-                Ok(val) => {
-                    record_model_success(&current_model_id);
-                    break Ok(val);
-                }
-                // Never retry after explicit user cancellation.
-                Err(e) if cancel_token.is_cancelled() || e.is::<InvalidImage>() => {
-                    release_model_probe(&current_model_id);
-                    break Err(StepFailure::new(e, &current_provider, &current_label));
-                }
-                Err(e) => {
-                    let failure = ChainFailure::of_error(&e);
-                    record_chain_failure(&current_model_id, &failure);
-                    let worded = UserFailure::from_error(&e);
-                    (
-                        e,
-                        worded,
-                        failure.advances_chain(),
-                        failure.blocks_provider(),
-                    )
-                }
-            }
-        };
-        let worded = worded.at(&current_provider, Some(&current_label));
-        attempts.record(&current_model_id, worded.clone());
-
-        let Some(order) = retry_order.as_ref().filter(|_| advances) else {
-            break Err(StepFailure {
-                failure: worded,
-                error,
-            });
-        };
-        if blocks_provider {
-            blocked_providers.insert(current_provider.clone());
-        }
-        failed_model_ids.push(current_model_id.clone());
-        let Some(next_model) = order.next(
-            &current_model_id,
-            &failed_model_ids,
-            &blocked_providers,
-            block.search_enabled,
-            config,
-        ) else {
-            // Every model was tried: report the cause that matters most.
-            let failure = attempts.reported().cloned().unwrap_or(worded);
-            break Err(StepFailure { failure, error });
-        };
-        trace.fallback(&current_model_id, &next_model.id, &format!("{error:#}"));
-        current_model_id = next_model.id;
-        current_provider = next_model.provider;
-        current_model_full_name = next_model.full_name;
-        if let Some(h) = my_hwnd {
-            let next_label = model_label(&current_model_id, &current_model_full_name, config);
-            update_window_text(
-                h,
-                &crate::overlay::utils::retry_message(&config.ui_language, &worded, &next_label),
-            );
-        }
-    };
+            })
+        },
+    );
 
     trace.finish(
-        &current_model_id,
+        &last_model.id,
         res.as_ref().err().map(|step| step.failure.kind.code()),
     );
     if cancel_token.is_cancelled() {

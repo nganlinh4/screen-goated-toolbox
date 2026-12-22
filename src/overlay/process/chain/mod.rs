@@ -5,15 +5,17 @@ mod attempt_log;
 mod audio_route;
 mod destination;
 mod execution;
+mod model_walk;
 mod path_state;
 mod post_process;
 mod step;
 mod templates;
 mod visibility;
 
-pub(crate) use attempt_log::{AttemptLog, model_label, most_actionable};
+pub(crate) use attempt_log::{AttemptLog, StepFailure, model_label, most_actionable};
 pub(crate) use audio_route::{initial_audio_blocks, streaming_audio_result};
 pub use destination::AutoPasteDestination;
+pub(crate) use model_walk::{ModelWalk, WalkModel};
 pub use step::{ChainStepRequest, run_chain_step};
 
 use crate::config::{Config, Preset};
