@@ -165,6 +165,16 @@ pub(crate) fn should_show_preset(
     }
 }
 
+/// Room for the presets around the cursor. High display scaling must not shrink
+/// it below what the items need, which would cut them off.
+fn wheel_size(area: crate::overlay::display_placement::WorkArea, scale: f64) -> (i32, i32) {
+    let (needed_width, needed_height) = area.physical_size(960.0, 560.0, scale);
+    (
+        WHEEL_WIDTH.max(needed_width),
+        WHEEL_HEIGHT.max(needed_height),
+    )
+}
+
 fn show_entries(entries: Vec<WheelEntry>, center_pos: POINT, ui_lang: &str) -> Option<usize> {
     if entries.is_empty() {
         return None;
@@ -187,11 +197,15 @@ fn show_entries(entries: Vec<WheelEntry>, center_pos: POINT, ui_lang: &str) -> O
         };
 
         let area = crate::overlay::display_placement::work_area_at_point(center_pos);
+        let (width, height) = wheel_size(
+            area,
+            crate::overlay::display_placement::scale_at_point(center_pos),
+        );
         let rect = area.fit(
-            center_pos.x - WHEEL_WIDTH / 2,
-            center_pos.y - WHEEL_HEIGHT / 2,
-            WHEEL_WIDTH,
-            WHEEL_HEIGHT,
+            center_pos.x - width / 2,
+            center_pos.y - height / 2,
+            width,
+            height,
         );
 
         *PENDING_ITEMS_HTML.lock().unwrap() = generate_items_html(&entries);

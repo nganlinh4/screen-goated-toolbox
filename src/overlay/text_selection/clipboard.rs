@@ -66,9 +66,10 @@ pub fn process_selected_text(
 
         preset.text_input_mode = "select".to_string();
 
-        let center_rect = crate::overlay::display_placement::cursor_work_area()
-            .1
-            .centered(700, 300);
+        let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+        let scale = crate::overlay::display_placement::scale_at_point(cursor);
+        let (width, height) = area.physical_size(700.0, 300.0, scale);
+        let center_rect = area.centered(width, height);
         let localized_name =
             crate::gui::settings_ui::get_localized_preset_name(&preset.id, &config.ui_language);
         let cancel_hotkey = preset

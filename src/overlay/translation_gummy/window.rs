@@ -110,9 +110,7 @@ unsafe extern "system" fn window_proc(
 /// Opening size: a share of the work area, bounded in CSS pixels so the layout
 /// gets the same room at every display scale.
 fn initial_size(area: crate::overlay::display_placement::WorkArea, scale: f64) -> (i32, i32) {
-    let css_width = (f64::from(area.width) / scale * 0.30).clamp(480.0, 620.0);
-    let css_height = (f64::from(area.height) / scale * 0.36).clamp(340.0, 440.0);
-    area.physical_size(css_width, css_height, scale)
+    area.window_size((0.30, 0.36), (480.0, 340.0), (620.0, 440.0), scale)
 }
 
 unsafe fn internal_create_loop(generation: u64) {

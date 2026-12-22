@@ -47,6 +47,8 @@ pub mod types;
 // Config struct and structured hotkey conflict ownership
 pub use config::Config;
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) use config::default_realtime_window_size;
+#[cfg(not(feature = "recorder-worker"))]
 pub use config::{GlobalHotkeyOwner, HotkeyConflict};
 
 // Preset and ProcessingBlock

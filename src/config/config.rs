@@ -99,7 +99,8 @@ fn default_realtime_font_size() -> u32 {
     16
 }
 
-fn default_realtime_window_size() -> (i32, i32) {
+/// CSS pixels, until the user resizes a card.
+pub(crate) fn default_realtime_window_size() -> (i32, i32) {
     (500, 180)
 }
 

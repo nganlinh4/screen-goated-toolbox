@@ -213,7 +213,14 @@ fn handle_start_overlay() {
     active_config.target_language.clone_from(&target_language);
     super::controller::apply_session_config(&active_config);
     let has_translation = true;
-    let layout = initial_layout(transcription_size, translation_size, has_translation);
+    let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+    let layout = initial_layout(
+        area,
+        crate::overlay::display_placement::scale_at_point(cursor),
+        transcription_size,
+        translation_size,
+        has_translation,
+    );
     MIC_VISIBLE.store(true, Ordering::SeqCst);
     TRANS_VISIBLE.store(has_translation, Ordering::SeqCst);
     let settings = CardSettings {
@@ -259,14 +266,32 @@ fn resolve_target_language(configured: &str) -> String {
     "English".to_string()
 }
 
+/// Cards the user resized reopen exactly so; the default size is in CSS pixels
+/// and looks equally big at every display scaling.
+fn card_size(
+    saved: (i32, i32),
+    area: crate::overlay::display_placement::WorkArea,
+    scale: f64,
+) -> (i32, i32) {
+    let default = crate::config::default_realtime_window_size();
+    if saved == default {
+        area.physical_size(f64::from(default.0), f64::from(default.1), scale)
+    } else {
+        saved
+    }
+}
+
 fn initial_layout(
+    area: crate::overlay::display_placement::WorkArea,
+    scale: f64,
     transcription_size: (i32, i32),
     translation_size: (i32, i32),
     has_translation: bool,
 ) -> layout::CompositorLayout {
     {
-        let area = crate::overlay::display_placement::cursor_work_area().1;
-        let gap = GAP.min((area.width / 20).max(0));
+        let transcription_size = card_size(transcription_size, area, scale);
+        let translation_size = card_size(translation_size, area, scale);
+        let gap = ((f64::from(GAP) * scale).round() as i32).min((area.width / 20).max(0));
         let transcription_width = transcription_size.0.clamp(1, area.width);
         let translation_width = translation_size.0.clamp(1, area.width);
         let (transcription_width, translation_width) =
@@ -314,6 +339,14 @@ pub(super) fn finish_stop() {
 #[cfg(test)]
 mod tests {
     use super::{initial_layout, renderer_close_tag, session_transition_in_progress};
+    use crate::overlay::display_placement::WorkArea;
+
+    const FULL_HD: WorkArea = WorkArea {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1032,
+    };
 
     #[test]
     fn renderer_close_never_uses_the_unscoped_stop_tag() {
@@ -333,9 +366,23 @@ mod tests {
 
     #[test]
     fn initial_layout_keeps_both_cards_in_one_compositor_coordinate_space() {
-        let layout = initial_layout((400, 300), (500, 250), true);
+        let layout = initial_layout(FULL_HD, 1.0, (400, 300), (500, 250), true);
         assert_eq!(layout.translation.x - layout.transcription.x, 420);
         assert!(layout.transcription.visible);
         assert!(layout.translation.visible);
+    }
+
+    #[test]
+    fn untouched_cards_scale_with_the_display_and_resized_ones_keep_their_size() {
+        let default = crate::config::default_realtime_window_size();
+        let layout = initial_layout(FULL_HD, 1.5, default, (500, 250), true);
+        assert_eq!(
+            (layout.transcription.width, layout.transcription.height),
+            (default.0 * 3 / 2, default.1 * 3 / 2)
+        );
+        assert_eq!(
+            (layout.translation.width, layout.translation.height),
+            (500, 250)
+        );
     }
 }

@@ -60,6 +60,8 @@ const WM_APP_TOGGLE: u32 = WM_USER + 111;
 const WM_APP_RUN_SCRIPT: u32 = WM_USER + 112;
 const WM_APP_UPDATE_SETTINGS: u32 = WM_USER + 113;
 const EXTERNAL_AUDIO_CAPTURE_RESET_DELAY_MS: u64 = 7000;
+/// Below this the editor's panels no longer fit.
+const MIN_WINDOW_CSS_SIZE: (f64, f64) = (800.0, 500.0);
 
 // --- STATE ---
 static REGISTER_SR_CLASS: Once = Once::new();

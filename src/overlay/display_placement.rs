@@ -3,7 +3,6 @@
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
-#[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTOPRIMARY;
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::Graphics::Gdi::MonitorFromRect;
@@ -11,7 +10,6 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_FROM_FLAGS, MONITORINFO, MonitorFromPoint,
     MonitorFromWindow,
 };
-#[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN,
@@ -56,7 +54,6 @@ impl WorkArea {
         }
     }
 
-    #[cfg(not(feature = "recorder-worker"))]
     pub fn fit(self, x: i32, y: i32, desired_width: i32, desired_height: i32) -> RECT {
         let width = desired_width.clamp(1, self.width);
         let height = desired_height.clamp(1, self.height);
@@ -72,11 +69,27 @@ impl WorkArea {
 
     /// Physical size of a window authored in CSS pixels at `scale`, kept inside
     /// this work area. Stays in `f64` so 125% and 150% are not truncated.
-    #[cfg(not(feature = "recorder-worker"))]
     pub fn physical_size(self, css_width: f64, css_height: f64, scale: f64) -> (i32, i32) {
         let width = (css_width * scale).round() as i32;
         let height = (css_height * scale).round() as i32;
         (width.clamp(1, self.width), height.clamp(1, self.height))
+    }
+
+    /// Physical size for an app window: a share of this work area, kept between
+    /// two CSS sizes so that the limits mean the same at every display scaling.
+    #[cfg(not(feature = "recorder-worker"))]
+    pub fn window_size(
+        self,
+        share: (f64, f64),
+        css_min: (f64, f64),
+        css_max: (f64, f64),
+        scale: f64,
+    ) -> (i32, i32) {
+        self.physical_size(
+            (f64::from(self.width) / scale * share.0).clamp(css_min.0, css_max.0),
+            (f64::from(self.height) / scale * share.1).clamp(css_min.1, css_max.1),
+            scale,
+        )
     }
 
     #[cfg(not(feature = "recorder-worker"))]
@@ -104,7 +117,6 @@ impl WorkArea {
     }
 }
 
-#[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn primary_work_area() -> WorkArea {
     monitor_work_area(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
 }
@@ -161,17 +173,35 @@ pub(crate) fn window_work_area(hwnd: HWND) -> WorkArea {
     area_for_monitor(monitor)
 }
 
-#[cfg(not(feature = "recorder-worker"))]
+/// Where notices stack up: centred above the bottom of the primary display.
+pub(crate) fn notice_rect() -> RECT {
+    notice_rect_in(primary_work_area(), primary_scale())
+}
+
+fn notice_rect_in(area: WorkArea, scale: f64) -> RECT {
+    let (width, height) = area.physical_size(1200.0, 400.0, scale);
+    let bottom_margin = (100.0 * scale).round() as i32;
+    area.fit(
+        area.x + (area.width - width) / 2,
+        area.y + area.height - height - bottom_margin,
+        width,
+        height,
+    )
+}
+
 pub(crate) fn primary_scale() -> f64 {
     monitor_scale(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
 }
 
-#[cfg(not(feature = "recorder-worker"))]
+/// Scaling of the display a window is on.
+pub(crate) fn window_scale(hwnd: HWND) -> f64 {
+    monitor_scale(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+}
+
 pub(crate) fn scale_at_point(point: POINT) -> f64 {
     monitor_scale(unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) })
 }
 
-#[cfg(not(feature = "recorder-worker"))]
 fn monitor_scale(monitor: windows::Win32::Graphics::Gdi::HMONITOR) -> f64 {
     let mut x = 96;
     let mut y = 96;
@@ -286,5 +316,53 @@ mod tests {
                 bottom: 1020,
             }
         );
+    }
+
+    /// Full-HD to 8K, ultrawide, portrait, tablets, at the usual scalings.
+    const DISPLAYS: [(i32, i32, f64); 10] = [
+        (1280, 680, 1.0),
+        (1366, 728, 1.0),
+        (1920, 1032, 1.25),
+        (1080, 1872, 1.0),
+        (2560, 1032, 1.0),
+        (3440, 1392, 1.0),
+        (5120, 1392, 1.0),
+        (2880, 1704, 2.0),
+        (3840, 2088, 2.5),
+        (7680, 4224, 3.0),
+    ];
+
+    #[test]
+    fn app_windows_keep_a_readable_size_on_every_display() {
+        for (width, height, scale) in DISPLAYS {
+            let area = WorkArea {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            };
+            let (w, h) = area.window_size((0.5, 0.55), (820.0, 540.0), (1100.0, 720.0), scale);
+            let css = |physical: i32| f64::from(physical) / scale;
+            let fits = |min: f64, whole: i32| min.min(css(whole)) - 1.0;
+            assert!(css(w) >= fits(820.0, width) && css(w) <= 1101.0, "{w}");
+            assert!(css(h) >= fits(540.0, height) && css(h) <= 721.0, "{h}");
+        }
+    }
+
+    #[test]
+    fn notices_stay_inside_and_centred_on_every_display() {
+        for (width, height, scale) in DISPLAYS {
+            let area = WorkArea {
+                x: -width,
+                y: 40,
+                width,
+                height,
+            };
+            let rect = notice_rect_in(area, scale);
+            assert!(rect.left >= area.x && rect.right <= area.x + width);
+            assert!(rect.top >= area.y && rect.bottom <= area.y + height);
+            let slack = (rect.left - area.x) - (area.x + width - rect.right);
+            assert!(slack.abs() <= 1, "{slack}");
+        }
     }
 }

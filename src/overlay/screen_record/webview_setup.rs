@@ -98,11 +98,16 @@ pub(super) unsafe fn internal_create_sr_loop() {
             let _ = RegisterClassW(&wc);
         });
 
-        let area = crate::overlay::display_placement::cursor_work_area().1;
+        let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+        let (min_width, min_height) = area.physical_size(
+            super::MIN_WINDOW_CSS_SIZE.0,
+            super::MIN_WINDOW_CSS_SIZE.1,
+            crate::overlay::display_placement::scale_at_point(cursor),
+        );
         let (width, height) = {
             let app = crate::APP.lock().unwrap();
             let (w, h) = app.config.screen_record_window_size;
-            (w.max(800), h.max(500))
+            (w.max(min_width), h.max(min_height))
         };
         let rect = area.centered(width, height);
 

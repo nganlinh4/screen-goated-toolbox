@@ -156,11 +156,13 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn internal_create_loop() {
-    let area = crate::overlay::display_placement::cursor_work_area().1;
-    let screen_w = area.width;
-    let screen_h = area.height;
-    let width = ((screen_w as f64 * 0.50) as i32).clamp(820, 1100);
-    let height = ((screen_h as f64 * 0.55) as i32).clamp(540, 720);
+    let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+    let (width, height) = area.window_size(
+        (0.50, 0.55),
+        (820.0, 540.0),
+        (1100.0, 720.0),
+        crate::overlay::display_placement::scale_at_point(cursor),
+    );
     let rect = area.centered(width, height);
     let title = crate::gui::locale::LocaleText::get(&super::current_ui_language())
         .tts_playground

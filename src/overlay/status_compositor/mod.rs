@@ -227,15 +227,7 @@ pub(crate) fn physical_rect(x: i32, y: i32, width: i32, height: i32) -> Physical
 }
 
 fn notification_rect() -> PhysicalRect {
-    const WIDTH: i32 = 1200;
-    const HEIGHT: i32 = 400;
-    let area = crate::overlay::display_placement::primary_work_area();
-    let rect = area.fit(
-        area.x + (area.width - WIDTH.min(area.width)) / 2,
-        area.y + area.height - HEIGHT.min(area.height) - 100,
-        WIDTH,
-        HEIGHT,
-    );
+    let rect = crate::overlay::display_placement::notice_rect();
     physical_rect(
         rect.left,
         rect.top,

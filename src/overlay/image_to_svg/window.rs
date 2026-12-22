@@ -5,8 +5,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use wry::WebViewBuilderExtWindows;
 use wry::{DragDropEvent, WebViewBuilder};
 
-const MIN_WINDOW_WIDTH: i32 = 760;
-const MIN_WINDOW_HEIGHT: i32 = 520;
+/// CSS pixels.
+const MIN_WINDOW_WIDTH: f64 = 760.0;
+const MIN_WINDOW_HEIGHT: f64 = 520.0;
 
 #[derive(serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -123,8 +124,11 @@ unsafe extern "system" fn window_proc(
             WM_GETMINMAXINFO => {
                 let info = &mut *(lparam.0 as *mut MINMAXINFO);
                 let area = crate::overlay::display_placement::window_work_area(hwnd);
-                info.ptMinTrackSize.x = MIN_WINDOW_WIDTH.min(area.width);
-                info.ptMinTrackSize.y = MIN_WINDOW_HEIGHT.min(area.height);
+                (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = area.physical_size(
+                    MIN_WINDOW_WIDTH,
+                    MIN_WINDOW_HEIGHT,
+                    crate::overlay::display_placement::window_scale(hwnd),
+                );
                 LRESULT(0)
             }
             WM_EXITSIZEMOVE => {
@@ -169,19 +173,17 @@ unsafe extern "system" fn window_proc(
 }
 
 unsafe fn internal_create_loop(generation: u64) {
-    let area = crate::overlay::display_placement::cursor_work_area().1;
-    let screen_w = area.width;
-    let screen_h = area.height;
-    let default_width = ((screen_w as f64 * 0.56) as i32).clamp(900, 1200);
-    let default_height = ((screen_h as f64 * 0.64) as i32).clamp(620, 860);
+    let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+    let scale = crate::overlay::display_placement::scale_at_point(cursor);
+    let (default_width, default_height) =
+        area.window_size((0.56, 0.64), (900.0, 620.0), (1200.0, 860.0), scale);
+    let (min_width, min_height) = area.physical_size(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT, scale);
     let saved = load_window_size().unwrap_or(SavedWindowSize {
         width: default_width,
         height: default_height,
     });
-    let width = saved.width.clamp(MIN_WINDOW_WIDTH.min(screen_w), screen_w);
-    let height = saved
-        .height
-        .clamp(MIN_WINDOW_HEIGHT.min(screen_h), screen_h);
+    let width = saved.width.clamp(min_width, area.width);
+    let height = saved.height.clamp(min_height, area.height);
     let rect = area.centered(width, height);
 
     let hwnd = unsafe {
@@ -348,8 +350,8 @@ unsafe fn save_window_size(hwnd: HWND) {
             return;
         }
         let size = SavedWindowSize {
-            width: (rect.right - rect.left).max(MIN_WINDOW_WIDTH),
-            height: (rect.bottom - rect.top).max(MIN_WINDOW_HEIGHT),
+            width: rect.right - rect.left,
+            height: rect.bottom - rect.top,
         };
         if let Ok(contents) = serde_json::to_string(&size) {
             let path = window_size_path();

@@ -171,8 +171,11 @@ unsafe fn sr_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
             WM_GETMINMAXINFO => {
                 let info = &mut *(lparam.0 as *mut MINMAXINFO);
                 let area = crate::overlay::display_placement::window_work_area(hwnd);
-                info.ptMinTrackSize.x = 800.min(area.width);
-                info.ptMinTrackSize.y = 500.min(area.height);
+                (info.ptMinTrackSize.x, info.ptMinTrackSize.y) = area.physical_size(
+                    super::MIN_WINDOW_CSS_SIZE.0,
+                    super::MIN_WINDOW_CSS_SIZE.1,
+                    crate::overlay::display_placement::window_scale(hwnd),
+                );
                 LRESULT(0)
             }
             WM_EXITSIZEMOVE => {

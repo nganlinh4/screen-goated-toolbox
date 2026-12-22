@@ -111,21 +111,17 @@ pub(super) unsafe fn internal_create_pdj_loop() {
     unsafe {
         // 1. Create Window
         let class_name = w!("PromptDJ_Class_Persistent");
-        let area = crate::overlay::display_placement::cursor_work_area().1;
-        let screen_w = area.width;
-        let screen_h = area.height;
-
-        // Adaptive sizing based on screen aspect ratio:
-        // - Width: Use 70% of screen width, capped between 1200 and 1600 pixels
-        // - Height: Scales inversely with aspect ratio for consistent UI appearance
-        //   - At 16:9 (1.78:1): ~72% of screen height → 775px on 1080p
-        //   - At 21:9 (2.37:1): ~60% of screen height → 650px on 1080p ultrawide
-        let aspect_ratio = screen_w as f64 / screen_h as f64;
-        let base_aspect = 16.0 / 9.0; // 1.778
-        let height_pct = (0.72 - (aspect_ratio - base_aspect) * 0.20).clamp(0.50, 0.80);
-
-        let width = ((screen_w as f64 * 0.70) as i32).clamp(1200, 1600);
-        let height = ((screen_h as f64 * height_pct) as i32).clamp(550, 900);
+        let (cursor, area) = crate::overlay::display_placement::cursor_work_area();
+        // The wider the screen, the smaller the share of its height: 72% at 16:9,
+        // about 60% at 21:9.
+        let aspect_ratio = f64::from(area.width) / f64::from(area.height);
+        let height_share = (0.72 - (aspect_ratio - 16.0 / 9.0) * 0.20).clamp(0.50, 0.80);
+        let (width, height) = area.window_size(
+            (0.70, height_share),
+            (1200.0, 550.0),
+            (1600.0, 900.0),
+            crate::overlay::display_placement::scale_at_point(cursor),
+        );
         let rect = area.centered(width, height);
 
         let (api_key, lang, theme_mode) = {
