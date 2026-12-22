@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { invoke } from "@/lib/ipc";
+import { isCaptureFps } from "@/components/header/captureFpsOptions";
+import type { PersistOptions } from "@/hooks/useSequenceComposition";
 import {
   DEFAULT_RECORDING_AUDIO_SELECTION,
   normalizeRecordingAudioSelection,
@@ -60,11 +62,7 @@ export interface UseRecordingControlsParams {
   currentProjectId: string | null;
   currentVideo: string | null;
   segment: VideoSegment | null;
-  persistCurrentProjectNow: (options?: {
-    refreshList?: boolean;
-    includeMedia?: boolean;
-  }) => Promise<void>;
-  setCurrentRecordingMode: (mode: RecordingMode) => void;
+  persistCurrentProjectNow: (options?: PersistOptions) => Promise<void>;
   setCurrentRawVideoPath: (path: string) => void;
   setCurrentRawMicAudioPath: (path: string) => void;
   setCurrentRawWebcamVideoPath: (path: string) => void;
@@ -82,7 +80,6 @@ export function useRecordingControls({
   currentVideo,
   segment,
   persistCurrentProjectNow,
-  setCurrentRecordingMode,
   setCurrentRawVideoPath,
   setCurrentRawMicAudioPath,
   setCurrentRawWebcamVideoPath,
@@ -99,17 +96,28 @@ export function useRecordingControls({
     useState<RecordingAudioSelection>(getInitialRecordingAudioSelection);
   const [isSelectingRecordingAudioApp, setIsSelectingRecordingAudioApp] =
     useState(false);
-  const [captureTargetId, setCaptureTargetId] = useState<string>("0");
+  // An empty preference means primary. "0" is a real display index.
+  const [captureTargetId, setCaptureTargetId] = useState(() => {
+    try {
+      const id = localStorage.getItem("screen-record-capture-target-v1");
+      return captureSource === "monitor" && id && /^\d+$/.test(id) ? id : "";
+    } catch {
+      return "";
+    }
+  });
   const [captureFps, setCaptureFps] = useState<number | null>(() => {
     try {
       const saved = localStorage.getItem("screen-record-capture-fps-v1");
-      return saved ? parseInt(saved, 10) : null;
+      const fps = Number(saved);
+      return isCaptureFps(fps) ? fps : null;
     } catch {
       return null;
     }
   });
   const captureFpsRef = useRef<number | null>(captureFps);
   const pendingWindowRecordingRef = useRef(false);
+  const startPending = useRef(false);
+  const audioPickerPending = useRef(false);
 
   // Persist selectedRecordingMode
   useEffect(() => {
@@ -137,6 +145,9 @@ export function useRecordingControls({
         JSON.stringify(
           sanitizeRecordingAudioSelection({
             ...recordingAudioSelection,
+            // Process IDs do not survive a relaunch. Never broaden an app-only
+            // selection to system-wide recording when that identity expires.
+            deviceEnabled: recordingAudioSelection.deviceEnabled && recordingAudioSelection.deviceMode !== "app",
             selectedDeviceApp: null,
           }),
         ),
@@ -149,7 +160,8 @@ export function useRecordingControls({
   // Persist captureTargetId
   useEffect(() => {
     try {
-      localStorage.setItem("screen-record-capture-target-v1", captureTargetId);
+      if (captureTargetId) localStorage.setItem("screen-record-capture-target-v1", captureTargetId);
+      else localStorage.removeItem("screen-record-capture-target-v1");
     } catch (error) {
       console.warn("Unable to persist capture target", error);
     }
@@ -171,16 +183,6 @@ export function useRecordingControls({
     captureFpsRef.current = captureFps;
   }, [captureFps]);
 
-  // Restore captureTargetId from localStorage on mount
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("screen-record-capture-target-v1");
-      if (saved) setCaptureTargetId(saved);
-    } catch (error) {
-      console.warn("Unable to restore capture target", error);
-    }
-  }, []);
-
   const handleSelectMonitorCapture = useCallback(
     (monitorId: string, fps: number | null) => {
       setCaptureSource("monitor");
@@ -195,7 +197,7 @@ export function useRecordingControls({
     setCaptureSource("window");
     setCaptureFps(fps);
     captureFpsRef.current = fps;
-    setCaptureTargetId("0");
+    setCaptureTargetId("");
   }, []);
 
   const finalizeStartRecording = useCallback(
@@ -212,11 +214,11 @@ export function useRecordingControls({
   );
 
   const handleToggleRecordingDeviceAudio = useCallback((enabled: boolean) => {
+    audioPickerPending.current = false;
+    setIsSelectingRecordingAudioApp(false);
     setRecordingAudioSelection((prev) => ({
       ...prev,
       deviceEnabled: enabled,
-      deviceMode: enabled ? prev.deviceMode : "all",
-      selectedDeviceApp: enabled ? prev.selectedDeviceApp : null,
     }));
   }, []);
 
@@ -228,6 +230,7 @@ export function useRecordingControls({
   }, []);
 
   const handleSelectAllRecordingDeviceAudio = useCallback(() => {
+    audioPickerPending.current = false;
     setIsSelectingRecordingAudioApp(false);
     setRecordingAudioSelection((prev) => ({
       ...prev,
@@ -238,30 +241,20 @@ export function useRecordingControls({
   }, []);
 
   const handleRequestRecordingAudioAppSelection = useCallback(async () => {
-    setRecordingAudioSelection((prev) => ({
-      ...prev,
-      deviceEnabled: true,
-      deviceMode: "app",
-      selectedDeviceApp: null,
-    }));
+    if (audioPickerPending.current) return;
+    audioPickerPending.current = true;
     setIsSelectingRecordingAudioApp(true);
     try {
       await invoke("show_recording_audio_app_selector");
     } catch (error) {
       console.error("[RecordingAudio] Failed to open app selector:", error);
+      audioPickerPending.current = false;
       setIsSelectingRecordingAudioApp(false);
-      setRecordingAudioSelection((prev) => ({
-        ...prev,
-        deviceEnabled: true,
-        deviceMode: "all",
-        selectedDeviceApp: null,
-      }));
     }
   }, []);
 
   const handleSelectWindowForRecording = useCallback(
     async (windowId: string) => {
-      setCaptureTargetId(windowId);
       if (!pendingWindowRecordingRef.current) return;
       pendingWindowRecordingRef.current = false;
       try {
@@ -274,16 +267,29 @@ export function useRecordingControls({
   );
 
   const handleStartRecording = useCallback(async () => {
-    if (isRecording || pendingWindowRecordingRef.current) return;
+    if (isRecording || pendingWindowRecordingRef.current || startPending.current || audioPickerPending.current) return;
+    startPending.current = true;
     try {
-      if (currentProjectId && currentVideo && segment) {
-        await persistCurrentProjectNow({
-          refreshList: false,
-          includeMedia: false,
-        });
+      if (currentProjectId && segment) {
+        let committed = false;
+        try {
+          await persistCurrentProjectNow({
+            expectedProjectId: currentProjectId,
+            refreshList: false,
+            includeMedia: false,
+            throwOnError: true,
+            onCommitted: () => { committed = true; },
+          });
+        } catch {
+          setError(t.projectSaveFailed);
+          return;
+        }
+        if (!committed) {
+          setError(t.projectSaveFailed);
+          return;
+        }
       }
-      setCurrentRecordingMode(selectedRecordingMode);
-      if (!currentVideo) {
+      if (!currentVideo && !segment) {
         setCurrentRawVideoPath("");
         setCurrentRawMicAudioPath("");
         setCurrentRawWebcamVideoPath("");
@@ -292,14 +298,17 @@ export function useRecordingControls({
       setRawButtonSavedFlash(false);
 
       let finalTargetId = captureTargetId;
-      if (
-        captureSource === "monitor" &&
-        (!finalTargetId || finalTargetId === "0")
-      ) {
+      if (captureSource === "monitor") {
         const monitorList =
           monitors.length > 0 ? monitors : await getMonitors();
-        const primary = monitorList.find((m) => m.is_primary) ?? monitorList[0];
-        finalTargetId = primary?.id ?? "0";
+        if (finalTargetId && !monitorList.some((m) => m.id === finalTargetId)) {
+          setError(t.monitorUnavailable);
+          return;
+        }
+        if (!finalTargetId) {
+          const primary = monitorList.find((m) => m.is_primary) ?? monitorList[0];
+          finalTargetId = primary?.id ?? "0";
+        }
       }
 
       if (captureSource === "window") {
@@ -316,6 +325,8 @@ export function useRecordingControls({
       await finalizeStartRecording(finalTargetId, captureSource);
     } catch (err) {
       setError(userFailureMessage(t, "start_recording", err, t.recordingStartFailed));
+    } finally {
+      startPending.current = false;
     }
   }, [
     isRecording,
@@ -323,7 +334,6 @@ export function useRecordingControls({
     currentVideo,
     segment,
     persistCurrentProjectNow,
-    selectedRecordingMode,
     captureSource,
     captureTargetId,
     monitors,
@@ -331,7 +341,6 @@ export function useRecordingControls({
     finalizeStartRecording,
     setError,
     t,
-    setCurrentRecordingMode,
     setCurrentRawVideoPath,
     setCurrentRawMicAudioPath,
     setCurrentRawWebcamVideoPath,
@@ -368,16 +377,17 @@ export function useRecordingControls({
       const detail = (
         event as CustomEvent<{ pid: number; appName: string }>
       ).detail;
-      if (!detail || typeof detail.pid !== "number") return;
-
+      if (!audioPickerPending.current) return;
+      audioPickerPending.current = false;
       setIsSelectingRecordingAudioApp(false);
+      if (!detail || !Number.isSafeInteger(detail.pid) || detail.pid <= 0 || detail.pid > 0xffffffff) return;
       setRecordingAudioSelection((prev) => ({
         ...prev,
         deviceEnabled: true,
         deviceMode: "app",
         selectedDeviceApp: {
           pid: detail.pid,
-          name: detail.appName || `PID ${detail.pid}`,
+          name: detail.appName?.trim() || `PID ${detail.pid}`,
         },
       }));
     };
@@ -393,12 +403,8 @@ export function useRecordingControls({
   // recording-audio-app-selection-cancelled IPC event
   useEffect(() => {
     const handler = () => {
+      audioPickerPending.current = false;
       setIsSelectingRecordingAudioApp(false);
-      setRecordingAudioSelection((prev) => ({
-        ...prev,
-        deviceMode: "all",
-        selectedDeviceApp: null,
-      }));
     };
     window.addEventListener(
       "external-recording-audio-app-selection-cancelled",

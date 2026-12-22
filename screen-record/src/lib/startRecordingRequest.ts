@@ -1,5 +1,6 @@
 import type { RecordingMode } from "@/types/video";
 import type { RecordingAudioSelection } from "@/types/recordingAudio";
+import { getWebcamCaptureEnabled } from "./recordingDefaults";
 
 export interface StartRecordingInput {
   targetId: string;
@@ -25,6 +26,6 @@ export function buildStartRecordingRequest(input: StartRecordingInput) {
     deviceAudioMode: audioSelection.deviceMode,
     deviceAudioAppPid: audioSelection.selectedDeviceApp?.pid ?? null,
     micEnabled: audioSelection.micEnabled,
-    webcamEnabled: true,
+    webcamEnabled: getWebcamCaptureEnabled(),
   };
 }

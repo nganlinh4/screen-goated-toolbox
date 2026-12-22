@@ -27,6 +27,21 @@ function mount(element: HTMLElement) {
 }
 
 describe("useAppShortcuts", () => {
+  it("leaves activation and tab navigation to the focused control", () => {
+    const p = params();
+    renderHook(() => useAppShortcuts(p));
+    const tab = mount(document.createElement("button"));
+    tab.setAttribute("role", "tab");
+    const checkbox = mount(document.createElement("input"));
+    checkbox.type = "checkbox";
+    expect(press(tab, { code: "ArrowRight" }).defaultPrevented).toBe(false);
+    expect(press(tab, { code: "Space" }).defaultPrevented).toBe(false);
+    expect(press(checkbox, { code: "Space" }).defaultPrevented).toBe(false);
+    expect(p.togglePlayPause).not.toHaveBeenCalled();
+    expect(p.seek).not.toHaveBeenCalled();
+    press(document.body, { code: "Space" });
+    expect(p.togglePlayPause).toHaveBeenCalledOnce();
+  });
   afterEach(() => { document.body.innerHTML = ""; });
 
   it("leaves undo and redo to a focused text field", () => {

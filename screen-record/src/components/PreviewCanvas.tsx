@@ -44,6 +44,7 @@ export interface PreviewCanvasProps {
   loadingProgress: number;
   isRecording: boolean;
   recordingDuration: number;
+  setup?: React.ReactNode;
   // Canvas resize
   isCropping: boolean;
   backgroundConfig: BackgroundConfig;
@@ -96,6 +97,7 @@ export function PreviewCanvas({
   loadingProgress,
   isRecording,
   recordingDuration,
+  setup,
   isCropping,
   backgroundConfig,
   setBackgroundConfig,
@@ -213,6 +215,7 @@ export function PreviewCanvas({
 
           {(!currentVideo || isLoadingVideo) && !isTimelineOnly && (
             <Placeholder
+              setup={setup}
               isLoadingVideo={isLoadingVideo}
               loadingProgress={loadingProgress}
               isRecording={isRecording}

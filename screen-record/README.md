@@ -4,6 +4,23 @@ React/Vite editor embedded by the Windows Rust application through WebView2/Wry.
 
 This is not a standalone Tauri application and has no separate release channel.
 
+## Before recording
+
+Use **Add Hotkey** to assign a shortcut. Press the shortcut once to start
+recording and again to stop. A window capture asks which window to record
+when the shortcut is pressed.
+
+**Pre-recording settings** groups the display or window, frame rate, cursor,
+device audio, microphone and webcam. Changes are remembered automatically.
+
+- **Record webcam** controls capture for the next recording. The initial setting is on.
+- Edit overlay visibility, position, mirror, zoom sizing, rounding and shadow
+  in the editor's **Camera** tab after recording a webcam track. Hiding the
+  overlay keeps that track. Explicit edits also update the remembered style
+  for new clips without changing the capture switch.
+- An app-only audio selection expires on relaunch. Device audio stays muted
+  until you choose a source or turn it on again.
+
 ## Development
 
 ```powershell

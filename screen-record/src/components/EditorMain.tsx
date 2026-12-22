@@ -44,6 +44,7 @@ export function EditorMain({
   loadingProgress,
   isRecording,
   recordingDuration,
+  setup,
   isCropping,
   backgroundConfig,
   setBackgroundConfig,
@@ -158,9 +159,7 @@ export function EditorMain({
   const showPlaybackControls = Boolean(
     (currentVideo || isTimelineOnly) && !isLoadingVideo && !isOverlayMode,
   );
-  const showPlaybackControlsGhost = Boolean(
-    !currentVideo && !isTimelineOnly && !isLoadingVideo && !isCropping,
-  );
+  const hasMedia = Boolean(currentVideo || isTimelineOnly || segment);
   const wallClockDuration = useMemo(() => {
     const pts = segment?.speedPoints;
     if (!pts?.length || !duration) return duration;
@@ -268,6 +267,7 @@ export function EditorMain({
       <div className="content-layout flex gap-4 flex-1 min-h-0 pb-1">
         <div className="preview-and-controls flex-1 flex flex-col min-w-0 gap-3 relative">
           <PreviewCanvas
+            setup={setup}
             previewContainerRef={previewContainerRef}
             previewCursorClass={previewCursorClass}
             onMouseDown={handlePreviewMouseDown}
@@ -312,9 +312,8 @@ export function EditorMain({
             liveNarrationProjectId={projectResetKey}
           />
 
-          <PlaybackControlsRow
+          {hasMedia && <PlaybackControlsRow
             showPlaybackControls={showPlaybackControls}
-            showPlaybackControlsGhost={showPlaybackControlsGhost}
             isPlaying={isPlaying}
             isProcessing={isProcessing}
             isVideoReady={isVideoReady}
@@ -356,7 +355,7 @@ export function EditorMain({
             canMergeSelection={mergeTarget !== null}
             onMergeSelection={handleMergeSelection}
             onClearSelection={clearAllSelections}
-          />
+          />}
 
         </div>
 
@@ -455,7 +454,7 @@ export function EditorMain({
       </div>
 
       {/* Timeline */}
-      <div
+      {hasMedia && <div
         className={`timeline-container mt-3 shrink-0 relative ${isOverlayMode ? "overflow-hidden" : ""}`}
       >
         <TimelineArea
@@ -536,7 +535,7 @@ export function EditorMain({
         {isOverlayMode && (
           <div className="timeline-block-overlay absolute inset-0 bg-[var(--surface)] z-50" />
         )}
-      </div>
+      </div>}
     </main>
   );
 }

@@ -38,7 +38,7 @@ export type PersistOptions = {
   allowDuringProjectTransition?: boolean;
   throwOnError?: boolean;
   expectedProjectId?: string;
-  onCommitted?: () => void;
+  onCommitted?: (composition?: ProjectComposition) => void;
   canCommit?: () => boolean;
   onInvalidated?: (listener: () => void) => () => void;
 };

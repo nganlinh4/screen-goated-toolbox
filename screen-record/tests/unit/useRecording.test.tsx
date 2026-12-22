@@ -88,6 +88,24 @@ describe("useRecording", () => {
     expect(getSavedCustomCursorPref()).toBe(saved ?? true);
   });
 
+  it("keeps a timeline-only edit intact through capture and an unsuccessful stop", async () => {
+    const props = makeProps();
+    props.currentVideo = null;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "stop_recording") throw new Error("Unable to finalize");
+      return null;
+    });
+    const { result } = renderHook(() => useRecording(props));
+    await act(async () => result.current.startNewRecording("0", "withoutCursor"));
+    expect(result.current.isRecording).toBe(true);
+    await act(async () => { await result.current.handleStopRecording(); });
+    expect(result.current.error).toBeTruthy();
+    expect(props.setSegment).not.toHaveBeenCalled();
+    expect(props.setDuration).not.toHaveBeenCalled();
+    expect(props.setCurrentTime).not.toHaveBeenCalled();
+    expect(props.invalidateThumbnails).not.toHaveBeenCalled();
+  });
+
   it("coalesces concurrent recording starts into one native request", async () => {
     const start = deferred<unknown>();
     vi.mocked(invoke).mockImplementation((command) => command === "start_recording" ? start.promise : Promise.resolve(null));

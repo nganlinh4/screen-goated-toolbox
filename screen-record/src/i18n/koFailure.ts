@@ -33,6 +33,7 @@ export const koFailure: TranslationFailureCatalog = {
 
   recordingStartFailed: '녹화를 시작할 수 없습니다.',
   recordingStopFailed: '녹화를 마무리할 수 없습니다.',
+  videoImportFailed: '동영상을 가져올 수 없습니다.',
   audioImportFailed: '오디오를 가져올 수 없습니다.',
   audioImportRecorderClosing: '녹화기가 닫히는 중이라 아직 오디오를 가져올 수 없습니다.',
   audioImportProjectChanged: '오디오를 가져오는 동안 열린 프로젝트가 바뀌었습니다. 다시 가져와 주세요.',

@@ -1,5 +1,5 @@
-import { useEffect, useRef, type MutableRefObject, type RefObject } from "react";
-import { BackgroundConfig, VideoSegment, ProjectComposition } from "@/types/video";
+import { useEffect, useMemo, useRef, type MutableRefObject, type RefObject } from "react";
+import { BackgroundConfig, VideoSegment, Project, ProjectComposition, WebcamConfig } from "@/types/video";
 import { LAST_BG_CONFIG_KEY } from "@/lib/appUtils";
 import { saveCropPref } from "@/hooks/useVideoState";
 import type { PersistOptions } from "@/hooks/useSequenceComposition";
@@ -13,8 +13,10 @@ export interface UseAppEffectsParams {
   segmentRef: MutableRefObject<VideoSegment | null>;
   // Background config persistence
   backgroundConfig: BackgroundConfig;
+  webcamConfig: WebcamConfig;
   // Canvas mode/size persistence
   currentProjectId: string | null;
+  currentProjectDataRef: MutableRefObject<Project | null>;
   currentVideo: string | null;
   persistRef: MutableRefObject<((opts?: PersistOptions) => Promise<void>) | null>;
   // Toggle recording listener
@@ -36,7 +38,9 @@ export function useAppEffects({
   segment,
   segmentRef,
   backgroundConfig,
+  webcamConfig,
   currentProjectId,
+  currentProjectDataRef,
   currentVideo,
   persistRef,
   isRecording,
@@ -54,6 +58,7 @@ export function useAppEffects({
   // Read when a deferred autosave fires, so it sees the current export/recording state.
   const busyRef = useRef({ isProcessing, isRecording });
   busyRef.current = { isProcessing, isRecording };
+  const hasMedia = Boolean(currentVideo || segment?.mediaMode === "timelineOnly" || composition?.timelineOnly);
 
   // Keep segmentRef current so event handlers always read latest segment
   useEffect(() => {
@@ -85,23 +90,26 @@ export function useAppEffects({
     }
   }, [backgroundConfig]);
 
+  const canvas = useMemo(() => ({
+    projectId: currentProjectId,
+    mode: backgroundConfig.canvasMode,
+    width: backgroundConfig.canvasWidth,
+    height: backgroundConfig.canvasHeight,
+  }), [currentProjectId, backgroundConfig.canvasMode, backgroundConfig.canvasWidth, backgroundConfig.canvasHeight]);
+  const previousCanvas = useRef(canvas);
+  const ready = Boolean(currentProjectId && segment && hasMedia);
+
   // Persist canvas mode/size changes quickly so reopening projects can't
   // resurrect stale custom-canvas settings from an older autosave.
   useEffect(() => {
-    if (!currentProjectId || !segment) return;
-    if (!currentVideo) return;
+    const previous = previousCanvas.current;
+    previousCanvas.current = canvas;
+    if (!ready || previous === canvas || previous.projectId !== canvas.projectId) return;
     const timer = setTimeout(() => {
       void persistRef.current?.({ refreshList: false, includeMedia: false });
     }, 500);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    currentProjectId,
-    currentVideo,
-    backgroundConfig.canvasMode,
-    backgroundConfig.canvasWidth,
-    backgroundConfig.canvasHeight,
-  ]);
+  }, [canvas, ready, persistRef]);
 
   // Toggle recording via IPC event
   useEffect(() => {
@@ -114,10 +122,32 @@ export function useAppEffects({
     return () => window.removeEventListener("toggle-recording", handleToggle);
   }, [isRecording, showHotkeyDialog, onStopRecording, handleStartRecording]);
 
-  // Auto-save — debounced, deferred (not dropped) during playback/export/recording to avoid jank
+  // Loading a stored project and applying our own saved composition are both
+  // clean states. Track the remaining inputs independently so a simultaneous
+  // edit to a different field is never mistaken for a save acknowledgement.
+  const inputs = useMemo(() => ({
+    currentProjectId, currentVideo, segment, backgroundConfig, webcamConfig,
+    mousePositions, currentRecordingMode, currentRawVideoPath, duration,
+  }), [currentProjectId, currentVideo, segment, backgroundConfig, webcamConfig,
+    mousePositions, currentRecordingMode, currentRawVideoPath, duration]);
+  const clean = useRef<{ inputs: typeof inputs; composition: typeof composition } | null>(null);
+
   useEffect(() => {
-    if (!currentProjectId || !segment) return;
-    if (!currentVideo) return;
+    if (!ready) {
+      clean.current = null;
+      return;
+    }
+    if (!clean.current || clean.current.inputs.currentProjectId !== currentProjectId) {
+      // The sequence hook has already synchronized the loaded clip into
+      // this ref. Its corresponding React render may still be pending.
+      const project = currentProjectDataRef.current;
+      clean.current = {
+        inputs,
+        composition: project?.id === currentProjectId ? project.composition ?? composition : composition,
+      };
+      return;
+    }
+    if (clean.current.inputs === inputs && clean.current.composition === composition) return;
     let timer: ReturnType<typeof setTimeout>;
     const attemptSave = () => {
       const isBusy = (videoRef.current && !videoRef.current.paused) ||
@@ -127,28 +157,20 @@ export function useAppEffects({
         timer = setTimeout(attemptSave, AUTOSAVE_BUSY_RETRY_MS);
         return;
       }
-      void persistRef.current?.({ refreshList: true, includeMedia: true });
+      void persistRef.current?.({
+        refreshList: true,
+        includeMedia: true,
+        onCommitted: (saved) => { clean.current = { inputs, composition: saved ?? composition }; },
+      });
     };
     timer = setTimeout(attemptSave, AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    segment,
-    backgroundConfig,
-    mousePositions,
-    // Composition-only edits like sequence mode/selection still need persistence.
-    composition,
-    currentRecordingMode,
-    currentRawVideoPath,
-    duration,
-    currentProjectId,
-    currentVideo,
-  ]);
+  }, [ready, inputs, currentProjectId, currentProjectDataRef, composition, videoRef, persistRef]);
 
   // Last-chance metadata flush for edits that are visible in memory but still
   // waiting behind the debounced autosave when the WebView is hidden/closed.
   useEffect(() => {
-    if (!currentProjectId || !segment || !currentVideo) return;
+    if (!currentProjectId || !segment || !hasMedia) return;
 
     const flushEditorMetadata = () => {
       void persistRef.current?.({ refreshList: false, includeMedia: false });
@@ -165,5 +187,5 @@ export function useAppEffects({
       window.removeEventListener("pagehide", flushEditorMetadata);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [currentProjectId, currentVideo, segment, composition, persistRef]);
+  }, [currentProjectId, hasMedia, segment, composition, persistRef]);
 }

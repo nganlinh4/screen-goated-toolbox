@@ -58,6 +58,7 @@ export interface EditorMainProps {
   loadingProgress: number;
   isRecording: boolean;
   recordingDuration: number;
+  setup?: React.ReactNode;
   isCropping: boolean;
   backgroundConfig: BackgroundConfig;
   setBackgroundConfig: (

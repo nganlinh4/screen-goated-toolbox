@@ -50,7 +50,14 @@ function ownsArrowKeys(target: EventTarget | null): boolean {
   if (isTextInputTarget(target) || isTimelineKeyOwner(target)) return true;
   if (["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return true;
   const role = target.getAttribute("role");
-  return role === "slider" || role === "listbox" || role === "menu" || role === "spinbutton";
+  return role === "slider" || role === "listbox" || role === "menu" || role === "spinbutton" || role === "tab"
+    || Boolean(target.closest('[role="tablist"],[role="menu"],[role="radiogroup"],[role="listbox"]'));
+}
+
+function ownsSpace(target: EventTarget | null): boolean {
+  return isTextInputTarget(target) || (target instanceof Element && Boolean(
+    target.closest('button,input,select,summary,[role="button"],[role="checkbox"],[role="switch"],[role="tab"],[role="menuitem"]'),
+  ));
 }
 
 export function useAppShortcuts({
@@ -166,7 +173,7 @@ export function useAppShortcuts({
       const isTextInput = isTextInputTarget(e.target);
       const arrowsOwnedByTarget = ownsArrowKeys(e.target);
 
-      if (e.code === "Space" && !isTextInput) {
+      if (e.code === "Space" && !ownsSpace(e.target)) {
         if (isModalOpen) return; // Let the dialog's native video controls handle Space
         e.preventDefault();
         e.stopPropagation();
@@ -229,7 +236,7 @@ export function useAppShortcuts({
       const { isModalOpen = false } = latestRef.current;
       if (e.code !== "Space") return;
       if (isModalOpen) return;
-      if (isTextInputTarget(e.target)) return;
+      if (ownsSpace(e.target)) return;
       e.preventDefault();
       e.stopPropagation();
     };

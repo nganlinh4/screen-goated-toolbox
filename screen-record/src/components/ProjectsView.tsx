@@ -150,8 +150,8 @@ export function ProjectsView({
         }`}
       >
         {/* Header */}
-        <div className="projects-header flex justify-between items-center px-6 py-4 shrink-0 border-[var(--ui-border)] ">
-          <div className="flex items-center gap-4">
+        <div className="projects-header flex flex-wrap gap-3 justify-between items-center px-6 py-4 shrink-0 border-[var(--ui-border)]">
+          <div className="projects-actions flex flex-wrap items-center gap-4">
             <h3 className="text-lg font-semibold text-[var(--on-surface)]">
               {isPickerMode
                 ? pickerMode === "insertBefore"
@@ -171,7 +171,7 @@ export function ProjectsView({
               <label className="projects-import-btn ui-chip-button rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer flex items-center gap-1.5 text-[var(--primary-color)] hover:text-[var(--primary-color)]">
                 <Upload className="w-3 h-3" />
                 {t.importVideo}
-                <input type="file" accept="video/*" className="hidden" onChange={(e) => {
+                <input type="file" accept="video/*,.mkv,.m4v" className="projects-video-input sr-only" onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) onImportVideo(file);
                   e.target.value = "";
@@ -182,7 +182,7 @@ export function ProjectsView({
               <label className="projects-import-audio-btn ui-chip-button rounded-lg px-2.5 py-1 text-xs font-medium cursor-pointer flex items-center gap-1.5 text-[var(--primary-color)] hover:text-[var(--primary-color)]">
                 <AudioLines className="w-3 h-3" />
                 {t.importAudio}
-                <input type="file" accept="audio/*" className="hidden" onChange={(e) => {
+                <input type="file" accept="audio/*" className="projects-audio-input sr-only" onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) onImportAudio(file);
                   e.target.value = "";

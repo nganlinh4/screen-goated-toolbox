@@ -36,6 +36,7 @@ export const enFailure = {
 
   recordingStartFailed: 'Could not start the recording.',
   recordingStopFailed: 'Could not finish the recording.',
+  videoImportFailed: 'Could not import the video.',
   audioImportFailed: 'Could not import the audio.',
   audioImportRecorderClosing: 'The recorder is closing; audio import cannot start yet.',
   audioImportProjectChanged: 'The open project changed while audio was importing. Import it again.',

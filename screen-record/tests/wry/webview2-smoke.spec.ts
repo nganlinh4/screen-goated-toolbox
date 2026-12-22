@@ -1,6 +1,7 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const repoRoot = path.resolve(process.cwd(), "..");
@@ -8,6 +9,7 @@ const cdpPort = Number(process.env.SGT_WEBVIEW2_CDP_PORT ?? "9333");
 const cdpUrl = process.env.SGT_WEBVIEW2_CDP_URL ?? `http://127.0.0.1:${cdpPort}`;
 let launchedApp: ChildProcess | null = null;
 let launchError: string | null = null;
+let isolatedStateRoot: string | null = null;
 
 const coldFirstUseTimeoutMs = 240_000;
 
@@ -60,6 +62,13 @@ async function ensureDebugAppLaunched() {
     return;
   }
 
+  isolatedStateRoot =
+    process.env.SGT_RUNTIME_STATE_ROOT ||
+    fs.mkdtempSync(path.join(os.tmpdir(), `sgt-wry-smoke-${cdpPort}-`));
+  const webviewDataDir =
+    process.env.SGT_SCREEN_RECORD_WEBVIEW2_DATA_DIR ||
+    path.join(isolatedStateRoot, "wry-smoke-webview2", String(cdpPort));
+
   launchedApp = spawn(
     exePath,
     [
@@ -72,12 +81,8 @@ async function ensureDebugAppLaunched() {
       detached: true,
       env: {
         ...process.env,
-        SGT_SCREEN_RECORD_WEBVIEW2_DATA_DIR: path.join(
-          repoRoot,
-          "target",
-          "wry-smoke-webview2",
-          String(cdpPort),
-        ),
+        SGT_RUNTIME_STATE_ROOT: isolatedStateRoot,
+        SGT_SCREEN_RECORD_WEBVIEW2_DATA_DIR: webviewDataDir,
       },
       stdio: "ignore",
     },
@@ -94,7 +99,7 @@ test.beforeAll(async () => {
   }
 });
 
-test.afterAll(() => {
+test.afterAll(async () => {
   if (launchedApp?.pid) {
     try {
       process.kill(-launchedApp.pid);
@@ -105,6 +110,13 @@ test.afterAll(() => {
         // Best effort cleanup; externally supplied CDP sessions are not owned here.
       }
     }
+  }
+  if (isolatedStateRoot && !process.env.SGT_RUNTIME_STATE_ROOT) {
+    // WebView2 and the worker can still be flushing files after host exit.
+    // Wait for their handles to close before removing our disposable profile.
+    await expect(async () => {
+      await fs.promises.rm(isolatedStateRoot!, { recursive: true, force: true });
+    }).toPass({ timeout: 20_000, intervals: [250, 500, 1000] });
   }
 });
 
@@ -117,6 +129,27 @@ test("connects to the real Wry WebView2 shell over CDP", async () => {
     const page = await findScreenRecordPage(context!, 15_000);
     expect(page, "WebView2 page should be available").toBeTruthy();
     await expect(page!.locator(".app-container")).toBeVisible();
+    if (launchedApp && !process.env.SGT_RUNTIME_STATE_ROOT && !process.env.SGT_SCREEN_RECORD_WEBVIEW2_DATA_DIR) {
+      const settings = page!.locator(".pre-record-trigger");
+      await expect(page!.locator(".recording-shortcut-hint")).toBeVisible();
+      await expect(page!.locator(".header-record-button, .start-recording-button, #panel-tab-camera")).toHaveCount(0);
+      await settings.click();
+      const capture = page!.locator(".recording-webcam-row input");
+      await capture.uncheck();
+      await page!.keyboard.press("Escape");
+      await settings.click();
+      await expect(capture).not.toBeChecked();
+      const menu = page!.locator(".pre-record-settings");
+      await expect(menu.getByRole("checkbox")).toHaveCount(3);
+      await expect(menu.locator("details, input[type=range], .camera-panel-controls")).toHaveCount(0);
+      await page!.keyboard.press("Escape");
+      const clip = path.resolve("tests/e2e/fixtures/synthetic-1280x720.webm");
+      await page!.locator(".recording-media-picker").setInputFiles(clip);
+      await expect(page!.locator(".header-export-button")).toBeVisible({ timeout: 30_000 });
+      await expect(page!.locator(".timeline-scroll-viewport")).toBeVisible();
+      await page!.locator(".header-export-button").click();
+      await expect(page!.locator(".export-confirm-btn")).toBeInViewport({ ratio: 1 });
+    }
     await expect.poll(() => page!.evaluate(() => Boolean((window as { isWry?: boolean }).isWry))).toBe(true);
     await expect.poll(() => page!.evaluate(async () => {
       const faces = await document.fonts.load("400 16px 'Google Sans Flex'");

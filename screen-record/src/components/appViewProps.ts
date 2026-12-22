@@ -119,6 +119,7 @@ export interface AppViewProps {
   selectedRecordingMode: RecordingMode;
   setSelectedRecordingMode: (mode: RecordingMode) => void;
   captureSource: "monitor" | "window";
+  captureTargetId: string;
   captureFps: number | null;
   monitors: MonitorInfo[];
   recordingAudioSelection: RecordingAudioSelection;

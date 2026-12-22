@@ -68,6 +68,7 @@ const en = {
   settingsSaveFailed: 'Could not save recorder settings.',
   settingsOutcomeUnknown: 'The settings result is unknown. Reopen the recorder to check before retrying.',
   monitorLoadFailed: 'Could not load the available displays.',
+  monitorUnavailable: 'The selected display is unavailable. Choose another display before recording.',
   mediaPreviewFailed: 'Could not open the media preview.',
   showInFolderFailed: 'Could not show this file in its folder.',
   copyMediaFailed: 'Could not copy this media file.',
@@ -157,7 +158,9 @@ const en = {
 
   // CameraPanel
   cameraSettings: 'Camera',
-  cameraUnavailable: 'No webcam video is available for this clip.',
+  cameraCapture: 'Record webcam',
+  preRecordSettings: 'Pre-recording settings',
+  captureTarget: 'Capture source',
   cameraShow: 'Show Camera',
   cameraMirror: 'Mirror',
   cameraAutoSize: 'Auto During Zoom',

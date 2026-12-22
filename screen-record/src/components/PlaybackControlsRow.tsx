@@ -12,7 +12,6 @@ import type { KeystrokeToggleControlProps } from "@/components/KeystrokeToggleCo
 export interface PlaybackControlsRowProps {
   // Visibility
   showPlaybackControls: boolean;
-  showPlaybackControlsGhost: boolean;
   // PlaybackControls props
   isPlaying: boolean;
   isProcessing: boolean;
@@ -59,7 +58,6 @@ export interface PlaybackControlsRowProps {
 
 export function PlaybackControlsRow({
   showPlaybackControls,
-  showPlaybackControlsGhost,
   isPlaying,
   isProcessing,
   isVideoReady,
@@ -127,7 +125,7 @@ export function PlaybackControlsRow({
   return (
     <div
       className={`playback-controls-row shrink-0 flex justify-center pb-1 min-h-[61px] transition-opacity duration-200 ${
-        showPlaybackControls || showPlaybackControlsGhost
+        showPlaybackControls
           ? "opacity-100"
           : "opacity-0 pointer-events-none"
       }`}
@@ -216,27 +214,7 @@ export function PlaybackControlsRow({
           }
         />
       )}
-      {showPlaybackControlsGhost && (
-        <div
-          className="editor-empty-playback-chrome relative flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 whitespace-nowrap opacity-65 shadow-[var(--shadow-elevation-2)]"
-          style={{
-            backgroundColor: "var(--overlay-panel-bg)",
-            borderColor: "var(--overlay-panel-border)",
-            color: "var(--overlay-panel-fg)",
-            boxShadow: "var(--shadow-elevation-2)",
-          }}
-          aria-hidden="true"
-        >
-          <div className="editor-empty-playback-pill h-7 w-[76px] rounded-xl bg-[var(--ui-surface-2)]" />
-          <div className="editor-empty-playback-divider h-5 w-px bg-[var(--ui-border)]" />
-          <div className="editor-empty-playback-icon h-8 w-8 rounded-lg bg-[var(--ui-surface-2)]" />
-          <div className="editor-empty-playback-time h-4 w-[88px] rounded-full bg-[var(--ui-surface-2)]" />
-          <div className="editor-empty-playback-divider h-5 w-px bg-[var(--ui-border)]" />
-          <div className="editor-empty-playback-pill h-7 w-[94px] rounded-xl bg-[var(--ui-surface-2)]" />
-          <div className="editor-empty-playback-pill h-7 w-[92px] rounded-xl bg-[var(--ui-surface-2)]" />
-          <div className="editor-empty-playback-pill h-7 w-[108px] rounded-xl bg-[var(--ui-surface-2)]" />
-        </div>
-      )}
+
     </div>
   );
 }

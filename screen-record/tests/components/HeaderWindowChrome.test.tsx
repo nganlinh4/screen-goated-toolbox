@@ -33,7 +33,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderHeader() {
+function renderHeader(onSelectMonitorCapture = vi.fn(), onSelectWindowCapture = vi.fn()) {
   const noop = vi.fn();
   return render(
     <Header
@@ -58,16 +58,36 @@ function renderHeader() {
       rawButtonDisabled={false}
       onOpenRawVideoDialog={noop}
       onOpenProjects={noop}
+      captureTargetId=""
       captureSource="monitor"
       captureFps={null}
-      monitors={[]}
-      onSelectMonitorCapture={noop}
-      onSelectWindowCapture={noop}
+      monitors={[{ id: "0", name: "Primary display", is_primary: true, width: 1280, height: 720, x: 0, y: 0, hz: 120 }]}
+      onSelectMonitorCapture={onSelectMonitorCapture}
+      onSelectWindowCapture={onSelectWindowCapture}
     />,
   );
 }
 
 describe("Header window chrome", () => {
+  it("keeps source and rate controls together without dragging the window or starting capture", async () => {
+    const monitor = vi.fn();
+    const windowCapture = vi.fn();
+    renderHeader(monitor, windowCapture);
+    const trigger = screen.getByRole("button", { name: en.preRecordSettings });
+    fireEvent.mouseDown(trigger);
+    fireEvent.click(trigger);
+    const display = await screen.findByRole("button", { name: /Primary display/ });
+    fireEvent.mouseDown(display);
+    fireEvent.click(display);
+    expect(monitor).toHaveBeenCalledWith("0", null);
+    fireEvent.click(screen.getByRole("button", { name: "60" }));
+    expect(monitor).toHaveBeenCalledWith("", 60);
+    fireEvent.click(screen.getByRole("button", { name: en.windowCapture }));
+    expect(windowCapture).toHaveBeenCalledWith(null);
+    expect(postMessage).not.toHaveBeenCalled();
+    expect(host.invoke).not.toHaveBeenCalledWith("start_recording", expect.anything());
+  });
+
   it("starts a native drag only for the primary mouse button", () => {
     const { container } = renderHeader();
     const header = container.querySelector(".app-header")!;

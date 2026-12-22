@@ -1,12 +1,16 @@
 import { MonitorInfo } from "@/hooks/useAppHooks";
 
-/** Returns exact integer divisors of Hz that are at least 30fps. */
+export function isCaptureFps(fps: number): boolean {
+  return Number.isInteger(fps) && fps >= 1 && fps <= 240;
+}
+
+/** Exact divisors supported by the native recorder. */
 export function getPerfectFpsOptions(hz: number): number[] {
   if (hz <= 0) return [];
   const options: number[] = [];
   for (let n = 1; n <= 4; n++) {
     const fps = hz / n;
-    if (Number.isInteger(fps) && fps >= 30) options.push(fps);
+    if (fps >= 30 && isCaptureFps(fps)) options.push(fps);
   }
   return options;
 }

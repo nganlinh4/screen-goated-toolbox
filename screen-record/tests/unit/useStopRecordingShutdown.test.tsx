@@ -73,6 +73,23 @@ afterEach(async () => {
   await recordingHandoff.stop(async () => true);
 });
 
+it("never acknowledges a failed media download as a saved recording", async () => {
+  const ack = vi.fn(async () => undefined);
+  const options = params(ack);
+  const capture = await options.handleStopRecording();
+  vi.mocked(options.handleStopRecording).mockResolvedValue({ ...capture!, rawVideoPath: null });
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
+  try {
+    const { result } = renderHook(() => useStopRecording(options));
+    recordingHandoff.restorePending();
+    await act(async () => { await result.current.onStopRecording(); });
+    expect(projectManager.saveProject).not.toHaveBeenCalled();
+    expect(ack).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('blocks shutdown while a subtitle start is pending, then permits retry when it retires', async () => {
   const options = params(async () => undefined);
   renderHook(() => useStopRecording(options));

@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Header } from "@/components/Header";
 import { SequencePillChain } from "@/components/SequencePillChain";
 import { DragDropOverlay } from "@/components/DragDropOverlay";
+import { RecordingHint } from "@/components/RecordingHint";
 import { ResizeBorders } from "@/components/layout/ResizeBorders";
 import type { AppViewProps } from "@/components/appViewProps";
 
@@ -220,18 +221,20 @@ export function AppView(props: AppViewProps) {
     || showRawVideoDialog
     || showHotkeyDialog;
 
+  const importing = isImporting || isImportingAudio || isImportingSubtitle;
+  const media = {
+    onDropVideo: importVideo, onDropAudio: importAudio,
+    onDropAudios: importAudios, onDropSubtitle: importSubtitleFile,
+  };
+  const setupDisabled = importing || isLoadingVideo || isSelectingRecordingAudioApp ||
+    hasEditorOverlay || isOverlayMode;
   return (
     <div className="app-container min-h-screen bg-[var(--surface)]">
       <Suspense fallback={null}><RecoveryNotices ownerClipId={props.loadedClipId} /></Suspense>
-      <DragDropOverlay
-        disabled={isRecording || isImporting || isImportingAudio || isImportingSubtitle}
-        onDropVideo={importVideo}
-        onDropAudio={importAudio}
-        onDropAudios={importAudios}
-        onDropSubtitle={importSubtitleFile}
-      />
+      <DragDropOverlay disabled={isRecording || setupDisabled} {...media} />
       <ResizeBorders />
       <Header
+        captureTargetId={props.captureTargetId}
         isRecording={isRecording}
         recordingDuration={recordingDuration}
         currentVideo={currentVideo}
@@ -279,6 +282,7 @@ export function AppView(props: AppViewProps) {
       />
 
       <Suspense fallback={null}><EditorMain
+        setup={<RecordingHint media={media} disabled={setupDisabled} shortcut={hotkeys[0]?.name} />}
         getNarrationSourceSnapshot={getNarrationSourceSnapshot}
         renderedProjectEpoch={props.renderedProjectEpoch}
         loadedClipId={props.loadedClipId}

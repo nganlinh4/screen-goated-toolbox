@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState } from "react";
+import { notifyUserError } from "@/lib/userNotifications";
 import { projectManager } from "@/lib/projectManager";
 import {
   getMediaServerUrl,
@@ -73,7 +74,8 @@ export function useVideoImport(opts: {
   }, []);
 
   const importVideo = useCallback(async (file: File) => {
-    if (!file.type.startsWith("video/")) return;
+    // WebView2 may supply a supported container with an empty MIME type.
+    // Both the picker and drop target delegate file validation to the host.
     if (isImportingRef.current) return;
     const startOwner = opts.captureStartOwner?.();
     if (!importStartOwnerCurrent(startOwner)) return;
@@ -95,7 +97,7 @@ export function useVideoImport(opts: {
       if (!importProjectLoadCurrent(await opts.onProjectCreated(project, startOwner))) return;
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      console.error(`[VideoImport:${traceId}] failed`, err);
+      if (importStartOwnerCurrent(startOwner)) notifyUserError("videoImportFailed", err);
     } finally {
       isImportingRef.current = false;
       setIsImporting(false);
@@ -126,7 +128,7 @@ export function useVideoImport(opts: {
       return project;
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return null;
-      console.error(`[VideoImport:${traceId}] failed`, err);
+      if (importStartOwnerCurrent(startOwner)) notifyUserError("videoImportFailed", err);
       return null;
     } finally {
       isImportingRef.current = false;
@@ -149,13 +151,23 @@ function probeVideo(
     video.preload = "auto";
     video.crossOrigin = "anonymous";
 
+    const timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error("Timed out reading the video"));
+    }, 30_000);
     const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.onloadedmetadata = null;
+      video.onseeked = null;
+      video.onerror = null;
       video.removeAttribute("src");
       video.load();
     };
 
+    // Calling load() after detaching the source resets duration to NaN.
+    let duration: number;
     video.onloadedmetadata = () => {
-      const duration = video.duration;
+      duration = video.duration;
       if (!isFinite(duration) || duration <= 0) {
         cleanup();
         reject(new Error("Invalid video duration"));
@@ -180,10 +192,7 @@ function probeVideo(
       } catch { /* thumbnail generation failed, proceed without */ }
 
       cleanup();
-      resolve({
-        duration: video.duration,
-        thumbnail,
-      });
+      resolve({ duration, thumbnail });
     };
 
     video.onerror = () => {

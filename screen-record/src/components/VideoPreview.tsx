@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Video, Loader2, Music4, KeyboardDoubleArrowLeft, KeyboardDoubleArrowRight } from '@/components/ui/MaterialIcon';
+import { Loader2, Music4, KeyboardDoubleArrowLeft, KeyboardDoubleArrowRight } from '@/components/ui/MaterialIcon';
 import type { ImportedAudioSegment } from '@/types/video';
 import { formatTime } from '@/utils/helpers';
 import { useSettings } from '@/hooks/useSettings';
@@ -12,7 +12,7 @@ interface PlaceholderProps {
   loadingProgress: number;
   isRecording: boolean;
   recordingDuration: number;
-  onImportVideo?: (file: File) => void;
+  setup?: React.ReactNode;
   /** Imported audio placeholder fallback — show audio info instead of "no video" copy. */
   audioSegments?: ImportedAudioSegment[];
 }
@@ -22,13 +22,13 @@ export function Placeholder({
   loadingProgress,
   isRecording,
   recordingDuration,
-  onImportVideo,
+  setup,
   audioSegments,
 }: PlaceholderProps) {
   const { t } = useSettings();
   return (
     <div className="placeholder-container absolute inset-0 bg-[var(--surface)] flex flex-col items-center justify-center">
-      <div className="placeholder-background absolute inset-0 opacity-5">
+      <div className="placeholder-background pointer-events-none absolute inset-0 opacity-5">
         <div
           className="grid-pattern w-full h-full"
           style={{
@@ -66,21 +66,7 @@ export function Placeholder({
           <p className="text-[var(--outline)] text-[10px] mt-3 opacity-70">{t.audioPlaceholderProjectHint}</p>
         </div>
       ) : (
-        <div className="no-video-state flex flex-col items-center">
-          <Video className="w-8 h-8 text-[var(--outline-variant)] mb-3" />
-          <p className="text-[var(--on-surface)] text-sm font-medium">{t.noVideoSelected}</p>
-          <p className="text-[var(--outline)] text-xs mt-1">{t.startRecordingHint}</p>
-          {onImportVideo && (
-            <label className="placeholder-import-btn mt-3 text-[10px] text-[var(--outline)] hover:text-[var(--primary-color)] cursor-pointer transition-colors">
-              {t.orImportVideo}
-              <input type="file" accept="video/*" className="hidden" onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onImportVideo(file);
-                e.target.value = "";
-              }} />
-            </label>
-          )}
-        </div>
+        setup
       )}
       {isLoadingVideo && loadingProgress > 0 && (
         <div className="loading-progress mt-2">

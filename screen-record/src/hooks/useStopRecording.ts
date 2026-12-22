@@ -14,6 +14,7 @@ import {
 } from "@/types/video";
 import { ensureProjectComposition } from "@/lib/projectComposition";
 import { getNewRecordingCameraConfig } from "@/lib/recordingDefaults";
+import { downloadProjectMedia } from "@/lib/projectMediaDownload";
 
 export interface UseStopRecordingParams {
   handleStopRecording: () => Promise<{
@@ -141,12 +142,10 @@ export function useStopRecording({
       let videoBlob: Blob | undefined;
       let webcamBlob: Blob | undefined;
       if (!rawVideoPath) {
-        const response = await fetch(videoUrl);
-        videoBlob = await response.blob();
+        videoBlob = await downloadProjectMedia(videoUrl);
       }
       if (!rawWebcamVideoPath && webcamVideoUrl) {
-        const response = await fetch(webcamVideoUrl);
-        webcamBlob = await response.blob();
+        webcamBlob = await downloadProjectMedia(webcamVideoUrl);
       }
       const thumbnail = generateThumbnail();
       const project = savedProjectRef.current?.recordingId === recordingId

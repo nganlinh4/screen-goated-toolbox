@@ -163,6 +163,12 @@ export function useTimelineWheelZoom({
       return;
     }
 
+    // Short windows need vertical scrolling to reach every track. Keep
+    // modified wheel zoom available there, and ordinary zoom on a full stack.
+    const lanes = viewport.closest(".timeline-container");
+    if (lanes && lanes.scrollHeight > lanes.clientHeight + 1 && !event.ctrlKey && !event.metaKey) {
+      return;
+    }
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
       return;
     }

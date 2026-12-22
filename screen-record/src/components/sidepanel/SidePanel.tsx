@@ -220,8 +220,8 @@ export function SidePanel({
     || hasNarrationSource;
 
   const hiddenTabs = new Set<ActivePanel>();
-  if (!hasMouseData) hiddenTabs.add('cursor');
   if (!webcamAvailable) hiddenTabs.add('camera');
+  if (!hasMouseData) hiddenTabs.add('cursor');
   if (!hasZoomFocus) hiddenTabs.add('zoom');
   if (!hasTextFocus) hiddenTabs.add('text');
   if (!hasSubtitlePanel) hiddenTabs.add('subtitles');
@@ -317,7 +317,6 @@ export function SidePanel({
         <CameraPanel
           webcamConfig={webcamConfig}
           setWebcamConfig={setWebcamConfig}
-          webcamAvailable={webcamAvailable}
           beginBatch={beginBatch}
           commitBatch={commitBatch}
         />

@@ -28,7 +28,7 @@ export function SidePanelTabs({ activePanel, onPanelChange, hiddenTabs }: SidePa
   const { t } = useSettings();
   const tabRefs = useRef<Partial<Record<ActivePanel, HTMLButtonElement | null>>>({});
   const visibleTabIds = PANEL_TAB_ORDER.filter((id) => !hiddenTabs?.has(id));
-  const useCompactLabels = visibleTabIds.length === 7;
+  const useCompactLabels = visibleTabIds.length >= 6;
   const tabLabel = (id: ActivePanel) => {
     switch (id) {
       case "zoom": return t.tabZoom;
@@ -69,7 +69,7 @@ export function SidePanelTabs({ activePanel, onPanelChange, hiddenTabs }: SidePa
   };
 
   return (
-    <div className="panel-tabs ui-segmented relative flex flex-nowrap overflow-hidden" role="tablist" aria-label={t.editorTools}>
+    <div className="panel-tabs ui-segmented relative flex flex-wrap shrink-0" role="tablist" aria-label={t.editorTools}>
       {visibleTabIds.map((id) => {
         const fullLabel = tabLabel(id);
         return (

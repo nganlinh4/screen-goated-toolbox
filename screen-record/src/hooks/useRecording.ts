@@ -161,37 +161,8 @@ export function useRecording(props: UseRecordingProps) {
     recordingStartInFlightRef.current = true;
     let started = false;
     try {
-      if (props.currentVideo) {
-        // User is editing a video — don't touch the preview at all. The canvas,
-        // segment, playback state, and video URL all stay intact so editing can
-        // continue uninterrupted. Old URLs are revoked in handleStopRecording
-        // once the new video is ready to replace them.
-      } else {
-        setAudioFilePath("");
-        setMicAudioFilePath("");
-        setWebcamVideoFilePath("");
-        setVideoFilePath("");
-        setVideoFilePathOwnerUrl("");
-        setMousePositions([]);
-        // No existing video — safe to clear everything for a clean slate.
-        props.setIsVideoReady(false);
-        props.setCurrentTime(0);
-        props.setDuration(0);
-        props.setSegment(null);
-        props.setThumbnails([]);
-        if (props.videoRef.current) {
-          props.videoRef.current.pause();
-          props.videoRef.current.removeAttribute("src");
-          props.videoRef.current.load();
-          props.videoRef.current.currentTime = 0;
-        }
-        const canvas = props.canvasRef.current;
-        if (canvas) {
-          const ctx = canvas.getContext("2d");
-          if (ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-        }
-      }
-
+      // A timeline can have edits even when it has no video. Starting a
+      // capture must leave it intact until the replacement is ready.
       const audioSelection = sanitizeRecordingAudioSelection(
         recordingAudioSelection ?? {
           deviceEnabled: true,
@@ -249,11 +220,6 @@ export function useRecording(props: UseRecordingProps) {
       setIsRecording(false);
       setError(null);
       setIsLoadingVideo(true);
-      props.setIsVideoReady(false);
-      props.invalidateThumbnails();
-      props.setSegment(null);
-      props.setCurrentTime(0);
-      props.setDuration(0);
       setLoadingProgress(0);
 
       const result = pendingRecordingRef.current ?? await invoke<NativeRecordingResult>("stop_recording");
@@ -262,11 +228,6 @@ export function useRecording(props: UseRecordingProps) {
         typeof result.capturedFps === "number" && result.capturedFps > 0
           ? result.capturedFps
           : null;
-      setAudioFilePath(result.deviceAudioPath || "");
-      setMicAudioFilePath(result.micAudioPath || "");
-      setWebcamVideoFilePath(result.webcamVideoPath || "");
-      setVideoFilePath(result.videoFilePath || "");
-
       const mouseData: MousePosition[] = result.mouseData.map((p) => ({
         x: p.x,
         y: p.y,
@@ -305,7 +266,6 @@ export function useRecording(props: UseRecordingProps) {
           mouseData,
           timelineDuration,
         );
-        setMousePositions(stabilizedMouseData);
         const micAudioAvailable =
           activeRecordingAudioSelectionRef.current.micEnabled &&
           Boolean(result.micAudioUrl || result.micAudioPath);
@@ -452,15 +412,6 @@ export function useRecording(props: UseRecordingProps) {
           ? Array.from({ length: 6 }, () => placeholder)
           : null;
 
-        // Revoke the old video/audio URLs only once the new preview state is ready.
-        if (props.currentVideo && props.currentVideo !== objectUrl)
-          URL.revokeObjectURL(props.currentVideo);
-        if (props.currentAudio) URL.revokeObjectURL(props.currentAudio);
-        if (props.currentMicAudio) URL.revokeObjectURL(props.currentMicAudio);
-        if (props.currentWebcamVideo) {
-          URL.revokeObjectURL(props.currentWebcamVideo);
-        }
-
         if (result.deviceAudioUrl) {
           audioObjectUrl = await props.videoControllerRef.current?.loadDeviceAudio({
             audioUrl: result.deviceAudioUrl,
@@ -480,6 +431,21 @@ export function useRecording(props: UseRecordingProps) {
             });
         }
 
+        // Swap the editor state only after all requested tracks have loaded.
+        for (const [previous, next] of [
+          [props.currentVideo, objectUrl],
+          [props.currentAudio, audioObjectUrl],
+          [props.currentMicAudio, micAudioObjectUrl],
+          [props.currentWebcamVideo, webcamVideoObjectUrl],
+        ]) {
+          if (previous && previous !== next) URL.revokeObjectURL(previous);
+        }
+        props.invalidateThumbnails();
+        setAudioFilePath(result.deviceAudioPath || "");
+        setMicAudioFilePath(result.micAudioPath || "");
+        setWebcamVideoFilePath(result.webcamVideoPath || "");
+        setVideoFilePath(result.videoFilePath || "");
+        setMousePositions(stabilizedMouseData);
         props.setCurrentVideo(objectUrl);
         setVideoFilePathOwnerUrl(objectUrl);
         props.setCurrentAudio(audioObjectUrl || null);
@@ -488,9 +454,7 @@ export function useRecording(props: UseRecordingProps) {
         props.setDuration(timelineDuration);
         props.setCurrentTime(initialSegment.trimStart);
         props.setSegment(initialSegment);
-        if (placeholderStrip) {
-          props.setThumbnails(placeholderStrip);
-        }
+        props.setThumbnails(placeholderStrip ?? []);
         props.setIsVideoReady(true);
         // Restore the SR window so the user can review the new recording.
         invoke("restore_window").catch(() => {});

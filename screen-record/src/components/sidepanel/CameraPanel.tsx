@@ -10,7 +10,6 @@ import type { WebcamConfig, WebcamPosition } from "@/types/video";
 interface CameraPanelProps {
   webcamConfig: WebcamConfig;
   setWebcamConfig: React.Dispatch<React.SetStateAction<WebcamConfig>>;
-  webcamAvailable: boolean;
   beginBatch: () => void;
   commitBatch: () => void;
 }
@@ -19,12 +18,10 @@ function ToggleRow({
   label,
   checked,
   onChange,
-  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  disabled?: boolean;
 }) {
   return (
     <label className="camera-toggle-row flex items-center justify-between gap-3 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3 py-2">
@@ -32,109 +29,62 @@ function ToggleRow({
       <Checkbox
         checked={checked}
         onChange={(event) => onChange(event.currentTarget.checked)}
-        disabled={disabled}
       />
     </label>
   );
 }
 
-const POSITION_OPTIONS: Array<{
-  id: WebcamPosition;
-  label: string;
-}> = [
-  { id: "topLeft", label: "TL" },
-  { id: "topRight", label: "TR" },
-  { id: "bottomLeft", label: "BL" },
-  { id: "bottomRight", label: "BR" },
-];
+const POSITION_OPTIONS: WebcamPosition[] = ["topLeft", "topRight", "bottomLeft", "bottomRight"];
 
-export function CameraPanel({
-  webcamConfig,
-  setWebcamConfig,
-  webcamAvailable,
-  beginBatch,
-  commitBatch,
-}: CameraPanelProps) {
+export function CameraPanel({ webcamConfig, setWebcamConfig, beginBatch, commitBatch }: CameraPanelProps) {
   const { t } = useSettings();
-
   const updateConfig = (updates: Partial<WebcamConfig>) => {
     saveCameraDefaults({ ...webcamConfig, ...updates });
-    setWebcamConfig((prev) => ({
-      ...prev,
-      ...updates,
-    }));
+    setWebcamConfig((prev) => ({ ...prev, ...updates }));
   };
-
   return (
     <PanelCard className="camera-panel">
-      <div className="panel-header mb-3">
-        <h2 className="panel-title text-xs font-medium uppercase tracking-wide text-on-surface-variant">
-          {t.cameraSettings}
-        </h2>
-        {!webcamAvailable && (
-          <p className="camera-panel-unavailable mt-2 text-[11px] text-on-surface-variant/80">
-            {t.cameraUnavailable}
-          </p>
-        )}
-      </div>
-
-      <div
-        className={`camera-panel-controls space-y-3.5 ${webcamAvailable ? "" : "opacity-45 pointer-events-none"}`}
-      >
-        <SettingRow
+      <h2 className="camera-overlay-title mb-3 text-xs font-medium uppercase tracking-wide text-on-surface-variant">
+        {t.cameraSettings}
+      </h2>
+      <div className="camera-panel-controls space-y-3">
+        <ToggleRow
           label={t.cameraShow}
-          valueDisplay={webcamConfig.visible ? t.rec : t.recordingAudioMuted}
-          className="camera-show-field"
-        >
-          <ToggleRow
-            label={t.cameraShow}
-            checked={webcamConfig.visible}
-            onChange={(checked) => updateConfig({ visible: checked })}
-            disabled={!webcamAvailable}
-          />
-        </SettingRow>
+          checked={webcamConfig.visible}
+          onChange={(checked) => updateConfig({ visible: checked })}
+        />
 
         <SettingRow label={t.cameraPosition} className="camera-position-field">
           <div className="camera-position-grid grid grid-cols-2 gap-2">
-            {POSITION_OPTIONS.map((option) => {
-              const isActive = webcamConfig.position === option.id;
+            {POSITION_OPTIONS.map((position) => {
+              const isActive = webcamConfig.position === position;
               return (
                 <Button
-                  key={option.id}
+                  key={position}
                   type="button"
                   size="sm"
                   variant={isActive ? "default" : "outline"}
                   className="camera-position-button h-8"
-                  onClick={() => updateConfig({ position: option.id })}
-                  disabled={!webcamAvailable}
+                  onClick={() => updateConfig({ position })}
+                  aria-pressed={isActive}
                 >
-                  {option.label}
+                  {t[position]}
                 </Button>
               );
             })}
           </div>
         </SettingRow>
 
-        <SettingRow label={t.cameraMirror} className="camera-mirror-field">
-          <ToggleRow
-            label={t.cameraMirror}
-            checked={webcamConfig.mirror}
-            onChange={(checked) => updateConfig({ mirror: checked })}
-            disabled={!webcamAvailable}
-          />
-        </SettingRow>
-
-        <SettingRow
+        <ToggleRow
+          label={t.cameraMirror}
+          checked={webcamConfig.mirror}
+          onChange={(checked) => updateConfig({ mirror: checked })}
+        />
+        <ToggleRow
           label={t.cameraAutoSize}
-          className="camera-auto-size-field"
-        >
-          <ToggleRow
-            label={t.cameraAutoSize}
-            checked={webcamConfig.autoSizeDuringZoom}
-            onChange={(checked) => updateConfig({ autoSizeDuringZoom: checked })}
-            disabled={!webcamAvailable}
-          />
-        </SettingRow>
+          checked={webcamConfig.autoSizeDuringZoom}
+          onChange={(checked) => updateConfig({ autoSizeDuringZoom: checked })}
+        />
 
         <SettingRow
           label={t.cameraMaxSize}
@@ -150,12 +100,8 @@ export function CameraPanel({
             onGestureEnd={commitBatch}
             onChange={(value) =>
               updateConfig({
-                maxSizePercent: Math.max(
-                  value,
-                  webcamConfig.autoSizeDuringZoom
-                    ? webcamConfig.minSizePercent
-                    : 10,
-                ),
+                maxSizePercent: value,
+                minSizePercent: Math.min(value, webcamConfig.minSizePercent),
               })
             }
           />
@@ -168,9 +114,10 @@ export function CameraPanel({
         >
           <Slider
             min={8}
-            max={28}
+            max={Math.min(28, webcamConfig.maxSizePercent)}
             step={1}
             value={webcamConfig.minSizePercent}
+            disabled={!webcamConfig.autoSizeDuringZoom}
             onGestureStart={beginBatch}
             onGestureEnd={commitBatch}
             onChange={(value) =>

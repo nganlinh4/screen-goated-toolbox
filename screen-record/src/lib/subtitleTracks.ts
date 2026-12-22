@@ -73,7 +73,7 @@ function sortSubtitleTracks(tracks: readonly SubtitleTrack[]): SubtitleTrack[] {
   });
 }
 
-function ensureOriginalTrack(tracks: readonly SubtitleTrack[], legacySegments: readonly SubtitleSegment[]): SubtitleTrack[] {
+function ensureOriginalTrack(tracks: readonly SubtitleTrack[], legacySegments: SubtitleSegment[]): SubtitleTrack[] {
   if (tracks.some((track) => track.id === ORIGINAL_SUBTITLE_TRACK_ID)) {
     return [...tracks];
   }
@@ -83,7 +83,7 @@ function ensureOriginalTrack(tracks: readonly SubtitleTrack[], legacySegments: r
       kind: 'original',
       slotLabel: null,
       targetLanguage: null,
-      segments: cloneSubtitleSegments(legacySegments),
+      segments: legacySegments,
     },
     ...tracks,
   ];
@@ -96,12 +96,12 @@ function normalizeTrackSegments(track: SubtitleTrack): SubtitleTrack {
   };
 }
 
-function normalizeTracks(segment: VideoSegment): SubtitleTrack[] {
+function readTracks(segment: VideoSegment): SubtitleTrack[] {
   const legacySegments = Array.isArray(segment.subtitleSegments)
     ? segment.subtitleSegments
     : [];
   const sourceTracks = Array.isArray(segment.subtitleTracks)
-    ? segment.subtitleTracks.map(normalizeTrackSegments)
+    ? segment.subtitleTracks.map((track) => track.segments ? track : { ...track, segments: [] })
     : [];
   return sortSubtitleTracks(ensureOriginalTrack(sourceTracks, legacySegments));
 }
@@ -171,7 +171,7 @@ function buildCustomSubtitleSegments(
 const visibleSubtitleCache = new WeakMap<VideoSegment, SubtitleSegment[]>();
 
 export function normalizeSubtitleTrackState(segment: VideoSegment): VideoSegment {
-  const subtitleTracks = normalizeTracks(segment);
+  const subtitleTracks = readTracks(segment).map(normalizeTrackSegments);
   const activeSubtitleView = normalizeActiveView(subtitleTracks, segment.activeSubtitleView);
   const subtitleCustomChain = normalizeCustomChain(subtitleTracks, segment.subtitleCustomChain);
   const activeTrack = subtitleTracks.find((track) => track.id === activeSubtitleView.trackId)
@@ -197,7 +197,9 @@ export function getSubtitleTracks(segment: VideoSegment | null | undefined): Sub
   ) {
     return segment.subtitleTracks;
   }
-  return normalizeSubtitleTrackState(segment).subtitleTracks ?? [];
+  // Like canonical tracks, legacy cues are borrowed for reads. Only an
+  // explicit normalization needs independently editable track snapshots.
+  return readTracks(segment);
 }
 
 export function getOriginalSubtitleTrack(segment: VideoSegment | null | undefined): SubtitleTrack | null {
@@ -229,10 +231,7 @@ export function getActiveSubtitleView(segment: VideoSegment | null | undefined):
   if (segment.activeSubtitleView) {
     return segment.activeSubtitleView;
   }
-  return normalizeSubtitleTrackState(segment).activeSubtitleView ?? {
-    kind: 'track',
-    trackId: ORIGINAL_SUBTITLE_TRACK_ID,
-  };
+  return normalizeActiveView(getSubtitleTracks(segment));
 }
 
 export function getActiveSubtitleTrack(segment: VideoSegment | null | undefined): SubtitleTrack | null {

@@ -69,6 +69,7 @@ const vi: Translations = {
   settingsSaveFailed: 'Không thể lưu cài đặt trình ghi.',
   settingsOutcomeUnknown: 'Chưa rõ kết quả cài đặt. Hãy mở lại trình ghi để kiểm tra trước khi thử lại.',
   monitorLoadFailed: 'Không thể tải danh sách màn hình.',
+  monitorUnavailable: 'Màn hình đã chọn không khả dụng. Hãy chọn màn hình khác trước khi quay.',
   mediaPreviewFailed: 'Không thể mở bản xem trước nội dung.',
   showInFolderFailed: 'Không thể hiển thị tệp này trong thư mục.',
   copyMediaFailed: 'Không thể sao chép tệp nội dung này.',
@@ -158,7 +159,9 @@ const vi: Translations = {
 
   // CameraPanel
   cameraSettings: 'Camera',
-  cameraUnavailable: 'Clip này không có video webcam.',
+  cameraCapture: 'Ghi hình webcam',
+  preRecordSettings: 'Cài đặt trước quay',
+  captureTarget: 'Nguồn quay',
   cameraShow: 'Hiện Camera',
   cameraMirror: 'Lật Gương',
   cameraAutoSize: 'Tự Động Khi Zoom',

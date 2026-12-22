@@ -4,7 +4,7 @@ import { useSettings } from "@/hooks/useSettings";
 
 type DragKind = "video" | "audio" | "subtitle" | "either" | "none";
 
-interface DragDropOverlayProps {
+export interface DragDropOverlayProps {
   disabled?: boolean;
   onDropVideo: (file: File) => void;
   onDropAudio?: (file: File) => void;
@@ -46,6 +46,24 @@ function classifyDragItems(items: DataTransferItemList | undefined): DragKind {
   // Browsers can leave .type empty for some audio files (e.g. m4a). Defer
   // discrimination until drop, where we have the filename to inspect.
   return "either";
+}
+
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|mkv|avi|m4v|wmv)$/i;
+
+export function importMediaFiles(
+  files: FileList,
+  { onDropVideo, onDropAudio, onDropAudios, onDropSubtitle, onDropSubtitleSrt }: DragDropOverlayProps,
+) {
+  const list = Array.from(files);
+  const subtitle = list.find(fileLooksLikeSubtitle);
+  const importSubtitle = onDropSubtitle ?? onDropSubtitleSrt;
+  if (subtitle && importSubtitle) return importSubtitle(subtitle);
+  const video = list.find((file) => file.type.startsWith("video/") ||
+    (!fileLooksLikeAudio(file) && VIDEO_EXT_RE.test(file.name)));
+  if (video) return onDropVideo(video);
+  const audio = list.filter(fileLooksLikeAudio);
+  if (audio.length > 1 && onDropAudios) return onDropAudios(audio);
+  if (audio.length) onDropAudio?.(audio[0]);
 }
 
 export function DragDropOverlay({
@@ -92,38 +110,7 @@ export function DragDropOverlay({
     const files = e.dataTransfer?.files;
     if (!files) return;
 
-    const dropSubtitle = onDropSubtitle ?? onDropSubtitleSrt;
-    if (dropSubtitle) {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        if (fileLooksLikeSubtitle(file)) {
-          dropSubtitle(file);
-          return;
-        }
-      }
-    }
-
-    for (let i = 0; i < files.length; i += 1) {
-      const file = files[i];
-      if (file.type.startsWith("video/")) {
-        onDropVideo(file);
-        return;
-      }
-    }
-    if (onDropAudio) {
-      const audioFiles = Array.from(files).filter(fileLooksLikeAudio);
-      if (audioFiles.length > 1 && onDropAudios) {
-        onDropAudios(audioFiles);
-        return;
-      }
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        if (fileLooksLikeAudio(file)) {
-          onDropAudio(file);
-          return;
-        }
-      }
-    }
+    importMediaFiles(files, { onDropVideo, onDropAudio, onDropAudios, onDropSubtitle, onDropSubtitleSrt });
   }, [disabled, onDropVideo, onDropAudio, onDropAudios, onDropSubtitle, onDropSubtitleSrt]);
 
   useEffect(() => {

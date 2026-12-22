@@ -20,20 +20,72 @@ function sourceFiles(dir: string): string[] {
 }
 
 describe("window capture selection", () => {
+  function controls(overrides: Partial<UseRecordingControlsParams> = {}) {
+    const params: UseRecordingControlsParams = {
+      monitors: ["0", "1", "2"].map((id) => ({ id, name: id, is_primary: id === "1",
+        width: 1200, height: 800, x: 0, y: 0, hz: 60 })),
+      getMonitors: vi.fn(async () => []), isRecording: false, startNewRecording: vi.fn(async () => undefined),
+      setError: vi.fn(), currentProjectId: null, currentVideo: null, segment: null,
+      persistCurrentProjectNow: vi.fn(async () => undefined),
+      setCurrentRawVideoPath: vi.fn(), setCurrentRawMicAudioPath: vi.fn(), setCurrentRawWebcamVideoPath: vi.fn(),
+      setLastRawSavedPath: vi.fn(), setRawButtonSavedFlash: vi.fn(),
+      ...overrides,
+    };
+    return { params, ...renderHook(() => useRecordingControls(params)) };
+  }
+
+  it("keeps the old project when its save fails or is superseded", async () => {
+    const persist = vi.fn(async (options?: { throwOnError?: boolean }) => {
+      if (options?.throwOnError) throw new Error("write failed");
+    });
+    const { params, result } = controls({ currentProjectId: "active", currentVideo: "blob:active",
+      segment: { trimEnd: 3 } as UseRecordingControlsParams["segment"], persistCurrentProjectNow: persist });
+    await act(async () => result.current.handleStartRecording());
+    expect(params.startNewRecording).not.toHaveBeenCalled();
+    expect(params.setError).toHaveBeenCalled();
+  });
+
+  it.each([["0", "0"], ["2", "2"], [null, "1"]])(
+    "restores monitor %s including index zero", async (saved, expected) => {
+      if (saved) localStorage.setItem("screen-record-capture-target-v1", saved);
+      localStorage.setItem("screen-record-capture-fps-v1", "30bad");
+      const { params, result } = controls();
+      await act(async () => result.current.handleStartRecording());
+      expect(params.startNewRecording).toHaveBeenCalledWith(expected, expect.anything(), "monitor", undefined, expect.anything());
+    },
+  );
+
+  it("does not silently record a different display after disconnection", async () => {
+    localStorage.setItem("screen-record-capture-target-v1", "999");
+    const { params, result } = controls();
+    await act(async () => result.current.handleStartRecording());
+    expect(params.startNewRecording).not.toHaveBeenCalled();
+    expect(params.setError).toHaveBeenCalledWith(expect.stringContaining("display"));
+  });
+
+  it("preserves the selected audio app when a replacement selection is cancelled", async () => {
+    (window as HostWindow).invoke = vi.fn(async () => null);
+    const { result } = controls();
+    await act(async () => result.current.handleRequestRecordingAudioAppSelection());
+    act(() => { window.dispatchEvent(new CustomEvent("external-recording-audio-app-selected",
+      { detail: { pid: 12, appName: "Selected" } })); });
+    await act(async () => result.current.handleRequestRecordingAudioAppSelection());
+    act(() => { window.dispatchEvent(new Event("external-recording-audio-app-selection-cancelled")); });
+    expect(result.current.recordingAudioSelection).toMatchObject({ deviceMode: "app", selectedDeviceApp: { pid: 12 } });
+    act(() => result.current.handleToggleRecordingDeviceAudio(false));
+    act(() => result.current.handleToggleRecordingDeviceAudio(true));
+    expect(result.current.recordingAudioSelection).toMatchObject({ deviceMode: "app", selectedDeviceApp: { pid: 12 } });
+    const reopened = controls();
+    expect(reopened.result.current.recordingAudioSelection.deviceEnabled).toBe(false);
+  });
+
   it("starts a window recording from the native selector without any frontend window polling", async () => {
     localStorage.setItem("screen-record-capture-source-v1", "window");
     const invoke = vi.fn(async (_cmd: string) => null);
     (window as HostWindow).invoke = invoke;
     const setIntervalSpy = vi.spyOn(window, "setInterval");
     const startNewRecording = vi.fn(async () => undefined);
-    const params: UseRecordingControlsParams = {
-      monitors: [], getMonitors: vi.fn(async () => []), isRecording: false, startNewRecording,
-      setError: vi.fn(), currentProjectId: null, currentVideo: null, segment: null,
-      persistCurrentProjectNow: vi.fn(async () => undefined), setCurrentRecordingMode: vi.fn(),
-      setCurrentRawVideoPath: vi.fn(), setCurrentRawMicAudioPath: vi.fn(), setCurrentRawWebcamVideoPath: vi.fn(),
-      setLastRawSavedPath: vi.fn(), setRawButtonSavedFlash: vi.fn(),
-    };
-    const { result } = renderHook(() => useRecordingControls(params));
+    const { result } = controls({ monitors: [], startNewRecording });
     act(() => result.current.handleSelectWindowCapture(null));
     await act(async () => { await result.current.handleStartRecording(); });
     expect(invoke).toHaveBeenCalledWith("show_window_selector", undefined);

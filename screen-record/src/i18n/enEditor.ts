@@ -272,8 +272,14 @@ export const enEditor = {
   processingVideo: 'Processing Video',
   processingHint: 'This may take a few moments...',
   recordingInProgress: 'Recording in progress',
-  noVideoSelected: 'Set a shortcut to start/stop screen recording',
-  startRecordingHint: 'Or drag and drop video, audio, or subtitle files (SRT/VTT) into SGT or SGT Record to start working',
+  noVideoSelected: 'Set a hotkey to start and stop recording',
+  recordingShortcutHint: 'Press {key} to start or stop recording',
+  importMedia: 'Choose a file',
+  startRecordingHint: 'Drop video, audio, or SRT/VTT subtitles here',
+  topLeft: 'Top left',
+  topRight: 'Top right',
+  bottomLeft: 'Bottom left',
+  bottomRight: 'Bottom right',
   loadingVideo: 'Loading video:',
   applyCrop: 'Apply Crop',
   clearCrop: 'Clear Crop',
@@ -475,14 +481,14 @@ export const enEditor = {
   clearSelection: 'selected',
 
   // Video import
-  importVideo: 'Import Video (Or drag and drop video here)',
+  importVideo: 'Import video',
   dropVideoHere: 'Drop video here',
-  orImportVideo: 'or import a video',
+
   importingVideo: 'Importing video...',
   importedVideoHint: 'Imported video — cursor and keystroke features are unavailable',
 
   // Audio import
-  importAudio: 'Import Audio (Or drag and drop audio here)',
+  importAudio: 'Import audio',
   dropAudioHere: 'Drop audio here',
   dropSubtitleHere: 'Drop subtitle file (SRT/VTT) here',
   dropMediaHere: 'Drop video, audio, or subtitles here',

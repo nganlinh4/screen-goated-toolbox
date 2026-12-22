@@ -109,6 +109,17 @@ describe("ExportDialog format-safe defaults", () => {
     localStorage.removeItem("screen-record-export-defaults-v1");
   });
 
+  it("keeps a chosen folder when the default folder request finishes later", async () => {
+    let resolveDefault!: (dir: string) => void;
+    invokeMock.mockImplementationOnce(() => new Promise<string>((resolve) => { resolveDefault = resolve; }));
+    invokeMock.mockResolvedValueOnce("D:\\Chosen");
+    render(<Harness initial={{ ...baseOptions, outputDir: "" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    await waitFor(() => expect(readExportState().outputDir).toBe("D:\\Chosen"));
+    await act(async () => resolveDefault("C:\\Default"));
+    expect(readExportState().outputDir).toBe("D:\\Chosen");
+  });
+
   it("converts stale GIF state back to visible MP4 FPS and original resolution", async () => {
     render(<Harness initial={{ ...baseOptions, format: "mp4", fps: 10, width: 960, height: 540 }} />);
 

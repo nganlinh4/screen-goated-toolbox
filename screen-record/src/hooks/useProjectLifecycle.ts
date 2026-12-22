@@ -243,11 +243,11 @@ export function useProjectLifecycle({
   persistRef.current = persistCurrentProjectNow;
 
   const recordingPersistRefInternal = useRef<
-    (options?: { refreshList?: boolean; includeMedia?: boolean }) => Promise<void>
+    (options?: PersistOptions) => Promise<void>
   >(null!);
   recordingPersistRefInternal.current = persistCurrentProjectNow;
   const stableRecordingPersist = useCallback(
-    (opts?: { refreshList?: boolean; includeMedia?: boolean }) =>
+    (opts?: PersistOptions) =>
       recordingPersistRefInternal.current(opts),
     [],
   );
@@ -262,7 +262,6 @@ export function useProjectLifecycle({
     currentVideo,
     segment,
     persistCurrentProjectNow: stableRecordingPersist,
-    setCurrentRecordingMode,
     setCurrentRawVideoPath,
     setCurrentRawMicAudioPath,
     setCurrentRawWebcamVideoPath,

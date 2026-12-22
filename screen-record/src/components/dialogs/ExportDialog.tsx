@@ -102,13 +102,15 @@ export function ExportDialog({
   useEffect(() => {
     if (!show || exportOptions.outputDir) return;
 
+    let cancelled = false;
     invoke<string>('get_default_export_dir')
       .then((dir) => {
-        if (dir) {
-          setExportOptions(prev => ({ ...prev, outputDir: dir }));
+        if (dir && !cancelled) {
+          setExportOptions(prev => prev.outputDir ? prev : { ...prev, outputDir: dir });
         }
       })
       .catch((e) => console.error('[Export] Failed to get default export dir:', e));
+    return () => { cancelled = true; };
   }, [show, exportOptions.outputDir, setExportOptions]);
 
   useEffect(() => {
@@ -578,6 +580,7 @@ export function ExportDialog({
           <Button variant="outline" onClick={onClose} className="h-8 rounded-lg text-xs">{t.cancel}</Button>
           <Button
             onClick={onExport}
+            disabled={isPickingDir}
             className="export-confirm-btn ui-action-button rounded-lg text-xs h-8"
             data-tone="primary"
             data-active="true"

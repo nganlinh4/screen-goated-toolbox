@@ -508,19 +508,59 @@ body.dragging-seek * {
     }
 }
 
-@keyframes recording-pill-breathe {
-    0%, 100% {
-        background-color: rgba(239, 68, 68, 0.08);
-        border-color: rgba(239, 68, 68, 0.25);
-        box-shadow: 0 0 8px rgba(239, 68, 68, 0.15);
-    }
-    50% {
-        background-color: rgba(239, 68, 68, 0.22);
-        border-color: rgba(239, 68, 68, 0.55);
-        box-shadow: 0 0 18px rgba(239, 68, 68, 0.40);
-    }
+.projects-import-btn:focus-within,
+.projects-import-audio-btn:focus-within,
+.placeholder-import-btn:focus-within,
+.pre-record-settings button:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
 }
 
-.recording-indicator {
-    animation: recording-pill-breathe 1.8s ease-in-out infinite;
+.header-recording-status { color: var(--tertiary-color); }
+
+.pre-record-settings [aria-pressed="true"],
+.placeholder-import-btn {
+    color: color-mix(in srgb, var(--primary-color) 60%, var(--on-surface));
+}
+
+.header-breadcrumb-slot {
+    min-width: 0;
+}
+
+.preview-and-controls { container-type: inline-size; }
+
+@container (max-width: 740px) {
+    .playback-controls {
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+        padding: 6px;
+        gap: 4px;
+    }
+    .playback-controls .control-divider { display: none; }
+}
+
+@media (max-height: 680px) {
+    .panel-tabs .panel-tab-button { padding: 5px 4px; }
+    .playback-controls-row { min-height: 0; }
+    .app-main .timeline-container { margin-top: 6px; }
+    .preview-and-controls { gap: 6px; }
+}
+
+@media (max-width: 1180px) {
+    .header-right, .header-actions { gap: 4px; }
+    .header-left { padding-inline: 8px; }
+    .header-right .hotkey-list { max-width: 19vw; }
+    .header-right .window-controls { margin-left: 0; }
+    .header-actions .ui-toolbar-button,
+    .header-actions .ui-action-button { padding-inline: 7px; }
+    .header-actions .pre-record-trigger { white-space: nowrap; }
+}
+
+@media (max-width: 960px) {
+    .header-right .hotkey-list { max-width: 15vw; }
+    .header-right .add-hotkey-btn { font-size: 0; gap: 0; }
+    .header-right .window-controls button { padding-inline: 6px; }
+    .header-actions .raw-video-button { max-width: 10vw; overflow: hidden; }
+    .side-panel-container { width: 21rem; }
 }

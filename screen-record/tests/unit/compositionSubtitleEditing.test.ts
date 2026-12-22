@@ -28,6 +28,18 @@ function fixture() {
 }
 
 describe('explicit edits of sequence-owned subtitle views', () => {
+  it('reads legacy cues in place and isolates them when creating an editable snapshot', () => {
+    const { composition } = fixture();
+    const legacy = { ...composition.globalSegment!, subtitleTracks: undefined };
+    expect(getSubtitleTracks(legacy)[0].segments).toBe(legacy.subtitleSegments);
+    const copy = normalizeSubtitleTrackState(legacy);
+    const original = legacy.subtitleSegments![0];
+    const cloned = getSubtitleTracks(copy)[0].segments[0];
+    expect(cloned).toEqual(original);
+    expect(cloned.style).not.toBe(original.style);
+    expect(cloned.style).not.toBe(copy.subtitleSegments![0].style);
+  });
+
   it('preserves ambiguous legacy local copies and refuses to infer their owner from a shared ID', () => {
     const { local, composition } = fixture();
     const legacy = { ...composition.globalSegment!.subtitleSegments![0], text: 'Saved user edit', startTime: 8, endTime: 9 };

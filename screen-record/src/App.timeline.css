@@ -22,6 +22,17 @@
     color: var(--on-surface-variant);
 }
 
+.timeline-container {
+    max-height: max(150px, calc(100dvh - 360px));
+}
+
+.timeline-container:not(.overflow-hidden) {
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
 .timeline-scroll-viewport {
     box-sizing: border-box;
     width: calc(100% + 32px);
@@ -30,7 +41,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
-    overscroll-behavior-y: none;
+    overscroll-behavior-y: auto;
     scrollbar-width: none;
     -ms-overflow-style: none;
 }

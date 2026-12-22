@@ -274,8 +274,14 @@ export const viEditor: TranslationEditorCatalog = {
   processingVideo: 'Đang Xử Lý Video',
   processingHint: 'Có thể mất vài giây...',
   recordingInProgress: 'Đang ghi hình',
-  noVideoSelected: 'Đặt phím tắt để Quay/dừng quay màn hình',
-  startRecordingHint: 'Hoặc kéo thả video, audio hoặc phụ đề (SRT/VTT) vào SGT hoặc SGT Record để bắt đầu làm việc',
+  noVideoSelected: 'Đặt phím tắt để bắt đầu và dừng quay',
+  recordingShortcutHint: 'Nhấn {key} để bắt đầu hoặc dừng quay',
+  importMedia: 'Chọn tệp từ máy',
+  startRecordingHint: 'Thả video, âm thanh hoặc phụ đề SRT/VTT vào đây',
+  topLeft: 'Trên trái',
+  topRight: 'Trên phải',
+  bottomLeft: 'Dưới trái',
+  bottomRight: 'Dưới phải',
   loadingVideo: 'Đang tải video:',
   applyCrop: 'Áp Dụng Cắt',
   clearCrop: 'Xóa Cắt',
@@ -477,14 +483,14 @@ export const viEditor: TranslationEditorCatalog = {
   clearSelection: 'đã chọn',
 
   // Video import
-  importVideo: 'Chọn Video Từ Máy (Hoặc kéo thả video vào đây)',
+  importVideo: 'Nhập video',
   dropVideoHere: 'Thả video vào đây',
-  orImportVideo: 'hoặc chọn video từ máy',
+
   importingVideo: 'Đang nhập video...',
   importedVideoHint: 'Video nhập — tính năng con trỏ và phím không khả dụng',
 
   // Audio import
-  importAudio: 'Chọn Âm Thanh Từ Máy (Hoặc kéo thả âm thanh vào đây)',
+  importAudio: 'Nhập âm thanh',
   dropAudioHere: 'Thả âm thanh vào đây',
   dropSubtitleHere: 'Thả phụ đề (SRT/VTT) vào đây',
   dropMediaHere: 'Thả video, âm thanh hoặc phụ đề vào đây',

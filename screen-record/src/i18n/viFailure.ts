@@ -33,6 +33,7 @@ export const viFailure: TranslationFailureCatalog = {
 
   recordingStartFailed: 'Không thể bắt đầu ghi hình.',
   recordingStopFailed: 'Không thể hoàn tất bản ghi.',
+  videoImportFailed: 'Không thể nhập video.',
   audioImportFailed: 'Không thể nhập âm thanh.',
   audioImportRecorderClosing: 'Trình ghi đang đóng; chưa thể nhập âm thanh.',
   audioImportProjectChanged: 'Dự án đang mở đã thay đổi trong lúc nhập âm thanh. Hãy nhập lại.',

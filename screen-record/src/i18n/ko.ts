@@ -69,6 +69,7 @@ const ko: Translations = {
   settingsSaveFailed: '녹화 설정을 저장하지 못했습니다.',
   settingsOutcomeUnknown: '설정 결과를 확인할 수 없습니다. 녹화기를 다시 열어 확인한 후 다시 시도하세요.',
   monitorLoadFailed: '사용 가능한 디스플레이를 불러오지 못했습니다.',
+  monitorUnavailable: '선택한 디스플레이를 사용할 수 없습니다. 녹화 전에 다른 디스플레이를 선택하세요.',
   mediaPreviewFailed: '미디어 미리보기를 열지 못했습니다.',
   showInFolderFailed: '폴더에서 이 파일을 표시하지 못했습니다.',
   copyMediaFailed: '이 미디어 파일을 복사하지 못했습니다.',
@@ -158,7 +159,9 @@ const ko: Translations = {
 
   // CameraPanel
   cameraSettings: '카메라',
-  cameraUnavailable: '이 클립에는 웹캠 비디오가 없습니다.',
+  cameraCapture: '웹캠 녹화',
+  preRecordSettings: '녹화 전 설정',
+  captureTarget: '녹화 대상',
   cameraShow: '카메라 표시',
   cameraMirror: '미러',
   cameraAutoSize: '줌 중 자동 크기',

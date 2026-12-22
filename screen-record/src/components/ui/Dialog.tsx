@@ -83,7 +83,7 @@ DialogContent.displayName = 'DialogContent';
 
 function DialogHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('dialog-header flex items-center justify-between p-5 pb-0', className)} {...props} />
+    <div className={cn('dialog-header flex shrink-0 items-center justify-between p-5 pb-0', className)} {...props} />
   );
 }
 
@@ -97,13 +97,13 @@ function DialogTitle({ className, ...props }: React.HTMLAttributes<HTMLHeadingEl
 
 function DialogBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('dialog-body p-5', className)} {...props} />
+    <div className={cn('dialog-body min-h-0 overflow-y-auto thin-scrollbar p-5', className)} {...props} />
   );
 }
 
 function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn('dialog-footer flex justify-end gap-2 p-5 pt-0', className)} {...props} />
+    <div className={cn('dialog-footer flex shrink-0 justify-end gap-2 p-5 pt-2', className)} {...props} />
   );
 }
 

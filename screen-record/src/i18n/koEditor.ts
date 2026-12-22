@@ -274,8 +274,14 @@ export const koEditor: TranslationEditorCatalog = {
   processingVideo: '비디오 처리 중',
   processingHint: '잠시만 기다려주세요...',
   recordingInProgress: '녹화 진행 중',
-  noVideoSelected: '화면 녹화 시작/중지 단축키를 설정하세요',
-  startRecordingHint: '또는 비디오, 오디오, 자막 파일(SRT/VTT)을 SGT나 SGT Record에 끌어다 놓아 작업을 시작하세요',
+  noVideoSelected: '녹화 시작 및 중지 단축키를 설정하세요',
+  recordingShortcutHint: '{key} 키로 녹화를 시작하거나 중지하세요',
+  importMedia: '파일 선택',
+  startRecordingHint: '동영상, 오디오 또는 자막(SRT/VTT) 파일을 여기에 놓으세요',
+  topLeft: '왼쪽 위',
+  topRight: '오른쪽 위',
+  bottomLeft: '왼쪽 아래',
+  bottomRight: '오른쪽 아래',
   loadingVideo: '비디오 로딩:',
   applyCrop: '자르기 적용',
   clearCrop: '자르기 해제',
@@ -477,14 +483,14 @@ export const koEditor: TranslationEditorCatalog = {
   clearSelection: '선택됨',
 
   // Video import
-  importVideo: '비디오 가져오기 (또는 여기에 드래그 앤 드롭)',
+  importVideo: '비디오 가져오기',
   dropVideoHere: '여기에 비디오를 놓으세요',
-  orImportVideo: '또는 비디오 가져오기',
+
   importingVideo: '비디오 가져오는 중...',
   importedVideoHint: '가져온 비디오 — 커서 및 키 입력 기능 사용 불가',
 
   // Audio import
-  importAudio: '오디오 가져오기 (또는 여기에 드래그 앤 드롭)',
+  importAudio: '오디오 가져오기',
   dropAudioHere: '여기에 오디오를 놓으세요',
   dropSubtitleHere: '여기에 자막 파일(SRT/VTT)을 놓으세요',
   dropMediaHere: '비디오, 오디오 또는 자막을 여기에 놓으세요',

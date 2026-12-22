@@ -9,6 +9,7 @@ import {
   WebcamConfig,
 } from "@/types/video";
 import { projectManager } from "@/lib/projectManager";
+import { downloadProjectMedia } from "@/lib/projectMediaDownload";
 import {
   applyCanvasConfig,
   extractCanvasConfig,
@@ -288,15 +289,13 @@ export function useProjectPersistence({
         if (includeMedia && activeClip.role === "root") {
           videoBlob = (loadedAssets?.videoBlob ?? currentProjectData?.videoBlob) ?? undefined;
           if (!videoBlob && currentVideo && !currentRawVideoPath) {
-            const response = await fetch(currentVideo);
-            videoBlob = await response.blob();
+            videoBlob = await downloadProjectMedia(currentVideo);
             if (!isCurrentSave()) return;
           }
           micAudioBlob =
             (loadedAssets?.micAudioBlob ?? currentProjectData?.micAudioBlob) ?? undefined;
           if (!micAudioBlob && currentMicAudio && !activeClip.rawMicAudioPath) {
-            const response = await fetch(currentMicAudio);
-            micAudioBlob = await response.blob();
+            micAudioBlob = await downloadProjectMedia(currentMicAudio);
             if (!isCurrentSave()) return;
           }
           webcamBlob =
@@ -306,8 +305,7 @@ export function useProjectPersistence({
             currentWebcamVideo &&
             !currentRawWebcamVideoPath
           ) {
-            const response = await fetch(currentWebcamVideo);
-            webcamBlob = await response.blob();
+            webcamBlob = await downloadProjectMedia(currentWebcamVideo);
             if (!isCurrentSave()) return;
           }
         }
@@ -365,35 +363,34 @@ export function useProjectPersistence({
         if (
           includeMedia &&
           activeClip.role === "snapshot" &&
-          (!currentRawVideoPath || !activeClip.rawMicAudioPath)
+          (!currentRawVideoPath ||
+            (currentMicAudio && !currentRawMicAudioPath && !loadedAssets?.micAudioBlob) ||
+            (currentWebcamVideo && !currentRawWebcamVideoPath && !loadedAssets?.webcamBlob) ||
+            (backgroundConfig.customBackground || null) !== (loadedAssets?.customBackground || null))
         ) {
           let snapshotVideoBlob = loadedAssets?.videoBlob ?? undefined;
-          if (!snapshotVideoBlob && currentVideo) {
-            const response = await fetch(currentVideo);
-            snapshotVideoBlob = await response.blob();
+          if (!currentRawVideoPath && !snapshotVideoBlob && currentVideo) {
+            snapshotVideoBlob = await downloadProjectMedia(currentVideo);
             if (!isCurrentSave()) return;
           }
-          if (!snapshotVideoBlob) return;
+          if (!currentRawVideoPath && !snapshotVideoBlob) return;
           let snapshotAudioBlob = loadedAssets?.audioBlob ?? undefined;
-          if (!snapshotAudioBlob && currentAudio) {
-            const audioResponse = await fetch(currentAudio);
-            snapshotAudioBlob = await audioResponse.blob();
+          if (!currentRawVideoPath && !snapshotAudioBlob && currentAudio && currentAudio !== currentVideo) {
+            snapshotAudioBlob = await downloadProjectMedia(currentAudio);
             if (!isCurrentSave()) return;
           }
           let snapshotMicAudioBlob = loadedAssets?.micAudioBlob ?? undefined;
-          if (!snapshotMicAudioBlob && currentMicAudio && !activeClip.rawMicAudioPath) {
-            const micAudioResponse = await fetch(currentMicAudio);
-            snapshotMicAudioBlob = await micAudioResponse.blob();
+          if (!snapshotMicAudioBlob && currentMicAudio && !currentRawMicAudioPath) {
+            snapshotMicAudioBlob = await downloadProjectMedia(currentMicAudio);
             if (!isCurrentSave()) return;
           }
           let snapshotWebcamBlob = loadedAssets?.webcamBlob ?? undefined;
           if (
             !snapshotWebcamBlob &&
             currentWebcamVideo &&
-            !activeClip.rawWebcamVideoPath
+            !currentRawWebcamVideoPath
           ) {
-            const webcamResponse = await fetch(currentWebcamVideo);
-            snapshotWebcamBlob = await webcamResponse.blob();
+            snapshotWebcamBlob = await downloadProjectMedia(currentWebcamVideo);
             if (!isCurrentSave()) return;
           }
           const assetWriteApplied = await projectManager.saveCompositionClipAssets(
@@ -460,10 +457,12 @@ export function useProjectPersistence({
           rawWebcamVideoPath: nextRootClip.rawWebcamVideoPath,
           composition: nextComposition,
         };
-        if (includeMedia) {
-          projectUpdates.videoBlob = videoBlob;
-          projectUpdates.micAudioBlob = micAudioBlob;
-          projectUpdates.webcamBlob = webcamBlob;
+        // In IndexedDB an explicitly undefined blob is a deletion. A snapshot
+        // owns its own bundle and must never clear media from the root.
+        if (includeMedia && activeClip.role === "root") {
+          if (videoBlob) projectUpdates.videoBlob = videoBlob;
+          if (micAudioBlob) projectUpdates.micAudioBlob = micAudioBlob;
+          if (webcamBlob) projectUpdates.webcamBlob = webcamBlob;
         }
         const applied = await projectManager.updateProject(
           projectId,
@@ -472,7 +471,7 @@ export function useProjectPersistence({
           options?.canCommit ? isCurrentSave : undefined,
           options?.onInvalidated,
         );
-        if (applied && isCurrentSave()) options?.onCommitted?.();
+        if (applied && isCurrentSave()) options?.onCommitted?.(nextComposition);
         if (!applied || !isCurrentSave()) {
           debugProject("persist:stale-after-write", {
             saveSeq,
