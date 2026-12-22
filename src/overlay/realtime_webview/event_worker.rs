@@ -10,6 +10,7 @@ pub(super) enum Route {
     Ready,
     Heartbeat,
     Failure(super::protocol::RendererFailureKind),
+    StartupFailure(super::protocol::StartupFailure),
     Ordered(ChildEvent),
 }
 
@@ -18,6 +19,7 @@ pub(super) fn route(event: ChildEvent) -> Route {
         ChildEvent::Ready => Route::Ready,
         ChildEvent::Heartbeat => Route::Heartbeat,
         ChildEvent::RendererFailure { kind } => Route::Failure(kind),
+        ChildEvent::StartupFailure { failure } => Route::StartupFailure(failure),
         other => Route::Ordered(other),
     }
 }

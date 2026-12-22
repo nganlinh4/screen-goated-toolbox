@@ -53,26 +53,44 @@ impl DcompHost {
     }
 }
 
-pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<DcompHost> {
+pub(super) fn software_rendering_requested() -> bool {
+    std::env::var_os(crate::overlay::compositor_policy::BROWSER_ARGUMENTS_ENV).is_some_and(
+        |arguments| crate::overlay::compositor_policy::has_software_rendering_argument(&arguments),
+    )
+}
+
+pub(super) fn build_host(hwnd: HWND, software_rendering: bool) -> anyhow::Result<DcompHost> {
+    use anyhow::Context as _;
     unsafe {
-        let device = create_composition_device(false)?;
-        let target: IDCompositionTarget = device.CreateTargetForHwnd(hwnd, true)?;
+        let device = create_composition_device(software_rendering)
+            .context("create status compositor graphics device")?;
+        let target: IDCompositionTarget = device
+            .CreateTargetForHwnd(hwnd, true)
+            .context("create status compositor window target")?;
         let root: IDCompositionVisual = device.CreateVisual()?;
         target.SetRoot(&root)?;
 
-        let user_data = crate::overlay::webview_runtime::renderer_data_dir(
-            crate::overlay::webview_runtime::Profile::StatusCompositor.directory(),
-        );
+        let profile_name = if software_rendering {
+            "status-compositor-software"
+        } else {
+            crate::overlay::webview_runtime::Profile::StatusCompositor.directory()
+        };
+        let user_data = crate::overlay::webview_runtime::renderer_data_dir(profile_name);
         let display = super::display_metrics(hwnd);
         let controller_parent =
             crate::overlay::composition_anchor::create(hwnd, display.width, display.height)?;
-        let (composition, controller) = create_composition_webview(
+        let (composition, controller, runtime_version) = create_composition_webview(
             &user_data,
             controller_parent,
             &root,
             (display.width, display.height),
             display.scale,
-        )?;
+            || super::child::emit_event(super::protocol::ChildEvent::BrowserVersionAvailable),
+        )
+        .context("create status compositor WebView2 composition controller")?;
+        if let Some(version) = runtime_version {
+            eprintln!("WebView2 runtime version={version}");
+        }
         let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;

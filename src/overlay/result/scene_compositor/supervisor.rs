@@ -148,7 +148,7 @@ fn read_events(stdout: Output, generation: u64) {
         }
         match event {
             ChildEvent::Ready => SUPERVISOR.renderer_ready(generation),
-            ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(),
+            ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(generation),
             ChildEvent::ResyncRequested => {
                 crate::log_info!(
                     "[ResultCompositor] renderer requested snapshot generation={generation}"
@@ -156,6 +156,10 @@ fn read_events(stdout: Output, generation: u64) {
                 super::delivery::queue_snapshot();
             }
             ChildEvent::RendererFailure { kind } => SUPERVISOR.renderer_failure(generation, kind),
+            ChildEvent::StartupFailure { failure } => {
+                SUPERVISOR.renderer_startup_failure(generation, failure)
+            }
+            ChildEvent::BrowserVersionAvailable => SUPERVISOR.browser_version_available(generation),
             other => super::parent::handle_child_event(other, generation),
         }
     }

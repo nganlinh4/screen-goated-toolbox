@@ -69,13 +69,60 @@ impl RendererRole for TestRole {
 #[test]
 fn a_replacement_takes_another_profile_while_its_predecessor_exits() {
     static SUPERVISOR: RendererSupervisor<TestRole> = RendererSupervisor::new();
-    let (live, live_permit) = SUPERVISOR.acquire_profile_slot().unwrap();
-    let (replacement, _replacement_permit) = SUPERVISOR.acquire_profile_slot().unwrap();
+    let (live, live_permit) = SUPERVISOR.profile_pool.acquire(false).unwrap();
+    let (replacement, _replacement_permit) = SUPERVISOR.profile_pool.acquire(false).unwrap();
     assert_ne!(live, replacement);
-    let _third = SUPERVISOR.acquire_profile_slot().unwrap();
-    assert!(SUPERVISOR.acquire_profile_slot().is_err());
+    let _third = SUPERVISOR.profile_pool.acquire(false).unwrap();
+    assert!(SUPERVISOR.profile_pool.acquire(false).is_err());
 
     // A fully exited tree releases its slot for the next launch.
     drop(live_permit);
-    assert_eq!(SUPERVISOR.acquire_profile_slot().unwrap().0, live);
+    assert_eq!(SUPERVISOR.profile_pool.acquire(false).unwrap().0, live);
+}
+
+#[test]
+fn incompatible_startup_failures_rotate_slots_then_suspend_until_reopened() {
+    use crate::overlay::compositor_renderer::{HRESULT_INVALID_STATE, StartupFailure};
+
+    static SUPERVISOR: RendererSupervisor<TestRole> = RendererSupervisor::new();
+    let mut seen_slots = Vec::new();
+    for generation in 1..=(PROFILE_SLOTS as u64) {
+        let (slot, permit) = SUPERVISOR.profile_pool.acquire(false).unwrap();
+        seen_slots.push(slot);
+        SUPERVISOR
+            .profile_pool
+            .bind_generation(generation, slot, false);
+        drop(permit);
+        let failure = StartupFailure {
+            stage: "create_composition_webview".into(),
+            hresult: Some(HRESULT_INVALID_STATE),
+            slot,
+            software_rendering: false,
+            runtime_version: None,
+            message: "ERROR_INVALID_STATE".into(),
+        };
+        let suspended = SUPERVISOR
+            .profile_pool
+            .record_startup_failure(generation, &failure);
+        assert_eq!(suspended, generation as usize == PROFILE_SLOTS);
+    }
+    assert_eq!(seen_slots, vec![0, 1, 2]);
+    assert!(SUPERVISOR.profile_pool.is_suspended());
+    assert!(SUPERVISOR.profile_pool.acquire(false).is_err());
+
+    SUPERVISOR.reopen_recovery();
+    assert!(!SUPERVISOR.profile_pool.is_suspended());
+    assert!(SUPERVISOR.profile_pool.acquire(false).is_ok());
+}
+
+#[test]
+fn stale_generation_heartbeat_cannot_refresh_live_generation() {
+    static SUPERVISOR: RendererSupervisor<TestRole> = RendererSupervisor::new();
+    SUPERVISOR.live_generation.store(5, Ordering::SeqCst);
+    SUPERVISOR.ready_generation.store(5, Ordering::SeqCst);
+    SUPERVISOR.last_heartbeat_ms.store(123, Ordering::SeqCst);
+    SUPERVISOR.renderer_heartbeat(4);
+    assert_eq!(SUPERVISOR.last_heartbeat_ms.load(Ordering::SeqCst), 123);
+    SUPERVISOR.renderer_heartbeat(5);
+    assert_ne!(SUPERVISOR.last_heartbeat_ms.load(Ordering::SeqCst), 123);
 }

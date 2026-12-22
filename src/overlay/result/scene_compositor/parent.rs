@@ -551,7 +551,9 @@ pub(super) fn handle_child_event(event: ChildEvent, generation: u64) {
         ChildEvent::Ready
         | ChildEvent::Heartbeat
         | ChildEvent::ResyncRequested
-        | ChildEvent::RendererFailure { .. } => {}
+        | ChildEvent::RendererFailure { .. }
+        | ChildEvent::StartupFailure { .. }
+        | ChildEvent::BrowserVersionAvailable => {}
     }
 }
 

@@ -19,7 +19,8 @@ use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler,
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, ExecuteScriptCompletedHandler,
-    NavigationCompletedEventHandler, ProcessFailedEventHandler,
+    NavigationCompletedEventHandler, NewBrowserVersionAvailableEventHandler,
+    ProcessFailedEventHandler,
 };
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{
@@ -44,6 +45,68 @@ window.addEventListener('unhandledrejection',function(e){window.ipc.postMessage(
 "#,
     include_str!("presented_frame.js")
 );
+
+/// HRESULT_FROM_WIN32(ERROR_INVALID_STATE): WebView2 environment options or
+/// runtime version conflict with an active browser process using the same UDF.
+pub(crate) const HRESULT_INVALID_STATE: u32 = 0x8007_139F;
+/// HRESULT_FROM_WIN32(ERROR_BUSY): profile or controller resource busy during
+/// an overlapping shutdown/teardown transition.
+pub(crate) const HRESULT_BUSY: u32 = 0x8007_00AA;
+
+/// Structured child-to-host startup failure emitted natively before the child
+/// exits, so the supervisor never relies on localized stderr parsing.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct StartupFailure {
+    pub stage: String,
+    #[serde(default)]
+    pub hresult: Option<u32>,
+    #[serde(default)]
+    pub slot: usize,
+    #[serde(default)]
+    pub software_rendering: bool,
+    #[serde(default)]
+    pub runtime_version: Option<String>,
+    pub message: String,
+}
+
+impl StartupFailure {
+    pub(crate) fn from_anyhow(
+        stage: &str,
+        error: &anyhow::Error,
+        software_rendering: bool,
+    ) -> Self {
+        let slot = std::env::var(crate::overlay::renderer_supervisor::PROFILE_SLOT_ENV)
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        let hresult = extract_hresult(error);
+        Self {
+            stage: stage.to_string(),
+            hresult,
+            slot,
+            software_rendering,
+            runtime_version: None,
+            message: format!("{error:#}"),
+        }
+    }
+
+    pub(crate) fn is_profile_incompatible(&self) -> bool {
+        self.hresult == Some(HRESULT_INVALID_STATE)
+    }
+
+    pub(crate) fn is_resource_busy(&self) -> bool {
+        self.hresult == Some(HRESULT_BUSY)
+    }
+}
+
+fn extract_hresult(error: &anyhow::Error) -> Option<u32> {
+    for cause in error.chain() {
+        if let Some(win) = cause.downcast_ref::<windows::core::Error>() {
+            return Some(win.code().0 as u32);
+        }
+    }
+    None
+}
 
 /// A WebView2 process failure that requires the supervisor to act.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -179,7 +242,13 @@ pub(crate) fn create_composition_webview(
     root: &IDCompositionVisual,
     (width, height): (i32, i32),
     scale: f64,
-) -> windows::core::Result<(ICoreWebView2CompositionController, ICoreWebView2Controller)> {
+    on_browser_version_available: fn(),
+) -> anyhow::Result<(
+    ICoreWebView2CompositionController,
+    ICoreWebView2Controller,
+    Option<String>,
+)> {
+    use anyhow::Context as _;
     let user_data = windows::core::HSTRING::from(user_data.to_string_lossy().as_ref());
     unsafe {
         let environment = {
@@ -200,10 +269,32 @@ pub(crate) fn create_composition_webview(
                     Ok(())
                 }),
             )
-            .map_err(webview_error)?;
-            receiver.recv().ok().flatten().ok_or_else(pointer_error)?
+            .map_err(webview_error)
+            .context("create WebView2 environment")?;
+            receiver
+                .recv()
+                .ok()
+                .flatten()
+                .ok_or_else(pointer_error)
+                .context("receive WebView2 environment")?
         };
-        let environment3: ICoreWebView2Environment3 = environment.cast()?;
+        let mut version_ptr = windows::core::PWSTR::null();
+        let runtime_version = environment
+            .BrowserVersionString(&mut version_ptr)
+            .ok()
+            .filter(|()| !version_ptr.is_null())
+            .map(|()| webview2_com::CoTaskMemPWSTR::from(version_ptr).to_string());
+        let version_handler =
+            NewBrowserVersionAvailableEventHandler::create(Box::new(move |_env, _args| {
+                on_browser_version_available();
+                Ok(())
+            }));
+        let mut version_token = Default::default();
+        let _ = environment.add_NewBrowserVersionAvailable(&version_handler, &mut version_token);
+
+        let environment3: ICoreWebView2Environment3 = environment
+            .cast()
+            .context("query ICoreWebView2Environment3")?;
         let composition = {
             let (sender, receiver) = std::sync::mpsc::channel();
             CreateCoreWebView2CompositionControllerCompletedHandler::wait_for_async_operation(
@@ -218,31 +309,53 @@ pub(crate) fn create_composition_webview(
                     Ok(())
                 }),
             )
-            .map_err(webview_error)?;
-            receiver.recv().ok().flatten().ok_or_else(pointer_error)?
+            .map_err(webview_error)
+            .context("create WebView2 composition controller")?;
+            receiver
+                .recv()
+                .ok()
+                .flatten()
+                .ok_or_else(pointer_error)
+                .context("receive WebView2 composition controller")?
         };
-        composition.SetRootVisualTarget(root)?;
+        composition
+            .SetRootVisualTarget(root)
+            .context("attach WebView2 visual target")?;
 
-        let controller: ICoreWebView2Controller = composition.cast()?;
+        let controller: ICoreWebView2Controller = composition
+            .cast()
+            .context("query ICoreWebView2Controller")?;
         if let Ok(controller3) = controller.cast::<ICoreWebView2Controller3>() {
-            controller3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS)?;
-            controller3.SetShouldDetectMonitorScaleChanges(false)?;
-            controller3.SetRasterizationScale(scale)?;
+            controller3
+                .SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS)
+                .context("configure raw pixel bounds mode")?;
+            controller3
+                .SetShouldDetectMonitorScaleChanges(false)
+                .context("disable automatic monitor scale changes")?;
+            controller3
+                .SetRasterizationScale(scale)
+                .context("set rasterization scale")?;
         }
-        controller.SetBounds(RECT {
-            left: 0,
-            top: 0,
-            right: width,
-            bottom: height,
-        })?;
-        let controller2: ICoreWebView2Controller2 = controller.cast()?;
-        controller2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-            A: 0,
-            R: 0,
-            G: 0,
-            B: 0,
-        })?;
-        Ok((composition, controller))
+        controller
+            .SetBounds(RECT {
+                left: 0,
+                top: 0,
+                right: width,
+                bottom: height,
+            })
+            .context("set composition controller bounds")?;
+        let controller2: ICoreWebView2Controller2 = controller
+            .cast()
+            .context("query ICoreWebView2Controller2")?;
+        controller2
+            .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
+                A: 0,
+                R: 0,
+                G: 0,
+                B: 0,
+            })
+            .context("set transparent WebView2 background")?;
+        Ok((composition, controller, runtime_version))
     }
 }
 

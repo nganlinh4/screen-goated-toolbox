@@ -22,15 +22,22 @@ use crate::overlay::compositor_policy::{
     renderer_browser_arguments, restart_delay_ms,
 };
 use crate::overlay::compositor_process;
-use crate::overlay::compositor_renderer::RendererFailureKind;
-use crate::process_job::{HelperCommand, Input, LaunchSlot, Output, OwnedProcess, Permit};
+use crate::overlay::compositor_renderer::{RendererFailureKind, StartupFailure};
+use crate::process_job::{Input, Output, OwnedProcess};
 use anyhow::{Result, anyhow};
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::BufWriter;
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+mod io;
+mod profile_pool;
+use io::{
+    Phase, forward_stderr, liveness_failure, spawn_renderer_child, terminate_pid, wait_for,
+    write_shutdown_bounded, write_to,
+};
+use profile_pool::ProfilePool;
 #[cfg(test)]
 mod tests;
 
@@ -50,25 +57,10 @@ pub(crate) enum ProcessState {
     Unavailable,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Phase {
-    Starting,
-    Ready,
-}
-
-impl Phase {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Starting => "starting",
-            Self::Ready => "ready",
-        }
-    }
-}
-
 /// What differs between compositor renderers. Everything else about their
 /// lifecycle lives in [`RendererSupervisor`].
 pub(crate) trait RendererRole: 'static {
-    type Command: serde::Serialize;
+    type Command: serde::Serialize + Send + 'static;
     /// Crash-report role and thread-name prefix, for example `result-compositor`.
     const NAME: &'static str;
     /// Session-log prefix, for example `[ResultCompositor]`.
@@ -108,7 +100,7 @@ struct RendererProcess {
 }
 
 pub(crate) struct RendererSupervisor<R: RendererRole> {
-    profile_slots: [LaunchSlot; PROFILE_SLOTS],
+    profile_pool: ProfilePool,
     process: Mutex<Option<RendererProcess>>,
     desired: AtomicBool,
     starting: AtomicBool,
@@ -132,7 +124,7 @@ pub(crate) struct RendererSupervisor<R: RendererRole> {
 impl<R: RendererRole> RendererSupervisor<R> {
     pub(crate) const fn new() -> Self {
         Self {
-            profile_slots: [const { LaunchSlot::new() }; PROFILE_SLOTS],
+            profile_pool: ProfilePool::new(),
             process: Mutex::new(None),
             desired: AtomicBool::new(R::INITIALLY_DESIRED),
             starting: AtomicBool::new(false),
@@ -193,6 +185,7 @@ impl<R: RendererRole> RendererSupervisor<R> {
     /// Run `trigger` and wait until a newer generation than the current one
     /// is ready.
     pub(crate) fn replace_and_wait(&self, timeout: Duration, trigger: impl FnOnce()) -> bool {
+        self.reopen_recovery();
         let previous = self.generation.load(Ordering::SeqCst);
         trigger();
         wait_for(timeout, || {
@@ -204,6 +197,7 @@ impl<R: RendererRole> RendererSupervisor<R> {
         if !self.desired.load(Ordering::SeqCst)
             || crate::initialization::console_exit_started()
             || !R::available()
+            || self.profile_pool.is_suspended()
         {
             return ProcessState::Unavailable;
         }
@@ -239,8 +233,8 @@ impl<R: RendererRole> RendererSupervisor<R> {
             return ProcessState::Unavailable;
         }
         self.transitioning.store(true, Ordering::SeqCst);
-        let old = self.process.lock().unwrap().take();
-        if let Some(mut renderer) = old {
+        let old = self.take_process_for_teardown();
+        if let Some(renderer) = old {
             let _ = self.live_generation.compare_exchange(
                 renderer.generation,
                 0,
@@ -249,7 +243,7 @@ impl<R: RendererRole> RendererSupervisor<R> {
             );
             self.clear_live_state();
             R::on_generation_lost();
-            let _ = write_to(&mut renderer.stdin, &R::shutdown_command());
+            write_shutdown_bounded(renderer.stdin, R::shutdown_command());
             crate::log_info!(
                 "{} retiring generation={} in background",
                 R::LOG_PREFIX,
@@ -261,6 +255,14 @@ impl<R: RendererRole> RendererSupervisor<R> {
         let state = self.ensure_process();
         self.transitioning.store(false, Ordering::SeqCst);
         state
+    }
+
+    /// Explicit caller-driven restart (for example user action or verification)
+    /// reopens any suspended profile-failure circuit breaker first.
+    pub(crate) fn reopen_recovery(&self) {
+        self.profile_pool.reopen();
+        self.restart_failures.store(0, Ordering::SeqCst);
+        self.restart_not_before_ms.store(0, Ordering::SeqCst);
     }
 
     pub(crate) fn write_command(&self, command: &R::Command) -> Result<()> {
@@ -288,12 +290,16 @@ impl<R: RendererRole> RendererSupervisor<R> {
         );
     }
 
-    pub(crate) fn renderer_heartbeat(&self) {
+    pub(crate) fn renderer_heartbeat(&self, generation: u64) {
+        if !self.is_current_generation(generation) {
+            return;
+        }
         let now = now_ms();
         self.last_heartbeat_ms.store(now, Ordering::SeqCst);
         if now.saturating_sub(self.ready_since_ms.load(Ordering::SeqCst)) < STABLE_GENERATION_MS {
             return;
         }
+        self.profile_pool.mark_stable(generation);
         self.restart_failures.store(0, Ordering::SeqCst);
         self.restart_not_before_ms.store(0, Ordering::SeqCst);
         if now.saturating_sub(self.last_gpu_failure_ms.load(Ordering::SeqCst))
@@ -303,7 +309,50 @@ impl<R: RendererRole> RendererSupervisor<R> {
         }
     }
 
+    pub(crate) fn renderer_startup_failure(&self, generation: u64, failure: StartupFailure) {
+        if crate::initialization::console_exit_started() || !self.is_current_generation(generation)
+        {
+            return;
+        }
+        let suspended = self
+            .profile_pool
+            .record_startup_failure(generation, &failure);
+        crate::log_info!(
+            "{} startup failure generation={generation} stage={} slot={} hresult={:?} software_rendering={} runtime={:?} busy={} incompatible={} error={}",
+            R::LOG_PREFIX,
+            failure.stage,
+            failure.slot,
+            failure.hresult.map(|code| format!("0x{code:08X}")),
+            failure.software_rendering,
+            failure.runtime_version,
+            failure.is_resource_busy(),
+            failure.is_profile_incompatible(),
+            failure.message
+        );
+        if suspended {
+            crate::log_info!(
+                "{} suspending automatic renderer retries after repeated startup failures",
+                R::LOG_PREFIX
+            );
+        }
+        self.fail_generation(generation, "startup initialization failed", false);
+    }
+
+    pub(crate) fn browser_version_available(&self, generation: u64) {
+        if !self.is_current_generation(generation) {
+            return;
+        }
+        crate::log_info!(
+            "{} WebView2 Evergreen update available generation={generation}; profile pool reopened for next boundary",
+            R::LOG_PREFIX
+        );
+        self.profile_pool.reopen();
+    }
+
     pub(crate) fn renderer_failure(&self, generation: u64, kind: RendererFailureKind) {
+        if !self.is_current_generation(generation) {
+            return;
+        }
         if kind != RendererFailureKind::GpuProcessExited {
             self.fail_generation(generation, kind.as_str(), true);
             return;
@@ -322,6 +371,7 @@ impl<R: RendererRole> RendererSupervisor<R> {
                 .software_rendering_required
                 .swap(true, Ordering::SeqCst)
             {
+                self.profile_pool.reopen();
                 crate::log_info!("{} enabling software rendering fallback", R::LOG_PREFIX);
             }
             self.fail_generation(generation, "repeated GPU process failures", true);
@@ -362,24 +412,48 @@ impl<R: RendererRole> RendererSupervisor<R> {
         }
         self.clear_live_state();
         R::on_generation_lost();
+        if phase == Phase::Starting && self.profile_pool.record_early_failure(generation) {
+            crate::log_info!(
+                "{} suspending automatic renderer retries after repeated startup failures",
+                R::LOG_PREFIX
+            );
+        }
         self.schedule_restart_backoff();
         crate::log_info!(
             "{} renderer failed generation={generation} phase={} age_ms={age_ms} reason={reason}",
             R::LOG_PREFIX,
             phase.as_str()
         );
-        R::request_restart();
+        if !self.profile_pool.is_suspended() {
+            R::request_restart();
+        }
     }
 
     pub(crate) fn shutdown_for_exit(&self) {
         self.desired.store(false, Ordering::SeqCst);
         self.transitioning.store(true, Ordering::SeqCst);
-        let renderer = self.process.lock().unwrap().take();
+        let renderer = self.take_process_for_teardown();
         self.live_generation.store(0, Ordering::SeqCst);
         self.clear_live_state();
         if let Some(mut renderer) = renderer {
-            let _ = write_to(&mut renderer.stdin, &R::shutdown_command());
+            write_shutdown_bounded(renderer.stdin, R::shutdown_command());
             compositor_process::wait_for_exit_or_kill(&mut renderer.child);
+        }
+    }
+
+    fn take_process_for_teardown(&self) -> Option<RendererProcess> {
+        match self.process.try_lock() {
+            Ok(mut guard) => guard.take(),
+            Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner().take(),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                // Break any blocked synchronous pipe write by terminating the
+                // unresponsive child process before waiting for the mutex.
+                terminate_pid(self.live_pid.load(Ordering::SeqCst), R::TERMINATION_CODE);
+                self.process
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .take()
+            }
         }
     }
 
@@ -414,7 +488,7 @@ impl<R: RendererRole> RendererSupervisor<R> {
             R::on_watchdog_tick(now, self.current_generation());
             let live = self.current_generation();
             if live == 0 {
-                if !self.transitioning.load(Ordering::SeqCst) {
+                if !self.transitioning.load(Ordering::SeqCst) && !self.profile_pool.is_suspended() {
                     R::request_restart();
                 }
                 continue;
@@ -437,29 +511,28 @@ impl<R: RendererRole> RendererSupervisor<R> {
     }
 
     fn spawn_process(&'static self) -> Result<()> {
-        let (slot, permit) = self.acquire_profile_slot()?;
         let arguments = renderer_browser_arguments(
             std::env::var_os(BROWSER_ARGUMENTS_ENV),
             self.software_rendering_required.load(Ordering::SeqCst),
         );
         let software_rendering = has_software_rendering_argument(&arguments);
-        let mut command = HelperCommand::new(std::env::current_exe()?);
-        crate::paths::configure_isolated_child_environment(&mut command)?;
-        command
-            .arg(R::CHILD_FLAG)
-            .pipe_stdin()
-            .env(BROWSER_ARGUMENTS_ENV, &arguments)
-            .env(PROFILE_SLOT_ENV, slot.to_string());
-        let mut child = compositor_process::spawn_renderer(&mut command, permit)?;
-        let (stdin, stdout, stderr) = take_pipes(&mut child)?;
-        child.resume()?;
-        let mut stdin = BufWriter::new(stdin);
-        for initial in R::initial_commands() {
-            write_to(&mut stdin, &initial)?;
-        }
+        let (slot, permit) = self.profile_pool.acquire(software_rendering)?;
+        let initial_commands = R::initial_commands();
+        let (child, stdin, stdout, stderr) =
+            spawn_renderer_child(R::CHILD_FLAG, &arguments, slot, permit, &initial_commands)?;
 
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let pid = child.id();
+        let mut process_guard = self
+            .process
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !self.desired.load(Ordering::SeqCst) || crate::initialization::console_exit_started() {
+            drop(process_guard);
+            write_shutdown_bounded(stdin, R::shutdown_command());
+            compositor_process::retire_renderer_in_background(child);
+            return Ok(());
+        }
         if let Err(error) = compositor_process::observe_exit(&child, R::NAME, generation) {
             crate::crash_report::record_event(&format!(
                 "[RendererExit] observer unavailable role={} generation={generation} pid={pid}: {error:#}",
@@ -467,41 +540,29 @@ impl<R: RendererRole> RendererSupervisor<R> {
             ));
         }
         let now = now_ms();
+        self.profile_pool
+            .bind_generation(generation, slot, software_rendering);
         self.spawned_at_ms.store(now, Ordering::SeqCst);
         self.last_heartbeat_ms.store(now, Ordering::SeqCst);
         self.ready_generation.store(0, Ordering::SeqCst);
         self.ready_since_ms.store(0, Ordering::SeqCst);
         self.live_pid.store(pid, Ordering::SeqCst);
         self.live_generation.store(generation, Ordering::SeqCst);
-        *self.process.lock().unwrap() = Some(RendererProcess {
+        *process_guard = Some(RendererProcess {
             child,
             stdin,
             generation,
         });
+        drop(process_guard);
         std::thread::spawn(move || R::read_events(stdout, generation));
-        std::thread::spawn(move || self.forward_stderr(stderr, generation));
+        std::thread::spawn(move || {
+            forward_stderr(&self.desired, R::LOG_PREFIX, stderr, generation)
+        });
         crate::log_info!(
             "{} renderer spawned generation={generation} pid={pid} profile_slot={slot} software_rendering={software_rendering}",
             R::LOG_PREFIX
         );
         Ok(())
-    }
-
-    fn acquire_profile_slot(&'static self) -> Result<(usize, Permit)> {
-        self.profile_slots
-            .iter()
-            .enumerate()
-            .find_map(|(slot, launch)| launch.acquire().ok().map(|permit| (slot, permit)))
-            .ok_or_else(|| anyhow!("every renderer profile is still held by an exiting renderer"))
-    }
-
-    fn forward_stderr(&self, stderr: Output, generation: u64) {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            if self.desired.load(Ordering::SeqCst) && !crate::initialization::console_exit_started()
-            {
-                crate::log_info!("{} child generation={generation}: {line}", R::LOG_PREFIX);
-            }
-        }
     }
 
     fn clear_live_state(&self) {
@@ -513,20 +574,12 @@ impl<R: RendererRole> RendererSupervisor<R> {
     /// Terminate only the renderer host; its job owner retires the browser
     /// tree once the process is replaced.
     fn terminate_generation(&self, generation: u64) {
-        use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
         let pid = self.live_pid.load(Ordering::SeqCst);
         if pid == 0 || !self.is_current_generation(generation) {
             return;
         }
-        unsafe {
-            let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
-                return;
-            };
-            let _handle_guard = crate::win_raii::own_handle(handle);
-            if self.is_current_generation(generation) && self.live_pid.load(Ordering::SeqCst) == pid
-            {
-                let _ = TerminateProcess(handle, R::TERMINATION_CODE);
-            }
+        if self.is_current_generation(generation) && self.live_pid.load(Ordering::SeqCst) == pid {
+            terminate_pid(pid, R::TERMINATION_CODE);
         }
     }
 
@@ -537,59 +590,4 @@ impl<R: RendererRole> RendererSupervisor<R> {
             Ordering::SeqCst,
         );
     }
-}
-
-/// Why a live renderer must be replaced, if it must. Role health applies only
-/// to a ready renderer: a starting one has applied nothing yet.
-fn liveness_failure(
-    phase: Phase,
-    now: u64,
-    last_heartbeat: u64,
-    ready_health: impl FnOnce(u64) -> Option<&'static str>,
-) -> Option<&'static str> {
-    let budget = match phase {
-        Phase::Starting => STARTUP_TIMEOUT_MS,
-        Phase::Ready => HEARTBEAT_TIMEOUT_MS,
-    };
-    if now.saturating_sub(last_heartbeat) > budget {
-        return Some(match phase {
-            Phase::Starting => "startup heartbeat timed out",
-            Phase::Ready => "heartbeat timed out",
-        });
-    }
-    match phase {
-        Phase::Starting => None,
-        Phase::Ready => ready_health(now),
-    }
-}
-
-fn wait_for(timeout: Duration, mut condition: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if condition() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    false
-}
-
-fn take_pipes(child: &mut OwnedProcess) -> Result<(Input, Output, Output)> {
-    let stdin = child
-        .take_stdin()
-        .ok_or_else(|| anyhow!("renderer stdin was not created"))?;
-    let stdout = child
-        .take_stdout()
-        .ok_or_else(|| anyhow!("renderer stdout was not created"))?;
-    let stderr = child
-        .take_stderr()
-        .ok_or_else(|| anyhow!("renderer stderr was not created"))?;
-    Ok((stdin, stdout, stderr))
-}
-
-fn write_to(writer: &mut impl Write, command: &impl serde::Serialize) -> Result<()> {
-    serde_json::to_writer(&mut *writer, command)?;
-    writer.write_all(b"\n")?;
-    writer.flush()?;
-    Ok(())
 }

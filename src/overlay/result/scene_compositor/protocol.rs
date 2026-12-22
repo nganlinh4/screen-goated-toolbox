@@ -240,7 +240,7 @@ pub enum HostCommand {
     Shutdown,
 }
 
-pub use crate::overlay::compositor_renderer::RendererFailureKind;
+pub use crate::overlay::compositor_renderer::{RendererFailureKind, StartupFailure};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -268,6 +268,10 @@ pub enum ChildEvent {
     RendererFailure {
         kind: RendererFailureKind,
     },
+    StartupFailure {
+        failure: StartupFailure,
+    },
+    BrowserVersionAvailable,
     StateAcknowledged {
         revision: u64,
         visible_cards: usize,

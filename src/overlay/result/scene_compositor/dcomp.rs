@@ -143,14 +143,20 @@ pub(super) fn build_host(
         };
         let user_data = crate::overlay::webview_runtime::renderer_data_dir(profile_name);
         let controller_parent = crate::overlay::composition_anchor::create(hwnd, width, height)?;
-        let (composition, controller) = create_composition_webview(
+        let (composition, controller, runtime_version) = create_composition_webview(
             &user_data,
             controller_parent,
             &root,
             (width, height),
             scale,
+            || super::child::emit_event(super::protocol::ChildEvent::BrowserVersionAvailable),
         )
         .context("create compositor WebView2 composition controller")?;
+        if let Some(version) = runtime_version {
+            crate::debug_log::log_debug(&format!(
+                "[ResultCompositor] WebView2 runtime version={version}"
+            ));
+        }
         let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;

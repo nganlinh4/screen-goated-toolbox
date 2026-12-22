@@ -39,7 +39,20 @@ pub(super) fn run() -> anyhow::Result<()> {
     let input_hwnd = super::recording_pointer::create_input_window()?;
     INPUT_HWND.store(input_hwnd.0 as isize, Ordering::SeqCst);
     start_input_thread();
-    let host = super::dcomp::build_host(hwnd).map_err(|error| anyhow::anyhow!("{error:?}"))?;
+    let software = super::dcomp::software_rendering_requested();
+    let host = match super::dcomp::build_host(hwnd, software) {
+        Ok(host) => host,
+        Err(error) => {
+            emit_event(ChildEvent::StartupFailure {
+                failure: crate::overlay::compositor_renderer::StartupFailure::from_anyhow(
+                    "build_host",
+                    &error,
+                    software,
+                ),
+            });
+            return Err(error);
+        }
+    };
     HOST.with(|slot| *slot.borrow_mut() = Some(host));
 
     unsafe {

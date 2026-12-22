@@ -183,7 +183,7 @@ fn read_events(stdout: Output, generation: u64) {
         }
         match event {
             ChildEvent::Ready => SUPERVISOR.renderer_ready(generation),
-            ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(),
+            ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(generation),
             ChildEvent::RecordingReady { session_id } => {
                 if let Ok(session_id) = session_id.parse::<usize>() {
                     crate::overlay::recording::compositor_ready(session_id);
@@ -224,6 +224,10 @@ fn read_events(stdout: Output, generation: u64) {
                 queue_snapshot();
             }
             ChildEvent::RendererFailure { kind } => SUPERVISOR.renderer_failure(generation, kind),
+            ChildEvent::StartupFailure { failure } => {
+                SUPERVISOR.renderer_startup_failure(generation, failure)
+            }
+            ChildEvent::BrowserVersionAvailable => SUPERVISOR.browser_version_available(generation),
             ChildEvent::RendererError { source, error } => {
                 crate::log_info!("[StatusCompositor] renderer error source={source} error={error}")
             }

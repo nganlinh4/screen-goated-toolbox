@@ -82,14 +82,28 @@ pub(super) fn run() -> anyhow::Result<()> {
         let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
         HOST_HWND.store(hwnd.0 as isize, Ordering::SeqCst);
         start_input_thread();
-        super::webview::create_realtime_webview(
+        if let Err(error) = super::webview::create_realtime_webview(
             hwnd,
             "device",
             "English",
             "google-gtx",
             "gemini",
             16,
-        )?;
+        ) {
+            let software =
+                std::env::var_os(crate::overlay::compositor_policy::BROWSER_ARGUMENTS_ENV)
+                    .is_some_and(|args| {
+                        crate::overlay::compositor_policy::has_software_rendering_argument(&args)
+                    });
+            emit_event(ChildEvent::StartupFailure {
+                failure: crate::overlay::compositor_renderer::StartupFailure::from_anyhow(
+                    "create_realtime_webview",
+                    &error,
+                    software,
+                ),
+            });
+            return Err(error);
+        }
 
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {

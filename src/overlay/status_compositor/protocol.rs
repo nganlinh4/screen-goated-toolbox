@@ -158,6 +158,10 @@ pub enum ChildEvent {
     RendererFailure {
         kind: RendererFailureKind,
     },
+    StartupFailure {
+        failure: crate::overlay::compositor_renderer::StartupFailure,
+    },
+    BrowserVersionAvailable,
     RendererError {
         source: String,
         error: String,

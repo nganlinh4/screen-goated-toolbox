@@ -340,7 +340,8 @@ pub(super) fn handle_child_event(event: ChildEvent, session_id: u64, generation:
         ChildEvent::Ready
         | ChildEvent::Heartbeat
         | ChildEvent::ResyncRequested
-        | ChildEvent::RendererFailure { .. } => {}
+        | ChildEvent::RendererFailure { .. }
+        | ChildEvent::StartupFailure { .. } => {}
     }
 }
 

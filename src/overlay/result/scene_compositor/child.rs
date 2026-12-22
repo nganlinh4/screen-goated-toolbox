@@ -5,7 +5,7 @@ use super::protocol::{ChildEvent, HostCommand, SceneCard};
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -20,6 +20,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 const WM_DRAIN_COMMANDS: u32 = WM_APP + 91;
+#[path = "child_events.rs"]
+mod child_events;
 #[path = "command_delivery.rs"]
 mod command_delivery;
 #[path = "cursor_poll.rs"]
@@ -83,7 +85,20 @@ pub fn run() -> anyhow::Result<()> {
 
     let software = super::supervisor::software_rendering_requested();
 
-    let dcomp_host = build_host(visual_hwnd, software, width, height, 1.0, &page_url)?;
+    let dcomp_host = build_host(visual_hwnd, software, width, height, 1.0, &page_url);
+    let dcomp_host = match dcomp_host {
+        Ok(host) => host,
+        Err(error) => {
+            child_events::emit_startup_failure_sync(ChildEvent::StartupFailure {
+                failure: crate::overlay::compositor_renderer::StartupFailure::from_anyhow(
+                    "build_host",
+                    &error,
+                    software,
+                ),
+            });
+            return Err(error);
+        }
+    };
     let input_hwnd = super::input_surface::create_input_surface(x, y, width, height)?;
     INPUT_SURFACE_HWND.store(input_hwnd.0 as isize, Ordering::SeqCst);
 
@@ -477,7 +492,9 @@ pub(super) fn handle_renderer_event(body: &str) {
                     | ChildEvent::Heartbeat
                     | ChildEvent::ResyncRequested
                     | ChildEvent::TopologyHold { .. }
-                    | ChildEvent::RendererFailure { .. } => {}
+                    | ChildEvent::RendererFailure { .. }
+                    | ChildEvent::StartupFailure { .. }
+                    | ChildEvent::BrowserVersionAvailable => {}
                 }
             }
         }
@@ -543,44 +560,7 @@ fn refresh_visual_region() {
     super::region::update(HWND(value as *mut _));
 }
 
-static EVENT_TX: LazyLock<std::sync::mpsc::SyncSender<ChildEvent>> = LazyLock::new(|| {
-    let (tx, rx) = std::sync::mpsc::sync_channel::<ChildEvent>(512);
-    std::thread::Builder::new()
-        .name("result-child-events".to_string())
-        .spawn(move || {
-            let mut stdout = std::io::stdout();
-            while let Ok(event) = rx.recv() {
-                if let Ok(line) = serde_json::to_string(&event)
-                    && writeln!(stdout, "{line}")
-                        .and_then(|_| stdout.flush())
-                        .is_err()
-                {
-                    crate::crash_report::exit(1, "renderer-event-output-failed");
-                }
-            }
-        })
-        .expect("event thread spawn");
-    tx
-});
-
-pub(super) fn emit_event(mut event: ChildEvent) {
-    if let ChildEvent::ResizeFinished { rect, .. } = &mut event {
-        let origin = topology::origin();
-        let Some(x) = rect.x.checked_add(origin.x) else {
-            crate::crash_report::exit(1, "renderer-coordinate-overflow");
-        };
-        let Some(y) = rect.y.checked_add(origin.y) else {
-            crate::crash_report::exit(1, "renderer-coordinate-overflow");
-        };
-        rect.x = x;
-        rect.y = y;
-    }
-    if EVENT_TX.try_send(event).is_err() {
-        // Lost lifecycle events invalidate the input contract. Ending this owned
-        // child removes its HWNDs and lets the parent supervisor resynchronize.
-        crate::crash_report::exit(1, "renderer-event-queue-full");
-    }
-}
+pub(super) use child_events::emit_event;
 
 #[cfg(test)]
 #[path = "child_tests.rs"]

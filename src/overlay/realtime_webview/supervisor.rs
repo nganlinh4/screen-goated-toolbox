@@ -129,9 +129,12 @@ fn read_events(stdout: Output, generation: u64) {
         }
         match super::event_worker::route(event) {
             super::event_worker::Route::Ready => SUPERVISOR.renderer_ready(generation),
-            super::event_worker::Route::Heartbeat => SUPERVISOR.renderer_heartbeat(),
+            super::event_worker::Route::Heartbeat => SUPERVISOR.renderer_heartbeat(generation),
             super::event_worker::Route::Failure(kind) => {
                 SUPERVISOR.renderer_failure(generation, kind)
+            }
+            super::event_worker::Route::StartupFailure(failure) => {
+                SUPERVISOR.renderer_startup_failure(generation, failure)
             }
             super::event_worker::Route::Ordered(other) => {
                 let session_id = match &other {
