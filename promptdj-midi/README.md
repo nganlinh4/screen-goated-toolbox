@@ -6,7 +6,7 @@ Vite frontend for SGT's embedded PromptDJ/MIDI experience. Rust hosts the built 
 
 ```powershell
 cd promptdj-midi
-npm install
+npm ci
 $env:GEMINI_API_KEY = '<development key>'
 npm run dev
 ```

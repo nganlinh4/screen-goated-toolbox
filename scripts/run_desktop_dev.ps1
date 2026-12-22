@@ -28,7 +28,7 @@ function Build-And-CopyFrontend {
         [string]$Destination
     )
 
-    Invoke-Npm $Source @("install")
+    & (Join-Path $PSScriptRoot "build-frontend-dependencies.ps1") -Project (Join-Path $RepoRoot $Source)
     Invoke-Npm $Source @("run", "build")
     $Dist = Join-Path $Source "dist"
     if (!(Test-Path $Dist)) {

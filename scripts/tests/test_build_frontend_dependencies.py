@@ -41,7 +41,8 @@ class LockfileInstallTest(unittest.TestCase):
 
     def calls(self) -> list[str]:
         path = self.root / "calls.txt"
-        return path.read_text(encoding="ascii").split() if path.exists() else []
+        lines = path.read_text(encoding="ascii").splitlines() if path.exists() else []
+        return [line.split()[0] for line in lines]
 
     def test_stale_node_modules_is_replaced_by_a_clean_lockfile_install(self):
         (self.project / "node_modules").mkdir()
@@ -82,6 +83,13 @@ class PackageBuildersTest(unittest.TestCase):
             release_text.count("build-frontend-dependencies.ps1"),
             "every release frontend build must reconcile its lockfile first",
         )
+
+    def test_development_launchers_never_rewrite_a_lockfile(self):
+        root = SCRIPT.parents[1]
+        for launcher in (root / "run-dev.ps1", SCRIPT.parent / "run_desktop_dev.ps1"):
+            text = launcher.read_text(encoding="utf-8")
+            self.assertNotIn('@("install"', text, launcher.name)
+            self.assertIn("build-frontend-dependencies.ps1", text, launcher.name)
 
 
 if __name__ == "__main__":

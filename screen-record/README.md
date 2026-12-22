@@ -25,7 +25,7 @@ device audio, microphone and webcam. Changes are remembered automatically.
 
 ```powershell
 cd screen-record
-npm install
+npm ci
 npm run dev
 ```
 

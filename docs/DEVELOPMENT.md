@@ -35,8 +35,10 @@ Useful options:
 .\run-dev.ps1 -CargoCommand test
 ```
 
-The normal launch still reconciles every frontend dependency, runs install
-scripts, and rebuilds all embedded frontends. It disables npm's remote advisory
+The normal launch installs exactly what each frontend's `package-lock.json` names
+(`npm ci` through `scripts/build-frontend-dependencies.ps1`, skipped while
+`node_modules` already matches it) and rebuilds all embedded frontends. It never
+rewrites a lockfile. It disables npm's remote advisory
 request because registry latency must not block the development loop. Use
 `-AuditFrontendDependencies` when an explicit dependency-security audit is the
 task; CI retains its independent clean-install checks.
@@ -628,12 +630,16 @@ Each frontend owns its `package.json`. Typical loop:
 
 ```powershell
 Push-Location screen-record
-npm install
+npm ci
 npm run dev
 npm test
 npm run build
 Pop-Location
 ```
+
+Use `npm install` only to change a dependency, and run it with the npm version CI
+uses (`npx npm@11 install`). An older npm drops lockfile entries that newer
+versions require, and `npm ci` then fails in CI.
 
 Frontend type-checking uses the native TypeScript 7 compiler. Keep `tsconfig`
 options compatible with TypeScript 7 instead of suppressing removed-option

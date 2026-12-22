@@ -21,6 +21,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = $PSScriptRoot
 $eguiDependencySetup = Join-Path $repoRoot "scripts\ensure-egui-dependencies.ps1"
 & $eguiDependencySetup
+$frontendDependencySetup = Join-Path $repoRoot "scripts\build-frontend-dependencies.ps1"
 
 $cacheScript = Join-Path $repoRoot "scripts\dev-cache.ps1"
 $cacheArguments = @{ Action = "Path"; Lane = "dev" }
@@ -75,6 +76,19 @@ function Run-Npm {
     }
 }
 
+# Reports known vulnerabilities. Finding some must not stop the launch.
+function Show-NpmAudit {
+    param([string]$Dir)
+
+    Push-Location $Dir
+    try {
+        & npm.cmd audit
+    }
+    finally {
+        Pop-Location
+    }
+}
+
 function Sync-Frontend {
     param(
         [string]$Name,
@@ -89,14 +103,12 @@ function Sync-Frontend {
 
     Write-Section "Building $Name"
     if (-not $SkipNpmInstall) {
-        $installArguments = @("install", "--no-fund")
-        if ($AuditFrontendDependencies) {
-            $installArguments += "--audit"
-        }
-        else {
-            $installArguments += "--no-audit"
-        }
-        Run-Npm $source $installArguments
+        # Never "npm install": it rewrites package-lock.json in the format of the
+        # local npm version, which newer versions such as the one in CI may reject.
+        & $frontendDependencySetup -Project $source
+    }
+    if ($AuditFrontendDependencies) {
+        Show-NpmAudit $source
     }
     $buildStartedUtc = [DateTime]::UtcNow.AddSeconds(-2)
     Run-Npm $source @("run", "build")

@@ -39,7 +39,7 @@ if ((Test-Path -LiteralPath $stampPath -PathType Leaf) -and
 
 Push-Location $projectRoot
 try {
-    & $Npm ci
+    & $Npm ci --no-audit --no-fund
     if ($LASTEXITCODE -ne 0) {
         throw "npm ci failed in $projectRoot"
     }
