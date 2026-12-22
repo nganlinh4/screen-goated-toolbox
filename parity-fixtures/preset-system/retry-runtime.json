@@ -325,5 +325,28 @@
       "google-gemma-4-26b-a4b-text",
       "groq-gpt-oss-20b-text"
     ]
+  },
+  "audio_retry": {
+    "transcription_order": ["groq-whisper-large-v3-audio", "google-gemini-3-5-transcribe-audio", "groq-whisper-large-v3-turbo-audio"],
+    "instruction_order": ["google-gemini-3-5-flash-lite-audio", "google-gemini-3-1-flash-lite-audio", "google-gemini-3-flash-audio"],
+    "chosen_model_cases": [
+      {"chosen": "groq-whisper-large-v3-audio", "takes_over": ["google-gemini-3-5-transcribe-audio", "groq-whisper-large-v3-turbo-audio"]},
+      {"chosen": "google-gemini-3-5-transcribe-live-audio", "takes_over": ["groq-whisper-large-v3-audio", "google-gemini-3-5-transcribe-audio", "groq-whisper-large-v3-turbo-audio"]},
+      {"chosen": "google-gemini-3-6-flash-audio", "takes_over": ["google-gemini-3-5-flash-lite-audio", "google-gemini-3-1-flash-lite-audio", "google-gemini-3-flash-audio"]},
+      {"chosen": "google-gemini-4-live-translate-audio", "takes_over": []},
+      {"chosen": "groq-qwen-3-8-27b-text", "takes_over": []},
+      {"chosen": "saved-unknown-audio", "takes_over": []}
+    ],
+    "recording_without_speech": "is_the_answer_and_ends_the_step",
+    "silence_after_upload": {
+      "minimum_ms": 10000,
+      "latency_multiplier": 3,
+      "wav_bytes_per_ms": 320,
+      "cases": [
+        {"model_id": "groq-whisper-large-v3-audio", "wav_bytes": 160000, "limit_ms": 10500},
+        {"model_id": "groq-whisper-large-v3-audio", "wav_bytes": 18880000, "limit_ms": 69000},
+        {"model_id": "google-gemini-3-6-flash-audio", "wav_bytes": 1920000, "limit_ms": 114000}
+      ]
+    }
   }
 }

@@ -8,6 +8,7 @@ use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose};
 
 use super::utils::extract_pcm_from_wav;
+use crate::api::client::RequestTimeouts;
 use live_read::{LiveRead, classify_live_read};
 
 mod audio_block;
@@ -16,6 +17,19 @@ mod live_prompt;
 mod live_read;
 pub(crate) use audio_block::execute_audio_block_cancellable;
 
+/// A recording in which the model heard nothing to write down. That is the
+/// answer, not a failure: another model would only invent words for it.
+#[derive(Debug)]
+pub(crate) struct NoSpeech;
+
+impl std::fmt::Display for NoSpeech {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NO_SPEECH: the recording produced no text")
+    }
+}
+
+impl std::error::Error for NoSpeech {}
+
 /// Transcribe audio through the Gemini `generateContent` REST path.
 ///
 /// General models go through the shared Gemini helper, so the upload gets the
@@ -23,11 +37,12 @@ pub(crate) use audio_block::execute_audio_block_cancellable;
 /// completion validation (finish reason, error events, every part) as text and
 /// vision requests. Dedicated transcription keeps its unary endpoint and
 /// explicit `audioTranscriptionConfig` while using the same completion parser.
-pub fn transcribe_audio_gemini(
+fn transcribe_audio_gemini(
     gemini_api_key: &str,
     prompt: String,
-    model: String,
+    model: &str,
     wav_data: &[u8],
+    timeouts: RequestTimeouts,
     cancel_token: Option<Arc<AtomicBool>>,
 ) -> Result<String> {
     if gemini_api_key.trim().is_empty() {
@@ -40,20 +55,26 @@ pub fn transcribe_audio_gemini(
         "inline_data": {"mime_type": "audio/wav", "data": b64_audio}
     });
     if model == crate::model_config::GEMINI_TRANSCRIBE_BATCH_API_MODEL {
-        return transcribe_with_dedicated_model(gemini_api_key, &model, audio_part, cancel_token);
+        return transcribe_with_dedicated_model(
+            gemini_api_key,
+            model,
+            audio_part,
+            timeouts,
+            cancel_token,
+        );
     }
 
     let ui_language = crate::APP.lock().unwrap().config.ui_language.clone();
-    let text = crate::api::gemini_generate::stream_gemini_generate(
+    crate::api::gemini_generate::stream_gemini_generate(
         crate::api::gemini_generate::GeminiGenerateRequest {
             parts: serde_json::json!([{"text": prompt}, audio_part]),
-            model: &model,
+            model,
             api_key: gemini_api_key,
             streaming: true,
             ui_language: &ui_language,
             cancel_token: &cancel_token,
             error_label: Some("Gemini Audio"),
-            request_timeout: None,
+            request_timeout: Some(timeouts),
             response_schema: None,
             audio_transcription_config: None,
             media_resolution: None,
@@ -61,11 +82,7 @@ pub fn transcribe_audio_gemini(
             retry_observer: None,
         },
         &mut |_| {},
-    )?;
-    if text.trim().is_empty() {
-        return Err(anyhow::anyhow!("No content received from Gemini Audio API"));
-    }
-    Ok(text)
+    )
 }
 
 /// Gemini refuses inline requests over 20 MB; saying so before uploading
@@ -89,6 +106,7 @@ fn transcribe_with_dedicated_model(
     gemini_api_key: &str,
     model: &str,
     audio_part: serde_json::Value,
+    timeouts: RequestTimeouts,
     cancel_token: Option<Arc<AtomicBool>>,
 ) -> Result<String> {
     let vocabulary = crate::APP
@@ -112,9 +130,7 @@ fn transcribe_with_dedicated_model(
             ui_language: &ui_language,
             cancel_token: &cancel_token,
             error_label: Some("Gemini Audio API Error"),
-            request_timeout: Some(crate::api::client::RequestTimeouts::uniform(
-                Duration::from_secs(10 * 60),
-            )),
+            request_timeout: Some(timeouts),
             response_schema: None,
             audio_transcription_config: Some(&transcription_config),
             media_resolution: None,

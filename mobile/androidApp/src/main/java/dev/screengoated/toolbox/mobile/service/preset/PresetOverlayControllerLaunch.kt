@@ -6,10 +6,11 @@ import dev.screengoated.toolbox.mobile.preset.audioResumeKind
 import dev.screengoated.toolbox.mobile.preset.PresetPlaceholderReason
 import dev.screengoated.toolbox.mobile.preset.ResolvedPreset
 import dev.screengoated.toolbox.mobile.preset.initialAudioBlocks
-import dev.screengoated.toolbox.mobile.preset.resolvePrompt
+import dev.screengoated.toolbox.mobile.preset.presetStepMessage
+import dev.screengoated.toolbox.mobile.preset.triLang
 import dev.screengoated.toolbox.mobile.service.SgtAccessibilityService
 import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
-import dev.screengoated.toolbox.mobile.ui.i18n.apiKeyErrorToastText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -125,26 +126,19 @@ internal fun PresetOverlayController.launchDefaultMicPreset() {
                 inputModule.injectText(transcript)
                 inputModule.bringToFront()
             } else {
-                // Standard runtime (Whisper/Groq) — call transcription API directly
+                // No streaming transcript: send the finished recording.
                 val audioBlock = resolved.preset.initialAudioBlocks().firstOrNull() ?: return@start
                 scope.launch(Dispatchers.Main) {
-                    val result = appContainer.audioApiClient.executeStreaming(
-                        modelId = audioBlock.model,
-                        prompt = audioBlock.resolvePrompt(),
-                        wavBytes = capture.wavBytes,
-                        apiKeys = buildApiKeys(),
-                        uiLanguage = uiLanguage(),
-                        inputLanguage = audioBlock.languageVars["input_language"],
-                        onChunk = {},
-                    )
+                    val result = runCatching { presetRepository.transcribe(audioBlock, capture.wavBytes) }
                     if (inputModule.currentWindowId() != inputWindowId) return@launch
-                    result.getOrNull()?.takeIf { it.isNotBlank() }?.let { text ->
+                    result.onSuccess { text ->
                         inputModule.injectText(text)
                         inputModule.bringToFront()
-                    }
-                    result.exceptionOrNull()?.let { error ->
-                        apiKeyErrorToastText(error.message ?: error.toString(), uiLanguage())
-                            ?.let(appContainer.toastBus::show)
+                    }.onFailure { error ->
+                        if (error is CancellationException) throw error
+                        val language = uiLanguage()
+                        val name = resolved.preset.run { triLang(language, nameEn, nameVi, nameKo) }
+                        appContainer.toastBus.show(presetStepMessage(error, language, name))
                     }
                 }
             }

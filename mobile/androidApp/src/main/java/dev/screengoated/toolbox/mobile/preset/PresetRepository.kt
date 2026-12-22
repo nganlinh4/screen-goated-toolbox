@@ -7,6 +7,7 @@ import dev.screengoated.toolbox.mobile.shared.preset.PRESET_AUDIO_TRANSCRIBE_MOD
 import dev.screengoated.toolbox.mobile.shared.preset.Preset
 import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
 import dev.screengoated.toolbox.mobile.shared.preset.PresetType
+import dev.screengoated.toolbox.mobile.shared.preset.ProcessingBlock
 import dev.screengoated.toolbox.mobile.AppToastBus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -358,7 +359,7 @@ class PresetRepository(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val shown = presetFailureMessage(e.message ?: e.toString(), uiLanguage(), preset.nameEn)
+                val shown = presetStepMessage(e, uiLanguage(), preset.nameEn)
                 _executionState.update { it.finishSession(sessionId, shown) }
             }
         }
@@ -382,41 +383,28 @@ class PresetRepository(
         fun postMain(action: () -> Unit) { scope.launch { action() } }
         return scope.launch(Dispatchers.IO) {
             val request = presetRefineTextRequest(previousText, refinePrompt)
-            val failedModelIds = mutableListOf<String>()
-            val blockedProviders = linkedSetOf<PresetModelProvider>()
-            var currentModel = initialModel
-            val result: Result<PresetRefineResult> = runCatching {
-                var completed: PresetRefineResult? = null
-                while (completed == null) {
-                    val modelAttempt = PresetModelAttempt(currentModel.id)
-                    val preflight = preflightSkipReason(
-                        modelId = currentModel.id,
-                        provider = currentModel.provider,
-                        apiKeys = keys,
-                        blockedProviders = blockedProviders,
-                        settings = settings,
-                    ) ?: claimPresetModelAttempt(modelAttempt)
-                    if (preflight != null) {
-                        if (shouldBlockRetryProvider(preflight)) {
-                            blockedProviders += currentModel.provider
-                        }
-                        failedModelIds += currentModel.id
-                        currentModel = resolveNextRetryModel(
-                            currentModelId = currentModel.id,
-                            failedModelIds = failedModelIds,
-                            blockedProviders = blockedProviders,
+            val result = runCatching {
+                val answer = PresetModelWalk(
+                    first = initialModel,
+                    chosenId = originalModelId,
+                    order = PresetRetryOrder { current, failed, blocked ->
+                        resolveNextRetryModel(
+                            currentModelId = current,
+                            failedModelIds = failed,
+                            blockedProviders = blocked,
                             chainKind = PresetRetryChainKind.TEXT_TO_TEXT,
                             apiKeys = keys,
                             settings = settings,
                             searchEnabled = false,
-                        ) ?: error(preflight)
-                        continue
-                    }
-
-                    val attemptedModel = currentModel
-                    postMain { onModelSelected(attemptedModel) }
-                    val attempt = try { textApiClient.executeStreaming(
-                        modelId = attemptedModel.id,
+                        )
+                    },
+                    apiKeys = keys,
+                    settings = settings,
+                    language = lang,
+                ).run(onFallback = { postMain { onChunk(TextApiClient.WIPE_SIGNAL) } }) { model ->
+                    postMain { onModelSelected(model) }
+                    textApiClient.executeStreaming(
+                        modelId = model.id,
                         prompt = request.prompt,
                         inputText = request.inputText,
                         apiKeys = keys,
@@ -424,49 +412,27 @@ class PresetRepository(
                         searchLabel = null,
                         onChunk = { chunk -> postMain { onChunk(chunk) } },
                         streamingEnabled = true,
-                    ) } catch (error: Exception) {
-                        releasePresetModelProbe(modelAttempt)
-                        throw error
-                    }
-                    val error = attempt.exceptionOrNull()
-                    if (error == null) {
-                        recordPresetModelSuccess(modelAttempt)
-                        completed = PresetRefineResult(
-                            text = attempt.getOrThrow(),
-                            modelId = attemptedModel.id,
-                            modelProvider = attemptedModel.provider,
-                        )
-                        continue
-                    }
-                    if (error is CancellationException) {
-                        releasePresetModelProbe(modelAttempt)
-                        throw error
-                    }
-                    val message = error.message ?: "Refine failed"
-                    recordPresetModelFailure(modelAttempt, message)
-                    if (!shouldAdvanceRetryChain(message)) throw error
-                    if (shouldBlockRetryProvider(message)) {
-                        blockedProviders += attemptedModel.provider
-                    }
-                    failedModelIds += attemptedModel.id
-                    currentModel = resolveNextRetryModel(
-                        currentModelId = attemptedModel.id,
-                        failedModelIds = failedModelIds,
-                        blockedProviders = blockedProviders,
-                        chainKind = PresetRetryChainKind.TEXT_TO_TEXT,
-                        apiKeys = keys,
-                        settings = settings,
-                        searchEnabled = false,
-                    ) ?: throw error
-                    postMain { onChunk(TextApiClient.WIPE_SIGNAL) }
+                    )
                 }
-                requireNotNull(completed)
+                PresetRefineResult(answer.text, answer.model.id, answer.model.provider)
             }
             kotlinx.coroutines.withContext(mainDispatcher) {
                 onComplete(result)
             }
         }
     }
+
+    /** Speech to text for an input field; the preset's other steps do not run. */
+    internal suspend fun transcribe(block: ProcessingBlock, wavBytes: ByteArray): String =
+        requireNotNull(audioApiClient) { "AudioApiClient is required to transcribe." }.transcribeAlongChain(
+            block = block,
+            prompt = block.resolvePrompt(),
+            wavBytes = wavBytes,
+            apiKeys = apiKeys(),
+            settings = runtimeSettings(),
+            language = uiLanguage(),
+            streamingEnabled = true,
+        ).text
 
     fun cancelExecution() = sessionOwnership.transition {
         sessionOwnership.retireEffects()

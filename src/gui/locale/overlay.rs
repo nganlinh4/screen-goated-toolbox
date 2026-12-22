@@ -34,6 +34,7 @@ pub struct OverlayLocaleText {
     pub chain_image_search_unsupported: &'static str,
     pub chain_search_required: &'static str,
     pub qr_not_found: &'static str,
+    pub no_speech_heard: &'static str,
     pub recording_time_limit: &'static str,
     pub audio_no_processing_block: &'static str,
     pub audio_nothing_captured: &'static str,

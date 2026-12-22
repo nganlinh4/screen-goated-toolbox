@@ -31,7 +31,7 @@ internal class PresetAttemptOrder(
     private val searchEnabled: Boolean,
     private val keys: ApiKeys,
     private val settings: PresetRuntimeSettings,
-) {
+) : PresetRetryOrder {
     private val ordered = if (kind.chosenAfter(settings) in 1..kind.configuredChain(settings).size) {
         expandChosenModel(kind.effectiveChain(settings, keys, includeChosenModel = true), selected)
     } else {
@@ -49,7 +49,7 @@ internal class PresetAttemptOrder(
         )?.id ?: selected
     }
 
-    fun next(
+    override fun next(
         current: String,
         failed: List<String>,
         blocked: Set<PresetModelProvider>,

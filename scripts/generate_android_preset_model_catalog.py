@@ -233,13 +233,21 @@ def generate_preset_kotlin(manifest: dict, output_path: Path) -> None:
             "        ),",
             "    )",
             "",
-            "    val helpAssistantModelChain: List<String> = listOf(",
-            *[f"        {kotlin_string(item)}," for item in feature_model_chains["help_assistant"]],
-            "    )",
-            "",
-            "    val computerControlGroundingModelChain: List<String> = listOf(",
-            *[f"        {kotlin_string(item)}," for item in feature_model_chains["computer_control_grounding"]],
-            "    )",
+            *[
+                line
+                for name, key in (
+                    ("helpAssistant", "help_assistant"),
+                    ("computerControlGrounding", "computer_control_grounding"),
+                    ("audioTranscription", "audio_transcription"),
+                    ("audioInstruction", "audio_instruction"),
+                )
+                for line in (
+                    f"    val {name}ModelChain: List<String> = listOf(",
+                    *[f"        {kotlin_string(item)}," for item in feature_model_chains[key]],
+                    "    )",
+                    "",
+                )
+            ][:-1],
             "}",
             "",
         ]

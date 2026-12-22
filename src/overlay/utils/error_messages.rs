@@ -16,10 +16,17 @@ pub(crate) fn failure_message(failure: &UserFailure, lang: &str, feature: Option
 }
 
 /// An outcome that is not a provider failure but still ends the step, in
-/// its own words: a QR scan that found no code.
+/// its own words: a QR scan that found no code, or a recording without speech.
 pub(crate) fn outcome_message(error: &anyhow::Error, lang: &str) -> Option<String> {
-    crate::user_failure::typed_cause::<crate::api::QrNotFound>(error)
-        .map(|_| LocaleText::get(lang).overlay.qr_not_found.to_string())
+    use crate::user_failure::typed_cause;
+    let overlay = LocaleText::get(lang).overlay;
+    if typed_cause::<crate::api::QrNotFound>(error).is_some() {
+        Some(overlay.qr_not_found.to_string())
+    } else if typed_cause::<crate::api::audio::NoSpeech>(error).is_some() {
+        Some(overlay.no_speech_heard.to_string())
+    } else {
+        None
+    }
 }
 
 /// The label shown while a chain step falls back to another model, naming

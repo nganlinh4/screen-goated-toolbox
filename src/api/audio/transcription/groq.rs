@@ -1,10 +1,20 @@
-use crate::api::client::{UREQ_RESPONSE_AGENT, record_usage_simple};
+use std::sync::{Arc, atomic::AtomicBool};
+use std::time::Duration;
+
+use crate::api::client::first_token::FirstTokenGuard;
+use crate::api::client::{
+    RequestTimeouts, UREQ_RESPONSE_AGENT, record_usage_simple, with_request_timeouts,
+};
+
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 pub(super) fn upload_audio_to_whisper(
     api_key: &str,
     model: &str,
     audio_data: &[u8],
     language_hint: Option<&str>,
+    timeouts: RequestTimeouts,
+    cancelled: Arc<AtomicBool>,
 ) -> anyhow::Result<String> {
     let boundary = format!(
         "----SGTBoundary{}",
@@ -26,8 +36,16 @@ pub(super) fn upload_audio_to_whisper(
     body.extend_from_slice(b"\r\n");
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 
-    let response = UREQ_RESPONSE_AGENT
-        .post("https://api.groq.com/openai/v1/audio/transcriptions")
+    // Counts the silence after the upload and stops it when the user cancels.
+    let _deadline = FirstTokenGuard::new(true, Some(timeouts), &Some(cancelled));
+    let request = with_request_timeouts(
+        UREQ_RESPONSE_AGENT.post("https://api.groq.com/openai/v1/audio/transcriptions"),
+        Some(timeouts),
+    );
+    let response = request
+        .config()
+        .timeout_send_body(Some(UPLOAD_TIMEOUT))
+        .build()
         .header("Authorization", &format!("Bearer {api_key}"))
         .header(
             "Content-Type",

@@ -92,6 +92,18 @@ fn expand_chosen_model(rows: Vec<String>, selected: &str) -> Vec<String> {
         .collect()
 }
 
+/// Names the model that takes over after a failure.
+pub(crate) trait RetryOrder {
+    fn next(
+        &self,
+        current: &str,
+        failed: &[String],
+        blocked: &HashSet<String>,
+        search_enabled: bool,
+        config: &Config,
+    ) -> Option<ModelConfig>;
+}
+
 /// Snapshot the opt-in attempt order for a preset block after its saved model
 /// has resolved. Legacy settings still use the normal selected-first path.
 pub(crate) struct PresetRetryOrder {
@@ -133,8 +145,10 @@ impl PresetRetryOrder {
             config,
         )
     }
+}
 
-    pub(crate) fn next(
+impl RetryOrder for PresetRetryOrder {
+    fn next(
         &self,
         current: &str,
         failed: &[String],

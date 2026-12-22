@@ -13,6 +13,7 @@ use anyhow::Result;
 use std::io::{BufReader, Read};
 
 mod completion;
+pub(crate) use completion::NoOutputContent;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},

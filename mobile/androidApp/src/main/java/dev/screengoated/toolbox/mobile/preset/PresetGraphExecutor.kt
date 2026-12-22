@@ -6,7 +6,6 @@ import dev.screengoated.toolbox.mobile.shared.preset.Preset
 import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.CancellationException
 
 internal class PresetGraphExecutor(
     private val textApiClient: TextApiClient,
@@ -159,6 +158,9 @@ internal class PresetGraphExecutor(
                         overlayOrder = overlayOrder,
                         shouldSurfaceOverlay = shouldSurfaceOverlay,
                         sessionId = sessionId,
+                        onFallback = { next ->
+                            if (shouldSurfaceOverlay) emitRetryingWindowState(preset, sessionId, index, overlayOrder, next)
+                        },
                     )
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -167,7 +169,7 @@ internal class PresetGraphExecutor(
                 sessionOwnership.ensureActive(sessionId)
                 // The shared classifier words the cause; a credential notice also shows over a visible window.
                 val failure = presetUserFailure(e)
-                val visibleError = failure.message(uiLanguage(), preset.nameEn)
+                val visibleError = presetStepMessage(e, uiLanguage(), preset.nameEn)
                 if (!shouldSurfaceOverlay || failure.kind.isCredential) {
                     sessionOwnership.owned(sessionId) { toastBus.show(visibleError) }
                 }
@@ -278,69 +280,43 @@ internal class PresetGraphExecutor(
         val shouldSurfaceStreaming =
             shouldSurfaceOverlay &&
                 block.surfaceStreamingEnabled()
-        val failedModelIds = mutableListOf<String>()
-        val blockedProviders = linkedSetOf<PresetModelProvider>()
         val currentApiKeys = apiKeys()
         val currentRuntimeSettings = runtimeSettings()
         val retryOrder = retryChainKindForBlockType(block.blockType)
             ?.takeUnless { PresetModelCatalog.isNonLlm(block.model) }
             ?.let { PresetAttemptOrder(it, block.model, block.searchEnabled, currentApiKeys, currentRuntimeSettings) }
-        var currentModelId = retryOrder?.initialId() ?: block.model
-        val attempts = PresetAttemptLog(block.model)
-        var result: String? = null
+        val firstId = retryOrder?.initialId() ?: block.model
+        val first = PresetModelCatalog.getById(firstId) ?: error("Unknown model config: $firstId")
+        val expectedType = when (block.blockType) {
+            BlockType.IMAGE -> PresetModelType.VISION
+            BlockType.TEXT -> PresetModelType.TEXT
+            else -> error("Unsupported block type: ${block.blockType}")
+        }
+        require(first.modelType == expectedType) { "Incompatible model: $firstId" }
+        requireExplicitSearchOptIn(first, block.searchEnabled)
 
-        while (result == null) {
-            sessionOwnership.ensureActive(sessionId)
-            val descriptor = PresetModelCatalog.getById(currentModelId)
-                ?: error("Unknown model config: $currentModelId")
-            val expectedType = when (block.blockType) {
-                BlockType.IMAGE -> PresetModelType.VISION
-                BlockType.TEXT -> PresetModelType.TEXT
-                else -> error("Unsupported block type: ${block.blockType}")
-            }
-            require(descriptor.modelType == expectedType) { "Incompatible model: $currentModelId" }
-            requireExplicitSearchOptIn(descriptor, block.searchEnabled)
-
-            val modelAttempt = PresetModelAttempt(currentModelId)
-            val preflight = sessionOwnership.owned(sessionId) { preflightSkipReason(
-                modelId = currentModelId,
-                provider = descriptor.provider,
-                apiKeys = currentApiKeys,
-                blockedProviders = blockedProviders,
-                settings = currentRuntimeSettings,
-            ) ?: claimPresetModelAttempt(modelAttempt) }
-            if (preflight != null) {
-                val worded = presetAttemptFailure(preflight, descriptor, uiLanguage())
-                attempts.record(currentModelId, worded)
-                if (shouldBlockRetryProvider(preflight)) {
-                    blockedProviders += descriptor.provider
-                }
-                failedModelIds += currentModelId
-                val next = retryOrder?.next(currentModelId, failedModelIds, blockedProviders)
-                    ?: throw PresetStepFailure(attempts.reported() ?: worded, IllegalStateException(preflight))
-                currentModelId = next.id
-                if (shouldSurfaceOverlay) {
-                    emitRetryingWindowState(
-                        preset = preset,
-                        resultWindowId = resultWindowId,
-                        blockIndex = index,
-                        overlayOrder = overlayOrder.getValue(index),
-                        renderMode = block.renderMode,
-                        model = next,
-                    )
-                }
-                continue
-            }
-
-            if (failedModelIds.isEmpty() && currentModelId != block.model && shouldSurfaceOverlay) {
+        val answer = PresetModelWalk(
+            first = first,
+            chosenId = block.model,
+            order = retryOrder,
+            apiKeys = currentApiKeys,
+            settings = currentRuntimeSettings,
+            language = uiLanguage(),
+            owner = sessionOwnership.walkOwner(sessionId),
+        ).run(
+            onFallback = { next ->
+                blockBuffer.clear()
+                if (shouldSurfaceOverlay) emitRetryingWindowState(preset, sessionId, index, overlayOrder, next)
+            },
+        ) { model ->
+            if (shouldSurfaceOverlay) {
                 executionState.update { state ->
                     val window = state.resultWindows.firstOrNull { it.id == resultWindowId }
-                    window?.let {
-                        state.withWindowState(it.copy(modelId = descriptor.id, modelProvider = descriptor.provider))
-                    } ?: state
+                    if (window == null || window.modelId == model.id) state
+                    else state.withWindowState(window.copy(modelId = model.id, modelProvider = model.provider))
                 }
             }
-            val attemptResult = try { attempt(currentModelId, currentApiKeys) { chunk ->
+            attempt(model.id, currentApiKeys) { chunk ->
                 if (chunk.startsWith(TextApiClient.WIPE_SIGNAL)) {
                     blockBuffer.clear()
                     blockBuffer.append(chunk.removePrefix(TextApiClient.WIPE_SIGNAL))
@@ -360,70 +336,16 @@ internal class PresetGraphExecutor(
                                 isStreaming = true,
                                 renderMode = block.renderMode,
                                 overlayOrder = overlayOrder.getValue(index),
-                                modelId = currentModelId,
-                                modelProvider = descriptor.provider,
+                                modelId = model.id,
+                                modelProvider = model.provider,
                             ),
                         )
                     }
                 }
-            } } catch (e: Exception) { releasePresetModelProbe(modelAttempt); throw e }
-
-            try { sessionOwnership.ensureActive(sessionId) } catch (e: CancellationException) {
-                releasePresetModelProbe(modelAttempt)
-                throw e
             }
-
-            val completedAttempt = attemptResult.fold(
-                onSuccess = { value ->
-                    if (value.isBlank()) {
-                        Result.failure(IllegalStateException("EMPTY_MODEL_RESPONSE:${descriptor.fullName}"))
-                    } else {
-                        Result.success(value)
-                    }
-                },
-                onFailure = Result.Companion::failure,
-            )
-
-            val error = completedAttempt.exceptionOrNull()
-            if (error != null) {
-                if (error is CancellationException) {
-                    releasePresetModelProbe(modelAttempt)
-                    throw error
-                }
-                val message = error.message ?: "Execution failed"
-                sessionOwnership.ownedProbe(sessionId, modelAttempt) { recordPresetModelFailure(modelAttempt, message) }
-                val worded = presetAttemptFailure(message, descriptor, uiLanguage())
-                attempts.record(currentModelId, worded)
-                if (!shouldAdvanceRetryChain(message)) {
-                    throw PresetStepFailure(worded, error)
-                }
-                if (shouldBlockRetryProvider(message)) {
-                    blockedProviders += descriptor.provider
-                }
-                failedModelIds += currentModelId
-                // Every model was tried: report the cause that matters most.
-                val next = retryOrder?.next(currentModelId, failedModelIds, blockedProviders)
-                    ?: throw PresetStepFailure(attempts.reported() ?: worded, error)
-                currentModelId = next.id
-                blockBuffer.clear()
-                if (shouldSurfaceOverlay) {
-                    emitRetryingWindowState(
-                        preset = preset,
-                        resultWindowId = resultWindowId,
-                        blockIndex = index,
-                        overlayOrder = overlayOrder.getValue(index),
-                        renderMode = block.renderMode,
-                        model = next,
-                    )
-                }
-                continue
-            }
-
-            sessionOwnership.ownedProbe(sessionId, modelAttempt) { recordPresetModelSuccess(modelAttempt) }
-            result = completedAttempt.getOrThrow()
         }
 
-        val finalResult = requireNotNull(result)
+        val finalResult = answer.text
         outputs[index] = finalResult
         sessionOwnership.owned(sessionId) { recordResult(finalResult) }
 
@@ -442,8 +364,8 @@ internal class PresetGraphExecutor(
                     isStreaming = false,
                     renderMode = block.renderMode,
                     overlayOrder = overlayOrder.getValue(index),
-                    modelId = currentModelId,
-                    modelProvider = PresetModelCatalog.getById(currentModelId)?.provider,
+                    modelId = answer.model.id,
+                    modelProvider = answer.model.provider,
                 ),
             )
         }
@@ -553,24 +475,23 @@ internal class PresetGraphExecutor(
 
     private fun emitRetryingWindowState(
         preset: Preset,
-        resultWindowId: PresetResultWindowId,
+        sessionId: String,
         blockIndex: Int,
-        overlayOrder: Int,
-        renderMode: String,
+        overlayOrder: Map<Int, Int>,
         model: PresetModelDescriptor,
     ) {
         executionState.update {
             it.withWindowState(
                 PresetResultWindowState(
-                    id = resultWindowId,
+                    id = PresetResultWindowId(sessionId = sessionId, blockIdx = blockIndex),
                     blockIdx = blockIndex,
                     title = preset.nameEn,
                     markdownText = "",
                     isLoading = true,
                     loadingStatusText = retryStatusText(model.fullName),
                     isStreaming = false,
-                    renderMode = renderMode,
-                    overlayOrder = overlayOrder,
+                    renderMode = preset.blocks[blockIndex].renderMode,
+                    overlayOrder = overlayOrder.getValue(blockIndex),
                     modelId = model.id,
                     modelProvider = model.provider,
                 ),

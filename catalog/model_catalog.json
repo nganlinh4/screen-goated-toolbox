@@ -250,6 +250,16 @@
     "computer_control_grounding": [
       "google-gemini-3-flash-vision",
       "google-gemini-robotics-er-2-vision"
+    ],
+    "audio_transcription": [
+      "groq-whisper-large-v3-audio",
+      "google-gemini-3-5-transcribe-audio",
+      "groq-whisper-large-v3-turbo-audio"
+    ],
+    "audio_instruction": [
+      "google-gemini-3-5-flash-lite-audio",
+      "google-gemini-3-1-flash-lite-audio",
+      "google-gemini-3-flash-audio"
     ]
   },
   "non_llm_ids": [
@@ -1309,8 +1319,8 @@
       "full_name": "gemini-3-flash-preview",
       "model_type": "Audio",
       "enabled": true,
-      "typical_latency_ms": 20000,
-      "performance_source": "curated-2026-07-23:audio"
+      "typical_latency_ms": 3300,
+      "performance_source": "probe-2026-12-23:audio-5-60s"
     },
     {
       "id": "google-gemini-3-5-flash-audio",
@@ -1327,8 +1337,8 @@
       "full_name": "gemini-3.6-flash",
       "model_type": "Audio",
       "enabled": true,
-      "typical_latency_ms": 4500,
-      "performance_source": "curated-2026-07-23:audio"
+      "typical_latency_ms": 36000,
+      "performance_source": "probe-2026-12-23:audio-5-60s"
     },
     {
       "id": "google-gemini-3-7-flash-text",

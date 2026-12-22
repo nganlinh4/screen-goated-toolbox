@@ -35,6 +35,7 @@ pub(super) fn get() -> OverlayLocaleText {
         chain_image_search_unsupported: "이미지 검색은 지원되지 않습니다.",
         chain_search_required: "이 모델을 사용하려면 검색을 활성화해야 합니다.",
         qr_not_found: "이미지에서 QR 코드를 찾지 못했습니다.",
+        no_speech_heard: "녹음에서 말소리가 들리지 않았습니다.",
         recording_time_limit: "녹음이 10분 제한에 도달하여 중지되었습니다.",
         audio_no_processing_block: "이 오디오 프리셋에는 녹음을 처리하는 단계가 없습니다.",
         audio_nothing_captured: "녹음된 소리가 없습니다",

@@ -66,33 +66,48 @@ class AudioApiClient(
             require(model.modelType == PresetModelType.AUDIO && model.provider.hasAudioPresetRuntime()) {
                 "Unsupported audio provider: ${model.provider.name.lowercase()}"
             }
-            when (model.provider) {
-                PresetModelProvider.GROQ -> transcribeWithGroq(
-                    model = model,
-                    wavBytes = wavBytes,
-                    apiKey = apiKeys.groqKey,
-                    inputLanguage = inputLanguage,
-                )
-
-                PresetModelProvider.GOOGLE -> transcribeWithGemini(
-                    model = model,
-                    prompt = prompt,
-                    wavBytes = wavBytes,
-                    apiKey = apiKeys.geminiKey,
-                    onChunk = onChunk,
-                    streamingEnabled = streamingEnabled,
-                )
-
-                PresetModelProvider.GEMINI_LIVE -> transcribeWithGeminiLiveInput(
-                    model = model,
-                    wavBytes = wavBytes,
-                    apiKey = apiKeys.geminiKey,
-                    onChunk = onChunk,
-                )
-
-                else -> throw IOException("Unsupported audio provider: ${model.provider.name.lowercase()}")
+            val text = try {
+                transcribe(model, prompt, wavBytes, apiKeys, onChunk, streamingEnabled, inputLanguage)
+            } catch (_: GeminiNoOutput) {
+                ""
             }
+            text.ifBlank { throw PresetNoSpeech() }
         }
+    }
+
+    private suspend fun transcribe(
+        model: PresetModelDescriptor,
+        prompt: String,
+        wavBytes: ByteArray,
+        apiKeys: ApiKeys,
+        onChunk: (String) -> Unit,
+        streamingEnabled: Boolean,
+        inputLanguage: String?,
+    ): String = when (model.provider) {
+        PresetModelProvider.GROQ -> transcribeWithGroq(
+            model = model,
+            wavBytes = wavBytes,
+            apiKey = apiKeys.groqKey,
+            inputLanguage = inputLanguage,
+        )
+
+        PresetModelProvider.GOOGLE -> transcribeWithGemini(
+            model = model,
+            prompt = prompt,
+            wavBytes = wavBytes,
+            apiKey = apiKeys.geminiKey,
+            onChunk = onChunk,
+            streamingEnabled = streamingEnabled,
+        )
+
+        PresetModelProvider.GEMINI_LIVE -> transcribeWithGeminiLiveInput(
+            model = model,
+            wavBytes = wavBytes,
+            apiKey = apiKeys.geminiKey,
+            onChunk = onChunk,
+        )
+
+        else -> throw IOException("Unsupported audio provider: ${model.provider.name.lowercase()}")
     }
 
     internal fun resolveModel(modelId: String): PresetModelDescriptor {

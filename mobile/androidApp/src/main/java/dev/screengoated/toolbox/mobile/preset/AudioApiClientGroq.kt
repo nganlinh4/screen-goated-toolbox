@@ -38,7 +38,8 @@ internal fun AudioApiClient.transcribeWithGroq(
             .post(multipartBody)
             .build()
 
-        httpClient.newCall(request).execute().use { response ->
+        val policy = audioRequestDeadlinePolicy(model, wavBytes.size)
+        httpClient.newPresetCall(request, model, streamingEnabled = false, policy = policy).execute().use { response ->
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
@@ -46,11 +47,7 @@ internal fun AudioApiClient.transcribeWithGroq(
                 throw IOException(response.providerFailureMessage("Groq audio request"))
             }
             val body = response.body.string().orEmpty()
-            val text = org.json.JSONObject(body).optString("text").trim()
-            if (text.isBlank()) {
-                throw IOException("Audio transcription returned no text.")
-            }
-            return text
+            return org.json.JSONObject(body).optString("text").trim()
         }
     } finally {
         tempFile.delete()

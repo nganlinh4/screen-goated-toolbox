@@ -1,6 +1,6 @@
 use super::*;
 use crate::config::types::CustomModelDefinition;
-use crate::retry_model_chain::RetryChainKind;
+use crate::retry_model_chain::{PresetRetryOrder, RetryChainKind};
 use crate::user_failure::FailureKind;
 
 const SILENT: &str = "Gemini API: timeout: receive body";
@@ -59,7 +59,7 @@ fn walk(ids: &[&str], with_order: bool, answers: &[Result<&str, &str>]) -> Walke
     let (last, answer) = ModelWalk {
         first: model(ids[0]),
         chosen_id: ids[0],
-        order: with_order.then_some(&order),
+        order: with_order.then_some(&order as &dyn RetryOrder),
         search_enabled: false,
         config: &config,
     }

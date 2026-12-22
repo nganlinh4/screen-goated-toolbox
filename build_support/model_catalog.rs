@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-pub(crate) const GENERATOR_SCHEMA: u32 = 12;
+pub(crate) const GENERATOR_SCHEMA: u32 = 13;
 
 #[path = "model_catalog_constants.rs"]
 mod constants;
@@ -255,18 +255,21 @@ pub(crate) fn generate(manifest_path: &Path, output_path: &Path, generator_schem
     lines.push(String::new());
 
     let feature_model_chains = manifest_object(&manifest, "feature_model_chains");
-    lines.push("pub const HELP_ASSISTANT_MODEL_CHAIN_IDS: &[&str] = &[".to_string());
-    for value in manifest_array_from_object(feature_model_chains, "help_assistant") {
-        lines.push(format!("    {},", rust_string(value.as_str().unwrap())));
+    for (constant, key) in [
+        ("HELP_ASSISTANT", "help_assistant"),
+        ("COMPUTER_CONTROL_GROUNDING", "computer_control_grounding"),
+        ("AUDIO_TRANSCRIPTION", "audio_transcription"),
+        ("AUDIO_INSTRUCTION", "audio_instruction"),
+    ] {
+        lines.push(format!(
+            "pub const {constant}_MODEL_CHAIN_IDS: &[&str] = &["
+        ));
+        for value in manifest_array_from_object(feature_model_chains, key) {
+            lines.push(format!("    {},", rust_string(value.as_str().unwrap())));
+        }
+        lines.push("];".to_string());
+        lines.push(String::new());
     }
-    lines.push("];".to_string());
-    lines.push(String::new());
-    lines.push("pub const COMPUTER_CONTROL_GROUNDING_MODEL_CHAIN_IDS: &[&str] = &[".to_string());
-    for value in manifest_array_from_object(feature_model_chains, "computer_control_grounding") {
-        lines.push(format!("    {},", rust_string(value.as_str().unwrap())));
-    }
-    lines.push("];".to_string());
-    lines.push(String::new());
 
     lines.push("pub const GENERATED_TTS_GEMINI_MODELS: &[(&str, &str)] = &[".to_string());
     for value in manifest_array(&manifest, "tts_gemini_models") {

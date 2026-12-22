@@ -344,6 +344,9 @@ fn validate_chains(manifest: &serde_json::Value, enabled_ids: &HashSet<&str>) {
     for key in ["help_assistant", "computer_control_grounding"] {
         validate_chain(array_from(features, key), key, enabled_ids, Some(2));
     }
+    for key in ["audio_transcription", "audio_instruction"] {
+        validate_chain(array_from(features, key), key, enabled_ids, None);
+    }
 
     let constants = object(manifest, "constants");
     assert_eq!(

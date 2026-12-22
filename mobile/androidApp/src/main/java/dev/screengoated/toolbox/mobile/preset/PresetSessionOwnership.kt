@@ -38,11 +38,11 @@ internal class PresetSessionOwnership(private val state: MutableStateFlow<Preset
         owned(sessionId) { }
     }
 
-    fun <T> ownedProbe(sessionId: String, attempt: PresetModelAttempt, action: () -> T): T = try {
-        owned(sessionId, action)
-    } catch (cancelled: CancellationException) {
-        releasePresetModelProbe(attempt)
-        throw cancelled
+    fun walkOwner(sessionId: String): PresetWalkOwner = object : PresetWalkOwner {
+        override suspend fun ensureActive() = this@PresetSessionOwnership.ensureActive(sessionId)
+
+        override fun <T> owned(action: () -> T): T =
+            this@PresetSessionOwnership.owned(sessionId, action)
     }
 }
 

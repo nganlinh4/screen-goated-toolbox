@@ -5,7 +5,7 @@ import android.content.Intent
 import android.graphics.Rect
 import android.widget.Toast
 import dev.screengoated.toolbox.mobile.model.normalizedResultOverlayOpacityPercent
-import dev.screengoated.toolbox.mobile.preset.presetFailureMessage
+import dev.screengoated.toolbox.mobile.preset.presetStepMessage
 import dev.screengoated.toolbox.mobile.service.tts.TtsConsumer
 import dev.screengoated.toolbox.mobile.service.tts.TtsPriority
 import dev.screengoated.toolbox.mobile.service.tts.TtsRequest
@@ -208,8 +208,8 @@ internal fun PresetOverlayResultModule.handleCanvasMessageSupport(message: Strin
                     if (!refineJobs.finish(windowId, refineToken)) return@refineInPlace
                     val active = resultWindows[windowId] ?: return@refineInPlace
                     val refined = result.getOrNull()
-                    val finalText = refined?.text ?: presetFailureMessage(
-                        result.exceptionOrNull()?.message ?: "Refine failed",
+                    val finalText = refined?.text ?: presetStepMessage(
+                        result.exceptionOrNull() ?: IllegalStateException("Refine failed"),
                         uiLanguage(),
                         active.windowState.title,
                     )

@@ -439,17 +439,6 @@ internal class PresetOverlayController(
 
     internal fun isDarkTheme(): Boolean = overlayIsDarkTheme(context, uiPreferencesProvider().themeMode)
 
-    internal fun buildApiKeys(): dev.screengoated.toolbox.mobile.preset.ApiKeys {
-        val repo = appContainer.repository
-        return dev.screengoated.toolbox.mobile.preset.ApiKeys(
-            geminiKey = repo.currentApiKey(),
-            groqKey = repo.currentGroqApiKey(),
-            openRouterKey = repo.currentOpenRouterApiKey(),
-            nvidiaKey = repo.currentNvidiaApiKey(),
-            ollamaBaseUrl = repo.currentOllamaUrl(),
-        )
-    }
-
     internal fun dp(value: Int): Int = (value * density).roundToInt()
 
     internal fun cssToPhysical(value: Float): Int = (value * density).roundToInt()

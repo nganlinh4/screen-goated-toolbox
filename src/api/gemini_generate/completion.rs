@@ -9,6 +9,18 @@ use std::sync::{
 
 use super::GeminiGenerateOutput;
 
+/// A reply that ended normally without any text.
+#[derive(Debug)]
+pub(crate) struct NoOutputContent;
+
+impl std::fmt::Display for NoOutputContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PROVIDER_RESPONSE_INVALID:Provider returned no output content")
+    }
+}
+
+impl std::error::Error for NoOutputContent {}
+
 #[derive(Default)]
 struct Completion {
     text: String,
@@ -118,10 +130,7 @@ impl Completion {
             self.stopped,
             "PROVIDER_RESPONSE_INVALID:Provider stream ended before completion"
         );
-        ensure!(
-            !self.text.trim().is_empty(),
-            "PROVIDER_RESPONSE_INVALID:Provider returned no output content"
-        );
+        ensure!(!self.text.trim().is_empty(), NoOutputContent);
         Ok(GeminiGenerateOutput {
             content: self.text,
             #[cfg(test)]

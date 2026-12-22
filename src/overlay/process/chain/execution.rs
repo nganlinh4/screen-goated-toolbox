@@ -3,7 +3,9 @@
 
 use crate::config::{Config, ProcessingBlock};
 use crate::overlay::result::{ChainCancelToken, RefineContext, WINDOW_STATES, update_window_text};
-use crate::retry_model_chain::{InteractiveRequestWorkload, PresetRetryOrder, RetryChainKind};
+use crate::retry_model_chain::{
+    InteractiveRequestWorkload, PresetRetryOrder, RetryChainKind, RetryOrder,
+};
 use std::sync::{Arc, Mutex, atomic::AtomicBool};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -18,8 +20,7 @@ mod execution_diagnostic;
 mod execution_result;
 #[path = "execution_trace.rs"]
 mod execution_trace;
-use super::attempt_log::{StepFailure, model_label};
-use super::model_walk::{ModelWalk, WalkModel};
+use super::model_walk::{Fallback, ModelWalk, WalkModel};
 use execution_attempt::{AttemptRequest, run_attempt};
 use execution_result::{InvalidImage, handle_execution_result};
 
@@ -39,6 +40,16 @@ pub struct ExecuteBlockRequest<'a> {
     pub preset_id: &'a str,
     pub processing_hwnd_shared: Option<super::ProcessingIndicator>,
     pub cancel_token: &'a Arc<ChainCancelToken>,
+}
+
+/// Tells the step's window why the walk moves on, and to which model.
+fn show_fallback(window: Option<HWND>, step: &Fallback<'_>, config: &Config) {
+    if let Some(hwnd) = window {
+        let next = step.to.label(config);
+        let message =
+            crate::overlay::utils::retry_message(&config.ui_language, step.failure, &next);
+        update_window_text(hwnd, &message);
+    }
 }
 
 /// Execute the block's API call and return the result text.
@@ -74,15 +85,35 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
     if block.block_type == "audio" {
         let cancelled = Arc::new(AtomicBool::new(false));
         cancel_token.register_cancel_flag(&cancelled);
-        let result = super::audio_route::execute_audio_branch(block, context, |block, wav| {
-            crate::api::audio::execute_audio_block_cancellable(block, wav, cancelled)
-        });
+        let chosen = WalkModel {
+            id: model_id.to_string(),
+            full_name: model_full_name.to_string(),
+            provider: provider.to_string(),
+        };
+        let result = super::audio_route::walk_audio_models(
+            block,
+            context,
+            chosen,
+            config,
+            |step| show_fallback(my_hwnd, &step, config),
+            |block, model, wav| {
+                if let Some(hwnd) = my_hwnd {
+                    crate::overlay::result::update_model(
+                        hwnd,
+                        &model.id,
+                        &model.full_name,
+                        &model.provider,
+                    );
+                }
+                crate::api::audio::execute_audio_block_cancellable(block, wav, cancelled.clone())
+            },
+            || cancel_token.is_cancelled(),
+        );
         if cancel_token.is_cancelled() {
             return None;
         }
-        let model = model_label(model_id, model_full_name, config);
         return handle_execution_result(
-            result.map_err(|error| StepFailure::new(error, provider, &model)),
+            result,
             my_hwnd,
             &Arc::new(Mutex::new(true)),
             config,
@@ -124,7 +155,7 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
     let walk = ModelWalk {
         first,
         chosen_id: model_id,
-        order: retry_order.as_ref(),
+        order: retry_order.as_ref().map(|order| order as &dyn RetryOrder),
         search_enabled: block.search_enabled,
         config,
     };
@@ -136,13 +167,7 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
             if let Ok(mut text) = accumulated.lock() {
                 text.clear();
             }
-            if let Some(h) = my_hwnd {
-                let next = step.to.label(config);
-                update_window_text(
-                    h,
-                    &crate::overlay::utils::retry_message(&config.ui_language, step.failure, &next),
-                );
-            }
+            show_fallback(my_hwnd, &step, config);
         },
         |model| {
             run_attempt(AttemptRequest {

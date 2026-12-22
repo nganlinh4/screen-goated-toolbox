@@ -6,6 +6,9 @@ import java.io.IOException
 private fun invalidGemini(message: String): Nothing =
     throw IOException("PROVIDER_RESPONSE_INVALID:$message")
 
+/** A reply that ended normally without any text. */
+internal class GeminiNoOutput : IOException("PROVIDER_RESPONSE_INVALID:Provider returned no output content")
+
 private class GeminiCompletion {
     private val text = StringBuilder()
     private var stopped = false
@@ -60,7 +63,7 @@ private class GeminiCompletion {
 
     fun finish(): String {
         if (!stopped) invalidGemini("Provider stream ended before completion")
-        if (text.isBlank()) invalidGemini("Provider returned no output content")
+        if (text.isBlank()) throw GeminiNoOutput()
         return text.toString()
     }
 }

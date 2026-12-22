@@ -437,6 +437,8 @@ def _validate_chains(manifest: dict, enabled_ids: set[str]) -> None:
         _validate_chain(chain, key, enabled_ids)
         if len(chain) != 2:
             raise ValueError(f"{key} must define primary and fallback models")
+    for key in ("audio_transcription", "audio_instruction"):
+        _validate_chain(manifest["feature_model_chains"].get(key), key, enabled_ids)
 
 
 def _validate_chain(chain: list[str], key: str, enabled_ids: set[str]) -> None:

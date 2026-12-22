@@ -35,7 +35,8 @@ class PresetApiKeyErrorsTest {
     @Test
     fun presetInputVoiceMissingKeyFailureUsesGlobalToastBus() {
         val case = loadFixtureCase("preset_input_voice_missing_key")
-        assertEquals("NO_API_KEY:google", case.getValue("raw_error").jsonPrimitive.content)
+        val rawError = case.getValue("raw_error").jsonPrimitive.content
+        assertEquals("NO_API_KEY:google", rawError)
         assertEquals("preset_input_voice", case.getValue("surface").jsonPrimitive.content)
 
         // PresetOverlayController was split into focused sibling files; read the
@@ -44,8 +45,13 @@ class PresetApiKeyErrorsTest {
         val source = PRESET_OVERLAY_CONTROLLER_SOURCES.joinToString("\n") {
             File(repoRoot(), it).readText()
         }
-        assertTrue(source.contains("apiKeyErrorToastText(error.message ?: error.toString(), uiLanguage())"))
-        assertTrue(source.contains("?.let(appContainer.toastBus::show)"))
+        assertTrue(source.contains("appContainer.toastBus.show(presetStepMessage(error, language, name))"))
+        for (language in listOf("en", "vi", "ko")) {
+            assertEquals(
+                apiKeyErrorToastText(rawError, language),
+                presetStepMessage(java.io.IOException(rawError), language, "Transcribe"),
+            )
+        }
     }
 
     private fun loadFixtureCase(name: String) =

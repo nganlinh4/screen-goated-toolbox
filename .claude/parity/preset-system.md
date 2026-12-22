@@ -437,7 +437,23 @@
   Retryable failures continue until a model succeeds, the user cancels, a terminal
   error occurs, or all compatible unique candidates are exhausted. Request or
   image size may adjust time allowance but never model eligibility or ordering.
-  Blank final content is a retryable model failure.
+  Blank final content is a retryable model failure, except for a recording (below).
+- A finite recording has backup models too. Preset steps, refine, and recordings
+  share one model walk per platform (`model_walk.rs`, `PresetModelWalk.kt`), so
+  all of them skip benched models, block failing providers, and report causes the
+  same way. The catalog owns two lists: `audio_transcription` for dedicated
+  transcribers and `audio_instruction` for models that follow the step's prompt.
+  A model is only replaced by one that does the same job, with the same prompt,
+  input language, and recording. Live Translate has no such replacement and is
+  asked alone; an unknown or incompatible saved model is never redirected. The
+  Android input-field microphone uses the same walk.
+- Audio requests do not use the interactive deadlines, which would cut off long
+  recordings. After the upload a model may stay silent for
+  `max(10s, 3 × catalog latency)` plus one tenth of the recording's duration.
+- A recording in which the model heard nothing is an answer, not a failure: the
+  step ends with "No speech was heard in the recording", asks no other model
+  (general models invent words for silence), and benches none. The cases are in
+  `audio_retry` in `retry-runtime.json`.
 - Ordinary vision uses provider-native output limits by default. A catalog ceiling
   is optional and must represent an intentional endpoint contract, not an OCR
   length estimate. Gemini success requires explicit `STOP` plus nonblank text;

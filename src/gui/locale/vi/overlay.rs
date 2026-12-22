@@ -35,6 +35,7 @@ pub(super) fn get() -> OverlayLocaleText {
         chain_image_search_unsupported: "Tìm kiếm không được hỗ trợ cho hình ảnh.",
         chain_search_required: "Mô hình này cần bật tìm kiếm.",
         qr_not_found: "Không tìm thấy mã QR trong ảnh.",
+        no_speech_heard: "Không nghe thấy tiếng nói trong bản ghi âm.",
         recording_time_limit: "Đã dừng ghi âm khi đạt giới hạn 10 phút.",
         audio_no_processing_block: "Preset âm thanh này không có bước nào xử lý bản ghi.",
         audio_nothing_captured: "Không ghi được âm thanh nào",

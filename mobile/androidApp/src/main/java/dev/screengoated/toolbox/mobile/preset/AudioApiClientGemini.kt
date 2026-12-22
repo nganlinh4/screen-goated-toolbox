@@ -10,6 +10,7 @@ import dev.screengoated.toolbox.mobile.shared.live.parseGeminiLiveServerFrame
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.service.GeminiTranscribeVocabulary
 import dev.screengoated.toolbox.mobile.service.LiveSetupFailure
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,9 +60,11 @@ internal suspend fun AudioApiClient.transcribeWithGemini(
         .post(payload.toString().toRequestBody(jsonMediaType))
         .build()
 
+    val policy = audioRequestDeadlinePolicy(model, wavBytes.size)
     return if (useStreaming) {
         val requestContext = coroutineContext
-        httpClient.newPresetCall(request, model, streamingEnabled = true).execute().use { response ->
+        val call = httpClient.newPresetCall(request, model, streamingEnabled = true, requestContext[Job], policy)
+        call.execute().use { response ->
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
@@ -77,7 +80,7 @@ internal suspend fun AudioApiClient.transcribeWithGemini(
             }
         }
     } else {
-        httpClient.newCall(request).execute().use { response ->
+        httpClient.newPresetCall(request, model, streamingEnabled = false, policy = policy).execute().use { response ->
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {
                 val code = response.code
@@ -329,10 +332,7 @@ private fun buildGeminiAudioPayload(
             "inline_data",
             JSONObject()
                 .put("mime_type", "audio/wav")
-                .put(
-                    "data",
-                    android.util.Base64.encodeToString(wavBytes, android.util.Base64.NO_WRAP),
-                ),
+                .put("data", java.util.Base64.getEncoder().encodeToString(wavBytes)),
         ),
     )
     val payload = JSONObject().put(

@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 #[cfg(not(feature = "recorder-worker"))]
+#[path = "retry_model_chain/audio.rs"]
+mod audio;
+#[cfg(not(feature = "recorder-worker"))]
 #[path = "retry_model_chain/budget.rs"]
 mod budget;
 #[cfg(not(feature = "recorder-worker"))]
@@ -20,6 +23,8 @@ mod failure_policy;
 #[path = "retry_model_chain/skip.rs"]
 mod skip;
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) use audio::{AudioRetryOrder, audio_request_timeouts};
+#[cfg(not(feature = "recorder-worker"))]
 pub use failure_policy::ChainFailure;
 #[cfg(not(feature = "recorder-worker"))]
 pub use skip::skip_failure;
@@ -27,8 +32,8 @@ pub use skip::skip_failure;
 mod priority_order;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use priority_order::{
-    CHOSEN_MODEL_ROW, PresetRetryOrder, editable_priority_order, normalized_chosen_after,
-    split_priority_order,
+    CHOSEN_MODEL_ROW, PresetRetryOrder, RetryOrder, editable_priority_order,
+    normalized_chosen_after, split_priority_order,
 };
 
 #[cfg(not(feature = "recorder-worker"))]

@@ -1,4 +1,9 @@
-use crate::config::ProcessingBlock;
+use super::attempt_log::StepFailure;
+use super::model_walk::{Fallback, ModelWalk, WalkModel};
+use crate::api::audio::NoSpeech;
+use crate::config::{Config, ProcessingBlock};
+use crate::overlay::result::RefineContext;
+use crate::retry_model_chain::{AudioRetryOrder, RetryOrder};
 
 pub(super) fn preprocessed_text(
     block_idx: usize,
@@ -24,15 +29,46 @@ pub(crate) fn streaming_audio_result(
         .map(|&index| (index, text))
 }
 
-pub(super) fn execute_audio_branch(
+/// Sends the recording to the block's model, then along the models that do the
+/// same job, so that one failing provider does not cost the user a recording.
+pub(super) fn walk_audio_models(
     block: &ProcessingBlock,
-    context: &crate::overlay::result::RefineContext,
-    execute: impl FnOnce(&ProcessingBlock, &[u8]) -> anyhow::Result<String>,
-) -> anyhow::Result<String> {
-    match context {
-        crate::overlay::result::RefineContext::Audio(wav) if !wav.is_empty() => execute(block, wav),
-        _ => Err(anyhow::anyhow!("Missing audio context")),
-    }
+    context: &RefineContext,
+    chosen: WalkModel,
+    config: &Config,
+    on_fallback: impl FnMut(Fallback<'_>),
+    mut send: impl FnMut(&ProcessingBlock, &WalkModel, &[u8]) -> anyhow::Result<String>,
+    is_cancelled: impl Fn() -> bool,
+) -> Result<String, StepFailure> {
+    let wav = match context {
+        RefineContext::Audio(wav) if !wav.is_empty() => wav,
+        _ => {
+            let error = anyhow::anyhow!("Missing audio context");
+            let label = chosen.label(config);
+            return Err(StepFailure::new(error, &chosen.provider, &label));
+        }
+    };
+    let chosen_id = chosen.id.clone();
+    let order = AudioRetryOrder::for_model(&chosen_id);
+    let walk = ModelWalk {
+        first: chosen,
+        chosen_id: &chosen_id,
+        order: order.as_ref().map(|order| order as &dyn RetryOrder),
+        search_enabled: false,
+        config,
+    };
+    let (_, result) = walk.run(
+        |error| is_cancelled() || error.is::<NoSpeech>(),
+        on_fallback,
+        |model| {
+            let block = ProcessingBlock {
+                model: model.id.clone(),
+                ..block.clone()
+            };
+            send(&block, model, wav)
+        },
+    );
+    result
 }
 
 /// Audio that can consume the original recording before any processing step.
@@ -80,6 +116,80 @@ mod tests {
         }
     }
 
+    fn walk(
+        block: &ProcessingBlock,
+        context: &RefineContext,
+        mut send: impl FnMut(&ProcessingBlock, &[u8]) -> anyhow::Result<String>,
+    ) -> Result<String, StepFailure> {
+        let config = Config {
+            api_key: "test-groq".into(),
+            gemini_api_key: "test-gemini".into(),
+            use_groq: true,
+            use_gemini: true,
+            ..Default::default()
+        };
+        let model = crate::model_config::get_model_by_id(&block.model);
+        let chosen = WalkModel {
+            id: block.model.clone(),
+            full_name: block.model.clone(),
+            provider: model.map(|model| model.provider).unwrap_or_default(),
+        };
+        walk_audio_models(
+            block,
+            context,
+            chosen,
+            &config,
+            |_| {},
+            |block, _, wav| send(block, wav),
+            || false,
+        )
+    }
+
+    // One test, because the walk leaves process-wide cooldowns behind.
+    #[test]
+    fn a_failed_recording_moves_on_and_a_silent_one_does_not() {
+        let audio = RefineContext::Audio(vec![1, 2, 3].into());
+        let mut whisper = block("audio");
+        whisper.model = "groq-whisper-large-v3-turbo-audio".into();
+        whisper.prompt = "kept prompt".into();
+        let mut asked = Vec::new();
+        let answer = walk(&whisper, &audio, |block, wav| {
+            assert_eq!(
+                (block.prompt.as_str(), wav),
+                ("kept prompt", &[1, 2, 3][..])
+            );
+            asked.push(block.model.clone());
+            match asked.len() {
+                1 => Err(anyhow::anyhow!("timeout: receive body")),
+                2 => Err(anyhow::anyhow!("Groq API HTTP 503: busy")),
+                _ => Ok("words".into()),
+            }
+        });
+        assert_eq!(answer.unwrap(), "words");
+        assert_eq!(
+            asked,
+            [
+                "groq-whisper-large-v3-turbo-audio",
+                "groq-whisper-large-v3-audio",
+                "google-gemini-3-5-transcribe-audio"
+            ]
+        );
+
+        let mut silent = block("audio");
+        silent.model = "google-gemini-3-5-transcribe-audio".into();
+        let mut calls = 0;
+        for _ in 0..2 {
+            let failure = walk(&silent, &audio, |_, _| {
+                calls += 1;
+                Err(NoSpeech.into())
+            })
+            .unwrap_err();
+            assert!(failure.error.is::<NoSpeech>());
+        }
+        // Silence neither asks another model nor benches this one.
+        assert_eq!(calls, 2);
+    }
+
     #[test]
     fn routes_only_reachable_audio_before_processing_in_branch_order() {
         let blocks = [
@@ -116,7 +226,6 @@ mod tests {
 
     #[test]
     fn branching_shares_recording_backing() {
-        use crate::overlay::result::RefineContext;
         let original = RefineContext::Audio(vec![1; 1024].into());
         let left = original.clone();
         let right = original.clone();
@@ -143,7 +252,6 @@ mod tests {
 
     #[test]
     fn branched_audio_reuses_only_selected_result_and_executes_other_with_original_audio() {
-        use crate::overlay::result::RefineContext;
         let mut left = block("audio");
         left.model = "left".into();
         left.prompt = "left prompt".into();
@@ -161,7 +269,7 @@ mod tests {
                 preprocessed_text(index, &result)
                     .map(str::to_string)
                     .unwrap_or_else(|| {
-                        execute_audio_branch(&blocks[index], &audio, |block, wav| {
+                        walk(&blocks[index], &audio, |block, wav| {
                             calls.push((block.model.clone(), block.prompt.clone(), wav.to_vec()));
                             Ok("right output".into())
                         })
@@ -174,14 +282,11 @@ mod tests {
             calls,
             [("right".into(), "right prompt".into(), vec![1, 2, 3])]
         );
-        assert!(
-            execute_audio_branch(&blocks[2], &RefineContext::None, |_, _| unreachable!()).is_err()
-        );
+        assert!(walk(&blocks[2], &RefineContext::None, |_, _| unreachable!()).is_err());
     }
 
     #[test]
     fn finite_branches_execute_independently_when_first_provider_fails() {
-        use crate::overlay::result::RefineContext;
         let mut first = block("audio");
         first.model = "first".into();
         let mut second = block("audio");
@@ -195,7 +300,7 @@ mod tests {
             .into_iter()
             .map(|index| {
                 assert!(preprocessed_text(index, &prepared).is_none());
-                execute_audio_branch(&blocks[index], &wav, |block, bytes| {
+                walk(&blocks[index], &wav, |block, bytes| {
                     calls.push((block.model.clone(), bytes.to_vec()));
                     if block.model == "first" {
                         Err(anyhow::anyhow!("provider failed"))

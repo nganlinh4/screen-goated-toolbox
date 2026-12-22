@@ -1,5 +1,6 @@
-//! Asks one model after another until one answers. Preset steps and refine share
-//! this loop, so both leave a failing or silent model in the same way.
+//! Asks one model after another until one answers. Preset steps, refine and
+//! recordings share this loop, so all of them leave a failing or silent model in
+//! the same way.
 
 use std::collections::HashSet;
 
@@ -7,8 +8,8 @@ use super::attempt_log::{AttemptLog, StepFailure, model_label};
 use crate::config::Config;
 use crate::model_config::ModelConfig;
 use crate::retry_model_chain::{
-    ChainFailure, PresetRetryOrder, claim_model_attempt, preflight_skip_reason,
-    record_chain_failure, record_model_success, release_model_probe, skip_failure,
+    ChainFailure, RetryOrder, claim_model_attempt, preflight_skip_reason, record_chain_failure,
+    record_model_success, release_model_probe, skip_failure,
 };
 use crate::user_failure::UserFailure;
 
@@ -40,7 +41,7 @@ pub(crate) struct ModelWalk<'a> {
     /// The user's own choice, whose cause is reported first when every model fails.
     pub chosen_id: &'a str,
     /// Where to go after a failure; without it only `first` is asked.
-    pub order: Option<&'a PresetRetryOrder>,
+    pub order: Option<&'a dyn RetryOrder>,
     pub search_enabled: bool,
     pub config: &'a Config,
 }
@@ -56,8 +57,8 @@ pub(crate) struct Fallback<'a> {
 impl ModelWalk<'_> {
     /// Returns the last model asked together with its answer, or with the cause
     /// that matters most among all attempts. `is_final` ends the walk on errors
-    /// no other model can repair, such as a cancellation. An empty answer counts
-    /// as a failure.
+    /// no other model can repair, such as a cancellation or a recording without
+    /// speech. An empty answer counts as a failure.
     pub fn run(
         self,
         is_final: impl Fn(&anyhow::Error) -> bool,

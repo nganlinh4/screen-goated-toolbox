@@ -17,11 +17,8 @@ internal fun OkHttpClient.newPresetCall(
     model: PresetModelDescriptor,
     streamingEnabled: Boolean,
     job: Job? = null,
+    policy: PresetRequestDeadlinePolicy = presetRequestDeadlinePolicy(model, request.encodedBytes()),
 ): PresetCall {
-    val encodedRequestBytes = runCatching { request.body?.contentLength() ?: 0L }
-        .getOrDefault(0L)
-        .coerceAtLeast(0L)
-    val policy = presetRequestDeadlinePolicy(model, encodedRequestBytes)
     val readTimeout = if (streamingEnabled) {
         0L
     } else {
@@ -40,6 +37,10 @@ internal fun OkHttpClient.newPresetCall(
     else call.timeout().timeout(policy.attemptTimeoutMillis, TimeUnit.MILLISECONDS)
     return PresetCall(call, transportState, deadline)
 }
+
+private fun Request.encodedBytes(): Long = runCatching { body?.contentLength() ?: 0L }
+    .getOrDefault(0L)
+    .coerceAtLeast(0L)
 
 internal class PresetCall(
     private val call: Call,
@@ -191,7 +192,7 @@ internal fun providerFailureText(subject: String, code: Int, bodyText: String, r
     }
 }
 
-private const val INTERACTIVE_DEFAULT_LATENCY_MILLIS = 3_000L
+internal const val INTERACTIVE_DEFAULT_LATENCY_MILLIS = 3_000L
 private const val INTERACTIVE_REQUEST_BYTES_PER_SECOND = 262_144L
 private const val MAXIMUM_INTERACTIVE_REQUEST_ALLOWANCE_MILLIS = 3_000L
 private const val INTERACTIVE_RESPONSE_START_LATENCY_MULTIPLIER = 3L

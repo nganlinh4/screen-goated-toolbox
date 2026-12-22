@@ -24,5 +24,5 @@ mod utils;
 // Re-export public API
 pub(crate) use gemini_live::record_and_stream_gemini_live;
 pub use recording::{process_audio_file_request, record_audio_and_transcribe};
-pub(crate) use transcription::execute_audio_block_cancellable;
+pub(crate) use transcription::{NoSpeech, execute_audio_block_cancellable};
 pub use utils::{encode_wav, resample_linear_i16};
