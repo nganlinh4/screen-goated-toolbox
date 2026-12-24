@@ -59,18 +59,11 @@ pub(crate) fn detect(
     if slot.value.is_none() {
         slot.value = Some(Client::start(cancelled)?);
     }
-    let result = slot
-        .value
-        .as_mut()
-        .expect("initialized client")
+    let client = slot.value.as_mut().expect("initialized client");
+    let result = client
         .capture(jpeg, width, height, cancelled, &mut event)
         .context(Stage::Reading);
-    if result.is_ok()
-        || slot
-            .value
-            .as_ref()
-            .is_some_and(|client| client.terminal_drained)
-    {
+    if client.reusable {
         slot.retain();
     }
     result
@@ -135,7 +128,10 @@ struct Client {
     responses: Receiver<Result<(u64, Event), String>>,
     _resources: Arc<LaunchResources>,
     next_id: u64,
-    terminal_drained: bool,
+    /// The last capture ended cleanly, so this worker can take another one. A
+    /// reported error leaves it false: after a graphics reset every later capture
+    /// on the same worker would fail as well.
+    reusable: bool,
 }
 
 impl Client {
@@ -215,7 +211,7 @@ impl Client {
             responses,
             _resources: resources,
             next_id: 2,
-            terminal_drained: false,
+            reusable: false,
         };
         let hello_deadline = Instant::now() + Duration::from_secs(180);
         if let Err(error) = client
@@ -246,9 +242,9 @@ impl Client {
         cancelled: &AtomicBool,
         on_event: &mut impl FnMut(Event) -> Result<()>,
     ) -> Result<()> {
-        self.terminal_drained = false;
+        self.reusable = false;
         if cancelled.load(Ordering::Acquire) {
-            self.terminal_drained = true;
+            self.reusable = true;
             bail!("incremental OCR cancelled before submission");
         }
         let id = self.next_id;
@@ -294,14 +290,11 @@ impl Client {
                         .take()
                         .context("capture completed without geometry")?
                         .finish()?;
-                    self.terminal_drained = true;
+                    self.reusable = true;
                     on_event(event)?;
                     return Ok(());
                 }
-                Event::Error { message } => {
-                    self.terminal_drained = true;
-                    bail!("incremental OCR: {message}");
-                }
+                Event::Error { message } => bail!("incremental OCR: {message}"),
                 Event::Cancelled => bail!("unexpected incremental OCR cancellation"),
                 _ => bail!("invalid incremental OCR event sequence"),
             }
@@ -318,11 +311,9 @@ impl Client {
                     .write_before(id, Request::Cancel, cancel_deadline)
                     .is_ok()
                 {
-                    self.terminal_drained =
-                        drain_cancel(&self.responses, id, Duration::from_secs(2));
+                    self.reusable = drain_cancel(&self.responses, id, Duration::from_secs(2));
                 } else {
                     let _ = self.child.terminate();
-                    self.terminal_drained = false;
                 }
                 bail!("incremental OCR cancelled");
             }
@@ -358,10 +349,9 @@ fn drain_cancel(
             return false;
         }
         match responses.recv_timeout(remaining) {
-            Ok(Ok((
-                response_id,
-                Event::Cancelled | Event::Finished { .. } | Event::Error { .. },
-            ))) if response_id == id => {
+            Ok(Ok((response_id, Event::Cancelled | Event::Finished { .. })))
+                if response_id == id =>
+            {
                 return true;
             }
             Ok(Ok((response_id, Event::Reading { .. } | Event::Geometry { .. })))
@@ -382,16 +372,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cancellation_drain_reuses_only_matching_terminal_events() {
+    fn cancellation_keeps_a_worker_only_after_its_own_clean_ending() {
         let (tx, rx) = mpsc::channel();
+        tx.send(Ok((7, Event::Cancelled))).unwrap();
+        assert!(drain_cancel(&rx, 7, Duration::from_millis(10)));
         tx.send(Ok((
             7,
             Event::Error {
-                message: "request rejected".into(),
+                message: "graphics device was removed".into(),
             },
         )))
         .unwrap();
-        assert!(drain_cancel(&rx, 7, Duration::from_millis(10)));
+        assert!(!drain_cancel(&rx, 7, Duration::from_millis(10)));
         tx.send(Ok((8, Event::Finished { count: 0 }))).unwrap();
         assert!(!drain_cancel(&rx, 7, Duration::from_millis(10)));
         assert!(!drain_cancel(&rx, 7, Duration::from_millis(1)));
