@@ -149,8 +149,8 @@ fn benchmark_balanced_text_winner_is_default_and_first_fallback() {
             .is_some_and(|source| source.starts_with("benchmark-"))
     );
     for (index, expected) in [
-        (1, "groq-gpt-oss-120b-text"),
-        (2, "google-gemini-3-1-flash-lite-text"),
+        (1, "google-gemini-3-1-flash-lite-text"),
+        (2, "groq-gpt-oss-120b-text"),
         (3, "google-gemini-3-5-flash-lite-text"),
     ] {
         assert_eq!(

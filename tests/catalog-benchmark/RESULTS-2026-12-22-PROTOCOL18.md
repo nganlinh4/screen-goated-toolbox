@@ -9,7 +9,7 @@ between, so read a pair as a direction, not as a difference.
 
 ## Catalog decisions
 
-**Text chain:** Qwen 3.8, GPT-OSS 120B, 3.1 Flash Lite, 3.5 Flash Lite, Robotics ER2,
+**Text chain:** Qwen 3.8, 3.1 Flash Lite, GPT-OSS 120B, 3.5 Flash Lite, Robotics ER2,
 3 Flash, 3.8 Live, Gemma 4 26B, GPT-OSS 20B.
 
 - **GPT-OSS 20B moves from third to last.** It was the weakest model in the chain on
@@ -21,6 +21,16 @@ between, so read a pair as a direction, not as a difference.
   (0.984 against 0.946, 0.900 against 0.829) at a similar average speed and the same
   500 requests a day. Its only fault today was the embedded instruction. It shuts
   down on May 7, 2027, so it may not lead the chain.
+- **3.1 Flash Lite passes GPT-OSS 120B for second place** (decided December 25). It scored
+  higher on both days for text (0.984 against 0.879, 0.900 against 0.830) and for
+  localization (1.000 against 0.889, 1.000 against 0.667). GPT-OSS 120B sits below the
+  0.75 floor for localization on the newest day. It also shares a provider with the
+  leader: Groq's free key allows 1,000 output tokens a minute, so a dense screen
+  exhausts Qwen and is likely to fail on Groq again. In a separate screen translation
+  probe, Qwen lost the 55-text screen both times to HTTP 429 while 3.1 Flash Lite
+  returned 12 of 12 requests. The cost is speed after a failure: 1.36 s against 0.82 s
+  for ordinary text. On December 17 it also needed retries (9 of 10 texts, 4 of 6
+  localizations); on December 22 it needed none.
 - **3.8 Live moves ahead of Gemma 4 26B.** It returned 20 of 20 answers over two days;
   Gemma needed 12 tries for 9 answers today.
 - The two Flash Lites stay ahead of Robotics ER2 although ER2 scored higher, because
