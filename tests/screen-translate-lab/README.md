@@ -37,6 +37,7 @@ Tracked here:
 | `locator-lab.py` | Runs the detector locator and recognizer at chosen thresholds |
 | `production-preview.py` | Drives the built application through its lab queue |
 | `run-production-previews.py` | Runs the production preview for every case and summarizes it |
+| `hard-cases/` | Ten full-screen scenes with exact answer keys, and the reader score |
 
 Artifacts, under `%LOCALAPPDATA%\SGT-Development\manual-tests\screen-translate`
 unless `SGT_SCREEN_TRANSLATE_LAB_ROOT` overrides it:
@@ -50,6 +51,8 @@ inputs/case-NN/
   locator-probability.npz      cached locator probability map
   comments.json                review notes written from the viewer
   production-preview/          rendered previews
+ground-truth/case-*.json       reviewed reference for the original cases
+ground-truth/hard/             answer keys, checksums and scores of the hard screens
 viewer-data.js                 written by the retired detector runner
 archived-runs/, *-result.json  historical sweeps
 ```
@@ -75,6 +78,34 @@ python tests/screen-translate-lab/run-production-previews.py case-10 case-15 --a
 Translation runs against live providers, so free-tier request and daily token
 limits are the usual cause of a failed case. The summary records the provider
 error verbatim for each one.
+
+## Hard screens
+
+`hard-cases/` measures the reader alone, without translation or provider calls. Each
+scene is a crowded full screen: overlapping windows, a vertical newspaper, a
+14-language dashboard, a game, a manga reader, a map, a shopping page, a live stream,
+a 4K trading wall and one real price-comparison page.
+
+```
+python tests/screen-translate-lab/hard-cases/build.py
+python tests/screen-translate-lab/hard-cases/score.py --repeat 2 --save my-change
+python tests/screen-translate-lab/hard-cases/score.py --worker path\to\worker.exe online-game
+```
+
+`build.py` renders the scenes and records the box of every visible character, so keys
+come from the page and never from a reader. Hidden, cut-off and emoji characters are
+ignored areas. Look at a new key drawn over its image before the first score, then
+leave the key alone; `frozen.sha256` lists the reviewed images and keys. Rebuilding
+needs a network connection for fonts and photos and can change pixels, so compare
+workers only on the same frozen images.
+
+`score.py` uses the newest installed worker unless `--worker` names one. It reports
+characters missed, read wrongly and invented, in total and per script. Run one worker
+at a time, and alternate two workers when comparing speed: other work on the PC moves
+the timings more than most changes do.
+
+The scenes are cases 16 to 25, so a full preview run includes them and spends provider
+requests on them. Name the cases to leave them out.
 
 ## Production preview
 

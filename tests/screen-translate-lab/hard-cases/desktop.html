@@ -1,0 +1,67 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code&display=block">
+<script src="art.js"></script>
+<!-- An ordinary cluttered desktop: windows cover each other, five kinds of small text, two old dialogs. -->
+<section data-case="overlapping-windows" data-size="2560x1080" data-tags="desktop,overlap,small,mixed-script">
+<img class="fill art" src="https://picsum.photos/id/29/2560/1080">
+<style>
+.icon{position:absolute;width:96px;text-align:center;color:#fff;font:12px/15px "Segoe UI","Malgun Gothic";text-shadow:0 1px 3px #000}
+.icon i{display:block;width:44px;height:44px;margin:0 auto 5px;border-radius:8px}
+.ed{background:#1f1f28;color:#dcd7ba;font:13px/20px "Fira Code","Yu Gothic UI","Malgun Gothic";white-space:pre}
+.ln{display:inline-block;width:40px;margin-right:18px;text-align:right;color:#54546d}.c{color:#7f7c72}.s{color:#98bb6c}.k{color:#957fb8}
+.tree p{font:12px/21px "Segoe UI";padding-left:14px;color:#a6a69c;white-space:nowrap;overflow:hidden;text-overflow:clip}
+#sheet{display:grid;grid-template-columns:30px 150px repeat(9,62px) 170px;font:11px/19px Calibri}
+#sheet p{border:solid #d4d4d4;border-width:0 1px 1px 0;padding:0 4px;overflow:hidden;white-space:nowrap}
+#sheet .h{height:86px;writing-mode:vertical-rl;transform:rotate(180deg);background:#e8f0e4;padding:4px 0;line-height:15px}
+.m{max-width:360px;margin:7px 12px;padding:7px 12px;border-radius:13px;font:14px/1.42 "Segoe UI","Malgun Gothic","Leelawadee UI","Nirmala UI";background:#2b2f3a;color:#eceef4;width:fit-content}
+.r{margin-left:auto;background:#3d5afe}.t{font-size:10px;color:#8b90a0;margin:0 18px}
+</style>
+<div class="icon" style="left:14px;top:16px"><i style="background:#3b78c2"></i>내 PC</div>
+<div class="icon" style="left:14px;top:112px"><i style="background:#c9a227"></i>새 폴더 (12) - 복사본</div>
+<div class="icon" style="left:14px;top:222px"><i style="background:#8a3b3b"></i>đồ án FINAL(2) thật sự cuối.rar</div>
+<div class="icon" style="left:14px;top:332px"><i style="background:#3b8a57"></i>無題のドキュメント</div>
+<div class="icon" style="left:14px;top:432px"><i style="background:#6b4aa0"></i>Без имени-1</div>
+
+<div class="win" style="left:130px;top:28px;width:1130px;height:640px;background:#1f1f28">
+<div class="bar" style="background:#16161d;color:#c8c093">● retry_queue.ts — sensor-hub [관리자]  ·  Файл  Правка  Выделение  Вид  Справка</div>
+<div class="tree abs" style="left:0;top:32px;width:214px;height:582px;background:#181820"><p style="color:#7e9cd8">EXPLORER</p><p>▾ sensor-hub</p><p>　▸ node_modules</p><p>　▾ 文档</p><p>　　毕业论文_打死也不改了_第9稿.md</p><p>　　2026-02-30_不可能日付.md</p><p>　▾ locales</p><p>　　ar.json</p><p>　　ko-KR.json</p><p>　　vi.json  <b style="color:#e6c384">M</b></p><p>　　ไทย.json</p><p>　retry_queue.ts  <b style="color:#e82424">3, M</b></p><p>　0O0l1I.lock</p><p>　.env.example</p><p>　Dockerfile</p><p>▸ OUTLINE</p><p>▸ TIMELINE</p></div>
+<div class="ed abs" style="left:226px;top:44px;width:900px"><p><span class="ln">211</span><span class="c">// 注意: 負の値は「未計測」を意味する。0 とは区別すること</span></p><p><span class="ln">212</span><span class="k">const</span> isReady = (n) =&gt; n !== -1 &amp;&amp; n &gt;= 0x1F;</p><p><span class="ln">213</span></p><p><span class="ln">214</span><span class="c">/* TODO(누군가): 여기서 왜 두 번 호출되는지 아무도 모름. 지우지 마세요!! */</span></p><p><span class="ln">215</span><span class="k">if</span> (<span style="background:#2d4f67">retries</span> &lt;= limit || <span style="text-decoration:underline wavy #e82424">lenght</span> === <span class="k">null</span>) {</p><p><span class="ln">216</span>    log.warn(<span class="s">`Осталось попыток: ${limit - retries}`</span>);</p><p><span class="ln">217</span>    <span style="text-decoration:line-through;color:#727169">queue.flushSync();</span> <span class="c">// устарело, см. #4410</span></p><p><span class="ln">218</span>    path = <span class="s">"C:\\Temp\\u0041\\new\\table.csv"</span> <span class="k">as const</span>;</p><p><span class="ln">219</span>    toast(t(<span class="s" style="font-family:Consolas">'lỗi.mất_kết_nối'</span>), { ms: 3_500 });</p><p><span class="ln">220</span>}</p><p><span class="ln">221</span><span class="c">// 临时方案：先睡 200 毫秒，别问为什么</span></p><p><span class="ln">222</span><span class="k">await</span> sleep(200); <span class="c">// ← ใครลบบรรทัดนี้เจอกันหลังเลิกงาน</span></p><p><span class="ln">223</span><span class="k">return</span> rows.filter(r =&gt; r.id !== <span class="s">'—'</span>)?.at(-1) ?? [];</p></div>
+<div class="abs" style="left:470px;top:352px;width:470px;background:#2a2a37;border:1px solid #54546d;color:#dcd7ba;font:12px/18px 'Segoe UI';padding:8px 12px">Property 'lenght' does not exist on type 'readonly string[]'. Did you mean 'length'? <span style="color:#7e9cd8">ts(2551)</span><br><span style="color:#7e9cd8">View Problem (Alt+F8)　Quick Fix… (Ctrl+.)</span></div>
+<div class="abs" style="left:214px;top:470px;width:916px;height:142px;background:#0c0c0c;color:#ccc;font:12px/16px Consolas,'MS Gothic';white-space:pre;padding:6px 10px"><p><span style="color:#6f8">PS C:\work\sensor-hub&gt;</span> npm test -- --bail</p><p><span style="color:#f66"> FAIL </span> tests/retry.spec.ts (4.118 s)</p><p>  ● 재시도 큐 › 빈 배열이면 즉시 끝난다</p><p>    Expected: <span style="color:#6f8">[]</span>   Received: <span style="color:#f66">[undefined]</span></p><p>├─ [████████░░░░] 67% 612/914 MiB   接続がタイムアウトしました (110)</p><p>│  └─ 权限被拒绝：/var/lib/数据</p></div>
+<div class="bar abs" style="left:0;right:0;bottom:0;height:24px;line-height:24px;background:#2d4f67;color:#dcd7ba;font-size:11px">⎇ fix/막차*　✕ 3　⚠ 14　　Ln 215, Col 38 (7 selected)　Spaces: 4　UTF-8 with BOM　CRLF　TypeScript</div>
+</div>
+
+<div class="win" style="left:930px;top:300px;width:1000px;height:560px;background:#fff">
+<div class="bar" style="background:#1f7244;color:#fff">Bảng chấm công_T12_(đã sửa).xlsx - Excel　　　Trang chủ　Chèn　Công thức　Dữ liệu　Xem lại</div>
+<p class="cut" style="font:12px/24px Consolas;padding:0 10px;border-bottom:1px solid #bbb">F17　　ƒx　=IFERROR(VLOOKUP($B17;'Tăng ca'!$A:$F;6;0)*1,5;"—")</p>
+<div id="sheet"></div></div>
+
+<div class="win" style="left:1860px;top:22px;width:470px;height:770px;background:#14161d">
+<div class="bar" style="background:#1b1e27;color:#cfd3e0">Nhóm “hội người dậy muộn” (47)</div>
+<p class="m" dir="rtl">وصلت الطلبية رقم A-1047 الساعة 9:30 م بس ناقصها كيبل USB-C 😅</p><p class="t">ليلى · 21:34</p>
+<p class="m r">ㅋㅋㅋㅋㅋㅋ ㄹㅇ? 그거 어제 보냈는데ㅠㅠ</p><p class="m">จริงดิ555555 แล้วจะทำไงต่ออ่ะ พรุ่งนี้ต้องใช้แล้วนะ</p>
+<p class="m">trời ơi m đang giỡn hả =)))) hqua t còn thấy nó trên bàn mà</p><p class="m r">bhai यार कल तक refund मिल जाएगा ना? ₹1,299 था</p>
+<p class="m" dir="rtl">إن شاء الله… راح أتواصل مع support@example.org وأرد عليكم</p>
+<div class="m" style="border-left:3px solid #e6c384"><p style="font-size:11px;color:#9aa0b5">Trả lời Филипп: «кто последний, тот и платит»</p>не я!! 我也不是，看我干嘛 🫠</div>
+<p class="m r">了解です〜👍🏽 じゃあ明日19時、いつもの場所で！</p><p class="t" style="text-align:right">Đã xem bởi 12 người · (đã chỉnh sửa)</p>
+<p class="m">idk man it's giving “return to sender” 💀</p><p class="t">Someone is typing…</p>
+<div class="abs" style="left:10px;right:10px;bottom:10px;background:#232733;border-radius:18px;padding:8px 16px;color:#6d7387;font-size:13px">Nhắn tin tới nhóm… (Shift+Enter để xuống dòng)</div></div>
+
+<div class="win" style="left:150px;top:610px;width:640px;height:400px;background:#1e1e1f">
+<div class="bar" style="color:#8a8a8a">Settings › Advanced</div>
+<p class="abs" style="left:26px;top:44px;font:23px 'Segoe UI Light';color:#77777b">Advanced (managed by your organization)</p><p class="abs" style="left:26px;top:90px;font-size:13px;color:#717175">Thử nghiệm: Tự động đồng bộ khi pin yếu</p><p class="abs" style="left:26px;top:112px;font-size:11px;color:#66666a">Tùy chọn này đã bị quản trị viên vô hiệu hóa.</p>
+<p class="abs" style="left:26px;top:146px;background:#14247a;color:#ff5a4d;padding:5px 12px;font-size:13px">Unsaved changes will be lost</p><p class="abs" style="left:300px;top:146px;background:#fff;color:#c8b400;padding:5px 12px;font-size:13px">Beta — may be removed without notice</p>
+<p class="abs" style="left:26px;top:192px;font:700 38px 'Segoe UI';background:linear-gradient(90deg,#fff,#4a4a4e);-webkit-background-clip:text;color:transparent">Everything, everywhere</p>
+<p class="abs" style="left:26px;top:262px;width:380px;border:1px solid #444;padding:6px 12px;font:13px 'Yu Gothic UI';color:#707074">設定を検索（Ctrl＋Shift＋,）</p>
+<p class="abs" style="left:26px;top:312px;font:13px 'Yu Gothic UI';color:#77777b">更新プログラムのダウンロードを一時停止しています…</p><p class="abs" style="left:26px;top:344px;font:11px Consolas;color:#68686c">0x80070005 · E_ACCESSDENIED · LAST CHECKED 3 MIN AGO</p></div>
+
+<img class="abs" data-native="bitmap-font-installer-ja" style="left:700px;top:700px">
+<img class="abs" data-native="bitmap-font-errors-ko-zh" style="left:1330px;top:660px">
+
+<div class="win" style="left:2080px;top:690px;width:460px;height:330px;background:#fafafa"><p style="font:600 15px/34px 'Yu Gothic UI';padding-left:16px">令和9年 1月　<span style="color:#888;font-size:12px">丁未・睦月</span></p><div id="cal" style="padding:0 8px;display:grid;grid-template-columns:repeat(7,63px);font:14px/19px 'Yu Gothic UI'"></div></div>
+<div class="abs" style="left:2170px;top:560px;width:372px;background:#2b2b2bfa;color:#fff;border-radius:8px;padding:12px 16px;font-size:13px"><b>Windows 보안</b><p style="color:#ccc">3개의 위협이 발견되었습니다. 자세한 내용을 보려면 클릭하세요.</p><p style="color:#8ab4ff;font-size:12px">무시　　지금 검사</p></div>
+<div class="abs" style="left:0;right:0;bottom:0;height:40px;background:#101319f2;color:#fff;font:12px/16px 'Segoe UI','Malgun Gothic'"><p class="abs" style="left:18px;top:12px;color:#9aa">검색하려면 여기에 입력하십시오.</p><p class="abs" style="right:16px;top:4px;text-align:right">오후 11:58<br>2026-12-31</p><p class="abs" style="right:104px;top:12px">가</p><p class="abs" style="right:132px;top:12px">-7°C 눈</p></div>
+<script>{const r=SGT_RANDOM(9),N=['Nguyễn Thị Ánh Tuyết','Trần Đỗ Quỳnh Như','Lê Phước Lộc','Võ Hoàng Yến Nhi','김서연 (파견)','Phạm Ngũ Lão','佐藤 健一郎','Đặng Thuỳ Trâm','Bùi Xuân Phái','Huỳnh Thúc Kháng'],H=['Ngày công','Nghỉ phép','Đi trễ (phút)','Tăng ca 150%','Tăng ca 200%','Ca đêm','Phụ cấp','Tạm ứng','BHXH 10,5%'],G=['','Nộp đơn trễ','Chờ duyệt','','(xem ghi chú 3)','Đã nghỉ việc 15/12','','#N/A'],o=['<p></p><p style="align-self:end;font-weight:700">Họ và tên</p>',...H.map(h=>`<p class="h">${h}</p>`),'<p style="align-self:end;font-weight:700">Ghi chú</p>'];
+for(let y=0;y<24;y++)o.push(`<p style="background:#eee;text-align:center">${y+5}</p><p>${N[r()*10|0]}</p>`,...H.map((_,x)=>`<p style="text-align:right${r()>.88?';background:#ffc7ce;color:#9c0006':''}">${x<6?(r()*26).toFixed(x%3?1:0).replace('.',','):Math.round(r()*9000)+'.000'}</p>`),`<p>${G[r()*8|0]}</p>`);sheet.innerHTML=o.join('');
+const q=[...'日月火水木金土'].map((d,i)=>`<b style="text-align:center;color:${i?'#222':'#c00'}">${d}</b>`),h={1:'元日',11:'成人の日'};for(let i=0;i<5;i++)q.push('<i></i>');for(let d=1;d<32;d++)q.push(`<p style="height:40px;text-align:center;color:${h[d]?'#c00':'#222'}">${d}${h[d]?`<br><small style="font-size:9px">${h[d]}</small>`:''}</p>`);cal.innerHTML=q.join('')}</script>
+</section>

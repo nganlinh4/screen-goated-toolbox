@@ -1,0 +1,385 @@
+[
+ {
+  "name": "bitmap-font-installer-ja",
+  "size": [
+   520,
+   330
+  ],
+  "back": "#c0c0c0",
+  "shapes": [
+   {
+    "kind": "fill",
+    "box": [
+     0,
+     0,
+     520,
+     22
+    ],
+    "color": "#000080"
+   },
+   {
+    "kind": "fill",
+    "box": [
+     18,
+     60,
+     390,
+     22
+    ],
+    "color": "#ffffff"
+   },
+   {
+    "kind": "sunken",
+    "box": [
+     18,
+     60,
+     390,
+     22
+    ],
+    "color": "#ffffff"
+   },
+   {
+    "kind": "button",
+    "box": [
+     420,
+     62,
+     84,
+     24
+    ],
+    "color": ""
+   },
+   {
+    "kind": "button",
+    "box": [
+     210,
+     290,
+     90,
+     24
+    ],
+    "color": ""
+   },
+   {
+    "kind": "button",
+    "box": [
+     310,
+     290,
+     90,
+     24
+    ],
+    "color": ""
+   },
+   {
+    "kind": "button",
+    "box": [
+     410,
+     290,
+     90,
+     24
+    ],
+    "color": ""
+   }
+  ],
+  "lines": [
+   {
+    "text": "鈴風 III セットアップ",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 6,
+    "y": 5,
+    "color": "#ffffff",
+    "bold": true
+   },
+   {
+    "text": "インストール先のフォルダを選択してください。",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 18,
+    "y": 40,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "C:¥Program Files¥SUZUKAZE¥鈴風３¥",
+    "font": "MS Gothic",
+    "px": 12,
+    "x": 24,
+    "y": 66,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "必要なディスク容量: 1,284 MB (空き 3.07 GB)",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 18,
+    "y": 96,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "※ 256色モードでは正常に表示されない場合があります。",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 18,
+    "y": 116,
+    "color": "#800000",
+    "bold": false
+   },
+   {
+    "text": "[OK]を押すとファイルのコピーを開始します。途中で中断した場合、ｾｰﾌﾞﾃﾞｰﾀが",
+    "font": "MS Gothic",
+    "px": 12,
+    "x": 18,
+    "y": 150,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "失われる可能性があるため、CD-ROM を絶対に取り出さないで下さい。",
+    "font": "MS Gothic",
+    "px": 12,
+    "x": 18,
+    "y": 166,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "DirectX 8.1b 以上を検出できません。それでも続行しますか？",
+    "font": "MS PGothic",
+    "px": 12,
+    "x": 18,
+    "y": 196,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "Copyright(C)2001-2003 (有)すずかぜ工房",
+    "font": "MS PGothic",
+    "px": 11,
+    "x": 18,
+    "y": 232,
+    "color": "#808080",
+    "bold": false
+   },
+   {
+    "text": "参照(R)...",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 430,
+    "y": 68,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "はい(Y)",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 220,
+    "y": 296,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "いいえ(N)",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 320,
+    "y": 296,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "ﾍﾙﾌﾟ",
+    "font": "MS UI Gothic",
+    "px": 12,
+    "x": 420,
+    "y": 296,
+    "color": "#000000",
+    "bold": false
+   }
+  ],
+  "tags": [
+   "ui",
+   "bitmap-font",
+   "half-width",
+   "ja"
+  ]
+ },
+ {
+  "name": "bitmap-font-errors-ko-zh",
+  "size": [
+   560,
+   360
+  ],
+  "back": "#c0c0c0",
+  "shapes": [
+   {
+    "kind": "fill",
+    "box": [
+     0,
+     0,
+     560,
+     22
+    ],
+    "color": "#000080"
+   },
+   {
+    "kind": "button",
+    "box": [
+     200,
+     316,
+     80,
+     24
+    ],
+    "color": ""
+   },
+   {
+    "kind": "button",
+    "box": [
+     290,
+     316,
+     80,
+     24
+    ],
+    "color": ""
+   },
+   {
+    "kind": "button",
+    "box": [
+     380,
+     316,
+     96,
+     24
+    ],
+    "color": ""
+   }
+  ],
+  "lines": [
+   {
+    "text": "알 수 없는 오류 (0xC0000142)",
+    "font": "Gulim",
+    "px": 12,
+    "x": 6,
+    "y": 5,
+    "color": "#ffffff",
+    "bold": true
+   },
+   {
+    "text": "응용 프로그램을 제대로 초기화하지 못했습니다. [확인]을 클릭하여 끝내십시오.",
+    "font": "Gulim",
+    "px": 12,
+    "x": 18,
+    "y": 38,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "공인인증서 저장위치: 이동식디스크(E:) ▷ NPKI",
+    "font": "Dotum",
+    "px": 12,
+    "x": 18,
+    "y": 62,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "※ 보안프로그램 설치 후 브라우저를 모두 닫고 다시 시도해 주세요",
+    "font": "Dotum",
+    "px": 11,
+    "x": 18,
+    "y": 82,
+    "color": "#ff0000",
+    "bold": false
+   },
+   {
+    "text": "内存不能为 \"read\"。要终止程序，请单击“确定”。",
+    "font": "SimSun",
+    "px": 12,
+    "x": 18,
+    "y": 128,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "正在复制文件：驱动程序备份\\声卡\\安装说明.txt （剩余 2 分 47 秒）",
+    "font": "SimSun",
+    "px": 12,
+    "x": 18,
+    "y": 150,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "試用期限已於 30 天前屆滿，請洽原廠購買序號。",
+    "font": "PMingLiU",
+    "px": 12,
+    "x": 18,
+    "y": 180,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "該磁碟機沒有磁片，請將磁片插入磁碟機 A:",
+    "font": "MingLiU",
+    "px": 12,
+    "x": 18,
+    "y": 200,
+    "color": "#000080",
+    "bold": false
+   },
+   {
+    "text": "Không tìm thấy điểm nhập thủ tục trong thư viện liên kết động.",
+    "font": "Tahoma",
+    "px": 11,
+    "x": 18,
+    "y": 236,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "Предприятие выполнило недопустимую операцию и будет закрыто.",
+    "font": "Tahoma",
+    "px": 11,
+    "x": 18,
+    "y": 256,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "확인",
+    "font": "Gulim",
+    "px": 12,
+    "x": 210,
+    "y": 322,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "取消",
+    "font": "Gulim",
+    "px": 12,
+    "x": 300,
+    "y": 322,
+    "color": "#000000",
+    "bold": false
+   },
+   {
+    "text": "再試一次(R)",
+    "font": "Gulim",
+    "px": 12,
+    "x": 390,
+    "y": 322,
+    "color": "#000000",
+    "bold": false
+   }
+  ],
+  "tags": [
+   "ui",
+   "bitmap-font",
+   "mixed-script",
+   "ko",
+   "zh",
+   "vi",
+   "ru"
+  ]
+ }
+]
