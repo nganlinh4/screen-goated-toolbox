@@ -121,9 +121,8 @@ impl Coordinator {
         now: Instant,
     ) -> Option<Dispatch> {
         let lane = self.flights.iter().position(Option::is_none)?;
-        self.pending.retain(|&i| {
-            !self.completed.contains(&candidates[i].id) || !candidates[i].source_text.is_empty()
-        });
+        self.pending
+            .retain(|&i| !self.completed.contains(&candidates[i].id) || candidates[i].has_words());
         let ready: Vec<_> = self
             .pending
             .iter()

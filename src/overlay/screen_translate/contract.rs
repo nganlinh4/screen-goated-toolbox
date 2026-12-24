@@ -71,6 +71,14 @@ pub(crate) struct DetectedTextRegion {
     pub appearance: Option<super::appearance::VisualSignature>,
 }
 
+impl DetectedTextRegion {
+    /// Numbers and symbols alone read the same in every language, and a dense screen
+    /// can hold thousands of them. They keep their original pixels.
+    pub(crate) fn has_words(&self) -> bool {
+        self.source_text.chars().any(char::is_alphabetic)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct RecognitionEvidence {
     pub locator_confidence: f32,

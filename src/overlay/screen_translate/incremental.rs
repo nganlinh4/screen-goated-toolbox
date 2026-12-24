@@ -190,11 +190,7 @@ pub(super) fn translate_region(
                         let plan = plan.as_mut().context("OCR preceded unit partition")?;
                         if let Some(id) = plan.complete(index, &candidates) {
                             groups.completed(id, std::time::Instant::now());
-                            if plan
-                                .candidates
-                                .iter()
-                                .any(|c| c.id == id && c.source_text.is_empty())
-                            {
+                            if plan.candidates.iter().any(|c| c.id == id && !c.has_words()) {
                                 processing.resolved(&[id]);
                             }
                         }

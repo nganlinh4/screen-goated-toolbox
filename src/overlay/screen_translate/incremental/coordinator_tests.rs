@@ -34,6 +34,35 @@ fn modest_complete_scene_is_one_request_without_splitting_ownership() {
 }
 
 #[test]
+fn units_without_words_finish_without_a_request() {
+    let mut cells = cells(6, 4);
+    let texts = ["1,284.50", "▲ +3.2%", "3 items", "", "５時", "٣٤"];
+    for (cell, text) in cells.iter_mut().zip(texts) {
+        cell.source_text = text.into();
+    }
+    let mut c = Coordinator::with_cost(&cells, Cost::default());
+    let now = Instant::now();
+    for cell in &cells {
+        c.completed(cell.id, now);
+    }
+    let batch = c.take_ready(&cells, now).unwrap();
+    assert_eq!(
+        batch.candidates.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [2, 4]
+    );
+    c.finished(batch.lane, now);
+    assert!(c.done());
+
+    let numbers = &cells[..2];
+    let mut c = Coordinator::with_cost(numbers, Cost::default());
+    for cell in numbers {
+        c.completed(cell.id, now);
+    }
+    assert!(c.take_ready(numbers, now).is_none());
+    assert!(c.done());
+}
+
+#[test]
 fn nearly_finished_ocr_coalesces_and_stalled_ocr_has_a_deadline() {
     let cells = cells(18, 110);
     let mut c = Coordinator::with_cost(&cells, Cost::default());
