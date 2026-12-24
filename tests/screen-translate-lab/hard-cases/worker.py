@@ -20,6 +20,14 @@ def newest(component: str) -> Path:
     return max(versions, key=lambda path: path.stat().st_mtime)
 
 
+def refuse_second_worker() -> None:
+    """Two loaded workers can reset the graphics driver, which disturbs every open app."""
+    name = "sgt-screen-text-detector-worker.exe"
+    listing = subprocess.run(["tasklist", "/FI", f"IMAGENAME eq {name}", "/FO", "CSV", "/NH"], capture_output=True, text=True)
+    if name in listing.stdout:
+        raise SystemExit("Another OCR worker is running. Close Screen Translate or that test first.")
+
+
 def wide(path: Path) -> list[int]:
     raw = str(path).encode("utf-16-le")
     return list(struct.unpack(f"<{len(raw) // 2}H", raw))
@@ -37,6 +45,7 @@ class Capture:
 
 class Worker:
     def __init__(self, executable: Path | None = None, models: Path | None = None):
+        refuse_second_worker()
         package = newest("screen-text-detector")
         executable = executable or package / "bin/x64/sgt-screen-text-detector-worker.exe"
         models = models or package / "models/pp-ocr-screen-text"

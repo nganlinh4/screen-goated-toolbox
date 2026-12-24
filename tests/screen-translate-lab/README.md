@@ -100,9 +100,10 @@ needs a network connection for fonts and photos and can change pixels, so compar
 workers only on the same frozen images.
 
 `score.py` uses the newest installed worker unless `--worker` names one. It reports
-characters missed, read wrongly and invented, in total and per script. Run one worker
-at a time, and alternate two workers when comparing speed: other work on the PC moves
-the timings more than most changes do.
+characters missed, read wrongly and invented, in total and per script. Only one worker
+may be loaded at a time, because two can reset the graphics driver; the script refuses
+to start a second. To compare speed, run two workers in turn, several times: other work
+on the PC moves the timings more than most changes do.
 
 The scenes are cases 16 to 25, so a full preview run includes them and spends provider
 requests on them. Name the cases to leave them out.
