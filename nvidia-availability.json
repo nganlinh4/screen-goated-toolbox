@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-23T19:04:16Z",
+ "generatedAt": "2026-12-24T00:27:38Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -31,18 +31,10 @@
    "runs": 24
   },
   {
-   "id": "qwen/qwen4-35b-a3b",
-   "control": "effort-none",
-   "modality": "text",
-   "p50_ms": 548,
-   "success_rate": 0.833,
-   "runs": 24
-  },
-  {
    "id": "thinkingmachines/inkling-2-mini",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 1123,
+   "p50_ms": 1156,
    "success_rate": 0.875,
    "runs": 24
   }
