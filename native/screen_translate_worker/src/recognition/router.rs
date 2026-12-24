@@ -41,7 +41,7 @@ impl Router {
             })
             .collect();
         let session = Session::builder()?
-            .with_intra_threads(2)
+            .with_intra_threads(1)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .with_inter_threads(1)
             .map_err(|e| anyhow::anyhow!(e.to_string()))?

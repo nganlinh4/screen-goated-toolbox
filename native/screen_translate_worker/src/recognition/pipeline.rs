@@ -1,7 +1,7 @@
 use super::{
     local_support, prefer_reading,
-    reader::Reader,
     router::{Route, Router},
+    slot::Slot,
     supported_alternative,
 };
 use anyhow::{Result, bail};
@@ -11,7 +11,6 @@ use sgt_screen_text_detector_protocol::{
     stream::Region,
 };
 use std::{
-    collections::HashSet,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::Instant,
 };
@@ -24,9 +23,8 @@ pub(super) struct Capture<'a> {
 }
 
 pub(super) fn recognize(
-    routers: &mut [Router; 2],
-    readers: &mut [(String, Reader)],
-    alphabets: &[HashSet<char>],
+    routers: &mut [Router],
+    readers: &mut [Slot],
     capture: Capture<'_>,
     emit: &mut impl FnMut(&Completion) -> Result<()>,
 ) -> Result<()> {
@@ -52,13 +50,17 @@ pub(super) fn recognize(
     // membership or its padding geometry.
     let next = AtomicUsize::new(0);
     let mut routes = std::thread::scope(|scope| -> Result<Vec<Route>> {
-        let (left, right) = routers.split_at_mut(1);
-        let first = scope.spawn(|| classify(&mut left[0], &crops, &next, cancel));
-        let second = classify(&mut right[0], &crops, &next, cancel);
-        let mut routes = first
-            .join()
-            .map_err(|_| anyhow::anyhow!("script classifier thread failed"))??;
-        routes.extend(second?);
+        let jobs = routers
+            .iter_mut()
+            .map(|router| scope.spawn(|| classify(router, &crops, &next, cancel)))
+            .collect::<Vec<_>>();
+        let mut routes = Vec::with_capacity(regions.len());
+        for job in jobs {
+            routes.extend(
+                job.join()
+                    .map_err(|_| anyhow::anyhow!("script classifier thread failed"))??,
+            );
+        }
         routes.sort_unstable_by_key(|(index, _)| *index);
         Ok(routes.into_iter().map(|(_, route)| route).collect())
     })?;
@@ -98,7 +100,7 @@ pub(super) fn recognize(
                 .sum::<u64>(),
         )
     });
-    for ((name, reader), indices) in primary_groups {
+    for (slot, indices) in primary_groups {
         if indices.is_empty() {
             continue;
         }
@@ -108,7 +110,7 @@ pub(super) fn recognize(
             .map(|&i| regions[i].clone())
             .collect::<Vec<_>>();
         let started = Instant::now();
-        reader.recognize(
+        slot.reader()?.recognize(
             capture_id,
             &selected,
             &selected_regions,
@@ -132,12 +134,15 @@ pub(super) fn recognize(
             },
         )?;
         eprintln!(
-            "[DetectorPerf] capture={capture_id} reader={name} attempt=0 regions={} reader_ms={:.1}",
+            "[DetectorPerf] capture={capture_id} reader={} attempt=0 regions={} reader_ms={:.1}",
+            slot.name(),
             indices.len(),
             started.elapsed().as_secs_f64() * 1000.0
         );
     }
-    for ((name, reader), indices) in readers.iter_mut().zip(retry_groups) {
+    // Alphabets decide between readings while another slot is borrowed.
+    let alphabets = readers.iter().map(Slot::alphabet).collect::<Vec<_>>();
+    for (slot, indices) in readers.iter_mut().zip(retry_groups) {
         if indices.is_empty() {
             continue;
         }
@@ -147,7 +152,7 @@ pub(super) fn recognize(
             .map(|&i| regions[i].clone())
             .collect::<Vec<_>>();
         let started = Instant::now();
-        reader.recognize(
+        slot.reader()?.recognize(
             capture_id,
             &selected,
             &selected_regions,
@@ -169,7 +174,8 @@ pub(super) fn recognize(
             },
         )?;
         eprintln!(
-            "[DetectorPerf] capture={capture_id} reader={name} attempt=1 regions={} reader_ms={:.1}",
+            "[DetectorPerf] capture={capture_id} reader={} attempt=1 regions={} reader_ms={:.1}",
+            slot.name(),
             indices.len(),
             started.elapsed().as_secs_f64() * 1000.0
         );

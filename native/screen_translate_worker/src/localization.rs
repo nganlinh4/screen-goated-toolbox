@@ -85,8 +85,12 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<RgbImage> {
     Ok(image)
 }
 
+/// Longest side the locator sees. Interface text on a 4K screen is about 12 pixels
+/// high; shrinking it much further makes it unreadable to the model.
+const MAX_INFERENCE_SIDE: f64 = 2560.0;
+
 fn inference_size(width: u32, height: u32) -> (u32, u32) {
-    let ratio = (1600.0 / f64::from(width.max(height))).min(1.0);
+    let ratio = (MAX_INFERENCE_SIDE / f64::from(width.max(height))).min(1.0);
     let aligned = |side| ((f64::from(side) * ratio / 32.0).round_ties_even() as u32 * 32).max(32);
     (aligned(width), aligned(height))
 }
@@ -98,7 +102,7 @@ mod tests {
     fn preprocessing_is_bounded_and_aligned() {
         for (w, h) in [(1, 1), (1920, 1080), (8192, 8192), (8192, 12)] {
             let (w, h) = inference_size(w, h);
-            assert!(w <= 1600 && h <= 1600 && w % 32 == 0 && h % 32 == 0);
+            assert!(w <= 2560 && h <= 2560 && w % 32 == 0 && h % 32 == 0);
         }
     }
 }

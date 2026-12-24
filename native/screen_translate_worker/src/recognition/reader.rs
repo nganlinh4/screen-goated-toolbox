@@ -16,7 +16,7 @@ use std::{
 
 use super::catalog::ReaderSpec;
 use super::lines::{self, HEIGHT};
-const BATCH: usize = 8;
+const BATCH: usize = 16;
 
 pub(super) struct Reader {
     session: Session,
@@ -25,12 +25,30 @@ pub(super) struct Reader {
     input: Vec<f32>,
 }
 
+/// Character tokens in model output order, before the blank and space entries.
+pub(super) fn configured_dictionary(root: &Path, spec: &ReaderSpec) -> Result<Option<Vec<String>>> {
+    let Some(config) = &spec.config else {
+        return Ok(None);
+    };
+    let value: serde_yaml::Value =
+        serde_yaml::from_slice(&std::fs::read(super::catalog::file(root, config)?)?)?;
+    value["PostProcess"]["character_dict"]
+        .as_sequence()
+        .context("missing reader dictionary")?
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_owned)
+                .context("invalid dictionary token")
+        })
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
+}
+
 impl Reader {
-    pub(super) fn alphabet(&self) -> std::collections::HashSet<char> {
-        self.characters
-            .iter()
-            .flat_map(|token| token.chars())
-            .collect()
+    pub(super) fn characters(&self) -> &[String] {
+        &self.characters
     }
 
     pub(super) fn load(root: &Path, spec: &ReaderSpec) -> Result<Self> {
@@ -49,28 +67,15 @@ impl Reader {
             .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
             .map_err(|e| anyhow::anyhow!(e.to_string()))?
             .commit_from_file(&model)?;
-        let dictionary = if let Some(config) = &spec.config {
-            let value: serde_yaml::Value =
-                serde_yaml::from_slice(&std::fs::read(super::catalog::file(root, config)?)?)?;
-            value["PostProcess"]["character_dict"]
-                .as_sequence()
-                .context("missing reader dictionary")?
-                .iter()
-                .map(|value| {
-                    value
-                        .as_str()
-                        .map(str::to_owned)
-                        .context("invalid dictionary token")
-                })
-                .collect::<Result<Vec<_>>>()?
-        } else {
-            session
+        let dictionary = match configured_dictionary(root, spec)? {
+            Some(dictionary) => dictionary,
+            None => session
                 .metadata()?
                 .custom("character")
                 .context("reader model is missing its character dictionary")?
                 .lines()
                 .map(str::to_owned)
-                .collect()
+                .collect(),
         };
         let characters = std::iter::once(String::new())
             .chain(dictionary)
@@ -124,12 +129,8 @@ impl Reader {
             let mut readings = vec![Decoder::default(); indices.len()];
             for batch in tiles.chunks(BATCH) {
                 check_cancel(cancel)?;
-                let width = batch
-                    .iter()
-                    .map(|(_, tile)| tile.image.width() as usize)
-                    .max()
-                    .unwrap_or(320)
-                    .max(320);
+                let widest = batch.iter().map(|(_, tile)| tile.image.width() as usize);
+                let width = lines::batch_width(widest.max().unwrap_or(0));
                 let plane = HEIGHT * width;
                 self.input.resize(batch.len() * 3 * plane, 0.0);
                 self.input.fill(0.0);

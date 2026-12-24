@@ -12,35 +12,52 @@ mod pipeline;
 mod reader;
 mod router;
 mod router_preprocess;
+mod slot;
 
 pub(crate) struct Recognizer {
-    router: [router::Router; 2],
-    readers: Vec<(String, reader::Reader)>,
-    alphabets: Vec<std::collections::HashSet<char>>,
+    routers: Vec<router::Router>,
+    readers: Vec<slot::Slot>,
+    warming: std::ops::Range<usize>,
+}
+
+/// Script classifiers run one thread each, so more of them read more lines at once.
+fn classifier_count(logical_cores: usize) -> usize {
+    (logical_cores / 2).clamp(2, 6)
 }
 
 impl Recognizer {
     pub(crate) fn load(path: &Path) -> Result<Self> {
         let catalog = catalog::Catalog::read(path)?;
         let root = path.parent().context("missing reader package root")?;
-        let router = [
-            router::Router::load(root, &catalog)?,
-            router::Router::load(root, &catalog)?,
-        ];
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let routers = (0..classifier_count(cores))
+            .map(|_| router::Router::load(root, &catalog))
+            .collect::<Result<Vec<_>>>()?;
+        // Every capture needs the first reader. The others wait for idle time or
+        // for the first line in their script.
         let readers = catalog
             .readers
-            .iter()
-            .map(|spec| Ok((spec.id.clone(), reader::Reader::load(root, spec)?)))
+            .into_iter()
+            .enumerate()
+            .map(|(index, spec)| slot::Slot::open(root, spec, index == 0))
             .collect::<Result<Vec<_>>>()?;
-        let alphabets = readers
-            .iter()
-            .map(|(_, reader)| reader.alphabet())
-            .collect();
         Ok(Self {
-            router,
+            warming: 0..readers.len(),
+            routers,
             readers,
-            alphabets,
         })
+    }
+
+    /// Loads at most one waiting reader. Returns false once none is left to try.
+    pub(crate) fn warm_next(&mut self) -> bool {
+        let Some(index) = self.warming.find(|&index| !self.readers[index].is_loaded()) else {
+            return false;
+        };
+        if let Err(error) = self.readers[index].reader() {
+            // The capture that needs this reader tries again and reports the failure.
+            eprintln!("screen translate worker: reader warmup: {error:#}");
+        }
+        true
     }
 
     pub(crate) fn recognize(
@@ -52,9 +69,8 @@ impl Recognizer {
         mut emit: impl FnMut(&Completion) -> Result<()>,
     ) -> Result<()> {
         pipeline::recognize(
-            &mut self.router,
+            &mut self.routers,
             &mut self.readers,
-            &self.alphabets,
             pipeline::Capture {
                 capture_id,
                 image,
@@ -173,6 +189,11 @@ mod tests {
             confidence: 1.0,
         }
     }
+    #[test]
+    fn classifiers_scale_with_the_processor_within_bounds() {
+        assert_eq!([1, 4, 8, 12, 64].map(classifier_count), [2, 2, 4, 6, 6]);
+    }
+
     #[test]
     fn recovery_requires_nearby_directional_support_not_screen_majority() {
         let regions = [

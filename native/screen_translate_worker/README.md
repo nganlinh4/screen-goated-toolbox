@@ -21,9 +21,24 @@ The general reading is retained unless the alternative supplies its missing
 alphabet or recovers an empty result.
 Repeated alternative script evidence can also recover missing mixed-script text;
 ordinary words and numbers do not trigger this recovery by themselves.
-All readers warm before readiness. Width-compatible batches retain region
-identities and prioritize longer strips; reader scheduling follows normalized
-text workload rather than catalog order. No region is omitted by scheduling.
+The locator, layout model, script classifiers and first catalog reader warm before
+readiness. Every reader's alphabet is known from the start, but the other reader models
+load one at a time while no capture is waiting, or when a line first needs them.
+Classifiers run one thread each, two to six of them depending on the processor.
+
+The locator sees at most 2,560 pixels on the longer side. Smaller limits lose
+interface text on 4K screens; 3,840 found no more text and took twice as long or more.
+A screen with more lines than one capture may return keeps its longest lines, which
+drops isolated numbers before sentences.
+
+A capture that ends in `Error` ends the worker's use: the host starts a new one for the
+next capture, because a graphics reset leaves every session in the old one unusable.
+
+Width-compatible batches retain region identities and prioritize longer strips. Their
+widths round up to a few sizes, because the graphics driver prepares the reader again
+for each new width, which takes seconds on integrated graphics. Reader scheduling
+follows normalized text workload rather than catalog order. No region is omitted by
+scheduling.
 Worker startup does not select delivery sources.
 
 Detector deliveries declare `component.protocol`: `sgts-v1` is the streaming

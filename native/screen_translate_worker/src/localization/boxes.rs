@@ -64,15 +64,13 @@ pub(super) fn extract(
         if distance(points[0], points[1]).min(distance(points[0], points[3])) <= 3.0 {
             continue;
         }
-        if regions.len() == MAX_REGIONS {
-            bail!("capture exceeds the region safety limit");
-        }
         regions.push(Region {
             id: 0,
             quad: points,
             confidence,
         });
     }
+    keep_longest(&mut regions, MAX_REGIONS);
     regions.sort_by(|a, b| {
         a.quad[0][1]
             .total_cmp(&b.quad[0][1])
@@ -82,6 +80,19 @@ pub(super) fn extract(
         region.id = (index + 1) as u32;
     }
     Ok(regions)
+}
+
+/// A screen can hold more lines than one capture may return. Long lines carry the
+/// sentences; the shortest ones are mostly isolated numbers.
+fn keep_longest(regions: &mut Vec<Region>, limit: usize) {
+    if regions.len() > limit {
+        let length = |region: &Region| {
+            let [a, b, _, d] = region.quad;
+            distance(a, b).max(distance(a, d))
+        };
+        regions.sort_by(|a, b| length(b).total_cmp(&length(a)));
+        regions.truncate(limit);
+    }
 }
 
 fn order(points: &mut [[f32; 2]; 4]) {
@@ -167,5 +178,19 @@ mod tests {
         assert_eq!(boxes.len(), 1);
         assert_eq!(boxes[0].id, 1);
         assert!(boxes[0].quad[0][0] < 20.0 && boxes[0].quad[2][0] > 88.0);
+    }
+
+    #[test]
+    fn an_overfull_screen_keeps_its_longest_lines() {
+        let line = |id: u32, length: f32| Region {
+            id,
+            quad: [[0.0, 0.0], [length, 0.0], [length, 9.0], [0.0, 9.0]],
+            confidence: 1.0,
+        };
+        let mut regions = vec![line(1, 30.0), line(2, 400.0), line(3, 12.0), line(4, 90.0)];
+        keep_longest(&mut regions, 2);
+        assert_eq!(regions.iter().map(|r| r.id).collect::<Vec<_>>(), [2, 4]);
+        keep_longest(&mut regions, 2);
+        assert_eq!(regions.len(), 2);
     }
 }
