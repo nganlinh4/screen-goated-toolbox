@@ -24,6 +24,7 @@ use super::model_walk::{Fallback, ModelWalk, WalkModel};
 use execution_attempt::{AttemptRequest, run_attempt};
 use execution_result::{InvalidImage, handle_execution_result};
 
+#[derive(Clone)]
 pub struct ExecuteBlockRequest<'a> {
     pub block: &'a ProcessingBlock,
     pub block_idx: usize,

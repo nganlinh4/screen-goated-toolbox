@@ -6,6 +6,8 @@ mod audio_route;
 mod destination;
 mod execution;
 mod model_walk;
+#[cfg(test)]
+pub(crate) mod observer;
 mod path_state;
 mod post_process;
 mod step;
@@ -17,6 +19,8 @@ pub(crate) use audio_route::{initial_audio_blocks, streaming_audio_result};
 pub use destination::AutoPasteDestination;
 pub(crate) use model_walk::{ModelWalk, WalkModel};
 pub use step::{ChainStepRequest, run_chain_step};
+#[cfg(test)]
+pub(crate) use {execution::ExecuteBlockRequest, post_process::next_block_indices};
 
 use crate::config::{Config, Preset};
 use crate::overlay::result::{ChainCancelToken, RefineContext};

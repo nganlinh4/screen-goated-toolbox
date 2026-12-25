@@ -1,0 +1,25 @@
+<!doctype html><meta charset="utf-8"><title>Terminal</title>
+<style>body{margin:0;width:1120px;padding:18px;background:#0c0c0c;color:#ccc;font:15px/1.4 Consolas,monospace}pre{margin:0;white-space:pre-wrap}.e{color:#f44747}.p{color:#16c60c}.d{color:#888}</style>
+<pre><span class="p">PS D:\work\shop&gt;</span> python sync_orders.py --since 2026-03-01
+<span class="d">[09:12:44] loaded 1,204 orders from cache</span>
+<span class="d">[09:12:45] worker-2: retry 1/3 (ConnectionResetError)</span>
+Traceback (most recent call last):
+  File "D:\work\shop\rates.py", line 31, in rate_for
+    return self._table[currency][day]
+           ~~~~~~~~~~~~~~~~~~~~~^^^^^
+KeyError: datetime.date(2026, 3, 8)
+
+<span class="d">During handling of the above exception, another exception occurred:</span>
+
+Traceback (most recent call last):
+  File "D:\work\shop\sync_orders.py", line 88, in &lt;module&gt;
+    main()
+  File "D:\work\shop\sync_orders.py", line 64, in main
+    total += order.amount * rates.rate_for(order.currency, order.paid_at.date())
+  File "D:\work\shop\rates.py", line 34, in rate_for
+    return self.rate_for(currency, day - timedelta(days=1))
+  File "D:\work\shop\rates.py", line 33, in rate_for
+    <span class="e">raise RateMissing(f"no {currency} rate up to {day:%d/%m/%Y}")</span>
+<span class="e">rates.RateMissing: no VND rate up to 07/03/2026</span>
+<span class="d"># note: 8 March 2026 was a Sunday, the bank publishes no rates on weekends</span>
+<span class="p">PS D:\work\shop&gt;</span> _</pre>

@@ -89,6 +89,8 @@ impl ModelWalk<'_> {
             } else {
                 match attempt(&current).and_then(|text| reject_blank(text, &current)) {
                     Ok(text) => {
+                        #[cfg(test)]
+                        super::observer::attempted(&current.id, None);
                         record_model_success(&current.id);
                         return (current, Ok(text));
                     }
@@ -107,6 +109,8 @@ impl ModelWalk<'_> {
                     }
                 }
             };
+            #[cfg(test)]
+            super::observer::attempted(&current.id, Some(&error));
             let failure = worded.at(&current.provider, Some(&current.label(config)));
             attempts.record(&current.id, failure.clone());
 

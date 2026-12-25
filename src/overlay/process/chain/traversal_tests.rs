@@ -1,18 +1,23 @@
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use super::super::AutoPasteDestination;
+use super::super::observer::{ChainObserver, observe};
 use super::{ChainStepRequest, run_chain_step};
 use crate::config::{Config, ProcessingBlock};
 use crate::overlay::result::{ChainCancelToken, RefineContext};
 use windows::Win32::Foundation::RECT;
 
-type Visit = (usize, AutoPasteDestination);
-static OBSERVERS: LazyLock<Mutex<HashMap<String, mpsc::Sender<Visit>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+
+struct Visits(mpsc::Sender<(usize, AutoPasteDestination)>);
+
+impl ChainObserver for Visits {
+    fn entered(&self, step: usize, destination: AutoPasteDestination) {
+        let _ = self.0.send((step, destination));
+    }
+}
 
 #[test]
 fn first_processing_node_depends_on_path_not_disconnected_drafts() {
@@ -32,12 +37,6 @@ fn first_processing_node_depends_on_path_not_disconnected_drafts() {
         &blocks,
         &[99, 2]
     ));
-}
-
-pub(super) fn record_visit(chain_id: &str, block_idx: usize, destination: AutoPasteDestination) {
-    if let Some(observer) = OBSERVERS.lock().unwrap().get(chain_id) {
-        let _ = observer.send((block_idx, destination));
-    }
 }
 
 #[test]
@@ -94,7 +93,7 @@ fn exercise_branches(destination: AutoPasteDestination) {
         .collect();
     let chain_id = format!("traversal-test-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
     let (tx, rx) = mpsc::channel();
-    OBSERVERS.lock().unwrap().insert(chain_id.clone(), tx);
+    let _observation = observe(&chain_id, Arc::new(Visits(tx)));
     let worker_chain_id = chain_id.clone();
     let (finished_tx, finished_rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -132,5 +131,4 @@ fn exercise_branches(destination: AutoPasteDestination) {
     assert_eq!(visited, [1, 2, 3, 4, 4]);
     // Give delayed sibling branches enough time to reach their rejected edges.
     assert!(rx.recv_timeout(Duration::from_secs(2)).is_err());
-    OBSERVERS.lock().unwrap().remove(&chain_id);
 }

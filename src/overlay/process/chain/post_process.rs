@@ -314,7 +314,7 @@ pub struct ContinueChainRequest<'a> {
     pub starting_rect: RECT,
 }
 
-fn next_block_indices(
+pub(crate) fn next_block_indices(
     block_idx: usize,
     block_count: usize,
     connections: &[(usize, usize)],

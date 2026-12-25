@@ -12,7 +12,9 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use super::execution::{ExecuteBlockRequest, execute_block};
+use super::execution::ExecuteBlockRequest;
+#[cfg(not(test))]
+use super::execution::execute_block;
 use super::post_process::{continue_chain, handle_auto_copy, handle_auto_speak, save_to_history};
 use super::templates::{generate_audio_player_html, generate_image_display_html};
 use crate::overlay::process::types::get_next_window_position_for_chain;
@@ -79,7 +81,7 @@ pub fn run_chain_step(request: ChainStepRequest) {
     visited_blocks.push(block_idx);
 
     #[cfg(test)]
-    traversal_tests::record_visit(&chain_id, block_idx, auto_paste_destination);
+    super::observer::entered(&chain_id, block_idx, auto_paste_destination);
 
     // Clone the block to avoid borrowing issues when passing blocks to continue_chain
     let block = blocks[block_idx].clone();
@@ -212,7 +214,7 @@ pub fn run_chain_step(request: ChainStepRequest) {
     // 4. Execution (API Call)
     let input_text_for_history = input_text.clone();
     crate::overlay::result::latency::mark(&trace_id, "provider_dispatch");
-    let result_text = execute_block(ExecuteBlockRequest {
+    let request = ExecuteBlockRequest {
         block: &block,
         block_idx,
         is_first_processing_block,
@@ -228,7 +230,11 @@ pub fn run_chain_step(request: ChainStepRequest) {
         preset_id: &preset_id,
         processing_hwnd_shared: processing_indicator_hwnd,
         cancel_token: &cancel_token,
-    });
+    };
+    #[cfg(not(test))]
+    let result_text = execute_block(request);
+    #[cfg(test)]
+    let result_text = super::observer::execute(&chain_id, request);
     crate::overlay::result::latency::mark(&trace_id, "provider_complete");
 
     let Some(result_text) = result_text else {

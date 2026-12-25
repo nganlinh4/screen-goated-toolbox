@@ -37,6 +37,8 @@ mod model_feed;
 mod native_file_dialog;
 mod overlay;
 mod paths;
+#[cfg(test)]
+mod preset_day;
 mod process_job;
 mod registry_integration;
 mod retry_model_chain;
