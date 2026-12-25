@@ -385,8 +385,7 @@ impl Talk {
         self.hush();
         lifecycle::thinking();
         if let Some(view) = self.utterance.view.take() {
-            self.last_view = Some(view.clone());
-            self.send_view(live, view)?;
+            self.last_view = Some(view);
         }
         live.send_audio_pcm(&self.utterance.sound, ear::RATE)?;
         let still_talking = self.ear.voice_and_pause().1 < PAUSE_MS;

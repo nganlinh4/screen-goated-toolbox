@@ -1,6 +1,6 @@
 # Computer Control model findings
 
-**Windows measurements, 22–23 December 2026.** Read this before choosing a model, changing the tool catalog, or interpreting a slow turn. These are observations from the Windows rewrite and the earlier comparison build. At the checkpoint, the `sgt-control` worktree used Gemini 4 Live plus Decision 2. The main checkout at `5af46638` still selected Gemini 3.8 Live. Check `control_live_api_model` in [the catalog](../catalog/model_catalog.json) and the actual tool declarations before assuming which path is live.
+**Windows measurements, 22–23 December 2026.** Read this before choosing a model, changing the tool catalog, or interpreting a slow turn. These are observations from the Windows rewrite and the earlier comparison build. At the checkpoint, the rewrite used Gemini 4 Live plus Decision 2, while the main checkout at `5af46638` still selected Gemini 3.8 Live. The rewrite was merged on 26 December 2026. Check `control_live_api_model` in [the catalog](../catalog/model_catalog.json) and the actual tool declarations before assuming which path is live.
 
 ## Which capability fits?
 
@@ -361,3 +361,29 @@ Windows text recognition, on this computer:
 - Isolated numbers of 12 to 16 pixels: 34 to 50 of 96 right at normal size, 58 to 60 at double size, 57 at triple size. It can point at drawn words, but never prove that something is not there.
 - A full screen of 2560x1080 at double size took 0.3 to 0.4 s in one piece and 0.1 to 0.2 s in strips, with nearly the same labels: 213 of 227 were identical.
 - A whole look took 0.28 to 0.33 s with it, on the screens that happened to be open.
+
+## A voice model without the screen, 26 December 2026
+
+In a live test of 34 turns the voice model answered about 20 without asking the Action Core, most of them questions about what a page says. It made up texts, gave numbers of one entry to another and invented technical reasons. The pictures it was sent also filled its memory, which was cut back twice (76,000 to 22,000 tokens and 68,000 to 26,000).
+
+An invented page with comments, 13 questions and requests in three languages, twice each. Three of 26 were lost to the quota in both rows:
+
+| `gemini-4-live`, `MINIMAL` | Right | Time to the call |
+| --- | --- | --- |
+| With picture and notes, prompt that forbids answering from them | 17 of 23 | 0.8 to 1.4 s |
+| Without any picture or notes, prompt that says so | 21 of 23 | 0.5 to 0.6 s |
+
+Without the screen it passed on every question about the page and repeated reported text word for word. Both misses were "Is it done loading?", answered from a report that did not say it.
+
+Measured the same day for the next steps, not in the app yet:
+
+| Question | Result |
+| --- | --- |
+| `gemini-3.5-flash-lite`, `LOW`: lines of the page text that are in view begin with `>`, and marks on text are given by their first and last words | 20 of 21 right, 2.7 s median, 4.3 s at most. Before: 9 of 11, 4.9 s and 8.6 s |
+| `gemini-3.1-flash-lite`, `MINIMAL`, for questions that want nothing but words | 26 of 28 right, 1.9 s median, 17.7 s at most. Both misses were requests to show something |
+| Decision 2: does the user want nothing but words? 12 yes, 14 no, three languages | 0.79 at least against 0.35 at most, 0.26 s |
+| Decision 2: did the Action Core stop to ask although the user had already said what they want? 6 yes, 9 no | 0.89 at least against 0.81 at most. The next highest no had 0.05 |
+| Decision 2: does a reply promise work although nothing runs? 6 yes, 29 no, reports given | 0.92 at least against 0.04 at most |
+| Decision 2: does a reply say something that no report says? 12 yes, 23 no, reports given | The groups overlap (0.04 against 0.12). Not usable in this wording |
+
+The free limit of `gemini-3.5-flash-lite` is 15 requests per minute and project.

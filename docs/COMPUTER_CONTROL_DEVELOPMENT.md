@@ -21,9 +21,9 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
 
 ```text
  microphone ─► ear ─┐                               ┌─► mouth ─► speakers
- typing box ────────┼─► talk ─► Live voice frontend ┼─► act ─► Action Core (Vision+Thinking) ─► hands (13 tools) + local Deixis-0.8B
- eyes ─► picture ───┘    ▲                          └─► keep_scrolling / watch / recall_history
-                         └──────── verified result + fresh picture ◄── Action Core / hands
+ typing box ────────┴─► talk ─► Live voice frontend ┼─► act ─► Action Core (Vision+Thinking) ─► hands (13 tools) + local Deixis-0.8B
+                         ▲                          └─► keep_scrolling / watch / recall_history
+                         └───────────── verified result ◄── Action Core / hands
 ```
 
 - **Decoupled Dual-Core architecture:**
@@ -32,6 +32,11 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
     `260 ms` VAD), instant interruption, and **only 5 intent tools** (`act`,
     `keep_scrolling`, `watch`, `recall_history`, `end_session`). Live never
     authors raw coordinates, control `#id`s, or complex tool schemas.
+    **It never sees the screen.** No message to it carries a picture or the
+    notes of one (`session/wire.rs`), so whatever it says about the computer
+    comes from a report. With a picture it answered from the picture instead of
+    asking, and the pictures pushed the talk out of its memory. `talk` still
+    looks at the screen at each request, for the host's own decisions.
   - **Action Core (`session/project/core.rs`, `core_schema.rs`):** Every `act`
     call runs a high-resolution Vision+Thinking loop
     (`CONTROL_WORKING_MODEL_CHAIN_IDS` at `MEDIA_RESOLUTION_HIGH` + `LOW`
@@ -63,8 +68,8 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
     that catches empty promises and apologies, also after a complaint that asks
     for nothing in so many words.
   - Rolling in-memory session history (`session/memory.rs`, exposed via
-    `recall_history`) preserves timestamped actions and sampled frames across
-    context compression.
+    `recall_history`) preserves timestamped words and actions across context
+    compression.
 - `eyes` read the screen: clean picture (plus sharp zoomed sub-region crops via
   `look`), display pixel dimensions (`Screen: WxH px`), indexed `#id` control
   names with UIA actionability flags (filtering occluded duplicate input fields
@@ -157,7 +162,7 @@ pictures and sound. It answers in 0.3 to 1 second.
   the reply asked the user nothing, the host sends at most one continuation
   nudge per user turn. The wish may be a complaint about an earlier result.
 - The goal states the outcome in the user's words, never a control to use. The
-  voice model sees less than the Action Core, which may choose a better way.
+  voice model does not see the screen, so the Action Core may choose a better way.
 - When a step opens another page, the record says from where, to where and whether
   in a new tab. `open_url` always opens a new tab, so it never serves to go back.
 - The result of finished work lists its last steps, so that Live can answer
@@ -289,9 +294,8 @@ the speculative reasoning classification.
 ## Acting
 
 - For desktop UI work the model sends all steps it can foresee in one `do`. They run in order and
-  end at the first surprise; the report says how far they came and carries a
-  fresh picture inside the same function response. A picture sent beside the
-  response is read as the previous screen.
+  end at the first surprise; the report says how far they came and brings a
+  fresh picture for the next decision of the Action Core.
 - Verified `#id` first, names second, places last: every enabled interactive
   UIA control printed in `view.notes` (including in-page tabs inside a document
   area) carries a contiguous deterministic `#id` matched by kind, area and
@@ -591,7 +595,7 @@ session log (up to 2,048 characters per event), and writes a bounded per-session
 capture directory under that isolated profile's `logs/control-captures/`
 containing `events.jsonl` (tool calls, tool responses, pointer targets, and
 Action Core decisions), every sent JPEG (`frame_NNNN.jpg`, including
-`screen_now`, `tool_view`, `video_frame`, `core_view`, and `closeup_crop`), and paired screen
+`core_view` and `closeup_crop`), and paired screen
 notes (`frame_NNNN.txt`), automatically pruned to the latest three sessions. It
 can include nearby speech and screen contents. Use synthetic data and a quiet
 room. Restart without the switch to disable it. Earlier entries remain until

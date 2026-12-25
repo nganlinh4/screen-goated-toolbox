@@ -1,13 +1,13 @@
-//! The messages sent to the model.
+//! The messages sent to the voice model. None of them shows it the screen: with
+//! a picture it answered from the picture instead of asking (17 of 23 right on
+//! an invented page, without one 21 of 23), and pictures pushed the talk out of
+//! its memory.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::memory;
 use super::watch;
-use crate::api::gemini_live::setup::{LiveSetupBuilder, MediaResolution, TranscriptionMode};
-use crate::overlay::computer_control::eyes::View;
+use crate::api::gemini_live::setup::{LiveSetupBuilder, TranscriptionMode};
 use crate::overlay::computer_control::hands::{Report, files};
 
 pub(super) const MODEL: &str = crate::model_config::CONTROL_LIVE_API_MODEL;
@@ -17,7 +17,7 @@ const PROMPT: &str = include_str!("prompt.txt");
 const SENTENCE_ENDS_AFTER_MS: u32 = 260;
 /// Prefix padding of 30 ms lost the first word in 2 of 4 trials. At 300 ms none were lost.
 const KEPT_BEFORE_VOICE_MS: u32 = 300;
-/// Old pictures are dropped from this size on, down to the second one. A
+/// The oldest talk is dropped from this size on, down to the second one. A
 /// smaller context keeps answers quick and long sessions cheap.
 const CONTEXT_TOKENS: (&str, &str) = ("40000", "16000");
 
@@ -39,7 +39,6 @@ pub(super) fn setup(voice: &str, resume: Option<&str>) -> Value {
     let resumption = resume.map_or_else(|| json!({}), |handle| json!({ "handle": handle }));
     LiveSetupBuilder::new(MODEL)
         .voice(voice)
-        .media_resolution(MediaResolution::Medium)
         .transcription(TranscriptionMode::Both)
         .system_instruction(&format!(
             "{PROMPT}\nThis conversation began on {}. {}\n",
@@ -64,51 +63,19 @@ pub(super) fn setup(voice: &str, resume: Option<&str>) -> Value {
         .build()
 }
 
-/// The screen as the user starts to speak. It does not ask for an answer.
-pub(super) fn screen_now(view: &View) -> Value {
-    crate::overlay::computer_control::trace::capture_frame(
-        "screen_now",
-        &view.jpeg,
-        Some(&view.notes),
-    );
-    turn(picture_parts(view), false)
-}
-
-/// Context only. A video frame must never start a new user turn.
-pub(super) fn video(jpeg: &[u8]) -> Value {
-    crate::overlay::computer_control::trace::capture_frame("video_frame", jpeg, None);
-    json!({"realtimeInput": {"video": {"mimeType": "image/jpeg", "data": STANDARD.encode(jpeg)}}})
-}
-
 pub(super) fn context(text: &str) -> Value {
     turn(vec![json!({"text":text})], false)
 }
 
-/// A typed command, with the screen it was typed at.
-pub(super) fn typed(text: &str, view: Option<&View>) -> Value {
-    if let Some(view) = view {
-        crate::overlay::computer_control::trace::capture_frame(
-            "typed",
-            &view.jpeg,
-            Some(&view.notes),
-        );
-    }
-    let mut parts = view.map(picture_parts).unwrap_or_default();
-    parts.push(json!({ "text": text }));
-    turn(parts, true)
+/// Something typed, or an event that wants an answer.
+pub(super) fn typed(text: &str) -> Value {
+    turn(vec![json!({ "text": text })], true)
 }
 
 fn turn(parts: Vec<Value>, complete: bool) -> Value {
     json!({ "clientContent": {
         "turns": [{ "role": "user", "parts": parts }], "turnComplete": complete
     }})
-}
-
-fn picture_parts(view: &View) -> Vec<Value> {
-    vec![
-        json!({ "text": format!("[{}. The screen now. {}]", clock(), view.notes.trim_end()) }),
-        inline_picture(view),
-    ]
 }
 
 /// The model cannot know the date by itself.
@@ -125,18 +92,9 @@ fn folders() -> String {
     format!("The user's folders: {}.", known.join(", "))
 }
 
-fn inline_jpeg(jpeg: &[u8]) -> Value {
-    json!({ "inlineData": { "mimeType": "image/jpeg", "data": STANDARD.encode(jpeg) } })
-}
-
-fn inline_picture(view: &View) -> Value {
-    inline_jpeg(&view.jpeg)
-}
-
 /// The answers to all calls that used the hands since the last message. Each
 /// message makes the model go on, so answers sent one by one made it go on
-/// twice, and its two trains of thought got into each other's way. The picture
-/// travels inside: sent beside, the model answered from the previous one.
+/// twice, and its two trains of thought got into each other's way.
 pub(super) fn done(reports: Vec<Report>, task: &str) -> Value {
     let latest = reports.len().saturating_sub(1);
     let responses: Vec<Value> = reports
@@ -144,43 +102,19 @@ pub(super) fn done(reports: Vec<Report>, task: &str) -> Value {
         .enumerate()
         .map(|(at, report)| {
             let mut answer = report.answer;
-            let mut response = json!({ "id": report.call, "name": report.tool });
             if at == latest {
                 answer["task"] = task.into();
-                let mut parts: Vec<Value> = report
-                    .extra_frames
-                    .iter()
-                    .map(|jpeg| {
-                        crate::overlay::computer_control::trace::capture_frame(
-                            "motion_frame",
-                            jpeg,
-                            None,
-                        );
-                        inline_jpeg(jpeg)
-                    })
-                    .collect();
-                if let Some(view) = &report.view {
-                    crate::overlay::computer_control::trace::capture_frame(
-                        "tool_view",
-                        &view.jpeg,
-                        Some(&view.notes),
-                    );
-                    answer["screen"] = view.notes.as_str().into();
-                    parts.push(inline_picture(view));
-                }
-                if !parts.is_empty() {
-                    response["parts"] = Value::from(parts);
-                }
             }
-            crate::overlay::computer_control::trace::capture_json(
-                "tool_response",
-                json!({ "id": report.call, "name": report.tool, "response": answer }),
-            );
-            response["response"] = answer;
-            response
+            response(&report.call, &report.tool, &answer)
         })
         .collect();
     json!({ "toolResponse": { "functionResponses": responses } })
+}
+
+fn response(call: &str, tool: &str, answer: &Value) -> Value {
+    let response = json!({ "id": call, "name": tool, "response": answer });
+    crate::overlay::computer_control::trace::capture_json("tool_response", response.clone());
+    response
 }
 
 /// How a piece of work ended, in a few words.
@@ -253,27 +187,8 @@ pub(super) fn hands_are_taken() -> Value {
 }
 
 /// The answer to a blocking tool call. Scheduling is omitted for BLOCKING tools.
-pub(super) fn answer(call: &str, tool: &str, response: &Value) -> Value {
-    answer_with_frames(call, tool, response, &[])
-}
-
-/// Blocking tool answer carrying optional recalled historical JPEG frames.
-pub(super) fn answer_with_frames(
-    call: &str,
-    tool: &str,
-    response: &Value,
-    frames: &[Vec<u8>],
-) -> Value {
-    crate::overlay::computer_control::trace::capture_json(
-        "tool_response",
-        json!({ "id": call, "name": tool, "response": response }),
-    );
-    let mut entry = json!({ "id": call, "name": tool, "response": response });
-    if !frames.is_empty() {
-        let parts: Vec<Value> = frames.iter().map(|jpeg| inline_jpeg(jpeg)).collect();
-        entry["parts"] = Value::from(parts);
-    }
-    json!({ "toolResponse": { "functionResponses": [entry] }})
+pub(super) fn answer(call: &str, tool: &str, answer: &Value) -> Value {
+    json!({ "toolResponse": { "functionResponses": [response(call, tool, answer)] }})
 }
 
 /// Unblock any attached pending BLOCKING tool calls when work is stopped by the user.
@@ -302,7 +217,6 @@ pub(super) fn answered(call: &str, tool: &str, problem: Option<&str>) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use super::super::sample_view;
     use super::*;
 
     #[test]
@@ -344,50 +258,31 @@ mod tests {
 
     #[test]
     fn only_typed_words_complete_the_input_turn() {
-        assert_eq!(
-            screen_now(&sample_view(0))["clientContent"]["turnComplete"],
-            false
-        );
-        let typed = typed("input", Some(&sample_view(0)));
+        assert_eq!(context("note")["clientContent"]["turnComplete"], false);
+        let typed = typed("input");
         assert_eq!(typed["clientContent"]["turnComplete"], true);
-        let parts = typed["clientContent"]["turns"][0]["parts"]
-            .as_array()
-            .unwrap();
-        assert_eq!(parts.len(), 3);
-        assert_eq!(parts[2]["text"], "input");
+        let parts = &typed["clientContent"]["turns"][0]["parts"];
+        assert_eq!(parts, &json!([{ "text": "input" }]));
     }
 
     #[test]
-    fn a_picture_travels_inside_its_answer() {
-        let report = |call: &str, extra: Vec<Vec<u8>>| Report {
+    fn reports_go_out_together_and_never_with_a_picture() {
+        let report = |call: &str| Report {
             call: call.to_string(),
             tool: "do".to_string(),
             answer: json!({ "status": "done" }),
-            view: Some(sample_view(0)),
-            extra_frames: extra,
+            view: Some(super::super::sample_view(0)),
+            extra_frames: vec![vec![9, 8]],
         };
-        let message = done(
-            vec![report("6", Vec::new()), report("7", vec![vec![9, 8]])],
-            "The user asked: draw",
-        );
-        let earlier = &message["toolResponse"]["functionResponses"][0];
-        assert_eq!((&earlier["id"], earlier.get("parts")), (&json!("6"), None));
-        let response = &message["toolResponse"]["functionResponses"][1];
+        let message = done(vec![report("6"), report("7")], "The user asked: draw");
         assert_eq!(
-            (&response["id"], &response["name"]),
-            (&json!("7"), &json!("do"))
-        );
-        assert!(response.get("scheduling").is_none());
-        let parts = response["parts"].as_array().unwrap();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(parts[0]["inlineData"]["mimeType"], "image/jpeg");
-        assert_eq!(parts[1]["inlineData"]["mimeType"], "image/jpeg");
-        assert_eq!(response["response"]["task"], "The user asked: draw");
-        assert!(
-            response["response"]["screen"]
-                .as_str()
-                .unwrap()
-                .contains("Paint")
+            message["toolResponse"]["functionResponses"],
+            json!([
+                { "id": "6", "name": "do", "response": { "status": "done" } },
+                { "id": "7", "name": "do", "response": {
+                    "status": "done", "task": "The user asked: draw"
+                }},
+            ])
         );
     }
 }

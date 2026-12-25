@@ -30,14 +30,12 @@ const GOES_IN_CIRCLES: usize = 2;
 pub(in crate::overlay::computer_control::session) fn act_tool() -> Value {
     json!({
         "name": "act",
-        "description": "Execute ANY desktop action, click, scroll, navigation, typing, window \
-            control, media control, page reading, screen inspection, web search, file/command \
-            operation, or visual overlay drawing via the high-precision Desktop Action Core. \
-            Call immediately whenever the user asks to do, open, click, fix, change, read, \
-            inspect, search, draw, or run anything on the computer. Pass the complete, \
-            self-contained goal including any user correction, specific target, or text. While a \
-            task is running, call it again with whatever the user adds, completes or corrects: \
-            that joins the running task.",
+        "description": "Ask the Action Core, which sees the screen and does everything on the \
+            computer: look, read, find, count, compare, explain what is there, show or mark it, \
+            open, click, type, scroll, control windows and media, search the web, work with \
+            files, run commands. Call it immediately for every request and every question that \
+            depends on what is on the computer. While a task is running, call it again with \
+            whatever the user adds, completes or corrects: that joins the running task.",
         "parameters": {
             "type": "OBJECT",
             "required": ["goal", "job"],

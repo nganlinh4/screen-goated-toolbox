@@ -1,8 +1,8 @@
 //! Rolling session computer memory with on-demand historical recall.
 //!
-//! Keeps a bounded in-memory timeline of recent user inputs, actions, replies,
-//! window/URL transitions, and timestamped screenshots so context compression
-//! never erases earlier screen state. Exposed to Live via `recall_history` and
+//! Keeps a bounded in-memory timeline of recent user inputs, actions, replies
+//! and window/URL transitions, so that context compression never erases what
+//! happened. Exposed to Live via `recall_history` and
 //! summarized for System-2 post-action reflection.
 
 use std::collections::VecDeque;
@@ -11,9 +11,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 const MAX_EVENTS: usize = 120;
-const MAX_FRAMES: usize = 40;
 const MAX_RECALL_LINES: usize = 30;
-const MAX_RECALL_FRAMES: usize = 3;
 const MAX_SUMMARY_CHARS: usize = 240;
 
 #[derive(Clone)]
@@ -27,28 +25,11 @@ struct MemoryEvent {
     summary: String,
 }
 
-#[derive(Clone)]
-struct MemoryFrame {
-    wall_ts: String,
-    at: Instant,
-    turn: u32,
-    label: &'static str,
-    window: String,
-    jpeg: Vec<u8>,
-}
-
-/// Output of one `recall_history` query.
-pub(super) struct RecallResult {
-    pub summary: Value,
-    pub frames: Vec<Vec<u8>>,
-}
-
 /// Bounded in-memory timeline for one Computer Control session.
 #[derive(Default)]
 pub(super) struct Memory {
     turn: u32,
     events: VecDeque<MemoryEvent>,
-    frames: VecDeque<MemoryFrame>,
 }
 
 /// The `recall_history` tool declared to Live.
@@ -56,13 +37,11 @@ pub(super) fn tool() -> Value {
     json!({
         "name": "recall_history",
         "description": "Retrieve earlier timestamped actions, spoken exchanges, window/URL \
-            changes, and sampled past screenshots from this session's rolling memory (survives \
-            context compression). Filter by keyword, recent minutes, or turn range.",
+            changes from this session's rolling memory (survives context compression). Filter by keyword, recent minutes, or turn range.",
         "parameters": { "type": "OBJECT", "properties": {
             "query": { "type": "STRING", "description": "Optional case-insensitive keyword to match against past actions, windows, URLs, or notes." },
             "last_minutes": { "type": "INTEGER", "description": "Optional lookback window in minutes (1..60)." },
-            "turns": { "type": "STRING", "description": "Optional turn range such as \"1-5\" or single turn \"3\"." },
-            "include_frames": { "type": "BOOLEAN", "description": "Attach up to 3 evenly sampled past screenshots from the matched interval (default true)." }
+            "turns": { "type": "STRING", "description": "Optional turn range such as \"1-5\" or single turn \"3\"." }
         }}
     })
 }
@@ -97,23 +76,6 @@ impl Memory {
         });
     }
 
-    pub(super) fn record_frame(&mut self, label: &'static str, window: &str, jpeg: &[u8]) {
-        if jpeg.is_empty() {
-            return;
-        }
-        if self.frames.len() >= MAX_FRAMES {
-            self.frames.pop_front();
-        }
-        self.frames.push_back(MemoryFrame {
-            wall_ts: wall_clock(),
-            at: Instant::now(),
-            turn: self.turn,
-            label,
-            window: truncate(window, 80),
-            jpeg: jpeg.to_vec(),
-        });
-    }
-
     /// Compact recent action/event digest for System-2 reflection.
     pub(super) fn recent_digest(&self, max_entries: usize) -> String {
         let start = self.events.len().saturating_sub(max_entries);
@@ -125,9 +87,8 @@ impl Memory {
             .join("\n")
     }
 
-    /// Answer a `recall_history` tool call with chronological entries and up to
-    /// 3 evenly sampled past screenshots.
-    pub(super) fn recall(&self, args: &Value) -> Result<RecallResult, String> {
+    /// Answer a `recall_history` tool call with chronological entries.
+    pub(super) fn recall(&self, args: &Value) -> Result<Value, String> {
         let query = args
             .get("query")
             .and_then(Value::as_str)
@@ -145,10 +106,6 @@ impl Memory {
             .filter(|s| !s.is_empty())
             .map(parse_turn_range)
             .transpose()?;
-        let include_frames = args
-            .get("include_frames")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
         let cutoff = last_minutes.map(|m| Duration::from_secs(m * 60));
 
         let matched_events: Vec<&MemoryEvent> = self
@@ -174,40 +131,12 @@ impl Memory {
             .map(|ev| format_event_line(ev))
             .collect();
 
-        let mut frames = Vec::new();
-        let mut frame_notes = Vec::new();
-        if include_frames {
-            let matched_turns: Vec<u32> = matched_events.iter().map(|ev| ev.turn).collect();
-            let candidates: Vec<&MemoryFrame> = self
-                .frames
-                .iter()
-                .filter(|f| cutoff.is_none_or(|d| f.at.elapsed() <= d))
-                .filter(|f| turn_range.is_none_or(|(a, b)| f.turn >= a && f.turn <= b))
-                .filter(|f| {
-                    query.as_deref().is_none_or(|q| {
-                        f.window.to_ascii_lowercase().contains(q) || matched_turns.contains(&f.turn)
-                    })
-                })
-                .collect();
-            for frame in sample_evenly(&candidates, MAX_RECALL_FRAMES) {
-                frame_notes.push(format!(
-                    "[{}] T{} {} ({})",
-                    frame.wall_ts, frame.turn, frame.label, frame.window
-                ));
-                frames.push(frame.jpeg.clone());
-            }
-        }
-
-        Ok(RecallResult {
-            summary: json!({
-                "status": "done",
-                "current_turn": self.turn,
-                "matched_entries": lines.len(),
-                "entries": lines,
-                "attached_frames": frame_notes,
-            }),
-            frames,
-        })
+        Ok(json!({
+            "status": "done",
+            "current_turn": self.turn,
+            "matched_entries": lines.len(),
+            "entries": lines,
+        }))
     }
 }
 
@@ -248,19 +177,6 @@ fn parse_turn_range(raw: &str) -> Result<(u32, u32), String> {
     }
 }
 
-fn sample_evenly<'a, T>(items: &[&'a T], limit: usize) -> Vec<&'a T> {
-    if items.len() <= limit || limit == 0 {
-        return items.to_vec();
-    }
-    if limit == 1 {
-        return vec![*items.last().unwrap()];
-    }
-    let last = items.len() - 1;
-    (0..limit)
-        .map(|i| items[(i * last) / (limit - 1)])
-        .collect()
-}
-
 fn wall_clock() -> String {
     chrono::Local::now().format("%H:%M:%S").to_string()
 }
@@ -274,7 +190,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recall_filters_by_query_turn_range_and_samples_frames() {
+    fn recall_filters_by_query_and_turn_range() {
         let mut mem = Memory::default();
         for t in 1..=6 {
             mem.next_turn();
@@ -284,33 +200,19 @@ mod tests {
                 format!("opened editor tab {t}")
             };
             mem.record_event("action", &note, "Browser", Some("https://example.test"));
-            mem.record_frame("tool_view", "Browser", &[t as u8; 8]);
         }
-
-        let by_query = mem.recall(&json!({ "query": "invoice" })).unwrap();
-        assert_eq!(by_query.summary["matched_entries"], 3);
-        assert_eq!(by_query.frames.len(), 3);
-
-        let by_turns = mem.recall(&json!({ "turns": "2-4" })).unwrap();
-        assert_eq!(by_turns.summary["matched_entries"], 3);
-        assert_eq!(by_turns.frames.len(), 3);
-
-        let sampled = mem.recall(&json!({ "include_frames": true })).unwrap();
-        assert_eq!(sampled.frames.len(), MAX_RECALL_FRAMES);
-        assert_eq!(sampled.frames[0][0], 1);
-        assert_eq!(sampled.frames[2][0], 6);
+        let matched = |args: Value| mem.recall(&args).unwrap()["matched_entries"].clone();
+        assert_eq!(matched(json!({ "query": "invoice" })), 3);
+        assert_eq!(matched(json!({ "turns": "2-4" })), 3);
+        assert_eq!(matched(json!({})), 6);
     }
 
     #[test]
-    fn ring_buffer_caps_events_and_frames() {
+    fn the_oldest_events_make_room() {
         let mut mem = Memory::default();
         for i in 0..(MAX_EVENTS + 15) {
             mem.record_event("action", &format!("step {i}"), "App", None);
         }
-        for i in 0..(MAX_FRAMES + 10) {
-            mem.record_frame("view", "App", &[i as u8; 4]);
-        }
         assert_eq!(mem.events.len(), MAX_EVENTS);
-        assert_eq!(mem.frames.len(), MAX_FRAMES);
     }
 }

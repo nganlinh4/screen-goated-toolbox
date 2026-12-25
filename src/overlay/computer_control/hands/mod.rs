@@ -112,7 +112,6 @@ pub(super) struct Shown {
     pub front_hwnd: Option<isize>,
     pub front_title: Option<String>,
     pub controls: Vec<ControlSummary>,
-    pub cursor: Option<(i32, i32)>,
 }
 
 impl From<&View> for Shown {
@@ -123,7 +122,6 @@ impl From<&View> for Shown {
             front_hwnd: view.front.as_ref().map(Window::handle_raw),
             front_title: view.front.as_ref().map(|window| window.title.clone()),
             controls: view.snapshot.controls.clone(),
-            cursor: view.snapshot.cursor,
         }
     }
 }

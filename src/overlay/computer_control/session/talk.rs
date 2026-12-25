@@ -26,7 +26,7 @@ use super::watch::Watch;
 use super::{Note, wire};
 use crate::api::gemini_live::ready_session::{LivePoll, ReadyLiveSession, peer_close_error};
 use crate::overlay::computer_control::diary;
-use crate::overlay::computer_control::eyes::{View, changed};
+use crate::overlay::computer_control::eyes::View;
 use crate::overlay::computer_control::grounder::{self, Setup};
 use crate::overlay::computer_control::hands::reins::Stopped;
 use crate::overlay::computer_control::hands::{Hands, LastShown, Report, Shown};
@@ -36,8 +36,6 @@ use crate::win_raii::lock_unpoisoned;
 use continuity::Activity;
 use listening::Utterance;
 
-/// A typed command waits this long for its picture.
-const PICTURE_WITHIN: Duration = Duration::from_millis(1500);
 /// Words beside the orb stay readable this long after the last one.
 const WORDS_STAY_MS: u32 = 4_500;
 const HEARD_STAYS_MS: u32 = 2_500;
@@ -110,7 +108,6 @@ pub(super) struct Talk {
     uploading: bool,
     /// Samples since the voice went quiet.
     lingered: usize,
-    typed: Option<(String, Instant)>,
     events: VecDeque<Event>,
     activity: Activity,
     resume: Option<String>,
@@ -164,7 +161,6 @@ impl Talk {
             lead_in: VecDeque::new(),
             uploading: false,
             lingered: 0,
-            typed: None,
             events: VecDeque::new(),
             activity: Activity::default(),
             resume: None,
@@ -229,14 +225,14 @@ impl Talk {
                 self.take_note(live, note)?;
             }
             self.check_typed(live)?;
-            self.check_stalled();
+            self.check_stalled(live)?;
             self.check_takeover();
-            self.pass_on_views(live)?;
+            self.take_view();
             self.pass_on_reports(live)?;
             self.pass_on_project(live)?;
             self.tell_setup(live)?;
             self.take_news();
-            self.pass_on_events();
+            self.pass_on_events(live)?;
             self.refresh_orb();
             match live.poll()? {
                 LivePoll::Frame(frame) => self.take_frame(live, *frame, stop)?,
@@ -332,7 +328,6 @@ impl Talk {
             Note::StopActing => {
                 self.retire_live(live, Stopped::PressedStop)?;
                 self.owes_reply = None;
-                self.typed = None;
                 self.replying = false;
                 self.watch.end();
                 self.stop_listening();
@@ -359,51 +354,18 @@ impl Talk {
         Ok(())
     }
 
-    fn pass_on_views(&mut self, live: &mut ReadyLiveSession) -> Result<()> {
-        self.observe_work(live)?;
-        let seen = self.lookout.seen();
-        let late =
-            |asked: &Instant| asked.elapsed() >= PICTURE_WITHIN || !self.lookout.is_looking();
-        let waiting = self.typed.as_ref().is_some_and(|(_, asked)| late(asked));
-        let view = seen.flatten();
-        if let Some(latest) = &view {
-            self.last_view = Some(latest.clone());
-            let win = latest
-                .snapshot
-                .windows
-                .first()
-                .map(String::as_str)
-                .unwrap_or_default();
-            self.memory.record_frame("screen", win, &latest.jpeg);
+    /// The screen as it is at a request, for the host's own decisions.
+    fn take_view(&mut self) {
+        let Some(view) = self.lookout.seen().flatten() else {
+            return;
+        };
+        if self.utterance.aside {
+            self.utterance.view = Some(view.clone());
         }
-        if let Some((text, started)) = self.typed.take_if(|_| view.is_some() || waiting) {
-            trace::event!(
-                "event=send_text chars={} picture={} waited_ms={}",
-                text.chars().count(),
-                view.is_some(),
-                started.elapsed().as_millis()
-            );
-            diary::note("typed", || text.clone());
-            self.send(live, &wire::typed(&text, view.as_ref()))?;
-            self.replying = true;
-            if !self.works()
-                && let Some(view) = view
-            {
-                self.now_shown(&view);
-            }
-        } else if self.utterance.aside {
-            self.utterance.view = view.or(self.utterance.view.take());
-        } else if let Some(view) = view {
-            if self.hearing == Hearing::Quiet && self.uploading {
-                live.send_json(&wire::video(&view.jpeg))?;
-                if !self.works() {
-                    self.now_shown(&view);
-                }
-            } else {
-                self.send_view(live, view)?;
-            }
+        if !self.works() {
+            self.now_shown(&view);
         }
-        Ok(())
+        self.last_view = Some(view);
     }
 
     /// Send something the model answers.
@@ -412,14 +374,10 @@ impl Talk {
         live.send_json(message)
     }
 
-    fn send_view(&self, live: &mut ReadyLiveSession, view: View) -> Result<()> {
-        if !self.is_known(&view) {
-            diary::note("seen", || view.notes.replace('\n', " | "));
-            live.send_json(&wire::screen_now(&view))?;
-            if !self.works() {
-                self.now_shown(&view);
-            }
-        }
+    /// Send words that begin a reply.
+    fn send_words(&mut self, live: &mut ReadyLiveSession, message: &Value) -> Result<()> {
+        self.send(live, message)?;
+        self.replying = true;
         Ok(())
     }
 
@@ -427,22 +385,10 @@ impl Talk {
         *lock_unpoisoned(&self.shown) = Some(Shown::from(view));
     }
 
-    fn is_known(&self, view: &View) -> bool {
-        lock_unpoisoned(&self.shown).as_ref().is_some_and(|shown| {
-            !changed(&shown.glance, &view.glance)
-                && !cursor_moved(shown.cursor, view.snapshot.cursor)
-        })
-    }
-
-    /// Events wait for a quiet moment, because they start a new reply. They
-    /// bring the screen along, like something typed.
-    fn pass_on_events(&mut self) {
-        if self.events.is_empty()
-            || self.typed.is_some()
-            || self.waiting_for_reply()
-            || !self.at_rest()
-        {
-            return;
+    /// Events wait for a quiet moment, because they start a new reply.
+    fn pass_on_events(&mut self, live: &mut ReadyLiveSession) -> Result<()> {
+        if self.events.is_empty() || self.waiting_for_reply() || !self.at_rest() {
+            return Ok(());
         }
         self.can_dismiss = false;
         self.begin_turn();
@@ -451,10 +397,11 @@ impl Talk {
         self.turn_acted = events.iter().all(|event| !event.asks);
         let what: Vec<String> = events.into_iter().map(|event| event.text).collect();
         let what = what.join(" ");
-        self.typed = Some((format!("[{what}]"), Instant::now()));
+        let message = wire::typed(&format!("[{what}]"));
         self.turn_event = Some(what);
         self.ignoring = false;
         self.look();
+        self.send_words(live, &message)
     }
 
     /// The model learns quietly what this app sets up, so that it can answer
@@ -497,18 +444,17 @@ impl Talk {
 
     /// When the voice model left undone what the user wants, tell it once to call
     /// the tool now.
-    fn check_stalled(&mut self) {
+    fn check_stalled(&mut self, live: &mut ReadyLiveSession) -> Result<()> {
         let Some(stall) = self.meanings.take_stalled() else {
-            return;
+            return Ok(());
         };
         if stall == Stall::None
             || self.nudge_used
             || self.turn_acted
             || self.is_busy()
             || self.utterance.open
-            || self.typed.is_some()
         {
-            return;
+            return Ok(());
         }
         self.nudge_used = true;
         let prompt = match stall {
@@ -520,17 +466,8 @@ impl Talk {
                 trace::event!("event=nudge reason=promised_wait_without_watch");
                 "[You said you would wait or watch, but no watch is running. Call watch right now with the visible condition instead of going idle.]"
             }
-            Stall::None => return,
+            Stall::None => return Ok(()),
         };
-        self.typed = Some((prompt.to_string(), Instant::now()));
-        self.look();
-    }
-}
-
-fn cursor_moved(prev: Option<(i32, i32)>, next: Option<(i32, i32)>) -> bool {
-    match (prev, next) {
-        (Some((ax, ay)), Some((bx, by))) => (ax - bx).abs() > 20 || (ay - by).abs() > 20,
-        (None, None) => false,
-        _ => true,
+        self.send_words(live, &wire::typed(prompt))
     }
 }

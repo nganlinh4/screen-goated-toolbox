@@ -15,7 +15,7 @@ impl Talk {
         }
         if self.mouth.is_speaking() || !self.said.is_empty() {
             lifecycle::responding();
-        } else if self.is_busy() || self.typed.is_some() || self.waiting_for_reply() {
+        } else if self.is_busy() || self.waiting_for_reply() {
             lifecycle::thinking();
         } else {
             lifecycle::resting(self.ear_on);

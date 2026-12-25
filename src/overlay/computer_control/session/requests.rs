@@ -2,8 +2,8 @@
 //!
 //! A brief continuation can depend on the preceding request.
 //!
-//! The live model forgets: after a dozen pictures its oldest memories make room
-//! for new ones, and the request is the oldest of all. So every result of its
+//! The live model forgets: in a long talk its oldest memories make room for new
+//! ones, and the request is the oldest of all. So every result of its
 //! work reminds it of the task and of what it did for it so far.
 
 use std::collections::VecDeque;

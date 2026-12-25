@@ -70,9 +70,7 @@ impl Talk {
                 let recalled = self.memory.recall(&call.args);
                 trace::event!("event=recall_history ok={}", recalled.is_ok());
                 let message = match recalled {
-                    Ok(res) => {
-                        wire::answer_with_frames(&call.id, &call.name, &res.summary, &res.frames)
-                    }
+                    Ok(entries) => wire::answer(&call.id, &call.name, &entries),
                     Err(problem) => wire::answered(&call.id, &call.name, Some(&problem)),
                 };
                 self.send(live, &message)
@@ -124,7 +122,7 @@ impl Talk {
         self.hush();
         self.said.clear();
         self.name_job(call.args["job"].as_str().or(Some(&goal)));
-        self.activity.track(&call.id, "act", true);
+        self.activity.track(&call.id, "act");
         self.start_core(call.id, goal);
         Ok(())
     }
@@ -156,7 +154,7 @@ impl Talk {
         let before = self
             .project
             .extend(call.id.clone(), goal, self.core_context());
-        self.activity.track(&call.id, "act", true);
+        self.activity.track(&call.id, "act");
         if let Some(before) = before
             && self.activity.finish(&before)
         {
@@ -183,7 +181,7 @@ impl Talk {
         stage::clear_marks();
         self.hush();
         self.said.clear();
-        self.activity.track(&call.id, "act", true);
+        self.activity.track(&call.id, "act");
         self.name_job(call.args["job"].as_str());
         let begun = self.activity.interrupted.take();
         if begun.is_some() {
@@ -274,7 +272,7 @@ impl Talk {
         self.end_scrolling(live)?;
         stage::clear_marks();
         self.name_job(call.args["job"].as_str().or(Some("Scrolling")));
-        self.activity.track(&call.id, &call.name, true);
+        self.activity.track(&call.id, &call.name);
         self.hands.reins().begin_task();
         self.hands.submit(Job {
             call: call.id,
@@ -294,13 +292,6 @@ impl Talk {
             diary::note("did", || report.answer.to_string());
             if let Some(view) = &report.view {
                 self.last_view = Some(view.clone());
-                let win = view
-                    .snapshot
-                    .windows
-                    .first()
-                    .map(String::as_str)
-                    .unwrap_or_default();
-                self.memory.record_frame("tool_view", win, &view.jpeg);
             }
             let (win, url) = self.current_context_meta();
             self.memory.record_event(
@@ -357,9 +348,6 @@ impl Talk {
         );
         match reflex.input {
             ReflexInput::Voice(audio) => {
-                if let Some(view) = report.view {
-                    self.send_view(live, view)?;
-                }
                 live.send_json(&wire::context(&note))?;
                 self.owes_reply = Some(Instant::now());
                 self.replying = true;
@@ -369,8 +357,7 @@ impl Talk {
             }
             ReflexInput::Typed(text) => {
                 let combined = format!("{note}\nUser wrote: {text}");
-                self.send(live, &wire::typed(&combined, report.view.as_ref()))?;
-                self.replying = true;
+                self.send_words(live, &wire::typed(&combined))?;
                 lifecycle::thinking();
             }
         }

@@ -2,24 +2,22 @@
 //! owns reply IDs. The user owns the work already accepted by this host.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::Result;
 
 use super::{
-    HEARD_STAYS_MS, PendingReflex, REFLEX, ReflexInput, Stopped, Talk, lifecycle, stage, trace,
-    wire,
+    HEARD_STAYS_MS, PendingReflex, REFLEX, ReflexInput, Stopped, Talk, diary, lifecycle, stage,
+    trace, wire,
 };
 use crate::api::gemini_live::ready_session::ReadyLiveSession;
 use crate::overlay::computer_control::hands::Job;
 use crate::overlay::computer_control::session::meaning::Meaning;
 use crate::overlay::computer_control::session::reflex::DirectAction;
-use crate::win_raii::lock_unpoisoned;
 
 struct Pending {
     tool: String,
     attached: bool,
-    desktop: bool,
 }
 
 #[derive(Default)]
@@ -28,15 +26,13 @@ pub(super) struct Activity {
     pub follow_up: bool,
     pub interrupted: Option<String>,
     deciding: Option<String>,
-    observed: Option<Instant>,
 }
 
 impl Activity {
-    pub fn track(&mut self, id: &str, tool: &str, desktop: bool) {
+    pub fn track(&mut self, id: &str, tool: &str) {
         self.replies.entry(id.to_owned()).or_insert(Pending {
             tool: tool.to_owned(),
             attached: true,
-            desktop,
         });
     }
 
@@ -89,9 +85,7 @@ impl Talk {
         self.meanings.forget_stalled();
         self.pending_reflex = None;
         self.reports.clear();
-        self.lookout.stop_video();
         self.can_dismiss = false;
-        self.typed = None;
         self.waiting.clear();
         self.events.clear();
         self.activity = Activity::default();
@@ -239,40 +233,9 @@ impl Talk {
         self.begin_turn();
         self.new_request(&text);
         self.talked_to_us = Some(Instant::now());
-        self.typed = Some((text, Instant::now()));
+        diary::note("typed", || text.clone());
         self.look();
-        Ok(())
-    }
-
-    /// Observe only active desktop input after a 1-second grace period, seeded
-    /// from the latest view already delivered to Live so fast clicks never
-    /// upload duplicate frames and idle planner waits never flood Live context.
-    pub(super) fn observe_work(&mut self, live: &mut ReadyLiveSession) -> Result<()> {
-        let desktop =
-            self.hands.is_busy() && self.activity.replies.values().any(|reply| reply.desktop);
-        if !desktop || self.steering() || self.typed.is_some() || self.utterance.open {
-            self.lookout.stop_video();
-            self.activity.observed = None;
-            return Ok(());
-        }
-        if let Some(jpeg) = self.lookout.frame() {
-            live.send_json(&wire::video(&jpeg))?;
-            trace::event!("event=screen_frame bytes={}", jpeg.len());
-            self.activity.observed = Some(Instant::now());
-        }
-        match self.activity.observed {
-            None => {
-                self.lookout
-                    .seed_video(lock_unpoisoned(&self.shown).clone());
-                self.activity.observed = Some(Instant::now());
-            }
-            Some(last) if last.elapsed() >= Duration::from_secs(1) => {
-                self.lookout.observe();
-                self.activity.observed = Some(Instant::now());
-            }
-            Some(_) => {}
-        }
-        Ok(())
+        self.send_words(live, &wire::typed(&text))
     }
 }
 
@@ -286,7 +249,7 @@ mod tests {
             follow_up: true,
             ..Activity::default()
         };
-        activity.track("c1", "act", true);
+        activity.track("c1", "act");
         activity.clear_follow_up_if_idle(false);
         assert!(activity.follow_up);
 
