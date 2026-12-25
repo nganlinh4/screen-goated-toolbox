@@ -6,6 +6,7 @@ use sgt_screen_text_detector_protocol::{
 };
 use std::{path::Path, sync::atomic::AtomicBool};
 
+mod budget;
 mod catalog;
 mod lines;
 mod pipeline;

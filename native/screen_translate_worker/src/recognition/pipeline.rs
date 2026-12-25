@@ -1,5 +1,7 @@
 use super::{
-    local_support, prefer_reading,
+    budget::Budget,
+    lines, local_support, prefer_reading,
+    reader::unread,
     router::{Route, Router},
     slot::Slot,
     supported_alternative,
@@ -22,6 +24,61 @@ pub(super) struct Capture<'a> {
     pub cancel: &'a AtomicBool,
 }
 
+/// The prepared lines of one capture, handed to one reader after another.
+struct Lines<'a> {
+    capture_id: u64,
+    crops: &'a [RgbImage],
+    regions: &'a [Region],
+    cancel: &'a AtomicBool,
+}
+
+impl Lines<'_> {
+    fn work(&self, indices: &[usize]) -> u64 {
+        indices.iter().map(|&i| lines::work(&self.crops[i])).sum()
+    }
+
+    /// Settles every given line, as unread once `until` has passed. A reader that would
+    /// start too late is not even loaded.
+    fn read(
+        &self,
+        slot: &mut Slot,
+        indices: &[usize],
+        attempt: u8,
+        until: Instant,
+        mut emit: impl FnMut(&Completion) -> Result<()>,
+    ) -> Result<()> {
+        let started = Instant::now();
+        if started >= until {
+            for &i in indices {
+                emit(&unread(self.capture_id, &self.regions[i]))?;
+            }
+        } else {
+            let crops = indices.iter().map(|&i| &self.crops[i]).collect::<Vec<_>>();
+            let regions = indices
+                .iter()
+                .map(|&i| self.regions[i].clone())
+                .collect::<Vec<_>>();
+            slot.reader()?.recognize(
+                self.capture_id,
+                &crops,
+                &regions,
+                self.cancel,
+                until,
+                emit,
+            )?;
+        }
+        eprintln!(
+            "[DetectorPerf] capture={} reader={} attempt={attempt} regions={} reader_ms={:.1} stopped={}",
+            self.capture_id,
+            slot.name(),
+            indices.len(),
+            started.elapsed().as_secs_f64() * 1000.0,
+            Instant::now() >= until
+        );
+        Ok(())
+    }
+}
+
 pub(super) fn recognize(
     routers: &mut [Router],
     readers: &mut [Slot],
@@ -35,6 +92,7 @@ pub(super) fn recognize(
         cancel,
     } = capture;
     let started = Instant::now();
+    let budget = Budget::starting(started);
     let mut pixels = 0_u64;
     let mut crops = Vec::with_capacity(regions.len());
     for region in regions {
@@ -86,99 +144,79 @@ pub(super) fn recognize(
     for (i, route) in routes.iter().enumerate() {
         groups[route.readers[0]].push(i);
     }
-    let mut primary_groups = readers.iter_mut().zip(groups).collect::<Vec<_>>();
+    let lines = Lines {
+        capture_id,
+        crops: &crops,
+        regions,
+        cancel,
+    };
+    let mut primary_groups = readers
+        .iter_mut()
+        .zip(groups)
+        .filter(|(_, indices)| !indices.is_empty())
+        .collect::<Vec<_>>();
     // Catalog order is not capture priority. Schedule the largest normalized
     // text workload first; all readers retain the same regions and batches.
     primary_groups.sort_by_cached_key(|(_, indices)| {
         std::cmp::Reverse(
             indices
                 .iter()
-                .map(|&i| {
-                    (super::lines::HEIGHT as u64 * u64::from(crops[i].width()))
-                        .div_ceil(u64::from(crops[i].height()))
-                })
-                .sum::<u64>(),
+                .map(|&i| lines::width(&crops[i]))
+                .sum::<usize>(),
         )
     });
+    let work = primary_groups.iter().map(|(_, group)| lines.work(group));
+    let mut shares = budget.split(work.collect());
     for (slot, indices) in primary_groups {
-        if indices.is_empty() {
-            continue;
-        }
-        let selected = indices.iter().map(|&i| &crops[i]).collect::<Vec<_>>();
-        let selected_regions = indices
-            .iter()
-            .map(|&i| regions[i].clone())
-            .collect::<Vec<_>>();
-        let started = Instant::now();
-        slot.reader()?.recognize(
-            capture_id,
-            &selected,
-            &selected_regions,
-            cancel,
-            |completion| {
-                let i = ids[&completion.region_id];
-                let [primary, alternative] = routes[i].readers;
-                let retry = should_retry(routes[i], &completion.reading,
-                    local_support(i, alternative, &primary_routes, regions));
-                if retry || matches!(completion.reading, Reading::Unresolved(_)) {
-                    eprintln!("[DetectorPerf] capture={capture_id} region={} primary={primary} alternative={alternative} retry={retry} unreadable={}",
-                        completion.region_id, matches!(completion.reading, Reading::Unresolved(_)));
-                }
-                if retry {
-                    retries[i] = Some(completion.clone());
-                    retry_groups[alternative].push(i);
-                    Ok(())
-                } else {
-                    emit(completion)
-                }
-            },
-        )?;
-        eprintln!(
-            "[DetectorPerf] capture={capture_id} reader={} attempt=0 regions={} reader_ms={:.1}",
-            slot.name(),
-            indices.len(),
-            started.elapsed().as_secs_f64() * 1000.0
-        );
+        let until = shares.next(Instant::now());
+        lines.read(slot, &indices, 0, until, |completion| {
+            let i = ids[&completion.region_id];
+            let [primary, alternative] = routes[i].readers;
+            let unreadable = matches!(completion.reading, Reading::Unresolved(_));
+            let supported = local_support(i, alternative, &primary_routes, regions);
+            let retry = should_retry(routes[i], &completion.reading, supported);
+            if retry || unreadable {
+                eprintln!(
+                    "[DetectorPerf] capture={capture_id} region={} primary={primary} alternative={alternative} retry={retry} unreadable={unreadable}",
+                    completion.region_id
+                );
+            }
+            if retry {
+                retries[i] = Some(completion.clone());
+                retry_groups[alternative].push(i);
+                Ok(())
+            } else {
+                emit(completion)
+            }
+        })?;
     }
     // Alphabets decide between readings while another slot is borrowed.
     let alphabets = readers.iter().map(Slot::alphabet).collect::<Vec<_>>();
-    for (slot, indices) in readers.iter_mut().zip(retry_groups) {
-        if indices.is_empty() {
-            continue;
-        }
-        let selected = indices.iter().map(|&i| &crops[i]).collect::<Vec<_>>();
-        let selected_regions = indices
-            .iter()
-            .map(|&i| regions[i].clone())
-            .collect::<Vec<_>>();
-        let started = Instant::now();
-        slot.reader()?.recognize(
-            capture_id,
-            &selected,
-            &selected_regions,
-            cancel,
-            |completion| {
-                let primary = retries[ids[&completion.region_id]]
-                    .take()
-                    .ok_or_else(|| anyhow::anyhow!("missing primary reading"))?;
-                let alphabet = &alphabets[primary_routes[ids[&completion.region_id]]];
-                if primary_routes[ids[&completion.region_id]] != 0
-                    && matches!(&primary.reading, Reading::Text(text)
-                        if text.chars().any(|c| c.is_alphabetic() && !alphabets[0].contains(&c)))
-                {
-                    // Nearby text may use another script. A readable primary
-                    // alphabet is stronger evidence than its neighbors.
-                    return emit(&primary);
-                }
-                emit(&prefer_reading(primary, completion.clone(), alphabet))
-            },
-        )?;
-        eprintln!(
-            "[DetectorPerf] capture={capture_id} reader={} attempt=1 regions={} reader_ms={:.1}",
-            slot.name(),
-            indices.len(),
-            started.elapsed().as_secs_f64() * 1000.0
-        );
+    let retry_groups = readers
+        .iter_mut()
+        .zip(retry_groups)
+        .filter(|(_, indices)| !indices.is_empty())
+        .collect::<Vec<_>>();
+    let work = retry_groups.iter().map(|(_, group)| lines.work(group));
+    let mut shares = budget.split(work.collect());
+    for (slot, indices) in retry_groups {
+        let until = shares.next(Instant::now());
+        lines.read(slot, &indices, 1, until, |completion| {
+            let i = ids[&completion.region_id];
+            let primary = retries[i]
+                .take()
+                .ok_or_else(|| anyhow::anyhow!("missing primary reading"))?;
+            if primary_routes[i] != 0
+                && matches!(&primary.reading, Reading::Text(text)
+                    if text.chars().any(|c| c.is_alphabetic() && !alphabets[0].contains(&c)))
+            {
+                // Nearby text may use another script. A readable primary
+                // alphabet is stronger evidence than its neighbors.
+                return emit(&primary);
+            }
+            let alphabet = &alphabets[primary_routes[i]];
+            emit(&prefer_reading(primary, completion.clone(), alphabet))
+        })?;
     }
     Ok(())
 }

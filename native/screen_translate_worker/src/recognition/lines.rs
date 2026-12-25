@@ -6,6 +6,12 @@ pub(super) const HEIGHT: usize = 48;
 pub(super) const MAX_WIDTH: usize = 3200;
 const MIN_WIDTH: usize = 320;
 const CONTEXT: usize = 256;
+/// Most lines in one batch.
+pub(super) const BATCH: usize = 16;
+/// Most padded width in one batch: sixteen lines of 640. Time and memory follow it, so
+/// without a bound sixteen screen-wide lines kept integrated graphics silent for longer
+/// than the host waits.
+const BATCH_WIDTH: usize = BATCH * 640;
 const CORE: usize = MAX_WIDTH - 2 * CONTEXT;
 
 pub(super) struct Tile {
@@ -13,8 +19,18 @@ pub(super) struct Tile {
     pub owned: Range<usize>,
 }
 
+/// Width of a line once scaled to the reader's height.
+pub(super) fn width(crop: &RgbImage) -> usize {
+    (HEIGHT * crop.width() as usize).div_ceil(crop.height() as usize)
+}
+
+/// Reading effort of a line. Short lines are padded, so they cost as much as this width.
+pub(super) fn work(crop: &RgbImage) -> u64 {
+    width(crop).max(MIN_WIDTH) as u64
+}
+
 pub(super) fn prepare(crop: &RgbImage) -> Result<Vec<Tile>> {
-    let width = (HEIGHT * crop.width() as usize).div_ceil(crop.height() as usize);
+    let width = width(crop);
     if width == 0 || width * HEIGHT > 40_000_000 {
         bail!("normalized reader line exceeds pixel budget");
     }
@@ -51,6 +67,26 @@ pub(super) fn batch_width(widest: usize) -> usize {
     }
     let step = base / 4;
     base + widest.saturating_sub(base).div_ceil(step) * step
+}
+
+/// Groups lines of similar width, given their scaled widths, longest first.
+pub(super) fn batches(widths: &[usize]) -> Vec<Vec<usize>> {
+    let mut order = (0..widths.len()).collect::<Vec<_>>();
+    order.sort_by_key(|&index| std::cmp::Reverse(widths[index]));
+    let mut batches = Vec::new();
+    let mut waiting = order.as_slice();
+    while let Some(&longest) = waiting.first() {
+        let lines = BATCH_WIDTH / batch_width(widths[longest]);
+        let (batch, later) = waiting.split_at(lines.clamp(1, BATCH).min(waiting.len()));
+        batches.push(batch.to_vec());
+        waiting = later;
+    }
+    batches
+}
+
+/// Most pieces of split lines one pass may read. A batch of whole lines always fits.
+pub(super) fn pieces(widest: usize) -> usize {
+    BATCH_WIDTH.div_ceil(batch_width(widest)).min(BATCH)
 }
 
 fn ranges(width: usize) -> Vec<(Range<usize>, Range<usize>)> {
@@ -98,7 +134,23 @@ mod tests {
     }
 
     #[test]
+    fn batches_hold_every_line_once_and_bound_their_work() {
+        let widths = (0..200).map(|i| 40 + i * 37).collect::<Vec<_>>();
+        let batches = batches(&widths);
+        let mut lines = batches.concat();
+        assert!(lines.is_sorted_by_key(|&line| std::cmp::Reverse(widths[line])));
+        lines.sort_unstable();
+        assert_eq!(lines, (0..widths.len()).collect::<Vec<_>>());
+        for batch in &batches {
+            let padded = batch.len() * batch_width(widths[batch[0]]);
+            assert!(batch.len() <= BATCH && (padded <= BATCH_WIDTH || batch.len() == 1));
+            assert!(widths[batch[0]] > MAX_WIDTH || batch.len() <= pieces(widths[batch[0]]));
+        }
+    }
+
+    #[test]
     fn bounded_windows_own_every_pixel_once() {
+        assert_eq!(pieces(MAX_WIDTH), 4);
         for width in [1, 3200, 3201, 4029, 65536, 393216] {
             let mut next = 0;
             for (window, owned) in ranges(width) {

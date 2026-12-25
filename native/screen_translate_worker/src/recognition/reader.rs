@@ -12,11 +12,11 @@ use sgt_screen_text_detector_protocol::{
 use std::{
     path::Path,
     sync::atomic::{AtomicBool, Ordering},
+    time::Instant,
 };
 
 use super::catalog::ReaderSpec;
-use super::lines::{self, HEIGHT};
-const BATCH: usize = 16;
+use super::lines::{self, BATCH, HEIGHT};
 
 pub(super) struct Reader {
     session: Session,
@@ -101,23 +101,29 @@ impl Reader {
         Ok(reader)
     }
 
+    /// Reads the longest lines first and starts no batch after `until`; the lines it
+    /// did not reach are reported as unread.
     pub(crate) fn recognize(
         &mut self,
         capture_id: u64,
         crops: &[&RgbImage],
         regions: &[Region],
         cancel: &AtomicBool,
+        until: Instant,
         mut emit: impl FnMut(&Completion) -> Result<()>,
     ) -> Result<()> {
-        // Plan from geometry, retaining every admitted region. Sorting only
-        // reduces padding; completion identity does not depend on batch order.
-        let mut order = (0..regions.len()).collect::<Vec<_>>();
-        let ratio = |index: usize| crops[index].width() as f32 / crops[index].height() as f32;
-        order.sort_by(|&a, &b| ratio(a).total_cmp(&ratio(b)));
-        // Keep width-compatible batch membership and padding unchanged, but
-        // deliver text-rich strips before isolated narrow marks.
-        for indices in order.chunks(BATCH).rev() {
+        // Plan from geometry, retaining every admitted region. Sorting reduces padding
+        // and delivers text-rich strips before isolated narrow marks; completion
+        // identity does not depend on batch order.
+        let widths = crops.iter().map(|crop| lines::width(crop));
+        for indices in lines::batches(&widths.collect::<Vec<_>>()) {
             check_cancel(cancel)?;
+            if Instant::now() >= until {
+                for index in indices {
+                    emit(&unread(capture_id, &regions[index]))?;
+                }
+                continue;
+            }
             let mut tiles = Vec::new();
             for (index, &source) in indices.iter().enumerate() {
                 tiles.extend(
@@ -127,7 +133,9 @@ impl Reader {
                 );
             }
             let mut readings = vec![Decoder::default(); indices.len()];
-            for batch in tiles.chunks(BATCH) {
+            let widest = tiles.iter().map(|(_, tile)| tile.image.width() as usize);
+            let pieces = lines::pieces(widest.max().unwrap_or(0));
+            for batch in tiles.chunks(pieces) {
                 check_cancel(cancel)?;
                 let widest = batch.iter().map(|(_, tile)| tile.image.width() as usize);
                 let width = lines::batch_width(widest.max().unwrap_or(0));
@@ -196,7 +204,7 @@ impl Reader {
                     }
                 }
             }
-            for (&index, decoded) in indices.iter().zip(readings) {
+            for (index, decoded) in indices.into_iter().zip(readings) {
                 check_cancel(cancel)?;
                 let text = if self.reverse {
                     reverse_directional(&decoded.text)
@@ -217,6 +225,15 @@ impl Reader {
             }
         }
         Ok(())
+    }
+}
+
+/// The answer for a line that reading time ran out for. The host keeps its pixels.
+pub(super) fn unread(capture_id: u64, region: &Region) -> Completion {
+    Completion {
+        capture_id,
+        region_id: region.id,
+        reading: Reading::Unresolved("reading time ran out".into()),
     }
 }
 

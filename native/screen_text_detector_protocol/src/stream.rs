@@ -4,7 +4,7 @@ use crate::{MAX_REGIONS, recognition::Completion};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-pub const WORKER_VERSION: &str = "4.3.0";
+pub const WORKER_VERSION: &str = "4.3.1";
 const MAGIC: &[u8; 4] = b"SGTS";
 const VERSION: u16 = 1;
 const MAX_EVENT: usize = 1024 * 1024;

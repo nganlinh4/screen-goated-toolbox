@@ -28,6 +28,8 @@ Classifiers run one thread each, two to six of them depending on the processor.
 
 The locator sees at most 2,560 pixels on the longer side. Smaller limits lose
 interface text on 4K screens; 3,840 found no more text and took twice as long or more.
+A processor that needs over six seconds for the full size, estimated from a startup
+pass, uses 1,600 pixels, because the host gives up after 20 seconds without an event.
 A screen with more lines than one capture may return keeps its longest lines, which
 drops isolated numbers before sentences.
 
@@ -37,8 +39,14 @@ next capture, because a graphics reset leaves every session in the old one unusa
 Width-compatible batches retain region identities and prioritize longer strips. Their
 widths round up to a few sizes, because the graphics driver prepares the reader again
 for each new width, which takes seconds on integrated graphics. Reader scheduling
-follows normalized text workload rather than catalog order. No region is omitted by
-scheduling.
+follows normalized text workload rather than catalog order.
+
+Reading stops after 95 seconds, because the host closes the whole overlay when a
+capture passes 120. Readers share that time by workload and take their longest lines
+first, so a slow processor drops short lines in every script instead of the script
+that is read last. Every region is still answered: a line that was not reached is
+unresolved, which keeps its original pixels.
+
 Worker startup does not select delivery sources.
 
 Detector deliveries declare `component.protocol`: `sgts-v1` is the streaming
