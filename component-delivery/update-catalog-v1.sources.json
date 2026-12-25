@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sequence": 25,
+  "sequence": 26,
   "channel": "stable",
   "minHostVersion": "5.7.0",
   "maxHostVersionExclusive": "5.8.0",
