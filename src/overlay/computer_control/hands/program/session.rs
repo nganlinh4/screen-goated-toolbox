@@ -32,7 +32,7 @@ const SHELL: [&str; 3] = ["WindowsPowerShell", "v1.0", "powershell.exe"];
 const STARTS_WITHIN: Duration = Duration::from_secs(15);
 const LOOK_AROUND: Duration = Duration::from_millis(15);
 /// How long a shell that hung up takes to be gone.
-const GONE_WITHIN: Duration = Duration::from_millis(500);
+const GONE_WITHIN: Duration = Duration::from_secs(5);
 /// How much of the beginning and of the end of a long output is kept.
 const FIRST_CHARS: usize = 9_000;
 const LAST_CHARS: usize = 4_000;

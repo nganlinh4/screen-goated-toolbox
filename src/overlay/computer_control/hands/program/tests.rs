@@ -207,6 +207,8 @@ fn a_stop_ends_at_once_what_the_program_started_and_nothing_older() {
 #[test]
 fn a_program_that_takes_too_long_is_ended_and_keeps_its_output() {
     let mut bench = Bench::default();
+    // Opening PowerShell takes seconds on a busy computer and is not limited here.
+    assert_eq!(run(&mut bench, "'open'")["output"], "open");
     let started = Instant::now();
     let late = bench.run(
         &request("'begun'; while ($true) {}", 3),
