@@ -164,7 +164,7 @@ def make_report(day: Path, against: Path | None) -> None:
     results = read_results(day / "results.jsonl")
     before = read_results(against / "results.jsonl") if against else {}
     chosen = [case for case in cases["cases"] if case["id"] in results]
-    outcomes = report.check(chosen, results, day, screenshot)
+    outcomes = report.check(chosen, results, day, screenshot, cases=cases)
     inputs = {case["id"]: input_path(day, case) for case in chosen}
     report.write_page(day, cases, chosen, results, before, outcomes, inputs)
     for case in chosen:

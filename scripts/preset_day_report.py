@@ -38,11 +38,19 @@ def language_share(text: str, language: str) -> float:
     return 1.0 - max(min(1.0, marked / 0.18), len(HANGUL.findall(prose)) / letters)
 
 
-def check_text(rules: dict, output: str) -> list[str]:
+def echoed_opening(found: re.Match[str], source: str) -> bool:
+    """An opening word that is already the start of the input is not an added preamble."""
+    if not source:
+        return False
+    source_found = PREAMBLE.search(source)
+    return bool(source_found and source_found.group(0).strip().casefold() == found.group(0).strip().casefold())
+
+
+def check_text(rules: dict, output: str, source: str = "") -> list[str]:
     problems = []
     if WHOLE_FENCE.search(output):
         problems.append("wrapped in a code fence")
-    if found := PREAMBLE.search(output):
+    if (found := PREAMBLE.search(output)) and not echoed_opening(found, source):
         problems.append(f"starts with “{found.group(0).strip()}”")
     if (language := rules.get("language")) and (share := language_share(output, language)) < 0.4:
         problems.append(f"not in {language} ({share:.0%})")
@@ -94,7 +102,17 @@ def check_page(output: str, target: Path, screenshot: Screenshot) -> list[str]:
     return problems if target.is_file() else [*problems, "the page did not open"]
 
 
-def check_step(case: dict, step: dict, day: Path, screenshot: Screenshot) -> list[str]:
+def step_source(cases: dict | None, case: dict, step: dict) -> str:
+    if not cases:
+        return ""
+    if step["kind"] == "audio" and "speech" in case:
+        return cases["speech"][case["speech"]][1]
+    if step["step"] == 0 and "text" in case:
+        return cases["texts"].get(case["text"], case["text"])
+    return ""
+
+
+def check_step(case: dict, step: dict, day: Path, screenshot: Screenshot, cases: dict | None = None) -> list[str]:
     rules = case.get("rules", {}).get(str(step["step"]), {})
     if step["kind"] == "input_adapter":
         return []
@@ -104,7 +122,7 @@ def check_step(case: dict, step: dict, day: Path, screenshot: Screenshot) -> lis
     if rules.get("html"):
         problems = check_page(output, day / "pages" / f"{case['id']}-{step['step']}.png", screenshot)
         return problems + (["not in " + rules["language"]] if "language" in rules and not speaks(output, rules) else [])
-    problems = check_text(rules, output)
+    problems = check_text(rules, output, source=step_source(cases, case, step))
     return problems + (check_links(output) if rules.get("links") else [])
 
 
@@ -113,7 +131,9 @@ def speaks(page: str, rules: dict) -> bool:
     return language_share(words, rules["language"]) >= 0.4
 
 
-def check(cases: list[dict], results: dict, day: Path, screenshot: Screenshot) -> dict[str, list[str]]:
+def check(
+    cases_list: list[dict], results: dict, day: Path, screenshot: Screenshot, cases: dict | None = None
+) -> dict[str, list[str]]:
     (day / "pages").mkdir(exist_ok=True)
 
     def outcome(case: dict) -> list[str]:
@@ -122,13 +142,13 @@ def check(cases: list[dict], results: dict, day: Path, screenshot: Screenshot) -
             return [result["error"]]
         problems = []
         for step in result["steps"]:
-            problems += [f"step {step['step']}: {problem}" for problem in check_step(case, step, day, screenshot)]
+            problems += [f"step {step['step']}: {problem}" for problem in check_step(case, step, day, screenshot, cases)]
             failed = [attempt for attempt in step["attempts"] if attempt["error"]]
             problems += [f"step {step['step']}: {a['model']} failed: {a['error'][:90]}" for a in failed]
         return problems
 
     with ThreadPoolExecutor(4) as pool:
-        return dict(zip([case["id"] for case in cases], pool.map(outcome, cases)))
+        return dict(zip([case["id"] for case in cases_list], pool.map(outcome, cases_list)))
 
 
 def shown_input(cases: dict, case: dict, found: tuple[str, Path] | None) -> str:

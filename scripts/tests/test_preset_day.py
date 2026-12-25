@@ -50,6 +50,23 @@ class PresetDayTests(unittest.TestCase):
         )
         self.assertEqual(len(problems), 4, problems)
         self.assertEqual(report.check_text({}, "```markdown\n# A\n```"), ["wrapped in a code fence"])
+        self.assertEqual(
+            report.check_text({}, "Okay, quick one, everybody.", source="Okay, quick one, everybody."), []
+        )
+        self.assertEqual(
+            report.check_text({}, "Okay, here is the summary.", source="The payment page timed out."),
+            ["starts with “Okay”"],
+        )
+
+    def test_footnote_and_inline_links_are_recognized(self):
+        self.assertEqual(
+            report.LINK.findall("Fact [¹]\n\n---\n\n[¹ example.com][¹]\n\n[¹]: https://example.com/a"),
+            ["https://example.com/a"],
+        )
+        self.assertEqual(
+            report.LINK.findall("See [docs](https://example.com/docs)."),
+            ["https://example.com/docs"],
+        )
 
     def test_a_table_needs_the_same_cells_in_every_row(self):
         table = "| a | b |\n|---|---|\n| M8 \\| zinc | 2 |"

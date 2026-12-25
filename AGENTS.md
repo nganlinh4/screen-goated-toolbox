@@ -119,6 +119,8 @@
 
 - Models: use `.claude/skills/update-model-catalog/SKILL.md` for the unified
   discovery/benchmark day, then `.claude/commands/manage-model-catalog.md` for edits.
+- Built-in presets: `.claude/commands/run-preset-day.md` for preset day and
+  `catalog/presets.json` edits.
 - Recorder backgrounds: `.claude/commands/manage-background-presets.md`.
 
 ## Optional Component Delivery
