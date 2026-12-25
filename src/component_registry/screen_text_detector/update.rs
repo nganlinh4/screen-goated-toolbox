@@ -139,6 +139,7 @@ fn tracked_contract_parses() {
     .unwrap();
 }
 
+/// A later version that declares no protocol; each test declares its own.
 #[cfg(test)]
 fn new_contract() -> serde_json::Value {
     let mut value: serde_json::Value = serde_json::from_str(include_str!(
@@ -146,6 +147,7 @@ fn new_contract() -> serde_json::Value {
     ))
     .unwrap();
     let component = value["component"].as_object_mut().unwrap();
+    component.remove("protocol");
     component.insert("version".into(), "5.0.0".into());
     let asset = format!(
         "screen-text-detector-5.0.0-{}.zip",

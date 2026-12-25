@@ -1,13 +1,13 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "screen-text-detector-4.2.2-7595505ece4525e7.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.2.2-7595505ece4525e7.zip",
+    "asset": "screen-text-detector-4.3.0-1144c71c29e4704c.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.3.0-1144c71c29e4704c.zip",
     "files": [
       {
         "path": "bin/x64/sgt-screen-text-detector-worker.exe",
-        "sha256": "95e94090c2de7a8c9a9ab57c1e5017f1915833c667b2de7c6408c6a3e4217e77",
-        "sizeBytes": 1274880
+        "sha256": "28af34a265783ccfcd6b885fd4e34c9f94cdc27e5cdd57112515d5f59b11f904",
+        "sizeBytes": 1290240
       },
       {
         "path": "licenses/PACKAGE-INPUTS.json",
@@ -26,12 +26,12 @@
       },
       {
         "path": "licenses/THIRD-PARTY-LICENSES.json",
-        "sha256": "34ba2e36dcd06d46e9be5c480c8a145263ace99dfc3a47b7a8a8218a8192f246",
+        "sha256": "8b4bd067854a38dadd1fea2435790f34fd849837c012e40a3e8eb3ae92d612dc",
         "sizeBytes": 1102946
       },
       {
         "path": "licenses/THIRD-PARTY-NOTICES.txt",
-        "sha256": "500f65d2b09230fd95ca038bea26a6b232c1b47a0fd9ff137ab7270dd1180cb5",
+        "sha256": "a6aa575a908c84d23691219458a468cb3706da9f650b470a3dbfeff74f0dfd84",
         "sizeBytes": 836061
       },
       {
@@ -151,10 +151,11 @@
       }
     ],
     "id": "screen-text-detector",
-    "sha256": "7595505ece4525e7dec66e4a2422895cf8cb7135dd3892a66e3547dd07f6d4f6",
-    "sizeBytes": 290690480,
-    "unpackedSizeBytes": 345219478,
-    "version": "4.2.2"
+    "protocol": "sgts-v1",
+    "sha256": "1144c71c29e4704cfebc0ed4bbedb3d0b9a67693fa88c4f3969209a0128ffccb",
+    "sizeBytes": 290697427,
+    "unpackedSizeBytes": 345234838,
+    "version": "4.3.0"
   },
   "schemaVersion": 1
 }
