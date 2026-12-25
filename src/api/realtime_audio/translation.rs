@@ -20,7 +20,6 @@ use super::state::{SharedRealtimeState, TranslationRequest};
 use super::utils::{notify_translation_changed, refresh_transcription_window};
 use fallback::{FallbackOutcome, FallbackTranslationRequest};
 use provider_cooldown::{ProviderCooldown, alternate_provider};
-pub use providers::translate_with_google_gtx;
 use providers::{TranslationKeys, ValidatedTranslationResponse, translate_with_provider};
 
 const TRANSLATION_INTERVAL_MAX_MS: u64 = 4_000;

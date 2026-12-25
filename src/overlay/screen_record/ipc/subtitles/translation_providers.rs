@@ -129,7 +129,7 @@ pub fn translate_subtitle_chunk_with_gtx(
             ));
         }
         let translated =
-            crate::api::realtime_audio::translate_with_google_gtx(text, target_language)
+            crate::api::google_translate::translate_with_google_gtx(text, target_language)
                 .map_err(|error| format!("GTX subtitle translation failed: {error:#}"))?;
         let translated = translated.trim();
         if translated.is_empty() {

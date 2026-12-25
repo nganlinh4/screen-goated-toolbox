@@ -30,7 +30,6 @@ pub(crate) use engine_failure::notify_no_app_selected;
 pub use state::{RealtimeState, SharedRealtimeState, TranscriptionMethod};
 pub(crate) use transcription::dedicated::{set_vocabulary, vocabulary_snapshot};
 pub use transcription::{RealtimeSessionPlan, start_realtime_transcription};
-pub use translation::translate_with_google_gtx;
 
 /// Interval for triggering translation (milliseconds)
 pub const TRANSLATION_INTERVAL_MS: u64 = 1500;

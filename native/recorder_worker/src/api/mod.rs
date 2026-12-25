@@ -4,6 +4,8 @@ pub(crate) mod client;
 mod fork_parity_tests;
 #[path = "../../../../src/api/gemini_live/mod.rs"]
 pub(crate) mod gemini_live;
+#[path = "../../../../src/api/google_translate.rs"]
+pub(crate) mod google_translate;
 pub(crate) mod groq;
 #[path = "../../../../src/api/ollama.rs"]
 pub(crate) mod ollama;

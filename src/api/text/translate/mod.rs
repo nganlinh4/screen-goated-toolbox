@@ -260,7 +260,7 @@ fn translate_text_streaming_inner(
                 .collect::<String>();
 
             full_content =
-                crate::api::realtime_audio::translate_with_google_gtx(&text, &target_lang)?;
+                crate::api::google_translate::translate_with_google_gtx(&text, &target_lang)?;
             on_chunk(&full_content);
         }
         Some(Provider::Taalas) => {

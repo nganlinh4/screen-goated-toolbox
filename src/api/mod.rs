@@ -5,6 +5,7 @@ pub mod gemini_generate;
 pub mod gemini_live;
 mod gemini_schema;
 pub(crate) mod gemini_transcribe;
+pub(crate) mod google_translate;
 pub mod groq;
 #[cfg(test)]
 pub(crate) mod http_test_support;

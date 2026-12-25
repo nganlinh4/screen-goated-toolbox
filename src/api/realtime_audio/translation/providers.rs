@@ -9,7 +9,6 @@ mod failure;
 mod gtx;
 mod patch_response;
 use failure::{ProviderFailure, ProviderResult, checked_response, settle_attempt, unusable};
-pub use gtx::translate_with_google_gtx;
 use patch_response::parse_translation_response;
 
 pub(super) struct TranslationKeys {
