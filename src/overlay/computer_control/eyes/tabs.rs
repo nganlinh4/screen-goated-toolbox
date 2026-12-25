@@ -5,7 +5,7 @@
 use anyhow::{Result, ensure};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationElement, IUIAutomationSelectionItemPattern, TreeScope_Descendants,
+    IUIAutomation, IUIAutomationElement, IUIAutomationSelectionItemPattern,
     UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_NamePropertyId,
     UIA_SelectionItemPatternId, UIA_TabItemControlTypeId,
 };
@@ -77,17 +77,14 @@ impl Eyes {
     pub(in crate::overlay::computer_control) fn tabs(&self, window: &Window) -> Result<Vec<Tab>> {
         let automation = &self.reader.automation;
         unsafe {
-            let root = automation.ElementFromHandle(window.handle())?;
             let condition = automation.CreatePropertyCondition(
                 UIA_ControlTypePropertyId,
                 &VARIANT::from(UIA_TabItemControlTypeId.0),
             )?;
             let cache = automation.CreateCacheRequest()?;
             cache.AddProperty(UIA_NamePropertyId)?;
-            let found = root.FindAllBuildCache(TreeScope_Descendants, &condition, &cache)?;
             let mut tabs = Vec::new();
-            for index in 0..found.Length()? {
-                let element = found.GetElement(index)?;
+            for element in self.reader.search(window.handle(), &condition, &cache)? {
                 let name = element.CachedName()?.to_string();
                 if !name.trim().is_empty() {
                     tabs.push(Tab { name, element });

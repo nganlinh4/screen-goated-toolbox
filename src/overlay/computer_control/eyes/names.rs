@@ -20,6 +20,7 @@ use super::Spot;
 use super::cached;
 use super::capture::Area;
 use super::focus::{Focus, text_of};
+use super::shown::Known;
 use super::tick::Tick;
 use crate::com_scope::ComScope;
 use crate::win_raii::lock_unpoisoned;
@@ -33,8 +34,8 @@ const START_ATTEMPTS: u32 = 5;
 const START_PAUSE: Duration = Duration::from_millis(40);
 const FIRST_CONTACT_PAUSE: Duration = Duration::from_millis(250);
 const FEW_CONTROLS: usize = 25;
-const MOST_CONTROLS: i32 = 1500;
-const MOST_TEXTS: i32 = 5000;
+const MOST_CONTROLS: usize = 1500;
+const MOST_TEXTS: usize = 5000;
 const SMALLEST_PICTURE: i32 = 32;
 /// How many things around the words on a control may still be that control.
 const MOST_LAYERS: usize = 6;
@@ -106,6 +107,7 @@ pub(super) struct Reader {
     visible: IUIAutomationCondition,
     /// Listed controls together with the named groups they belong to.
     grouped: IUIAutomationCondition,
+    pub(super) pages: Known,
     // Declared last: the interfaces above must be released first.
     _com: ComScope,
 }
@@ -180,6 +182,7 @@ impl Reader {
                 listed,
                 visible,
                 grouped,
+                pages: Known::default(),
                 _com: com,
             })
         }
@@ -252,10 +255,11 @@ impl Reader {
             let condition = self
                 .automation
                 .CreateAndCondition(&is_text, &self.visible)?;
-            let root = self.automation.ElementFromHandle(window)?;
-            let found = root.FindAllBuildCache(TreeScope_Descendants, &condition, &request)?;
-            Ok((0..found.Length()?.min(MOST_TEXTS))
-                .filter_map(|index| found.GetElement(index).ok()?.CachedBoundingRectangle().ok())
+            Ok(self
+                .search(window, &condition, &request)?
+                .into_iter()
+                .take(MOST_TEXTS)
+                .filter_map(|element| element.CachedBoundingRectangle().ok())
                 .map(Area::from_rect)
                 .filter(|area| !area.is_empty())
                 .collect())
@@ -263,16 +267,14 @@ impl Reader {
     }
 
     fn find(&self, window: HWND, condition: &IUIAutomationCondition) -> Result<Vec<Control>> {
-        unsafe {
-            let root = self.automation.ElementFromHandle(window)?;
-            let found = root.FindAllBuildCache(TreeScope_Descendants, condition, &self.request)?;
-            Ok((0..found.Length()?.min(MOST_CONTROLS))
-                .filter_map(|index| found.GetElement(index).ok())
-                .filter_map(|element| read(&element))
-                .filter(|control| !control.name.is_empty() && !control.area.is_empty())
-                .filter(|control| control.kind != "picture" || !is_icon(control.area))
-                .collect())
-        }
+        Ok(self
+            .search(window, condition, &self.request)?
+            .iter()
+            .take(MOST_CONTROLS)
+            .filter_map(read)
+            .filter(|control| !control.name.is_empty() && !control.area.is_empty())
+            .filter(|control| control.kind != "picture" || !is_icon(control.area))
+            .collect())
     }
 
     /// The tick box, switch or button that stays pressed at this place.
@@ -287,10 +289,11 @@ impl Reader {
                 UIA_IsTogglePatternAvailablePropertyId,
                 &VARIANT::from(true),
             );
-            let root = self.automation.ElementFromHandle(window).ok()?;
-            let found = root.FindAll(TreeScope_Descendants, &condition.ok()?).ok()?;
-            (0..found.Length().ok()?.min(MOST_CONTROLS))
-                .filter_map(|index| found.GetElement(index).ok())
+            let request = self.automation.CreateCacheRequest().ok()?;
+            self.search(window, &condition.ok()?, &request)
+                .ok()?
+                .into_iter()
+                .take(MOST_CONTROLS)
                 .filter_map(|element| {
                     let place = Area::from_rect(element.CurrentBoundingRectangle().ok()?);
                     is_there(place).then_some((place, element))
@@ -304,10 +307,9 @@ impl Reader {
     #[cfg(test)]
     pub(super) fn everything(&self, window: HWND) -> Vec<String> {
         let list = || unsafe {
-            let root = self.automation.ElementFromHandle(window)?;
-            let found = root.FindAll(TreeScope_Descendants, &self.listed)?;
-            let element = |index| {
-                let element = found.GetElement(index).ok()?;
+            let request = self.automation.CreateCacheRequest()?;
+            let found = self.search(window, &self.listed, &request)?;
+            let element = |element: &IUIAutomationElement| {
                 let control = read(&element.BuildUpdatedCache(&self.request).ok()?)?;
                 let says = [
                     UIA_ValueValuePropertyId,
@@ -323,7 +325,7 @@ impl Reader {
                 });
                 Some(format!("{control:?} says {says:?}"))
             };
-            anyhow::Ok((0..found.Length()?).filter_map(element).collect())
+            anyhow::Ok(found.iter().filter_map(element).collect())
         };
         list().unwrap_or_else(|error| vec![format!("{error:#}")])
     }
@@ -418,7 +420,7 @@ pub(super) fn is_kind(word: &str) -> bool {
 }
 
 /// Windows numbers every control, and delivers that number with the cached copy.
-fn mark(element: &IUIAutomationElement) -> u64 {
+pub(super) fn mark(element: &IUIAutomationElement) -> u64 {
     let numbers = || unsafe {
         let array = element.GetRuntimeId().ok()?;
         let mut start = std::ptr::null_mut();

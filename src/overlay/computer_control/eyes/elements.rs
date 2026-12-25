@@ -251,12 +251,10 @@ impl Eyes {
                     .CreateOrConditionFromNativeArray(&kinds)?
                     .cast()?,
             };
-            let root = automation.ElementFromHandle(handle)?;
-            let found = root
-                .FindAllBuildCache(TreeScope_Descendants, &condition, &request)
-                .context("the window did not say in time what is in it")?;
-            let mut elements = (0..found.Length()?)
-                .filter_map(|index| read(found.GetElement(index).ok()?, window))
+            let found = self.reader.search(handle, &condition, &request)?;
+            let mut elements = found
+                .into_iter()
+                .filter_map(|element| read(element, window))
                 .filter(|it| wanted.name.fit(&it.name) || wanted.name.fit(&it.value))
                 .filter(|it| it.in_view || !wanted.in_view)
                 // A group is only worth its name.

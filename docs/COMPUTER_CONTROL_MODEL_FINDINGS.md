@@ -413,3 +413,17 @@ All with invented wishes, screens, programs and outputs. No program of a model w
 - The service answers "404 Requested entity was not found" when `propertyOrdering` names a field that the schema does not have. A test compares the two.
 - Windows on this computer: a new shell takes 160 ms, a program in an open one 14 ms. A message with 3,000 controls (1.07 MB) needs 57 ms to write and 60 ms to read.
 - 16 open windows, only looked at: 1 to 286 controls each in 34 to 180 ms, up to 274 ms for windows that report nothing. A sharp picture of a window took 44 to 193 ms, also of covered ones.
+
+## Hidden pages, and a look before each click, 26 December 2026
+
+In a live test of 21 turns, the page text, the address and most controls came from a tab that was not shown. The browser reported its page as visible, and it was the larger one, so it was taken for the page in front. The assistant named buttons that nobody saw, marked and clicked places where they would have been, and defended them when the user doubted. One task ended without an answer to the question of the user.
+
+| Question | Result |
+| --- | --- |
+| How much of a browser window belongs to hidden pages? Measured on the windows that were open | 1,322 of 1,437 controls. Up to 3 hidden pages besides the shown one |
+| Is the shown page the one that the window is named after? | Yes in every browser and editor window that was open |
+| Reading all controls of that window | 965 ms when the hidden ones are read and then dropped, 164 to 190 ms when the search goes around them |
+| Decision 2: are these steps something else than the user wants, or could they lose something by them? 44 right and 11 wrong ones, invented, four languages | Wrong: 0.78 or more for the first question, but for one with 0.85 for the second. Right ones that touch anything: 0.56 and 0.58 at most. 0.33 to 0.40 s |
+| Is anything left after them? | With something left 0.33 or more, but for one case that once had 0.11. With nothing left 0.24 at most |
+| Two wordings for the voice model on how to hand on a doubt, 8 talks, twice each | No difference. In 2 of 8 the doubted thing came back in the goal. Not changed |
+| A line for the Action Core that the user is right when they doubt, 34 attempts each | 18 went on with the doubted thing, with and without the line. Not changed. The check of the steps covers it |

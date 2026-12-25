@@ -125,7 +125,7 @@ impl Eyes {
         &self,
         window: HWND,
     ) -> Option<String> {
-        let document = primary_document(&self.reader.automation, window)?;
+        let document = primary_document(&self.reader, window)?;
         let pattern = unsafe { document.element.GetCurrentPatternAs(UIA_TextPatternId) }.ok()?;
         all_text(&pattern)
     }
@@ -134,7 +134,7 @@ impl Eyes {
         let windows = win::front_group();
         let mut documents = windows
             .iter()
-            .filter_map(|window| primary_document(&self.reader.automation, window.handle()));
+            .filter_map(|window| primary_document(&self.reader, window.handle()));
         unsafe {
             documents
                 .next()?

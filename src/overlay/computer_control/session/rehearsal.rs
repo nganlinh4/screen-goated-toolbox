@@ -267,6 +267,26 @@ fn control_names() {
     }
 }
 
+/// How many pages each open window shows, and how long it takes to know. Only
+/// looks, and prints only numbers.
+#[test]
+#[ignore = "measures the windows that are open now"]
+fn control_pages() {
+    use crate::overlay::computer_control::eyes::{Eyes, titled};
+    crate::initialization::set_process_dpi_awareness();
+    let eyes = Eyes::new().unwrap();
+    for window in titled() {
+        let program = window.program().unwrap_or_default();
+        let program = program.rsplit('\\').next().unwrap_or_default();
+        let started = std::time::Instant::now();
+        let (shown, behind, is_named) = eyes.count_pages(&window);
+        println!(
+            "{program}: {shown} shown, {behind} behind, named {is_named}, {} ms",
+            started.elapsed().as_millis()
+        );
+    }
+}
+
 /// How much each open window reports, and how long that and a picture of it take.
 /// Only looks, and prints only numbers.
 #[test]

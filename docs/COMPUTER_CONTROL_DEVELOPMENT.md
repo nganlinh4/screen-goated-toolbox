@@ -47,7 +47,8 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
     `run_program` is the main one: the core writes a program, see "Programs and
     native functions". Deterministic single-step operations (`open_url`,
     `playback`, `show`, `system`, `scroll`, `scroll_to`, `select_tab`,
-    `close_tab`) short-circuit after one verified execution round when `verify_after=false`;
+    `close_tab`) short-circuit after one verified execution round when `verify_after=false`
+    and the judge sees nothing left to do, to find out or to answer after them;
     clicks, typing, reads, zooms, programs, and multi-step work always inspect
     the post-action red-crosshair screenshot or tool output before finishing.
     A short-circuited step passes every value it found on to Live.
@@ -118,7 +119,8 @@ pictures and sound. It answers in 0.3 to 1 second.
 | `session/watch.rs` | Is what the user waits for visible now? | try again, then say so |
 | `session/project/quick.rs` + `session/reflex.rs` | First round: is all of the wish one step with a certain effect, and which one? After such a step: is everything the user wants fulfilled? | the Action Core, which thinks at the same time, decides |
 | `session/project/direct.rs` | First round, at the same time: does the wish come down to marking, showing, copying, saving or pressing something in view, or to arranging windows? Then: which of these things, how, and is anything left over? | the Action Core decides |
-| `session/project/vet.rs` | Before a program runs: does it delete, overwrite, end, change or send out something the user did not ask for, or could they lose something? | ask once more, then the program does not run, and the report says why |
+| `session/project/vet/steps.rs` | Before clicks, keys and batches, and before a step that is to end the task: is it what the user wants now, could they lose something by it, is anything left after it? | ask once more, then the step is not done and the report says why. A step that only looks is done, and the task goes on after it |
+| `session/project/vet/programs.rs` | Before a program runs: does it delete, overwrite, end, change or send out something the user did not ask for, or could they lose something? | ask once more, then the program does not run, and the report says why |
 | `session/project/quick.rs` | After a program: does what it printed fulfil all of the wish? | the Action Core reads the output |
 | `session/project/detour.rs` | Did the latest link open another page than it was meant to? Then the app goes back in the same tab, at most three times per task. | stay on the page |
 | `session/review.rs` | After steps on the screen, do the picture, the page text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | let the claim stand and log `review_failed` |
@@ -183,9 +185,9 @@ pictures and sound. It answers in 0.3 to 1 second.
   end that comes together with a step counts only once that step ran.
 - The progress that Live answers from begins with "Not finished yet".
 - `act` runs without confirmation prompts, speech-withholding gates,
-  speculative planning, scope gating, or recovery lockouts. The check of a program
-  (`vet.rs`) asks the user nothing: it sends the program back to the core, which
-  writes another one. A mere doubt does so only once. Transient `show`
+  speculative planning, scope gating, or recovery lockouts. The check of steps and
+  programs (`vet.rs`) asks the user nothing: it sends them back to the core, which
+  finds another way. A mere doubt does so only once. Transient `show`
   drawings clear automatically whenever desktop actions begin. Running timers
   stay. Before sending `wire::done` for a `BLOCKING` tool
   response, the host hushes any leftover pre-tool audio without suppressing
@@ -259,7 +261,8 @@ pictures and sound. It answers in 0.3 to 1 second.
   ordinary and `gather` rounds and `preferred` once a task is stuck;
   `race.rs` advances sequentially through preferred models before backup models
   when a head start expires, or when a model that began to answer says nothing
-  more for 8 seconds. `session/search.rs` runs cancellable live web
+  more for 8 seconds. A model that had to stop for the one that spoke first is
+  asked again when that one breaks off. `session/search.rs` runs cancellable live web
   searches through configured free-tier search endpoints (Groq `browser_search`
   when configured, falling back to Google `gemini-robotics-er-2-preview` with
   `googleSearch`). Each ID gets one attempt per request under shared
@@ -369,6 +372,12 @@ the speculative reasoning classification.
   full `DocumentRange`, falling back to UIA tree text when document text is
   sparse, then local OCR, plus visible `Hyperlink` coordinates/targets) with
   zero browser extension or setup.
+- A browser can report the pages of hidden tabs as visible, with places, next to the
+  one that is shown. `eyes/shown.rs` finds out which one that is: of pages in the
+  same place, the one that the window is named after, else the one that lies on top
+  in the middle, else the largest. Every search for controls, words, tabs, links and
+  the address goes through `Reader::search`, which leaves out the pages behind. Never
+  call `FindAll` on a window anywhere else.
 - Discount distant name matches. Reject a distinct command even when its
   label overlaps the requested one.
 - `do` says which program the keys are for. When another one is in front, or a
@@ -647,7 +656,8 @@ rotated or pruned. Review before sharing. See
 ## Testing
 
 - `control_elements` (ignored) measures how much each open window reports and how long
-  that and a picture of it take. It only looks and prints only numbers. The tests of
+  that and a picture of it take, `control_pages` how many pages each one shows and
+  hides. They only look and print only numbers. The tests of
   `hands/program` run real programs in a real shell, inside a temporary folder.
 - Unit tests cover structure: parsing, matching, stopping, turns.
 - `session/project/tests.rs` drives the whole job loop with scripted rounds and

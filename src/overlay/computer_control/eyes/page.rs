@@ -21,6 +21,7 @@ pub(super) use listing::{drop_occluded_duplicate_fields, listed, notes, short_to
 pub(super) use selection::{can_own, owns};
 pub(in crate::overlay::computer_control) use whole::{PageText, text_in_front};
 
+use super::names::Reader;
 use super::{Area, Eyes, Screen, plain, windows as win};
 use crate::overlay::computer_control::trace;
 use document::{Covers, Reading};
@@ -33,8 +34,8 @@ const MAX_TEXT_CHARS: usize = 8_000;
 /// One part of a long text. The record keeps the latest answer up to a bit more.
 const PART_CHARS: usize = 15_000;
 const SPARSE_DOC_CHARS: usize = 600;
-const MAX_TEXT_NODES: i32 = 800;
-const MAX_LINK_NODES: i32 = 800;
+const MAX_TEXT_NODES: usize = 800;
+const MAX_LINK_NODES: usize = 800;
 const MAX_LINKS: usize = 50;
 const MAX_URL_NOTE_CHARS: usize = 160;
 const MAX_URL_READ_CHARS: usize = 512;
@@ -68,10 +69,10 @@ impl Eyes {
     /// behind a small foreground popup), when exposed by UIA.
     pub(super) fn front_url(&self) -> Option<String> {
         for window in win::front_group() {
-            if let Some(doc) = primary_document(&self.reader.automation, window.handle())
-                && let Some(url) = doc.url.or_else(|| {
-                    address_bar_url(&self.reader.automation, window.handle(), window.area)
-                })
+            if let Some(doc) = primary_document(&self.reader, window.handle())
+                && let Some(url) = doc
+                    .url
+                    .or_else(|| address_bar_url(&self.reader, window.handle(), window.area))
             {
                 return Some(truncate_chars(&url, MAX_URL_NOTE_CHARS).0);
             }
@@ -93,17 +94,17 @@ impl Eyes {
             });
         };
         let screen = Screen::in_use().ok();
-        let automation = &self.reader.automation;
+        let reader = &self.reader;
         let (window, doc) = group
             .iter()
-            .find_map(|w| primary_document(automation, w.handle()).map(|d| (w, Some(d))))
+            .find_map(|w| primary_document(reader, w.handle()).map(|d| (w, Some(d))))
             .unwrap_or((first, None));
         let url = doc
             .as_ref()
             .and_then(|d| d.url.clone())
             .or_else(|| {
                 doc.as_ref()
-                    .and_then(|_| address_bar_url(automation, window.handle(), window.area))
+                    .and_then(|_| address_bar_url(reader, window.handle(), window.area))
             })
             .map(|u| truncate_chars(&u, MAX_URL_READ_CHARS).0);
 
@@ -111,7 +112,7 @@ impl Eyes {
             return part_from(doc.as_ref(), passage.from);
         }
         let query = passage.query.as_deref();
-        let reading = extract_text(self, automation, window, doc.as_ref(), query);
+        let reading = extract_text(self, window, doc.as_ref(), query);
         let filtered = match query {
             Some(query) if !reading.is_excerpt => filter_by_query(&reading.text, query),
             _ => reading.text,
@@ -122,7 +123,7 @@ impl Eyes {
         let source = reading.source;
 
         let links = screen
-            .map(|s| visible_links(automation, window.handle(), s, query))
+            .map(|s| visible_links(reader, window.handle(), s, query))
             .unwrap_or_default();
 
         trace::event!(
@@ -192,66 +193,39 @@ fn part_from(doc: Option<&DocMatch>, from: usize) -> Value {
     }
 }
 
-fn primary_document(automation: &IUIAutomation, hwnd: HWND) -> Option<DocMatch> {
-    unsafe {
-        let root = automation.ElementFromHandle(hwnd).ok()?;
-        let is_doc = automation
-            .CreatePropertyCondition(
-                UIA_ControlTypePropertyId,
-                &VARIANT::from(UIA_DocumentControlTypeId.0),
-            )
-            .ok()?;
-        let visible = automation
-            .CreatePropertyCondition(UIA_IsOffscreenPropertyId, &VARIANT::from(false))
-            .ok()?;
-        let cond = automation.CreateAndCondition(&is_doc, &visible).ok()?;
-        let cache = automation.CreateCacheRequest().ok()?;
-        cache.AddProperty(UIA_BoundingRectanglePropertyId).ok()?;
-        cache.AddProperty(UIA_ValueValuePropertyId).ok()?;
-        let found = root
-            .FindAllBuildCache(TreeScope_Descendants, &cond, &cache)
-            .ok()?;
-        let mut best: Option<DocMatch> = None;
-        for index in 0..found.Length().ok()?.min(32) {
-            let Ok(element) = found.GetElement(index) else {
-                continue;
-            };
-            let Ok(rect) = element.CachedBoundingRectangle() else {
-                continue;
-            };
-            let area = Area::from_rect(rect);
-            if area.is_empty() {
-                continue;
-            }
-            let url = cached_string(&element, UIA_ValueValuePropertyId)
-                .filter(|value| looks_like_url(value));
-            let score = i64::from(area.width) * i64::from(area.height);
-            let better = match &best {
-                None => true,
-                Some(prev) => {
-                    let prev_score = i64::from(prev.area.width) * i64::from(prev.area.height);
-                    (url.is_some() && prev.url.is_none() && score * 4 >= prev_score)
-                        || score > prev_score
-                }
-            };
-            if better {
-                best = Some(DocMatch { element, area, url });
-            }
+/// The largest page that the window shows, or a smaller one that has an address.
+fn primary_document(reader: &Reader, hwnd: HWND) -> Option<DocMatch> {
+    let pages = reader.pages(hwnd).ok()?;
+    let mut best: Option<DocMatch> = None;
+    for page in pages.shown.iter().filter(|page| !page.area.is_empty()) {
+        let size = |area: Area| i64::from(area.width) * i64::from(area.height);
+        let url = page.value.clone().filter(|value| looks_like_url(value));
+        let is_better = best.as_ref().is_none_or(|best| {
+            let has_first_url = url.is_some() && best.url.is_none();
+            (has_first_url && size(page.area) * 4 >= size(best.area))
+                || size(page.area) > size(best.area)
+        });
+        if is_better {
+            best = Some(DocMatch {
+                element: page.element.clone(),
+                area: page.area,
+                url,
+            });
         }
-        best
     }
+    best
 }
 
 /// Fallback for browsers whose Document element omits `ValuePattern`: inspect
 /// top-strip edit controls for a URL-shaped value without relying on localized
 /// control names.
-fn address_bar_url(automation: &IUIAutomation, hwnd: HWND, win_area: Area) -> Option<String> {
+fn address_bar_url(reader: &Reader, hwnd: HWND, win_area: Area) -> Option<String> {
     if win_area.is_empty() {
         return None;
     }
     let max_top = win_area.top + (win_area.height / 4).max(160);
+    let automation = &reader.automation;
     unsafe {
-        let root = automation.ElementFromHandle(hwnd).ok()?;
         let is_edit = automation
             .CreatePropertyCondition(
                 UIA_ControlTypePropertyId,
@@ -268,14 +242,8 @@ fn address_bar_url(automation: &IUIAutomation, hwnd: HWND, win_area: Area) -> Op
         cache
             .SetAutomationElementMode(AutomationElementMode_None)
             .ok()?;
-        let found = root
-            .FindAllBuildCache(TreeScope_Descendants, &cond, &cache)
-            .ok()?;
         let mut best: Option<(i32, String)> = None;
-        for index in 0..found.Length().ok()?.min(32) {
-            let Ok(element) = found.GetElement(index) else {
-                continue;
-            };
+        for element in reader.search(hwnd, &cond, &cache).ok()?.iter().take(32) {
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
@@ -283,7 +251,7 @@ fn address_bar_url(automation: &IUIAutomation, hwnd: HWND, win_area: Area) -> Op
             if area.is_empty() || area.top > max_top {
                 continue;
             }
-            let Some(value) = cached_string(&element, UIA_ValueValuePropertyId) else {
+            let Some(value) = cached_string(element, UIA_ValueValuePropertyId) else {
                 continue;
             };
             if !looks_like_browser_address(&value) {
@@ -299,7 +267,6 @@ fn address_bar_url(automation: &IUIAutomation, hwnd: HWND, win_area: Area) -> Op
 
 fn extract_text(
     eyes: &Eyes,
-    automation: &IUIAutomation,
     window: &win::Window,
     doc: Option<&DocMatch>,
     query: Option<&str>,
@@ -310,7 +277,10 @@ fn extract_text(
     if let Some(reading) = from_document.as_ref().filter(|reading| is_enough(reading)) {
         return reading.clone();
     }
-    let from_tree = Reading::visible(text_from_tree(automation, window.handle()), "accessibility");
+    let from_tree = Reading::visible(
+        text_from_tree(&eyes.reader, window.handle()),
+        "accessibility",
+    );
     let longest = from_document
         .into_iter()
         .chain([from_tree])
@@ -327,7 +297,8 @@ fn extract_text(
     })
 }
 
-fn text_from_tree(automation: &IUIAutomation, hwnd: HWND) -> String {
+fn text_from_tree(reader: &Reader, hwnd: HWND) -> String {
+    let automation = &reader.automation;
     let kinds = [
         UIA_TextControlTypeId,
         UIA_HyperlinkControlTypeId,
@@ -336,11 +307,6 @@ fn text_from_tree(automation: &IUIAutomation, hwnd: HWND) -> String {
         UIA_DataItemControlTypeId,
     ];
     let items: Option<Vec<(i32, i32, String)>> = unsafe {
-        let root = automation.ElementFromHandle(hwnd).ok();
-        let root = match root {
-            Some(r) => r,
-            None => return String::new(),
-        };
         let conds = kinds
             .iter()
             .map(|kind| {
@@ -370,15 +336,9 @@ fn text_from_tree(automation: &IUIAutomation, hwnd: HWND) -> String {
         let _ = cache.AddProperty(UIA_NamePropertyId);
         let _ = cache.AddProperty(UIA_BoundingRectanglePropertyId);
         let _ = cache.SetAutomationElementMode(AutomationElementMode_None);
-        let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache) else {
-            return String::new();
-        };
-        let count = found.Length().unwrap_or(0).min(MAX_TEXT_NODES);
         let mut rows = Vec::new();
-        for index in 0..count {
-            let Ok(element) = found.GetElement(index) else {
-                continue;
-            };
+        let found = reader.search(hwnd, &cond, &cache).unwrap_or_default();
+        for element in found.iter().take(MAX_TEXT_NODES) {
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
@@ -386,7 +346,7 @@ fn text_from_tree(automation: &IUIAutomation, hwnd: HWND) -> String {
             if area.is_empty() {
                 continue;
             }
-            if let Some(name) = cached_string(&element, UIA_NamePropertyId) {
+            if let Some(name) = cached_string(element, UIA_NamePropertyId) {
                 rows.push((area.top, area.left, name));
             }
         }
@@ -403,17 +363,15 @@ fn text_from_tree(automation: &IUIAutomation, hwnd: HWND) -> String {
 }
 
 fn visible_links(
-    automation: &IUIAutomation,
+    reader: &Reader,
     hwnd: HWND,
     screen: Screen,
     query: Option<&str>,
 ) -> Vec<LinkItem> {
     let needle = query.map(plain);
+    let automation = &reader.automation;
     let mut raw: Vec<(i32, i32, LinkItem)> = Vec::new();
     unsafe {
-        let Ok(root) = automation.ElementFromHandle(hwnd) else {
-            return Vec::new();
-        };
         let Ok(is_link) = automation.CreatePropertyCondition(
             UIA_ControlTypePropertyId,
             &VARIANT::from(UIA_HyperlinkControlTypeId.0),
@@ -435,14 +393,8 @@ fn visible_links(
         let _ = cache.AddProperty(UIA_ValueValuePropertyId);
         let _ = cache.AddProperty(UIA_BoundingRectanglePropertyId);
         let _ = cache.SetAutomationElementMode(AutomationElementMode_None);
-        let Ok(found) = root.FindAllBuildCache(TreeScope_Descendants, &cond, &cache) else {
-            return Vec::new();
-        };
-        let count = found.Length().unwrap_or(0).min(MAX_LINK_NODES);
-        for index in 0..count {
-            let Ok(element) = found.GetElement(index) else {
-                continue;
-            };
+        let found = reader.search(hwnd, &cond, &cache).unwrap_or_default();
+        for element in found.iter().take(MAX_LINK_NODES) {
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
@@ -450,10 +402,10 @@ fn visible_links(
             if area.is_empty() {
                 continue;
             }
-            let Some(name) = cached_string(&element, UIA_NamePropertyId) else {
+            let Some(name) = cached_string(element, UIA_NamePropertyId) else {
                 continue;
             };
-            let href = cached_string(&element, UIA_ValueValuePropertyId)
+            let href = cached_string(element, UIA_ValueValuePropertyId)
                 .filter(|value| looks_like_url(value))
                 .map(|value| truncate_chars(&value, MAX_HREF_CHARS).0);
             if let Some(needle) = &needle {

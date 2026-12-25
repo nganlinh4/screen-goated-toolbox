@@ -15,7 +15,7 @@ use super::super::{mind, review};
 use super::detour::Turn;
 use super::{Next, core_schema, decision, quick, vet};
 use crate::overlay::computer_control::eyes::{Eyes, PageText, Screen, View, text_in_front};
-use crate::overlay::computer_control::hands::{Picture, Work};
+use crate::overlay::computer_control::hands::Picture;
 use crate::overlay::computer_control::judge::Judge;
 use crate::overlay::computer_control::race::Cancel;
 use crate::overlay::computer_control::{diary, trace};
@@ -201,14 +201,7 @@ fn decide(input: &CoreInput, view: &View, cancel: &Cancel) -> Result<(Next, Stri
             let page = page.get().and_then(Option::as_ref);
             second_look(input, view, page, claim, cancel)
         }
-        Next::Act {
-            work: Work::Program(ref request),
-            ..
-        } => match vet::objection(input, request, cancel) {
-            Some(why) => Next::Unusable(format!("run_program: {why}")),
-            None => next,
-        },
-        next => next,
+        next => vet::checked(input, &view.snapshot, next, cancel),
     };
     Ok((next, decision::text(&answer, "seen")))
 }

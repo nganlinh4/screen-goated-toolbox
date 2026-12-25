@@ -11,7 +11,7 @@
 //!  watch    "has it happened yet?"            picture    when the screen changes
 //!  wait     "is it on the screen by now?"     picture    when it has no name
 //!  direct   "which things, what with them?"   text       first round of a task
-//!  vet      "does it do more or any harm?"    text       before a program runs
+//!  vet      "is it what the user wants?"      text       before steps and programs
 //!  review   "is that really done?"            picture    for multi-round jobs
 //! ```
 

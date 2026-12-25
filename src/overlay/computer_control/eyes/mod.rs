@@ -24,6 +24,7 @@ mod pictures;
 mod rights;
 mod settle;
 mod shots;
+mod shown;
 mod tabs;
 mod tick;
 mod tie;

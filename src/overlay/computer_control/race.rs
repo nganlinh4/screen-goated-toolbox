@@ -174,7 +174,7 @@ fn hold(
     mut show: impl FnMut(u64, &str),
 ) -> Result<()> {
     let (sender, news) = channel::<(u64, News)>();
-    let mut running: Vec<(u64, Cancel)> = Vec::new();
+    let mut running: Vec<(u64, &str, Cancel)> = Vec::new();
     let mut lead: Option<Lead> = None;
     let mut reason = anyhow!("no model to ask");
     let started = Instant::now();
@@ -188,7 +188,7 @@ fn hold(
             );
             running
                 .iter()
-                .for_each(|(_, stop)| stop.store(true, Ordering::SeqCst));
+                .for_each(|(_, _, stop)| stop.store(true, Ordering::SeqCst));
             return Err(anyhow!("stopped before the answer was finished"));
         }
         let lonely = running.is_empty();
@@ -201,7 +201,8 @@ fn hold(
         let is_time = !goes_on && (lonely || last_start.elapsed() >= head_start);
         if is_time && let Some(at) = next_in(&waiting, lonely, chain::is_model_resting) {
             let model = waiting.remove(at);
-            running.push(start(model, ask, sender.clone()));
+            let (run, stop) = start(model, ask, sender.clone());
+            running.push((run, model, stop));
             last_start = Instant::now();
         }
         let (from, what) = match news.recv_timeout(LOOK_UP_EVERY) {
@@ -209,7 +210,7 @@ fn hold(
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return Err(reason),
         };
-        if !running.iter().any(|(id, _)| *id == from) {
+        if !running.iter().any(|(id, ..)| *id == from) {
             continue;
         }
         match what {
@@ -218,10 +219,14 @@ fn hold(
                     run: from,
                     heard: Instant::now(),
                 });
-                running.retain(|(id, stop)| {
-                    stop.store(*id != from, Ordering::SeqCst);
-                    *id == from
-                });
+                // The others stop, and stand by in case this one breaks off.
+                let (leading, others): (Vec<_>, Vec<_>) =
+                    running.into_iter().partition(|(id, ..)| *id == from);
+                running = leading;
+                for (at, (_, model, stop)) in others.into_iter().enumerate() {
+                    stop.store(true, Ordering::SeqCst);
+                    waiting.insert(at, model);
+                }
                 show(from, &part);
             }
             News::Over(Ok(())) if lead.as_ref().is_some_and(|lead| lead.run == from) => {
@@ -241,7 +246,7 @@ fn hold(
                 reason = result
                     .err()
                     .unwrap_or_else(|| anyhow!("the answer had nothing in it"));
-                running.retain(|(id, _)| *id != from);
+                running.retain(|(id, ..)| *id != from);
                 lead = lead.filter(|lead| lead.run != from);
             }
         }
@@ -330,6 +335,34 @@ mod tests {
         assert_eq!(seen.len(), 2);
         assert_ne!(seen[0].0, seen[1].0);
         assert_eq!(seen[1].1, "half whole");
+    }
+
+    #[test]
+    fn a_model_that_had_to_stop_is_asked_again_when_the_other_one_breaks_off() {
+        let asked = Arc::new(AtomicU64::new(0));
+        let count = Arc::clone(&asked);
+        let ask: Arc<Ask> = Arc::new(move |model, cancel, say| {
+            let wait_for = |is_there: &dyn Fn() -> bool| {
+                while !is_there() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            };
+            if model == "breaks" {
+                wait_for(&|| count.load(Ordering::SeqCst) > 0);
+                say("half");
+                return Err(anyhow!("connection lost"));
+            }
+            if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                wait_for(&|| cancel.load(Ordering::SeqCst));
+                return Err(anyhow!("cancelled"));
+            }
+            say("whole");
+            Ok(())
+        });
+        let (done, seen) = raced(&["breaks", "answers"], ask);
+        done.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        assert_eq!(seen.last().unwrap().1, "whole");
     }
 
     /// The first model says half and falls silent. Says how it goes on.
