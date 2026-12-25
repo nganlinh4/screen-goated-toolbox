@@ -184,7 +184,7 @@ impl Default for Preset {
     }
 }
 
-fn generate_preset_id() -> String {
+pub(crate) fn generate_preset_id() -> String {
     format!(
         "{:x}",
         std::time::SystemTime::now()

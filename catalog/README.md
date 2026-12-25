@@ -221,6 +221,10 @@ The current policies come from production-path transport probes:
 
 - Google vision endpoints use image-first ordering. Groq Qwen uses
   text-first ordering.
+  With the image first, Gemini 3.5 Flash-Lite reads a little better (0.988 against
+  0.975 on an invoice) but follows a loose instruction less well: "translate the
+  text in this image" left the text untranslated in one of three answers. A prompt
+  for an image therefore names the output language in its first and last line.
 - Media resolution remains provider-default. Lower resolution reduced Gemini
   input-token accounting but did not produce a durable end-to-end latency win.
 - Groq Qwen 3.8 uses the shared Groq-accepted subset of its documented non-thinking
@@ -414,7 +418,7 @@ Rules:
   prints it. A saved prompt with a known fingerprint follows the current one.
 - The steps of a released preset stay as they are, because saved copies would
   not follow. For other steps, make a new preset and retire the old id in
-  `RETIRED_BUILTIN_PRESET_MIGRATIONS` (`src/config/io.rs`), which hands its
-  hotkeys and favorite to the replacement.
+  `src/config/io_retired_presets.rs`, which hands its hotkeys and favorite to the
+  replacement.
 - After a change, regenerate the shared vector with `SGT_WRITE_PARITY_FIXTURES=1`
   and the `default_presets_match_the_shared_vector` test.

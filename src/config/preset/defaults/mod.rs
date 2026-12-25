@@ -13,7 +13,7 @@ mod refresh;
 #[cfg(all(test, not(feature = "recorder-worker")))]
 mod tests;
 
-pub(in crate::config) use refresh::refresh_prompts;
+pub(in crate::config) use refresh::{is_released, refresh_prompts};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;

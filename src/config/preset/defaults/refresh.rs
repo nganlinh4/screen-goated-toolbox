@@ -12,6 +12,10 @@ pub(super) fn fingerprint(prompt: &str) -> String {
     digest[..16].to_string()
 }
 
+pub(in crate::config) fn is_released(prompt: &str) -> bool {
+    CATALOG.shipped_prompts.contains(&fingerprint(prompt))
+}
+
 /// Gives the steps of a saved built-in the current prompts, except where the
 /// user changed the prompt or the steps.
 pub(in crate::config) fn refresh_prompts(preset: &mut Preset) {
@@ -28,9 +32,7 @@ pub(in crate::config) fn refresh_prompts(preset: &mut Preset) {
         let was_released = if block.prompt.is_empty() {
             built_in.ask_first
         } else {
-            CATALOG
-                .shipped_prompts
-                .contains(&fingerprint(&block.prompt))
+            is_released(&block.prompt)
         };
         if was_released {
             block.prompt = current;

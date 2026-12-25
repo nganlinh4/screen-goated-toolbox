@@ -560,7 +560,7 @@ class PresetRetryChainTest {
         ).jsonObject
         val retirements = root.getValue("retired_builtins").jsonArray.map { it.jsonObject }
 
-        assertEquals(2, retirements.size)
+        assertEquals(3, retirements.size)
         retirements.forEach { retirement ->
             val retiredId = retirement.getValue("preset_id").jsonPrimitive.content
             val replacementId = retirement.getValue("replacement_id").jsonPrimitive.content

@@ -48,14 +48,19 @@
   the current preset. Delayed updates cannot restore a deleted preset, and
   newly created preset identities cannot replace an existing preset.
 - The OCR-first `preset_extract_retranslate` and
-  `preset_extract_retrans_retrans` built-ins are retired on both platforms.
-  Their canonical replacements are `preset_translate` and
-  `preset_translate_retranslate`, respectively. The direct replacement owns
+  `preset_extract_retrans_retrans` built-ins are retired on both platforms, and so
+  is `preset_quicker_foreigner_reply`, which gave the same result as the preset
+  before it, slower and with fewer backup models. Their canonical replacements are
+  `preset_translate`, `preset_translate_retranslate` and
+  `preset_transcribe_retranslate`, respectively. The direct replacement owns
   the unmodified backtick default on Windows. When Windows loads older saved
   catalogs, it removes every retired row, transfers its favorite state and
   unique hotkeys to the matching replacement, and redirects an active retired
-  selection. Android does not copy Windows-only hotkey metadata into its
-  runtime catalog.
+  selection. The target language chosen on the foreigner reply moves along, and a
+  replacement that the user had deleted comes back in place of the retired row.
+  A retired row whose prompt the user rewrote is not replaced: it stays, under a new
+  id, as a preset of their own. Android does not copy Windows-only hotkey metadata
+  into its runtime catalog.
 - The catalog owns the generic image default, accuracy-sensitive image default,
   preset-specific model defaults, provider defaults, and both retry chains.
   The generic image default follows the first available reviewed catalog entry.
@@ -448,13 +453,13 @@
   upload allowance. Connect, send, response-start, first-token, and unary attempt
   deadlines follow the shared retry fixture. Streaming waits for the first
   nonempty output token using `clamp(2 × catalog latency, 3000ms, 8000ms)`.
+  A step that searches the web gets ten seconds more for its response start, first
+  token and attempt: the model searches and reads before its first word.
   Headers, keepalives, and thinking do not satisfy that deadline. After output
   begins, neither an idle nor whole-response deadline interrupts generation;
   cancellation remains active. Unary responses retain bounded completion.
   Every dispatched attempt gets a fresh initial budget; earlier attempts never
   consume a later candidate's budget. There is no separate attempt cap or
-  A step that searches the web gets ten seconds more for its response start, first
-  token and attempt: the model searches and reads before its first word.
   primary-model whole-chain deadline. DNS, TLS, connect, and request-send
   failures block sibling endpoints from that provider for the current request;
   response-start, first-token, and unary attempt timeouts remain model-specific.

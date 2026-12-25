@@ -25,6 +25,15 @@
       "transfer_favorite": true,
       "redirect_active_selection": true,
       "android_copies_hotkey_metadata": false
+    },
+    {
+      "preset_id": "preset_quicker_foreigner_reply",
+      "replacement_id": "preset_transcribe_retranslate",
+      "transfer_unique_hotkeys": true,
+      "transfer_favorite": true,
+      "transfer_chosen_language": true,
+      "redirect_active_selection": true,
+      "android_copies_hotkey_metadata": false
     }
   ],
   "cases": [

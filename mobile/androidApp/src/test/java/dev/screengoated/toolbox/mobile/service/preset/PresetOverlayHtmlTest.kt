@@ -201,8 +201,8 @@ class PresetOverlayHtmlTest {
         )
         assertTrue(contract["visible_control_instructions"]!!.jsonPrimitive.boolean)
         assertFalse(contract["mouse_only_constraint"]!!.jsonPrimitive.boolean)
-        assertTrue(prompt.contains("keyboard, mouse/pointer, touch, or a combination"))
-        assertTrue(prompt.contains("after the player clicks or taps the game"))
+        assertTrue(prompt.contains("keyboard, mouse or pointer, touch, or a combination"))
+        assertTrue(prompt.contains("after a click or tap"))
         assertFalse(prompt.contains("ONLY MOUSE CONTROLS"))
         assertFalse(prompt.contains("no keyboard required"))
         val model = requireNotNull(

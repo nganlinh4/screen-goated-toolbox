@@ -252,13 +252,7 @@ pub fn render_sidebar(
     if let Some(idx) = preset_idx_to_clone {
         let mut new_preset = config.presets[idx].clone();
         let clone_is_favorite = new_preset.is_favorite;
-        new_preset.id = format!(
-            "{:x}",
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        );
+        new_preset.id = crate::config::preset::generate_preset_id();
         let base_name = if config.presets[idx].id.starts_with("preset_") {
             get_localized_preset_name(&config.presets[idx].id, &config.ui_language)
         } else {

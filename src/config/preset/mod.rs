@@ -14,6 +14,7 @@ pub use block::ProcessingBlock;
 pub use preset::Preset;
 #[cfg(not(feature = "recorder-worker"))]
 pub use preset::WindowGeometry;
+pub(crate) use preset::generate_preset_id;
 
 // Re-export default preset functions for convenience
 pub use defaults::get_default_presets;

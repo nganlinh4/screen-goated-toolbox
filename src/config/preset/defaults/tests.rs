@@ -110,8 +110,8 @@ fn continuous_device_transcription_matches_shared_contract() {
 #[test]
 fn make_game_allows_game_appropriate_input() {
     let prompt = &default_preset("preset_make_game").blocks[0].prompt;
-    assert!(prompt.contains("keyboard, mouse/pointer, touch, or a combination"));
-    assert!(prompt.contains("after the player clicks or taps the game"));
+    assert!(prompt.contains("keyboard, mouse or pointer, touch, or a combination"));
+    assert!(prompt.contains("after a click or tap"));
 }
 
 #[test]

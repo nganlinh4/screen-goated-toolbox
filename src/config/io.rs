@@ -9,18 +9,12 @@ use crate::config::preset::{Preset, ProcessingBlock, get_default_presets};
 
 #[path = "io_read_guard.rs"]
 mod read_guard;
+#[path = "io_retired_presets.rs"]
+mod retired_presets;
 #[path = "io_secrets.rs"]
 mod secrets;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use read_guard::unread_config_path;
-
-const RETIRED_BUILTIN_PRESET_MIGRATIONS: &[(&str, &str)] = &[
-    ("preset_extract_retranslate", "preset_translate"),
-    (
-        "preset_extract_retrans_retrans",
-        "preset_translate_retranslate",
-    ),
-];
 
 // ============================================================================
 // CONFIG PATH
@@ -124,12 +118,12 @@ fn load_config_with(
     let persist_retirement = config
         .presets
         .iter()
-        .any(|preset| is_retired_builtin_preset_id(&preset.id))
+        .any(|preset| retired_presets::is_retired(&preset.id))
         || config.preset_profiles.iter().any(|profile| {
             profile
                 .presets
                 .iter()
-                .any(|preset| is_retired_builtin_preset_id(&preset.id))
+                .any(|preset| retired_presets::is_retired(&preset.id))
         });
 
     // Apply migrations and merge new defaults
@@ -180,10 +174,18 @@ fn migrate_config(config: &mut Config) {
     let offered: std::collections::HashSet<String> =
         config.offered_builtin_preset_ids.iter().cloned().collect();
     migrate_preset_list(&mut config.presets, &default_presets, &offered);
-    migrate_retired_builtin_presets(&mut config.presets, &mut config.active_preset_idx);
+    retired_presets::replace(
+        &mut config.presets,
+        &mut config.active_preset_idx,
+        &default_presets,
+    );
     for profile in &mut config.preset_profiles {
         migrate_preset_list(&mut profile.presets, &default_presets, &offered);
-        migrate_retired_builtin_presets(&mut profile.presets, &mut profile.active_preset_idx);
+        retired_presets::replace(
+            &mut profile.presets,
+            &mut profile.active_preset_idx,
+            &default_presets,
+        );
         profile.active_preset_idx = profile
             .active_preset_idx
             .min(profile.presets.len().saturating_sub(1));
@@ -312,55 +314,6 @@ fn remove_legacy_launcher(
         if *active_idx > idx {
             *active_idx -= 1;
         }
-        *active_idx = (*active_idx).min(presets.len().saturating_sub(1));
-    }
-}
-
-#[cfg(not(feature = "recorder-worker"))]
-fn is_retired_builtin_preset_id(preset_id: &str) -> bool {
-    RETIRED_BUILTIN_PRESET_MIGRATIONS
-        .iter()
-        .any(|(retired_id, _)| *retired_id == preset_id)
-}
-
-fn migrate_retired_builtin_presets(presets: &mut Vec<Preset>, active_idx: &mut usize) {
-    for &(retired_id, replacement_id) in RETIRED_BUILTIN_PRESET_MIGRATIONS {
-        migrate_retired_builtin_preset(presets, active_idx, retired_id, replacement_id);
-    }
-}
-
-fn migrate_retired_builtin_preset(
-    presets: &mut Vec<Preset>,
-    active_idx: &mut usize,
-    retired_id: &str,
-    replacement_id: &str,
-) {
-    while let Some(retired_idx) = presets.iter().position(|preset| preset.id == retired_id) {
-        let was_active = *active_idx == retired_idx;
-        let retired = presets.remove(retired_idx);
-
-        if *active_idx > retired_idx {
-            *active_idx -= 1;
-        }
-
-        if let Some(replacement_idx) = presets
-            .iter()
-            .position(|preset| preset.id == replacement_id)
-        {
-            let replacement = &mut presets[replacement_idx];
-            replacement.is_favorite |= retired.is_favorite;
-            for hotkey in retired.hotkeys {
-                if !replacement.hotkeys.iter().any(|existing| {
-                    existing.code == hotkey.code && existing.modifiers == hotkey.modifiers
-                }) {
-                    replacement.hotkeys.push(hotkey);
-                }
-            }
-            if was_active {
-                *active_idx = replacement_idx;
-            }
-        }
-
         *active_idx = (*active_idx).min(presets.len().saturating_sub(1));
     }
 }
