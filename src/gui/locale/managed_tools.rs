@@ -22,7 +22,6 @@ pub struct ManagedToolsLocaleText {
     pub tool_deno: &'static str,
     pub tool_ffmpeg: &'static str,
     pub tool_status_installed: &'static str,
-    pub tool_status_installed_plain: &'static str,
     pub tool_status_available_locally: &'static str,
     pub tool_status_missing: &'static str,
     pub tool_status_repair_required: &'static str,
@@ -31,7 +30,6 @@ pub struct ManagedToolsLocaleText {
     pub tool_status_installing: &'static str,
     pub tool_status_removing: &'static str,
     pub tool_status_removal_pending: &'static str,
-    pub tool_status_connected: &'static str,
     pub tool_action_download: &'static str,
     pub tool_action_repair: &'static str,
     pub tool_action_delete: &'static str,
@@ -82,15 +80,17 @@ pub struct ManagedToolsLocaleText {
     pub tool_screen_recorder_card: &'static str,
     pub tool_screen_recorder_payload: &'static str,
     pub tool_desc_screen_recorder: &'static str,
-    pub tool_computer_control_card: &'static str,
-    pub tool_computer_control_payload: &'static str,
-    pub tool_desc_computer_control: &'static str,
     pub tool_legacy_offline_card: &'static str,
     pub tool_legacy_offline_files: &'static str,
     pub tool_desc_legacy_offline: &'static str,
     pub tool_screen_translate_card: &'static str,
     pub tool_screen_translate_detector: &'static str,
     pub tool_desc_screen_translate_detector: &'static str,
+    pub tool_visual_grounder_card: &'static str,
+    pub tool_visual_grounder: &'static str,
+    pub tool_desc_visual_grounder: &'static str,
+    /// A part's `{name}` and how much of it is to be downloaded.
+    pub tool_download_title_fmt: &'static str,
     pub tool_creation_card: &'static str,
     pub tool_creation_payload: &'static str,
     pub tool_creation_interface: &'static str,
@@ -102,11 +102,6 @@ pub struct ManagedToolsLocaleText {
     pub tool_prompt_dj_interface: &'static str,
     pub tool_tts_playground_interface: &'static str,
     pub tool_desc_tts_playground_interface: &'static str,
-    pub tool_mcp_card: &'static str,
-    pub tool_desc_mcp: &'static str,
-    pub tool_mcp_addon_hint: &'static str,
-    pub tool_mcp_time_desc: &'static str,
-    pub tool_mcp_blender_desc: &'static str,
     pub tool_recovery_inventory_error_fmt: &'static str,
     pub tool_recovery_preserved: &'static str,
     pub tool_recovery_clean_verified: &'static str,
@@ -124,14 +119,6 @@ pub struct ManagedToolsLocaleText {
 }
 
 impl ManagedToolsLocaleText {
-    pub fn mcp_description(&self, id: &str) -> Option<&'static str> {
-        match id {
-            "time" => Some(self.tool_mcp_time_desc),
-            "blender" => Some(self.tool_mcp_blender_desc),
-            _ => None,
-        }
-    }
-
     /// Localized name of a realtime transcription source-language code.
     pub fn transcription_language_name(&self, code: &str) -> &'static str {
         match code {

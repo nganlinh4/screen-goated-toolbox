@@ -5,7 +5,6 @@ pub(super) fn get() -> WorkspaceLocaleText {
         history_btn: "Lịch sử",
         history_title: "Thư viện kết quả",
         max_items_label: "Giới hạn lưu:",
-        cc_memory_max_label: "Bộ nhớ Điều khiển máy tính:",
         history_empty: "Chưa có lịch sử nào.",
         history_write_failed: "Không thể lưu lịch sử. Các kết quả trước vẫn được giữ lại. Hãy thử lại thao tác.",
         history_load_failed: "Không thể tải lịch sử. Dữ liệu hiện có vẫn được giữ lại. Kiểm tra bộ nhớ rồi khởi động lại ứng dụng.",

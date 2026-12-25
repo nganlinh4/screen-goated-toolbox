@@ -22,7 +22,7 @@ mod staging;
 #[cfg(not(feature = "recorder-worker"))]
 mod update;
 
-const COMPONENT_ID: &str = "vc14-x64-runtime";
+pub(super) const COMPONENT_ID: &str = "vc14-x64-runtime";
 const ARCHITECTURE: &str = "x64";
 const DISPLAY_NAME: &str = "Microsoft VC runtime support";
 const MAX_COMPONENT_FILES: usize = 16;
@@ -99,6 +99,16 @@ pub(crate) fn ensure_component_with_cancel(
         };
         install::install(cancelled, on_progress)?;
     }
+    acquire_verified(delivery)
+}
+
+/// Leases the runtime only if it is already installed; never downloads.
+#[cfg(not(feature = "recorder-worker"))]
+pub(super) fn acquire_installed() -> Result<VcRuntimeUse> {
+    acquire_verified(delivery()?)
+}
+
+fn acquire_verified(delivery: &VcRuntimeDelivery) -> Result<VcRuntimeUse> {
     let lease = super::acquire(COMPONENT_ID)?;
     let root = version_root(delivery)?;
     let files = lock_component_files(&root, delivery.files)?;

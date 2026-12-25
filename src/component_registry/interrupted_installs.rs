@@ -19,18 +19,22 @@ const MAX_TREE_DEPTH: usize = 48;
 
 /// Components whose installers stamp working paths with the owning PID and
 /// never resume a previous attempt.
-const ONE_SHOT_COMPONENT_IDS: [&str; 10] = [
+const ONE_SHOT_COMPONENT_IDS: [&str; 11] = [
     "creation-windows",
     "vc14-x64-runtime",
     "onnx-directml-runtime",
     "screen-text-detector",
+    "llama-vulkan-runtime",
+    "visual-grounder-deixis-0.8b",
     "screen-recorder",
     "recorder-web",
     "recorder-worker",
     "prompt-dj-web",
     "tts-playground-web",
-    "computer-control-engine",
 ];
+
+/// Components of earlier versions whose work is now built into the app.
+const RETIRED_COMPONENT_IDS: [&str; 1] = ["computer-control-engine"];
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct ReconcileReport {
@@ -62,9 +66,25 @@ pub(crate) fn reconcile_interrupted_installs_in_background() {
             }
             // Prunes of superseded versions that a crash or exit interrupted.
             super::prune::resume_recorded();
+            remove_retired();
         });
     if let Err(error) = spawned {
         crate::log_info!("[Components] Interrupted-install maintenance did not start: {error}");
+    }
+}
+
+fn remove_retired() {
+    let installed = crate::paths::app_runtime_local_data_dir().join("components");
+    for id in RETIRED_COMPONENT_IDS {
+        if !installed.join(id).exists() {
+            continue;
+        }
+        let removed =
+            super::request_remove_and_wait(id).and_then(|outcome| outcome.into_result(id));
+        match removed {
+            Ok(()) => crate::log_info!("[Components] Removed the retired component {id}"),
+            Err(error) => crate::log_info!("[Components] Kept the retired component {id}: {error}"),
+        }
     }
 }
 

@@ -5,7 +5,6 @@ pub(super) fn get() -> WorkspaceLocaleText {
         history_btn: "히스토리",
         history_title: "결과 라이브러리",
         max_items_label: "저장 한도:",
-        cc_memory_max_label: "컴퓨터 제어 기억:",
         history_empty: "기록이 없습니다.",
         history_write_failed: "기록을 저장하지 못했습니다. 이전 결과는 유지되었습니다. 작업을 다시 시도하세요.",
         history_load_failed: "기록을 불러오지 못했습니다. 기존 데이터는 유지되었습니다. 저장소를 확인한 후 앱을 다시 시작하세요.",

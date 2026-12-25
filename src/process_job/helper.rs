@@ -28,7 +28,6 @@ use windows::core::{PCWSTR, PWSTR};
 
 pub(crate) struct HelperCommand {
     executable: PathBuf,
-    batch_script: Option<PathBuf>,
     arguments: Vec<OsString>,
     directory: Option<PathBuf>,
     environment: super::environment::Changes,
@@ -42,7 +41,6 @@ impl HelperCommand {
     pub(crate) fn new(executable: impl AsRef<Path>) -> Self {
         Self {
             executable: executable.as_ref().to_owned(),
-            batch_script: None,
             arguments: Vec::new(),
             directory: None,
             environment: Vec::new(),
@@ -53,17 +51,7 @@ impl HelperCommand {
             explicit_breakaway: false,
         }
     }
-    /// Run a `.bat`/`.cmd` script through `command_processor` (an absolute
-    /// `cmd.exe`) with the same command line Rust std's `Command` builds.
-    #[cfg(not(feature = "recorder-worker"))]
-    pub(crate) fn batch_script(
-        command_processor: impl AsRef<Path>,
-        script: impl AsRef<Path>,
-    ) -> Self {
-        let mut command = Self::new(command_processor);
-        command.batch_script = Some(script.as_ref().to_owned());
-        command
-    }
+    #[cfg(any(test, feature = "recorder-worker"))]
     pub(crate) fn args(
         &mut self,
         values: impl IntoIterator<Item = impl AsRef<OsStr>>,
@@ -103,7 +91,6 @@ impl HelperCommand {
         self.piped_input = true;
         self
     }
-    #[cfg(any(test, feature = "recorder-worker"))]
     pub(crate) fn stdout_null(&mut self) -> &mut Self {
         self.piped_output = false;
         self
@@ -288,18 +275,12 @@ pub(super) fn spawn(command: &HelperCommand, job: &JobControl) -> Result<(Child,
             Ok(units)
         })
         .transpose()?;
-    let mut line = match &command.batch_script {
-        Some(script) => super::batch_line::command_line(script.as_os_str(), &command.arguments)?,
-        None => {
-            let mut line = Vec::new();
-            quoted(command.executable.as_os_str(), &mut line)?;
-            for argument in &command.arguments {
-                line.push(b' ' as u16);
-                quoted(argument, &mut line)?;
-            }
-            line
-        }
-    };
+    let mut line = Vec::new();
+    quoted(command.executable.as_os_str(), &mut line)?;
+    for argument in &command.arguments {
+        line.push(b' ' as u16);
+        quoted(argument, &mut line)?;
+    }
     ensure!(
         line.len() < 32767,
         "Helper command exceeds the native limit"

@@ -1,5 +1,5 @@
 pub(crate) mod bounded_cache;
-mod clipboard;
+pub(crate) mod clipboard;
 mod error_messages;
 mod input;
 pub(crate) mod mouse_buttons;
@@ -8,9 +8,7 @@ mod paste_notice;
 mod script_json;
 mod streaming_paste;
 
-pub(crate) use clipboard::{
-    copy_image_with_sequence, copy_private_text_with_sequence, copy_text_with_sequence,
-};
+pub(crate) use clipboard::{copy_image_with_sequence, copy_text_with_sequence};
 pub use clipboard::{copy_to_clipboard, get_clipboard_image_bytes, try_copy_image_to_clipboard};
 pub(crate) use error_messages::{failure_message, outcome_message, retry_message};
 pub use input::{force_focus_and_paste, get_target_window_for_paste};

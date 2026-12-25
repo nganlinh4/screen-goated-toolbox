@@ -114,15 +114,6 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         crate::crash_report::cleanup_legacy_dumps_for_primary();
         crate::app_activation::start_listener();
     }
-    let _computer_control_api = if primary_instance.owns_activation {
-        crate::overlay::computer_control::ExternalControlServerGuard::start_unless_elevated()
-            .unwrap_or_else(|error| {
-                crate::log_info!("[ComputerControlApi] Startup failed: {error:#}");
-                None
-            })
-    } else {
-        None
-    };
 
     crate::startup_launch::maybe_delay_for_windows_autostart(startup_args.raw());
 
@@ -134,6 +125,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         crate::log_info!("[Components] External-tool staging maintenance failed: {error}");
     }
     crate::component_registry::reconcile_interrupted_installs_in_background();
+    crate::overlay::computer_control::clear_retained_history();
     crate::component_registry::update_catalog::refresh_in_background();
     crate::model_feed::store::refresh_in_background();
 

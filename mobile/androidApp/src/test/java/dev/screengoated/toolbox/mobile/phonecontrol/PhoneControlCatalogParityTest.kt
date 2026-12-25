@@ -98,9 +98,9 @@ class PhoneControlCatalogParityTest {
 
     private fun canonicalPath(): Path = findFile(
         "canonical Phone Control catalog",
-        Paths.get("..", "src", "overlay", "computer_control", "phone_control_catalog.json"),
-        Paths.get("..", "..", "src", "overlay", "computer_control", "phone_control_catalog.json"),
-        Paths.get("src", "overlay", "computer_control", "phone_control_catalog.json"),
+        Paths.get("..", "parity-fixtures", "phone-control", "tool-catalog.json"),
+        Paths.get("..", "..", "parity-fixtures", "phone-control", "tool-catalog.json"),
+        Paths.get("parity-fixtures", "phone-control", "tool-catalog.json"),
     )
 
     private fun generatedAssetPath(): Path = findFile(
@@ -112,9 +112,9 @@ class PhoneControlCatalogParityTest {
 
     private fun canonicalPromptPath(): Path = findFile(
         "canonical Phone Control prompt core",
-        Paths.get("..", "src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
-        Paths.get("..", "..", "src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
-        Paths.get("src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
+        Paths.get("..", "parity-fixtures", "phone-control", "prompt-core.txt"),
+        Paths.get("..", "..", "parity-fixtures", "phone-control", "prompt-core.txt"),
+        Paths.get("parity-fixtures", "phone-control", "prompt-core.txt"),
     )
 
     private fun generatedPromptPath(): Path = findFile(

@@ -128,11 +128,11 @@ class PhoneControlMessagesTest {
 
     private fun canonicalPromptPath(): Path {
         val candidates = listOf(
-            Paths.get("..", "..", "src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
-            Paths.get("..", "src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
-            Paths.get("src", "overlay", "computer_control", "uia_task", "prompt_core.txt"),
+            Paths.get("..", "..", "parity-fixtures", "phone-control", "prompt-core.txt"),
+            Paths.get("..", "parity-fixtures", "phone-control", "prompt-core.txt"),
+            Paths.get("parity-fixtures", "phone-control", "prompt-core.txt"),
         )
         return candidates.firstOrNull(Files::exists)
-            ?: error("Missing canonical Computer Control prompt. Tried: $candidates")
+            ?: error("Missing canonical Phone Control prompt. Tried: $candidates")
     }
 }

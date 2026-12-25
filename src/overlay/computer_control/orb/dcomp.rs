@@ -1,11 +1,8 @@
-//! DirectComposition-hosted WebView2 for the Computer Control orb.
+//! DirectComposition-hosted WebView2 for the Computer Control orb and its stage.
 //!
-//! Why this exists: `WDA_EXCLUDEFROMCAPTURE` (hiding the orb from the agent's own screen
-//! capture) is incompatible with `WS_EX_LAYERED`/DWM alpha transparency — it forces
-//! opaque composition (the "white box"). The only setup that gives BOTH a transparent
-//! fullscreen surface AND capture-exclusion is a `WS_EX_NOREDIRECTIONBITMAP` window
-//! composited via DirectComposition, hosting WebView2 in *composition* mode
-//! (`CreateCoreWebView2CompositionController` + `RootVisualTarget`).
+//! A `WS_EX_NOREDIRECTIONBITMAP` window composited via DirectComposition hosts WebView2 in
+//! *composition* mode (`CreateCoreWebView2CompositionController` + `RootVisualTarget`), so
+//! the page has true per-pixel transparency over the whole desktop.
 //!
 //! wry only does windowed hosting, so this talks to WebView2 directly via `webview2-com`
 //! (which binds `windows 0.61` — aliased `windows` — so the whole DComp/WebView2 stack
@@ -30,7 +27,7 @@ use webview2_com::{
     },
     ProcessFailedEventHandler, WebMessageReceivedEventHandler,
 };
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
@@ -42,6 +39,7 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{Interface, PCWSTR};
 
+use crate::overlay::composition_anchor;
 use crate::overlay::renderer_activity::RendererActivity;
 
 /// Bootstrap injected before the page loads: provide the `window.ipc` shim wry would
@@ -59,6 +57,7 @@ pub(super) struct DcompHost {
     _root: IDCompositionVisual,
     pub(super) comp: ICoreWebView2CompositionController,
     pub(super) webview: ICoreWebView2,
+    pub(super) controller_parent: HWND,
 }
 
 /// Build the DirectComposition device + visual tree bound to `hwnd` and host WebView2 in
@@ -119,12 +118,16 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
         };
 
         // --- composition controller (visual hosting) ---
+        // The controller makes a window of its own, as large as the desktop, that would take the
+        // clicks meant for the desktop and for every window below it.
+        let (_, _, width, height) = super::virtual_screen();
+        let controller_parent = composition_anchor::create(hwnd, width, height)?;
         let env3: ICoreWebView2Environment3 = environment.cast()?;
         let comp: ICoreWebView2CompositionController = {
             let (tx, rx) = std::sync::mpsc::channel();
             CreateCoreWebView2CompositionControllerCompletedHandler::wait_for_async_operation(
                 Box::new(move |handler| {
-                    env3.CreateCoreWebView2CompositionController(hwnd, &handler)
+                    env3.CreateCoreWebView2CompositionController(controller_parent, &handler)
                         .map_err(webview2_com::Error::WindowsError)
                 }),
                 Box::new(move |code, controller| {
@@ -144,18 +147,17 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
         let controller: ICoreWebView2Controller = comp.cast()?;
         // DPI: composition hosting isn't DPI-aware by default. Match windowed WebView2 (and
         // result compositor) — bounds stay raw (physical) px, RasterizationScale = the monitor scale —
-        // so the page reports LOGICAL px and the orbRegion → physical-region mapping lines up.
+        // so the page works in LOGICAL px and `touch.rs` scales what it reports.
         if let Ok(c3) = controller.cast::<ICoreWebView2Controller3>() {
             let _ = c3.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS);
             let _ = c3.SetShouldDetectMonitorScaleChanges(false);
             let _ = c3.SetRasterizationScale(super::get_dpi_scale(hwnd));
         }
-        let (_, _, vw, vh) = super::virtual_screen();
         controller.SetBounds(RECT {
             left: 0,
             top: 0,
-            right: vw,
-            bottom: vh,
+            right: width,
+            bottom: height,
         })?;
         // Transparent default background → the page composites over the desktop.
         let controller2: ICoreWebView2Controller2 = controller.cast()?;
@@ -174,8 +176,9 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
 
         // Serve the orb page from the local font server (same origin as the font CSS).
         let html = super::html::generate_orb_html();
-        let url = crate::overlay::html_components::font_manager::store_html_page(html)
-            .unwrap_or_else(|| "about:blank".to_string());
+        let url = crate::overlay::html_components::font_manager::store_html_page(html).ok_or_else(
+            || windows::core::Error::new(E_FAIL, "the local page server did not take the orb page"),
+        )?;
         let url = windows::core::HSTRING::from(url);
         webview.Navigate(PCWSTR(url.as_ptr()))?;
 
@@ -188,6 +191,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
                 _root: root,
                 comp,
                 webview,
+                controller_parent,
             },
             activity,
         ))
@@ -202,7 +206,7 @@ unsafe fn attach_process_failure(webview: &ICoreWebView2, hwnd: HWND) -> windows
             };
             let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
             args.ProcessFailedKind(&mut kind)?;
-            cc_diagnostic!("orb WebView2 process failed kind={kind:?}");
+            crate::log_info!("[CCOrb] WebView2 process failed kind={kind:?}");
             if matches!(
                 kind,
                 COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED
@@ -241,7 +245,7 @@ unsafe fn inject_bootstrap(webview: &ICoreWebView2) -> windows::core::Result<()>
     }
 }
 
-/// Route the page's `window.ipc.postMessage` calls (region / placement / ready) to the
+/// Route the page's `window.ipc.postMessage` calls (clickable areas / placement / ready) to the
 /// orb's IPC handler. The page posts `JSON.stringify(...)` — a STRING. Read it as a string,
 /// NOT as JSON (`WebMessageAsJson` would double-encode it into `"\"{...}\""` and parsing
 /// would fail).
@@ -266,9 +270,7 @@ unsafe fn attach_ipc(webview: &ICoreWebView2, hwnd: HWND) -> windows::core::Resu
 fn to_win_err(e: webview2_com::Error) -> windows::core::Error {
     match e {
         webview2_com::Error::WindowsError(err) => err,
-        other => {
-            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, format!("{other:?}"))
-        }
+        other => windows::core::Error::new(E_FAIL, format!("{other:?}")),
     }
 }
 

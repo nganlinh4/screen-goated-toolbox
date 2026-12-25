@@ -224,8 +224,8 @@ val generateModelFeedTrustAssets by tasks.registering(Sync::class) {
 
 val generatePhoneControlContract by tasks.registering(Exec::class) {
     val repoRoot = rootProject.projectDir.parentFile
-    val catalogSource = repoRoot.resolve("src/overlay/computer_control/phone_control_catalog.json")
-    val promptSource = repoRoot.resolve("src/overlay/computer_control/uia_task/prompt_core.txt")
+    val catalogSource = repoRoot.resolve("parity-fixtures/phone-control/tool-catalog.json")
+    val promptSource = repoRoot.resolve("parity-fixtures/phone-control/prompt-core.txt")
     val authoritySource = repoRoot.resolve("parity-fixtures/phone-control/authority-matrix.json")
     val orbContractSource = repoRoot.resolve("parity-fixtures/phone-control/orb-contract.json")
     val orbSource = repoRoot.resolve("src/overlay/computer_control/orb/orb.html")

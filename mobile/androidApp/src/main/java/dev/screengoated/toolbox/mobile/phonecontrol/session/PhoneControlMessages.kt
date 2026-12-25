@@ -102,7 +102,7 @@ internal fun buildPhoneControlSetupPayload(
     }
     return buildGeminiLiveSetup(
         GeminiLiveSetupSpec(
-            apiModel = GeneratedLiveModelCatalog.CONTROL_LIVE_API_MODEL,
+            apiModel = GeneratedLiveModelCatalog.PHONE_CONTROL_LIVE_API_MODEL,
             mediaResolution = GeminiLiveMediaResolution.HIGH,
             voiceName = voiceName.ifBlank { "Aoede" },
             systemInstruction = instruction,

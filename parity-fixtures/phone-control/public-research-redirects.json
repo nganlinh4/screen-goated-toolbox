@@ -1,5 +1,5 @@
 {
-  "canonical_windows_files": ["src/overlay/computer_control/research.rs"],
+  "canonical_windows_files": ["docs/COMPUTER_CONTROL_DEVELOPMENT.md"],
   "maximum_redirects": 5,
   "destination_dns_owner": "local_public_only_no_proxy",
   "cases": [

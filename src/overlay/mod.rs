@@ -200,7 +200,7 @@ pub fn clear_all_app_data() {
         legacy_roaming: legacy_sgt_roaming,
         legacy_local: crate::paths::app_sgt_dir(),
     };
-    computer_control::with_telemetry_paused(|| clear_reset_data(&roots));
+    clear_reset_data(&roots);
 }
 
 struct ResetRoots {

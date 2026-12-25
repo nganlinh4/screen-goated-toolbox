@@ -7,6 +7,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod dib;
+mod keep;
+
+pub(crate) use keep::lend_clipboard;
 
 const CF_UNICODETEXT: u32 = 13;
 
@@ -76,29 +79,14 @@ fn set_global_clipboard_data(format: u32, data: &[u8]) -> bool {
     }
 }
 
-/// Whether Windows Clipboard History and cloud sync may retain a publication.
-#[derive(Clone, Copy)]
-enum Retention {
-    /// An ordinary user-facing copy: request Clipboard History capture.
-    History,
-    /// Content the user did not copy themselves: exclude it from history and
-    /// cloud sync while it remains pasteable.
-    Private,
-}
-
 fn set_dword_format(name: windows::core::PCWSTR, value: u32) -> bool {
     let format = unsafe { RegisterClipboardFormatW(name) };
     format != 0 && set_global_clipboard_data(format, &value.to_ne_bytes())
 }
 
-fn mark_retention(retention: Retention) -> bool {
-    match retention {
-        Retention::History => set_dword_format(w!("CanIncludeInClipboardHistory"), 1),
-        Retention::Private => {
-            set_dword_format(w!("CanIncludeInClipboardHistory"), 0)
-                && set_dword_format(w!("CanUploadToCloudClipboard"), 0)
-        }
-    }
+/// Ask Clipboard History to keep this publication.
+fn mark_for_history() -> bool {
+    set_dword_format(w!("CanIncludeInClipboardHistory"), 1)
 }
 
 // --- CLIPBOARD SUPPORT ---
@@ -108,26 +96,6 @@ pub fn copy_to_clipboard(text: &str, hwnd: HWND) -> bool {
 
 /// Publish text and return the sequence a later paste must still observe.
 pub(crate) fn copy_text_with_sequence(text: &str, hwnd: HWND) -> Option<u32> {
-    publish_text(text, hwnd, Retention::History)
-}
-
-/// Like [`copy_text_with_sequence`], but kept out of Clipboard History and
-/// cloud clipboard sync.
-pub(crate) fn copy_private_text_with_sequence(text: &str, hwnd: HWND) -> Option<u32> {
-    publish_text(text, hwnd, Retention::Private)
-}
-
-/// The sequence that identifies a finished publication. Closing the clipboard
-/// and destroying a temporary owner both advance the sequence, so it is read
-/// only after both; a sequence read while the clipboard is still open never
-/// matches what a later paste observes.
-fn settled_sequence(published: bool, owner: ClipboardOwner) -> Option<u32> {
-    drop(owner);
-    let sequence = unsafe { GetClipboardSequenceNumber() };
-    (published && sequence != 0).then_some(sequence)
-}
-
-fn publish_text(text: &str, hwnd: HWND, retention: Retention) -> Option<u32> {
     let owner = ClipboardOwner::new(hwnd).ok()?;
     let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let bytes = unsafe {
@@ -144,11 +112,21 @@ fn publish_text(text: &str, hwnd: HWND, retention: Retention) -> Option<u32> {
     let (text_published, retention_marked) = unsafe {
         let emptied = EmptyClipboard().is_ok();
         let text_published = emptied && set_global_clipboard_data(CF_UNICODETEXT, bytes);
-        let retention_marked = text_published && mark_retention(retention);
+        let retention_marked = text_published && mark_for_history();
         (text_published, retention_marked)
     };
     let closed = clipboard.close();
     settled_sequence(text_published && retention_marked && closed, owner)
+}
+
+/// The sequence that identifies a finished publication. Closing the clipboard
+/// and destroying a temporary owner both advance the sequence, so it is read
+/// only after both; a sequence read while the clipboard is still open never
+/// matches what a later paste observes.
+fn settled_sequence(published: bool, owner: ClipboardOwner) -> Option<u32> {
+    drop(owner);
+    let sequence = unsafe { GetClipboardSequenceNumber() };
+    (published && sequence != 0).then_some(sequence)
 }
 
 /// Publish a decoded image with an acknowledged clipboard write.
@@ -189,7 +167,7 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
                     set_global_clipboard_data(png_format, image_bytes);
                 }
             }
-            mark_retention(Retention::History);
+            mark_for_history();
             Ok(())
         })()
     };

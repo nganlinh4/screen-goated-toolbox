@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipFrontendBuild,
+    [switch]$ControlTextDiagnostics,
     [switch]$SkipNpmInstall,
     [switch]$AuditFrontendDependencies,
     [switch]$SkipCreationRuntimeBuild,
@@ -17,6 +18,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($ControlTextDiagnostics -and ($UseProductionState -or $CargoCommand -ne "run")) {
+    throw "-ControlTextDiagnostics requires an isolated dev run"
+}
 
 $repoRoot = $PSScriptRoot
 $eguiDependencySetup = Join-Path $repoRoot "scripts\ensure-egui-dependencies.ps1"
@@ -248,6 +253,7 @@ function Quote-CmdArg {
     return '"' + ($Value -replace '"', '\"') + '"'
 }
 
+$previousControlText = $env:SGT_CONTROL_TEXT_DIAGNOSTICS
 $previousStateRoot = $env:SGT_RUNTIME_STATE_ROOT
 $previousHotkeys = $env:SGT_ENABLE_ISOLATED_HOTKEYS
 Push-Location $repoRoot
@@ -313,11 +319,21 @@ try {
         [string]::IsNullOrWhiteSpace($previousHotkeys)) {
         $env:SGT_ENABLE_ISOLATED_HOTKEYS = "1"
     }
+    Remove-Item Env:SGT_CONTROL_TEXT_DIAGNOSTICS -ErrorAction SilentlyContinue
+    if ($ControlTextDiagnostics) {
+        Write-Warning "Computer Control will save typed requests, speech transcripts and model replies to this profile's session.log. Keep sensitive information out of this run."
+        $env:SGT_CONTROL_TEXT_DIAGNOSTICS = "1"
+    }
+    if ($env:SGT_RUNTIME_STATE_ROOT) {
+        $sessionLog = Join-Path $env:SGT_RUNTIME_STATE_ROOT "local-app-data\SGT\logs\session.log"
+        Write-Host "Session log: $sessionLog" -ForegroundColor Yellow
+    }
     $cargoCmdLine = ((@("cargo.exe") + $cargoInvocation) | ForEach-Object { Quote-CmdArg $_ }) -join " "
     & cmd.exe /d /s /c "$cargoCmdLine 2>&1" | Tee-Object -FilePath $cargoLog
     $cargoExitCode = $LASTEXITCODE
 }
 finally {
+    $env:SGT_CONTROL_TEXT_DIAGNOSTICS = $previousControlText
     $env:SGT_ENABLE_ISOLATED_HOTKEYS = $previousHotkeys
     $env:SGT_RUNTIME_STATE_ROOT = $previousStateRoot
     Pop-Location

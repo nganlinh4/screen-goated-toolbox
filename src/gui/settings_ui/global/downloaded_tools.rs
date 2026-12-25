@@ -8,10 +8,8 @@ mod ai_runtime;
 mod backgrounds;
 mod cleanup;
 mod component_row;
-mod computer_control;
 mod keyed_cache;
 mod legacy_offline;
-mod mcp;
 mod model_card;
 mod pointer_packs;
 mod recorder;
@@ -21,15 +19,16 @@ mod status_cache;
 mod three_d_generator;
 mod utils;
 mod video_downloader;
+mod visual_grounder;
 mod web_apps;
 
 use self::{
     ai_runtime::render_shared_runtimes_card, backgrounds::render_background_downloads_section,
-    computer_control::render_computer_control_card, mcp::render_mcp_card,
     pointer_packs::render_pointer_pack_downloads_section, recorder::render_recorder_card,
     screen_text_detector::render as render_screen_text_detector_card,
     three_d_generator::render_three_d_generator_card,
-    video_downloader::render_video_downloader_card, web_apps::render_web_apps_card,
+    video_downloader::render_video_downloader_card,
+    visual_grounder::render as render_visual_grounder_card, web_apps::render_web_apps_card,
 };
 
 const SECTION_TIMING_WARN_MS: f64 = 12.0;
@@ -155,14 +154,6 @@ pub fn render_downloaded_tools_modal(
                                     render_three_d_generator_card(ui, text)
                                 });
                                 ui.add_space(8.0);
-                                time_downloaded_tools_section("mcp-integrations", || {
-                                    render_mcp_card(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("computer-control", || {
-                                    render_computer_control_card(ui, text)
-                                });
-                                ui.add_space(8.0);
                                 time_downloaded_tools_section("screen-text-detector", || {
                                     render_screen_text_detector_card(ui, text)
                                 });
@@ -179,6 +170,10 @@ pub fn render_downloaded_tools_modal(
                                 ui.add_space(8.0);
                                 time_downloaded_tools_section("screen-recorder", || {
                                     render_recorder_card(ui, text)
+                                });
+                                ui.add_space(8.0);
+                                time_downloaded_tools_section("visual-grounder", || {
+                                    render_visual_grounder_card(ui, text)
                                 });
                                 time_downloaded_tools_section("legacy-offline", || {
                                     legacy_offline::render(ui, text)

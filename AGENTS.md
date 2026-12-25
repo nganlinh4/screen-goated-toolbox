@@ -84,9 +84,15 @@
 
 ## Computer Control
 
+- No specific examples, sample requests, task recipes or use-case lists in Computer Control instructions, prompts, tool descriptions, comments or docs. Describe capabilities, required state, effects and verification.
+- Treat user tests as evidence. Fix the shared cause or record the limitation. Never add a special case, tool or prompt paragraph just to pass a scenario. Reuse existing capabilities and remove redundant guidance.
+- Before changing Gemini Live or Decision behavior, read `docs/COMPUTER_CONTROL_MODEL_FINDINGS.md`. Reuse the recorded measurements and update them when new evidence changes a conclusion.
 - Must follow `docs/COMPUTER_CONTROL_DEVELOPMENT.md`.
-- Model owns language meaning. Full tool catalog every normal turn. No phrase/keyword permission gates or reroutes.
-- Code gates only structural effects: job identity, cancellation, stale targets, required fields, consequential checkpoints, postconditions, reconnect/audio safety.
+- LIVE TESTS — REQUIRED: the owner does them. Launch the build, wait for the owner's test, then read its log and fix the general cause. Work with code, unit tests and logs; never take the screen, mouse, keyboard or foreground to try the feature yourself.
+- Only when the owner asks for a live test and has left the PC to it: use real programs and real pages, never a fake UI, mock page or test site. Note the state before, do only what can be undone, restore everything and report what could not be restored.
+- Do not tune prompts or code until one model run passes. Models vary from run to run; improve what holds for every task: the information they get, checks of real effects, and recovery.
+- The model owns language meaning. No phrase/keyword gates or reroutes; code decides only about structure and effects.
+- No confirmation prompts, permission gates or lockouts, by the owner's decision. In exchange, Escape, the mouse, speech and Stop must end work at every moment, also while a model thinks. Do only what the request covers, never replace or lose existing data silently, and report every effect honestly.
 
 ## Windows ↔ Android
 

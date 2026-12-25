@@ -18,7 +18,7 @@ mod thumbnail;
 mod window_responsiveness;
 
 pub(crate) use runtime_paths::export_replay_args_path;
-pub(crate) use thumbnail::capture_window_thumbnail;
+pub(crate) use thumbnail::{capture_window_thumbnail, print_window};
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct AudioDropAction {

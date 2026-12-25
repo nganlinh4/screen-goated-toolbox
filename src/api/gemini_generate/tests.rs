@@ -46,6 +46,7 @@ fn cancelled_unary_transcription_never_starts_a_provider_request() {
             audio_transcription_config: Some(&config),
             media_resolution: None,
             enable_google_search: false,
+            thinking_level: None,
             retry_observer: None,
         },
         &mut |_| panic!("cancelled request emitted content"),
@@ -200,4 +201,22 @@ fn explicit_long_retry_delay_is_preserved_for_fail_fast_fallback() {
             .retry_after
             .is_some_and(|value| value > MAX_GEMINI_RETRY_DELAY)
     );
+}
+
+#[test]
+fn a_thinking_level_replaces_only_a_level() {
+    let mut takes_levels = serde_json::json!({
+        "generationConfig": { "thinkingConfig": { "thinkingLevel": "minimal" } }
+    });
+    super::think_at(&mut takes_levels, "HIGH");
+    assert_eq!(
+        takes_levels["generationConfig"]["thinkingConfig"]["thinkingLevel"],
+        "HIGH"
+    );
+    let budget = serde_json::json!({
+        "generationConfig": { "thinkingConfig": { "thinkingBudget": 0 } }
+    });
+    let mut takes_a_budget = budget.clone();
+    super::think_at(&mut takes_a_budget, "HIGH");
+    assert_eq!(takes_a_budget, budget);
 }

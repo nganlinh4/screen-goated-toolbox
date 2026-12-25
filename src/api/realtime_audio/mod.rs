@@ -25,7 +25,7 @@ pub mod websocket;
 use windows::Win32::UI::WindowsAndMessaging::WM_APP;
 
 // Re-export public items
-pub use capture::{concrete_default_output_device, current_input_device_name, start_mic_capture};
+pub use capture::{concrete_default_output_device, start_mic_capture};
 pub(crate) use engine_failure::notify_no_app_selected;
 pub use state::{RealtimeState, SharedRealtimeState, TranscriptionMethod};
 pub(crate) use transcription::dedicated::{set_vocabulary, vocabulary_snapshot};

@@ -453,32 +453,6 @@ inventories. The host build fails closed when the remote package is missing or
 differs from the read-back-verified size, SHA-256, or file inventory. Never
 replace an existing runtime-bundles asset.
 
-### Mandatory Computer Control engine checkpoint
-
-Computer Control keeps credentials, provider transport, audio, observations,
-confirmations, effects, receipts, and process supervision in the signed host.
-Its data-only planning and provider-protocol engine is a separate removable x64
-component. Reproduce it, upload only its new content-addressed ZIP, then verify
-the published bytes:
-
-```powershell
-.\scripts\build-computer-control-engine-pack.ps1 `
-  -OutputDir (Join-Path $componentPackageRoot "sgt_computer_control") `
-  -CargoTargetDir $packageCargoTarget
-# Upload only the new ZIP named by sgt_computer_control.packages.json.
-py -3 .\scripts\verify_computer_control_release.py `
-  --packages (Join-Path $componentPackageRoot "sgt_computer_control\sgt_computer_control.packages.json") `
-  --output (Join-Path $componentPackageRoot "sgt_computer_control\sgt_computer_control.delivery.json")
-py -3 .\scripts\verify_tracked_delivery.py `
-  (Join-Path $componentPackageRoot "sgt_computer_control\sgt_computer_control.delivery.json") `
-  .\component-delivery\windows\computer-control-v1.json
-```
-
-The component contains the x64 engine plus its complete resolved third-party
-license inventory and notices. `build.ps1` rebuilds the engine and fails closed
-unless the result exactly matches the asset that the verifier downloaded from
-the append-only runtime-bundles release.
-
 ### Mandatory host-carried notice checkpoint
 
 The compact language catalog remains host-carried data even though the upstream

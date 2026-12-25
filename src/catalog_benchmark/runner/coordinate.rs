@@ -4,15 +4,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use serde_json::json;
 
-use super::{TimingMetrics, base_attempt};
-use crate::api::{TranslateImageRequest, translate_image_streaming};
-use crate::model_config::ModelConfig;
-use crate::overlay::computer_control::vision_contract::{
+use super::super::grounding_contract::{
     CONTROL_VISION_SHORT_EDGE, GROUNDING_STREAMING_ENABLED, GroundingRequest,
     MIN_VERIFICATION_CONFIDENCE, crosshair_crop, encode_jpeg, grounding_reports_not_visible,
     parse_named_grounding_records, parse_verification, point_request, resize_to_short_edge,
     verification_request,
 };
+use super::{TimingMetrics, base_attempt};
+use crate::api::{TranslateImageRequest, translate_image_streaming};
+use crate::model_config::ModelConfig;
 
 use super::super::manifest::{CoordinateCase, Manifest};
 use super::super::report::Attempt;
@@ -331,7 +331,7 @@ mod tests {
         assert!(request.response_schema.is_some());
         assert_eq!(
             request.response_schema,
-            crate::overlay::computer_control::vision_contract::point_request(
+            crate::catalog_benchmark::grounding_contract::point_request(
                 "the fourth star",
                 "Give a four-star rating",
             )

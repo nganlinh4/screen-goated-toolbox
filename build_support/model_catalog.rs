@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-pub(crate) const GENERATOR_SCHEMA: u32 = 13;
+pub(crate) const GENERATOR_SCHEMA: u32 = 14;
 
 #[path = "model_catalog_constants.rs"]
 mod constants;
@@ -257,10 +257,15 @@ pub(crate) fn generate(manifest_path: &Path, output_path: &Path, generator_schem
     let feature_model_chains = manifest_object(&manifest, "feature_model_chains");
     for (constant, key) in [
         ("HELP_ASSISTANT", "help_assistant"),
-        ("COMPUTER_CONTROL_GROUNDING", "computer_control_grounding"),
         ("AUDIO_TRANSCRIPTION", "audio_transcription"),
         ("AUDIO_INSTRUCTION", "audio_instruction"),
+        ("CONTROL_THINKING", "control_thinking"),
+        ("CONTROL_WORKING", "control_working"),
+        ("CONTROL_STUCK", "control_stuck"),
+        ("CONTROL_PAINTING", "control_painting"),
     ] {
+        // The recorder worker includes this file but runs no feature chain.
+        lines.push("#[cfg(not(feature = \"recorder-worker\"))]".to_string());
         lines.push(format!(
             "pub const {constant}_MODEL_CHAIN_IDS: &[&str] = &["
         ));

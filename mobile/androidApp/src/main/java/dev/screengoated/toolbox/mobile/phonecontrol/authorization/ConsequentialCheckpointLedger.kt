@@ -3,10 +3,9 @@ package dev.screengoated.toolbox.mobile.phonecontrol.authorization
 import java.util.TreeSet
 
 /**
- * Host-side ledger of refused consequential effects, ported from Windows
- * `uia_task/consequential_checkpoint.rs`. A block is keyed by the control's
- * stable identity, the verb and the structural risk. Code compares only
- * identities and turn order; the model interprets what the user said.
+ * Host-side ledger of refused consequential effects. A block is keyed by the
+ * control's stable identity, the verb and the structural risk. Code compares
+ * only identities and turn order; the model interprets what the user said.
  * Callers serialize access.
  */
 internal class ConsequentialCheckpointLedger {

@@ -1,11 +1,6 @@
 //! Conversion between Windows verbatim (`\\?\`) and ordinary path spellings.
 
-use std::ffi::OsString;
-use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
-use std::path::{Path, PathBuf};
-
-/// Longest path, in UTF-16 units, that legacy Win32 consumers accept.
-const LEGACY_MAX_PATH_UNITS: usize = 259;
+use std::path::Path;
 
 /// Return the ordinary-namespace spelling of `path`, or `None` when removing
 /// the verbatim prefix would let Win32 normalization change which file it
@@ -43,11 +38,15 @@ pub(crate) fn ordinary_namespace(path: &Path, units: Vec<u16>) -> Option<Vec<u16
 /// Spell a path the way users and follow-up commands expect (`C:\dir`,
 /// `\\server\share`), keeping the verbatim form whenever the ordinary one
 /// would be ambiguous or too long for legacy tools.
-pub(crate) fn display_path(path: &Path) -> PathBuf {
+#[cfg(test)]
+pub(crate) fn display_path(path: &Path) -> std::path::PathBuf {
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+    /// Longest path, in UTF-16 units, that legacy Win32 consumers accept.
+    const LEGACY_MAX_PATH_UNITS: usize = 259;
     let units: Vec<u16> = path.as_os_str().encode_wide().collect();
     match ordinary_namespace(path, units) {
         Some(ordinary) if ordinary.len() <= LEGACY_MAX_PATH_UNITS => {
-            PathBuf::from(OsString::from_wide(&ordinary))
+            std::ffi::OsString::from_wide(&ordinary).into()
         }
         _ => path.to_path_buf(),
     }
@@ -75,7 +74,7 @@ mod tests {
         ] {
             assert_eq!(display_path(Path::new(kept)), Path::new(kept));
         }
-        let long = format!(r"\\?\C:\{}", "a".repeat(LEGACY_MAX_PATH_UNITS));
+        let long = format!(r"\\?\C:\{}", "a".repeat(260));
         assert_eq!(display_path(Path::new(&long)), Path::new(&long));
     }
 }

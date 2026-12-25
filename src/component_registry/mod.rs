@@ -4,8 +4,6 @@
 pub(crate) mod capabilities;
 mod catalog;
 #[cfg(not(feature = "recorder-worker"))]
-pub(crate) mod computer_control;
-#[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod creation;
 mod directory;
 #[cfg(not(feature = "recorder-worker"))]
@@ -43,6 +41,8 @@ pub(crate) mod vc_runtime;
 mod verified_archive;
 mod verified_cache;
 mod verified_copy;
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod visual_grounder;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod web_assets;
 mod windows_path;

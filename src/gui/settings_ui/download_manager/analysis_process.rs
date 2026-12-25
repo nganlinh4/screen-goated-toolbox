@@ -2,7 +2,7 @@
 //! output or the local cause as a [`DownloadError`], worded for the user once.
 
 use super::failure::DownloadError;
-use crate::overlay::computer_control::shell_job as contained;
+use crate::process_job as contained;
 
 use std::io::Read;
 use std::process::{Command, Stdio};

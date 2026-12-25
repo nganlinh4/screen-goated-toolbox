@@ -10,9 +10,9 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::grounding_contract::encode_jpeg;
 use crate::api::gemini_live::ready_session::{ConnectedLiveSocket, LivePoll};
 use crate::api::gemini_live::setup::{LiveSetupBuilder, MediaResolution, TranscriptionMode};
-use crate::overlay::computer_control::vision_contract::encode_jpeg;
 
 #[derive(Deserialize)]
 struct Plan {

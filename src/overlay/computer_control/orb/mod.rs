@@ -1,28 +1,28 @@
-//! The Computer Control "assistant orb": a transparent, fullscreen, capture-excluded
-//! overlay that hosts the living-orb canvas (`orb.html`) and reflects the agent's
-//! state (icon + colour + motion) with Live-Translate-style captions.
+//! The Computer Control "assistant orb" and the stage around it: a transparent window over
+//! every monitor that hosts the living orb (`orb.html`) and everything the assistant writes
+//! or draws (`../stage/page`).
 //!
-//! It is a `WS_EX_NOREDIRECTIONBITMAP` window composited via DirectComposition,
-//! hosting WebView2 in *composition* mode — the only setup that gives BOTH true
-//! per-pixel transparency over the desktop AND `WDA_EXCLUDEFROMCAPTURE` (so the agent
-//! never sees its own UI). `WS_EX_LAYERED`/DWM-alpha is incompatible with capture
-//! exclusion (the "white box"), which is why this can't use wry's windowed hosting.
-//! See `dcomp.rs` for the host, `window.rs` for the thread/lifecycle.
+//! It is a `WS_EX_NOREDIRECTIONBITMAP` window composited via DirectComposition, hosting
+//! WebView2 in *composition* mode (see `dcomp.rs`). It lets clicks through except on
+//! buttons (`touch.rs`), and recorders and screen sharing can see it.
 //!
-//! The window runs on its own thread with a message loop; other threads drive it via
-//! `PostMessageW` custom messages (show / hide / run-script). `overlay.rs` is the
-//! caller; it pushes the agent's state through `post_orb_script` (→ `ExecuteScript`).
+//! The window runs on its own thread with a message loop (`window.rs`); other threads drive
+//! it via `PostMessageW` custom messages (show / hide / run-script).
 
 mod dcomp;
 mod glyphs;
 mod html;
 mod ipc;
+mod placement;
+mod touch;
 mod window;
 mod wnd_proc;
 
-use std::cell::RefCell;
+use crate::overlay::computer_control::eyes::Area;
+use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Mutex, Once};
+use std::time::{Duration, Instant};
 
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2CompositionController,
@@ -32,6 +32,8 @@ use windows::Win32::UI::HiDpi::{GetDpiForSystem, GetDpiForWindow};
 use windows::Win32::UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_APP};
 
 use crate::overlay::renderer_activity::RendererActivity;
+use crate::win_raii::lock_unpoisoned;
+pub(super) use placement::{avoid_point, restore_home};
 use window::create_orb_window;
 
 static ORB_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -59,28 +61,19 @@ static ORB_TEXT_MODE: AtomicBool = AtomicBool::new(false);
 /// straight back and the agent's next action lands on the user's real window, not the orb).
 static ORB_PREV_FG: AtomicIsize = AtomicIsize::new(0);
 
-/// The orb's size factor — mirrors `mag` in `orb.html` (we never change it), used to size
-/// the "is the orb in the way?" danger zone.
-const ORB_MAG: f64 = 0.18;
-/// Default placement when nothing is persisted (matches `orb.html`: bottom-right).
-const ORB_HOME_DEFAULT: (f64, f64) = (0.9, 0.86);
-
-/// `ORB_HOME` = the user's chosen resting spot (persisted); `ORB_CUR` = where the orb is now
-/// (home, or a corner it dodged to so the agent's click lands instead of hitting the orb).
-/// Both are screen fractions `(cxFrac, cyFrac)`.
-static ORB_HOME: Mutex<(f64, f64)> = Mutex::new(ORB_HOME_DEFAULT);
-static ORB_CUR: Mutex<(f64, f64)> = Mutex::new(ORB_HOME_DEFAULT);
-
 const WM_APP_SHOW_ORB: u32 = WM_APP + 60;
 const WM_APP_HIDE_ORB: u32 = WM_APP + 61;
 const WM_APP_RUN_ORB_SCRIPT: u32 = WM_APP + 62;
 /// The WebView process died: destroy the host so the window thread exits and
 /// its cleanup restarts the orb. Distinct from WM_CLOSE, which only hides.
 const WM_APP_ORB_PROCESS_FAILED: u32 = WM_APP + 63;
+/// A first start builds the browser's profile, which takes a few seconds.
+const PAGE_READY_WITHIN: Duration = Duration::from_secs(20);
+/// A page that dies again this soon would go on dying.
+const DIES_FOR_GOOD_WITHIN: Duration = Duration::from_secs(30);
 const HIDE_TIMER_ID: usize = 1;
-/// Polls the cursor while the command box is open → auto-dismiss when it leaves the orb's
-/// footprint (no manual close, per the "sensitive dismiss" design).
-const LEAVE_TIMER_ID: usize = 2;
+/// Follows the pointer while the window is shown (see `touch.rs`).
+const TOUCH_TIMER_ID: usize = 2;
 
 thread_local! {
     /// The composition-hosted WebView (owned by the orb thread) — the `ExecuteScript` target.
@@ -89,6 +82,8 @@ thread_local! {
     /// through it (composition-hosted WebView2 receives no input automatically).
     static ORB_COMP: RefCell<Option<ICoreWebView2CompositionController>> =
         const { RefCell::new(None) };
+    /// The parent of the web view, kept off the screen.
+    static ORB_ANCHOR: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
     /// Lets the page render only while the orb is on screen.
     static ORB_ACTIVITY: RefCell<Option<RendererActivity>> = const { RefCell::new(None) };
 }
@@ -143,37 +138,80 @@ pub(super) fn ensure_started() {
         ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
         std::thread::spawn(|| {
             if std::panic::catch_unwind(create_orb_window).is_err() {
-                cc_log!("[CCOrb] host thread panicked during initialization");
+                crate::log_info!("[CCOrb] host thread panicked during initialization");
                 ORB_HWND.store(0, Ordering::SeqCst);
                 ORB_WARMED_UP.store(false, Ordering::SeqCst);
                 ORB_PAGE_READY.store(false, Ordering::SeqCst);
                 ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
                 ORB_INITIALIZING.store(false, Ordering::SeqCst);
                 ipc::reset_text_mode_state();
+                touch::forget_page();
                 host_failed("the orb host stopped during initialization");
             }
         });
     }
 }
 
+/// The host died while the orb is wanted: bring up another one, but not for
+/// ever.
+fn replace_host() {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let before = lock_unpoisoned(&LAST).replace(Instant::now());
+    if before.is_some_and(|at| at.elapsed() < DIES_FOR_GOOD_WITHIN) {
+        host_failed("the orb page stopped working twice in a row");
+        return;
+    }
+    ensure_started();
+    watch_for_page();
+}
+
+/// End the session if the page never says that it is there.
+fn watch_for_page() {
+    static WATCHES: AtomicUsize = AtomicUsize::new(0);
+    let watch = WATCHES.fetch_add(1, Ordering::SeqCst) + 1;
+    let generation = ORB_VISIBILITY_GENERATION.load(Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let started = Instant::now();
+        while started.elapsed() < PAGE_READY_WITHIN {
+            std::thread::sleep(Duration::from_millis(250));
+            if ORB_PAGE_READY.load(Ordering::SeqCst)
+                || WATCHES.load(Ordering::SeqCst) != watch
+                || !visibility_message_is_current(generation, true)
+            {
+                return;
+            }
+        }
+        host_failed("the orb page did not get ready in time");
+        // The next session starts with a new host.
+        if let Some(hwnd) = valid_orb_hwnd() {
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_APP_ORB_PROCESS_FAILED, WPARAM(0), LPARAM(0));
+            }
+        }
+    });
+}
+
 /// The orb could not come up. A session waiting to show it would run
 /// invisibly, so it is told why and stopped.
 fn host_failed(detail: &str) {
     if ORB_SHOW_REQUESTED.load(Ordering::SeqCst) {
-        super::failure_notice::orb_unavailable(detail);
-        super::overlay::stop_overlay();
+        super::notice::orb_unavailable(detail);
+        super::lifecycle::stop_overlay();
     }
 }
 
 /// Show the orb (it flies in from the nearest screen edge). A cold host completes
 /// the request from its `orbReady` IPC; a warmed host posts the show immediately.
 pub(super) fn show_orb() {
-    init_position();
+    placement::begin();
     ORB_VISIBILITY_GENERATION.fetch_add(1, Ordering::SeqCst);
     ORB_SHOW_REQUESTED.store(true, Ordering::SeqCst);
     ORB_SHOW_POSTED.store(false, Ordering::SeqCst);
     ensure_started();
     post_show_if_ready(None);
+    if !ORB_PAGE_READY.load(Ordering::SeqCst) {
+        watch_for_page();
+    }
 }
 
 /// Hide the orb (it flies out, then the window is hidden after the animation).
@@ -188,13 +226,14 @@ pub(super) fn hide_orb() {
     }
 }
 
-/// Complete a pending show on the orb thread as soon as the page reports its
-/// first-paint readiness.
+/// The page reports that it can paint: give a new page what the old one
+/// showed, and complete a pending show.
 pub(super) fn note_page_ready(hwnd: HWND) {
     if ORB_HWND.load(Ordering::SeqCst) != hwnd.0 as isize {
         return;
     }
     ORB_PAGE_READY.store(true, Ordering::SeqCst);
+    super::stage::replay();
     post_show_if_ready(Some(hwnd));
 }
 
@@ -247,112 +286,59 @@ pub(super) fn post_orb_script(script: String) {
     }
 }
 
-// --- intelligent dodging: keep the orb out from under the agent's clicks ---
+/// Whether `window` is the one that the orb and the drawings are on.
+pub(super) fn is_orb_window(window: HWND) -> bool {
+    !window.is_invalid() && ORB_HWND.load(Ordering::SeqCst) == window.0 as isize
+}
+
+/// The page as the window loads it, to look at it in an ordinary browser.
+#[cfg(test)]
+pub(super) fn page() -> String {
+    html::generate_orb_html()
+}
+
+// --- staying out of the way: the orb must not cover what the assistant works on ---
 //
-// On a DComp window the orb's footprint is topmost + opaque to input, so a synthetic click
-// landing on it would hit the orb instead of the app. Rather than hide the orb during actions,
-// we slide it to the corner diagonally opposite the action so it's never in the way — then
-// glide it back to the user's spot when the agent rests.
+// Clicks pass through while the assistant acts, so this is only about what the user can
+// see: the orb slides to the opposite corner, and glides home when the assistant rests.
 
-/// Load the persisted placement into both home + current (called when a session shows the orb).
-fn init_position() {
-    let pos = persisted_orb_pos().unwrap_or(ORB_HOME_DEFAULT);
-    *ORB_HOME.lock().unwrap() = pos;
-    *ORB_CUR.lock().unwrap() = pos;
+/// The assistant uses the mouse now, or stopped. Effective before this returns.
+pub(super) fn set_hands_at_work(on: bool) {
+    touch::set_hands_at_work(valid_orb_hwnd(), on);
 }
 
-/// If the orb currently sits on/near the screen point the agent is about to act on `(sx, sy)`,
-/// glide it to the opposite corner and give the region a moment to clear before the click.
-/// Called from the executor right before it moves the cursor to a target (physical screen px).
-pub(super) fn avoid_point(sx: i32, sy: i32) {
-    if valid_orb_hwnd().is_none() {
-        return;
-    }
-    let (vx, vy, vw, vh) = virtual_screen();
-    if vw <= 0 || vh <= 0 {
-        return;
-    }
-    let (cx, cy) = *ORB_CUR.lock().unwrap();
-    let ox = vx as f64 + cx * vw as f64;
-    let oy = vy as f64 + cy * vh as f64;
-    // The orb's glow footprint radius (matches orb.html: min(W,H)*0.16*mag*2.4) + a margin. The
-    // dpi factor cancels (the page reports logical px, the region scales them back to physical).
-    let danger = vw.min(vh) as f64 * 0.16 * ORB_MAG * 2.4 + 90.0;
-    if (sx as f64 - ox).hypot(sy as f64 - oy) >= danger {
-        return; // not in the way — leave it where the user put it
-    }
-    // Dodge to the corner diagonally opposite the action point.
-    let nx = if (sx as f64) < vx as f64 + vw as f64 / 2.0 {
-        0.90
-    } else {
-        0.10
+pub(super) fn hands_at_work() -> bool {
+    touch::hands_at_work()
+}
+
+/// Desktop areas that the orb, its words and the drawings cover.
+pub(super) fn covered() -> Vec<Area> {
+    let Some(hwnd) = valid_orb_hwnd() else {
+        return Vec::new();
     };
-    let ny = if (sy as f64) < vy as f64 + vh as f64 / 2.0 {
-        0.86
-    } else {
-        0.14
+    let (left, top, _, _) = virtual_screen();
+    touch::covered(get_dpi_scale(hwnd), (left, top))
+}
+
+/// Where on the desktop the assistant's own writing beside the orb lies: the
+/// label and what is being said. Models would take it for part of the screen.
+pub(super) fn own_writing() -> Vec<Area> {
+    let Some(hwnd) = valid_orb_hwnd() else {
+        return Vec::new();
     };
-    {
-        let mut curr = ORB_CUR.lock().unwrap();
-        if (curr.0 - nx).abs() < 0.01 && (curr.1 - ny).abs() < 0.01 {
-            return; // already dodged to that corner
-        }
-        *curr = (nx, ny);
-    }
-    move_orb_to(nx, ny);
-    // Let the glide carry the orb's region clear of the click point before the executor proceeds.
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    let (left, top, _, _) = virtual_screen();
+    let scale = get_dpi_scale(hwnd);
+    [touch::label, touch::words]
+        .into_iter()
+        .filter_map(|area| area(scale, (left, top)))
+        .collect()
 }
 
-/// Glide the orb back to the user's resting spot (called when the agent stops acting).
-pub(super) fn restore_home() {
-    let home = *ORB_HOME.lock().unwrap();
-    {
-        let mut curr = ORB_CUR.lock().unwrap();
-        if (curr.0 - home.0).abs() < 0.01 && (curr.1 - home.1).abs() < 0.01 {
-            return;
-        }
-        *curr = home;
-    }
-    move_orb_to(home.0, home.1);
-}
-
-/// The user dragged the orb → that becomes the new home (and current); remember it.
-pub(super) fn note_user_move(cx: f64, cy: f64) {
-    *ORB_HOME.lock().unwrap() = (cx, cy);
-    *ORB_CUR.lock().unwrap() = (cx, cy);
-    persist_orb_pos(cx, cy);
-}
-
-fn move_orb_to(cx: f64, cy: f64) {
-    post_orb_script(format!("window.cc&&window.cc.moveTo({cx:.4},{cy:.4});"));
-}
-
-// --- remembered placement (fraction of the screen the user dragged the orb to) ---
-
-fn orb_pos_path() -> std::path::PathBuf {
-    crate::paths::app_sgt_dir().join("cc_orb_pos.json")
-}
-
-/// Remember the orb's placement after the user drags it.
-pub(super) fn persist_orb_pos(cx: f64, cy: f64) {
-    let _ = std::fs::write(orb_pos_path(), format!("{{\"cx\":{cx:.5},\"cy\":{cy:.5}}}"));
-}
-
-fn persisted_orb_pos() -> Option<(f64, f64)> {
-    let s = std::fs::read_to_string(orb_pos_path()).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&s).ok()?;
-    Some((v.get("cx")?.as_f64()?, v.get("cy")?.as_f64()?))
-}
-
-/// JS that restores the persisted placement; empty when none (HTML default = bottom-right).
-pub(super) fn placement_script() -> String {
-    match persisted_orb_pos() {
-        Some((cx, cy)) => {
-            format!("window.cc&&window.cc.configurePlacement({{cxFrac:{cx:.5},cyFrac:{cy:.5}}});")
-        }
-        None => String::new(),
-    }
+/// Desktop pixels per page pixel, and the desktop position of the page's corner.
+pub(super) fn page_frame() -> (f64, (i32, i32)) {
+    let (left, top, _, _) = virtual_screen();
+    let scale = get_dpi_scale(valid_orb_hwnd().unwrap_or_default());
+    (scale, (left, top))
 }
 
 #[cfg(test)]

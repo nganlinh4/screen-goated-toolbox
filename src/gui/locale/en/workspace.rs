@@ -5,7 +5,6 @@ pub(super) fn get() -> WorkspaceLocaleText {
         history_btn: "History",
         history_title: "Result Library",
         max_items_label: "Max Items:",
-        cc_memory_max_label: "Computer Control Memory:",
         history_empty: "No history yet.",
         history_write_failed: "History could not be saved. Previous results were kept. Try the action again.",
         history_load_failed: "History could not be loaded. Existing data was kept. Check storage and restart the app.",

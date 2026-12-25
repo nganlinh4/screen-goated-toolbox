@@ -4,8 +4,6 @@ SGT-owned Windows runtime crates, sidecars, packaging scripts, and manifests liv
 
 ## Active or Packaged Paths
 
-- [Computer Control engine](computer_control_engine/README.md) — removable x64
-  data-only planning and provider-protocol worker.
 - `language_catalog/` — complete compact ISO 639 lookup crate shared by the
   signed host and recorder worker; exhaustive tests preserve upstream mappings.
 

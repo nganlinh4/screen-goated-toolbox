@@ -21,7 +21,6 @@ tungstenite = { version = "0.29", features = ["native-tls"] }
 native-tls = "0.2"
 sha2 = "0.10"
 url = "2.5"
-psl2 = "0.1.11"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
@@ -65,8 +64,8 @@ pulldown-cmark = { version = "0.13.5", default-features = false, features = ["ht
 wry = "0.56"
 raw-window-handle = "0.6"
 windows-core = "0.62"
+windows-future = "0.3"
 sgt-recorder-protocol = { path = "native/recorder_protocol" }
-sgt-computer-control-protocol = { path = "native/computer_control_protocol" }
 sgt-screen-text-detector-protocol = { path = "native/screen_text_detector_protocol" }
 parking_lot = "0.12"
 
@@ -75,7 +74,6 @@ wgpu = { version = "30", default-features = false, features = ["std", "dx12"] }
 
 [dev-dependencies]
 resvg = { version = "0.48", default-features = false }
-sgt-computer-control-engine = { path = "native/computer_control_engine" }
 
 [dependencies.windows]
 version = "0.62"
@@ -140,10 +138,14 @@ features = [
     "Win32_System_Variant",
     "Devices_Enumeration",
     "Media_Capture",
+    "Media_Control",
+    "Media_Ocr",
     "Media_MediaProperties",
     "Storage",
+    "Security_Cryptography",
     "Storage_Streams",
     "Graphics_Capture",
+    "Graphics_Imaging",
     "Graphics_DirectX",
     "Graphics_DirectX_Direct3D11",
 ]

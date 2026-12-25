@@ -2,8 +2,7 @@
   "schemaVersion": 9,
   "feature": "phone-control",
   "canonical_windows_files": [
-    "docs/COMPUTER_CONTROL_DEVELOPMENT.md",
-    "src/overlay/computer_control/telemetry.rs"
+    "docs/COMPUTER_CONTROL_DEVELOPMENT.md"
   ],
   "journal": {
     "recordSchemaVersion": 3,

@@ -15,9 +15,7 @@ class ChromeCdpDocumentBindingTest {
     }
 
     @Test
-    fun boundCallKeepsWindowsGlobalScopeEvalSemantics() {
-        val windows = File(root, "src/overlay/computer_control/browser/document_binding.rs").readText()
-        assertTrue(windows.contains("(0, eval)(code)"))
+    fun boundCallEvaluatesInTheGlobalScope() {
         assertTrue(CDP_DOCUMENT_BOUND_CALL.contains("(0, eval)(code)"))
         assertTrue(CDP_DOCUMENT_BOUND_CALL.startsWith("async function(code)"))
     }

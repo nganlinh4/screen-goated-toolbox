@@ -1,18 +1,17 @@
-/// Computer Control notices that the shared failure kinds do not word:
-/// which part failed, and what still works. Each pair is a badge title and
-/// its hint.
+/// What Computer Control writes on the screen by itself, and its notices that
+/// the shared failure kinds do not word. Each pair is a badge title and hint.
 pub struct ComputerControlLocaleText {
-    pub engine_failed_title: &'static str,
     pub orb_unavailable_title: &'static str,
     /// Added after the microphone hint: typed commands still work.
     pub microphone_typing_hint: &'static str,
-    /// Added after the audio output hint: replies still appear as captions.
+    /// Added after the audio output hint: replies still appear as text.
     pub audio_text_only_hint: &'static str,
-    /// `{names}` lists the integrations that did not connect.
-    pub integrations_failed: (&'static str, &'static str),
-    pub browser_not_connected: (&'static str, &'static str),
-    pub action_uncertain: (&'static str, &'static str),
-    pub command_busy: (&'static str, &'static str),
     /// `{limit}` is the longest command in characters.
     pub command_too_long: (&'static str, &'static str),
+    /// Under the resting orb while the pointer is near it.
+    pub resting: &'static str,
+    /// Under the orb while it waits for something to appear on the screen.
+    pub watching: &'static str,
+    /// Shown once, after the extension of an earlier version was deleted.
+    pub browser_extension_unused: (&'static str, &'static str),
 }

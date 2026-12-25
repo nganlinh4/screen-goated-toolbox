@@ -14,14 +14,16 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, GetForegroundWindow, HCURSOR, IsWindow, KillTimer, MA_ACTIVATE,
     MA_NOACTIVATE, PostQuitMessage, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetCursor,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WM_CLOSE, WM_DESTROY,
-    WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
+    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
+    WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_TIMER,
 };
 use windows::core::{HSTRING, Interface, PCWSTR};
 
+use crate::overlay::composition_anchor;
+
 use super::{
-    HIDE_TIMER_ID, LEAVE_TIMER_ID, ORB_ACTIVITY, ORB_COMP, ORB_TEXT_MODE, ORB_WEBVIEW,
+    HIDE_TIMER_ID, ORB_ACTIVITY, ORB_ANCHOR, ORB_COMP, ORB_TEXT_MODE, ORB_WEBVIEW, TOUCH_TIMER_ID,
     WM_APP_HIDE_ORB, WM_APP_ORB_PROCESS_FAILED, WM_APP_RUN_ORB_SCRIPT, WM_APP_SHOW_ORB,
     visibility_message_is_current,
 };
@@ -68,18 +70,32 @@ unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                 if wparam.0 == HIDE_TIMER_ID {
                     let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
                     put_away(hwnd);
-                } else if wparam.0 == LEAVE_TIMER_ID && super::ipc::cursor_left_orb(hwnd) {
-                    // Cursor left the orb's footprint → auto-dismiss the command box (visual + focus).
+                } else if wparam.0 == TOUCH_TIMER_ID
+                    && let Some(script) = super::touch::tick(hwnd)
+                {
+                    exec_script(&script);
+                }
+                LRESULT(0)
+            }
+
+            // The user went to another window: the typing box closes and leaves them there.
+            // A click beside the box arrives here too, because it goes to the app underneath.
+            WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+                if ORB_TEXT_MODE.load(Ordering::SeqCst) {
                     exec_script("window.cc&&window.cc.closeCmd&&window.cc.closeCmd();");
-                    super::ipc::end_text_mode(hwnd);
+                    super::ipc::leave_text_mode(hwnd);
                 }
                 LRESULT(0)
             }
 
             // Composition-hosted WebView2 receives no input automatically — forward it so the orb's
-            // pointer/drag handlers fire. Only reaches here inside the window region (the orb box); the
-            // orb is always grabbable (the dodge keeps its footprint clear of the agent's clicks).
+            // pointer/drag handlers fire. Only reaches here while `touch.rs` takes clicks.
             WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP => {
+                match msg {
+                    WM_LBUTTONDOWN => super::touch::set_pressed(true),
+                    WM_LBUTTONUP => super::touch::set_pressed(false),
+                    _ => {}
+                }
                 forward_mouse(msg, wparam, lparam);
                 LRESULT(0)
             }
@@ -143,8 +159,9 @@ unsafe fn orb_wnd_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
 /// Hide the window and stop the page rendering until the next show.
 unsafe fn put_away(hwnd: HWND) {
     super::ipc::end_text_mode(hwnd);
+    super::touch::set_pressed(false);
     unsafe {
-        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+        let _ = KillTimer(Some(hwnd), TOUCH_TIMER_ID);
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
     set_page_awake(false);
@@ -155,16 +172,13 @@ fn set_page_awake(awake: bool) {
         if let Some(activity) = cell.borrow().as_ref()
             && let Err(error) = activity.set_awake(awake)
         {
-            cc_log!("[CCOrb] page visibility change failed awake={awake}: {error}");
+            crate::log_info!("[CCOrb] page visibility change failed awake={awake}: {error}");
         }
     });
 }
 
-/// Reveal the orb clipped to an empty region until its first animation frame
-/// reports the orb's tight box (so transitions never swallow clicks across the
-/// desktop). Positions, raises to topmost, and shows atomically without
-/// activation, only restoring `foreground` if Windows unexpectedly moved it to
-/// the orb.
+/// Position, raise to topmost and show atomically without activation, only
+/// restoring `foreground` if Windows unexpectedly moved it to the orb.
 unsafe fn handle_show(hwnd: HWND) {
     unsafe {
         let foreground = GetForegroundWindow();
@@ -173,12 +187,13 @@ unsafe fn handle_show(hwnd: HWND) {
         let _ = KillTimer(Some(hwnd), HIDE_TIMER_ID);
         sync_webview_bounds(hwnd, vw, vh);
         set_page_awake(true);
-        let _ = crate::overlay::shell_policy::clear_visible_region(hwnd, false);
+        let _ = SetTimer(Some(hwnd), TOUCH_TIMER_ID, super::touch::TICK_MS, None);
         let _ = crate::overlay::shell_policy::show_topmost_noactivate(hwnd, vx, vy, vw, vh);
 
         exec_script(&format!(
-            "{}window.cc&&window.cc.show();",
-            super::placement_script()
+            "{}{}window.cc&&window.cc.show();",
+            super::placement::script(),
+            super::super::lifecycle::current_state_script()
         ));
 
         if GetForegroundWindow() == hwnd
@@ -198,9 +213,13 @@ unsafe fn handle_display_change(hwnd: HWND) {
         let _ = SetWindowPos(hwnd, None, vx, vy, vw, vh, SWP_NOZORDER | SWP_NOACTIVATE);
         sync_webview_bounds(hwnd, vw, vh);
     }
+    exec_script(&super::placement::monitors_changed());
 }
 
 unsafe fn sync_webview_bounds(hwnd: HWND, vw: i32, vh: i32) {
+    if let Err(error) = composition_anchor::resize(ORB_ANCHOR.get(), vw, vh) {
+        crate::log_info!("[CCOrb] the anchor kept its size: {error:?}");
+    }
     unsafe {
         ORB_COMP.with(|c| {
             if let Some(comp) = c.borrow().as_ref()

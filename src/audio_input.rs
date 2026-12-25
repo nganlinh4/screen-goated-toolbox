@@ -29,6 +29,15 @@ pub(crate) fn microphone_device() -> Option<cpal::Device> {
     host.default_input_device()
 }
 
+/// The same choice as an endpoint id, for a stream that CPAL cannot open.
+#[cfg(all(target_os = "windows", not(feature = "recorder-worker")))]
+pub(crate) fn microphone_endpoint_id() -> Option<String> {
+    use windows::Win32::Media::Audio::{eCommunications, eConsole};
+    prefer_communications(input_endpoint_id(eCommunications), || {
+        input_endpoint_id(eConsole)
+    })
+}
+
 #[cfg(any(target_os = "windows", test))]
 fn prefer_communications<T>(
     communications: Option<T>,
@@ -90,6 +99,10 @@ mod tests {
             assert!(source.contains("crate::audio_input::microphone_device()"));
             assert!(!source.contains(".default_input_device()"));
         }
+        // Computer Control needs a kind of stream that CPAL cannot open.
+        let own = include_str!("overlay/computer_control/session/microphone.rs");
+        assert!(own.contains("crate::audio_input::microphone_endpoint_id()"));
+        assert!(!own.contains("GetDefaultAudioEndpoint"));
         // Preset recording and live dictation open their device through it.
         for source in [
             include_str!("api/audio/recording.rs"),
@@ -102,7 +115,6 @@ mod tests {
     #[test]
     fn microphone_consumers_keep_using_the_shared_capture_path() {
         for source in [
-            include_str!("overlay/computer_control/runtime/mic.rs"),
             include_str!("overlay/translation_gummy/runtime/mod.rs"),
             include_str!("overlay/tts_playground/runtime_sources.rs"),
             include_str!("api/realtime_audio/transcription.rs"),

@@ -13,9 +13,6 @@ use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreate
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{BOOL, Interface};
 
@@ -40,27 +37,6 @@ pub struct AudioAppCandidate {
 #[derive(Clone, Debug)]
 struct AudioSessionCandidate {
     pid: u32,
-}
-
-fn get_process_exe_path(pid: u32) -> Option<String> {
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let _handle_guard = crate::win_raii::own_handle(handle)?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buffer.as_mut_ptr()),
-            &mut size,
-        );
-
-        if result.is_ok() && size > 0 {
-            Some(String::from_utf16_lossy(&buffer[..size as usize]))
-        } else {
-            None
-        }
-    }
 }
 
 fn get_window_size(hwnd: HWND) -> (u32, u32) {
@@ -215,7 +191,7 @@ fn hosted_child_exe_paths(hwnd: HWND, window_pid: u32) -> Vec<String> {
         if pid == window_pid || !seen.insert(pid) {
             continue;
         }
-        if let Some(path) = get_process_exe_path(pid) {
+        if let Some(path) = crate::win_raii::process_exe_path(pid) {
             paths.push(path);
         }
     }
@@ -340,7 +316,7 @@ pub fn enumerate_audio_app_candidates() -> Vec<AudioAppCandidate> {
                 }
                 seen_pids.insert(pid);
 
-                let exe_path = get_process_exe_path(pid);
+                let exe_path = crate::win_raii::process_exe_path(pid);
                 let process_name = exe_path
                     .as_deref()
                     .and_then(|path| Path::new(path).file_stem())
@@ -359,7 +335,7 @@ pub fn enumerate_audio_app_candidates() -> Vec<AudioAppCandidate> {
                     );
                 }
                 let capture_exe_path = if capture_pid != pid {
-                    get_process_exe_path(capture_pid)
+                    crate::win_raii::process_exe_path(capture_pid)
                 } else {
                     None
                 };

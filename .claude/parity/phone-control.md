@@ -11,26 +11,14 @@ change independently of SGT.
 ## Canonical Source
 
 - Product name on Android: **Phone Control**.
-- Windows Computer Control is canonical:
-  - `docs/COMPUTER_CONTROL_DEVELOPMENT.md`
-  - `src/overlay/computer_control/mod.rs`
-  - `src/overlay/computer_control/protocol.rs`
-  - `src/overlay/computer_control/uia_task.rs`
-  - `src/overlay/computer_control/uia_task/prompt_core.txt`
-  - `src/overlay/computer_control/uia_task/prompt.rs`
-  - `src/overlay/computer_control/runtime/session_control.rs`
-  - `src/overlay/computer_control/browser/mod.rs`
-  - `src/overlay/computer_control/artifacts.rs`
-  - `src/overlay/computer_control/memory.rs`
-  - `src/overlay/computer_control/research.rs`
-  - `src/overlay/computer_control/mcp/mod.rs`
-  - `src/overlay/computer_control/system_query/mod.rs`
-  - `src/overlay/computer_control/vision_contract.rs`
-  - `src/overlay/computer_control/vision_reader.rs`
-  - `src/overlay/computer_control/telemetry.rs`
-- Canonical end-to-end evaluation:
-  - `tests/COMPUTER_CONTROL_GOLDEN_SUITE.md`
-  - `tests/computer_control_golden_suite.json`
+- Windows Computer Control was rebuilt on 2026-12-23
+  (`docs/COMPUTER_CONTROL_DEVELOPMENT.md`, `src/overlay/computer_control/mod.rs`).
+  Phone Control still follows the design before that. Until it is ported, this
+  document, `parity-fixtures/phone-control/tool-catalog.json`, and
+  `parity-fixtures/phone-control/prompt-core.txt` own its contract. The former
+  Windows source is in the history, last in commit `5af46638`. Below, Windows
+  behavior and Windows source names without a path from the repository root mean
+  that former design.
 - Shared live-session contract:
   - `.claude/parity/gemini-live-session.md`
   - `parity-fixtures/gemini-live-session/lifecycle.json`
@@ -169,9 +157,9 @@ Windows rejection diagnostics are bounded counters and contain no provider frame
 or error content.
 
 Pixel grounding uses the catalog-owned ordered model chain and fallback contract
-in `parity-fixtures/phone-control/model-chain.json`. Windows Computer Control and
-Android Phone Control consume the same generated IDs; neither platform owns a
-second locator-model constant. The order is owned by the catalog's
+in `parity-fixtures/phone-control/model-chain.json`. Phone Control consumes the
+generated IDs and owns no second locator-model constant; Windows Computer Control
+no longer uses this chain. The order is owned by the catalog's
 `feature_model_chains.computer_control_grounding` key and mirrored in the
 fixture's `grounding.models`; this spec deliberately names no model so it cannot
 drift from that order.
@@ -179,19 +167,21 @@ General screenshot reading remains separate from target grounding and uses the
 effective shared Image-to-Text chain, including signed Live-feed interleaving.
 The dedicated grounding chain never inherits those general candidates.
 
-The live control session uses the fixture's exact Gemini Live endpoint on both
-platforms. Both request bounded `LOW` thinking with silent thoughts, and the
-shared Live setup builder sends it only to endpoints whose catalog profile takes
-a thinking level; the fixture records the resulting `thinkingConfig` (`null`
-when the endpoint has none). Silent thought parts feed control intent only and
-are never narrated or shown to the user.
+The live control session uses the fixture's exact Gemini Live endpoint. The
+catalog's `constants.phone_control_live_api_model` owns it. Windows Computer
+Control has its own `control_live_api_model`, so changing one never moves the
+other. Phone Control requests bounded `LOW` thinking with silent thoughts, and
+the shared Live setup builder sends it only to endpoints whose catalog profile
+takes a thinking level; the fixture records the resulting `thinkingConfig`
+(`null` when the endpoint has none). Silent thought parts feed control intent
+only and are never narrated or shown to the user.
 In the session's `AUDIO` response mode, raw model text is also control-plane
 material: only provider `outputTranscription` and PCM audio count as assistant
 content. Raw text parts cannot update the orb, transcript memory, emotion
 analysis, or turn-completion evidence.
 Voice sessions also use the same high-sensitivity automatic activity detection,
 30 ms prefix padding, 250 ms end silence, and native start-of-speech
-interruption. Both platforms append the same compact evidence-routing and
+interruption. Phone Control appends compact evidence-routing and
 communicative-intent invariants to the canonical prompt. Those rules rank
 current semantic, pixel, browser, system, file, and integration evidence; they
 never encode user phrases, languages, applications, or device identities.
@@ -868,10 +858,8 @@ each platform.
 
 ### Session artifact lifetime
 
-Windows owns the artifact lifetime and admission rules in
-`src/overlay/computer_control/artifacts.rs` and its `session_storage`/`cache_file`
-modules. `parity-fixtures/phone-control/artifact-lifecycle.json` is the shared
-contract: one exact session owner, opaque nonreused IDs, a 32 MiB aggregate
+`parity-fixtures/phone-control/artifact-lifecycle.json` owns the artifact
+lifetime and admission rules: one exact session owner, opaque nonreused IDs, a 32 MiB aggregate
 payload/input string-metadata budget, at most 128 entries, no implicit eviction, and
 atomic admission/retirement. Caller mutation cannot change a retained payload
 or its digest. Retirement clears indexed artifacts and rejects late publication;
@@ -1313,9 +1301,7 @@ unreadable entries cannot establish absence. Attempted parent creation is
 reported separately from confirmed creation. Terminal cancellation receipts
 preserve the transaction's recovery paths and parent-effect evidence.
 
-Windows canonical artifact publication is owned by
-`src/overlay/computer_control/artifacts/export.rs` and `export_target.rs`, using
-the shared exact-file transaction. The Android port uses the same prepared
+Artifact publication uses the exact-file transaction: a prepared
 source/target, staged publication and old/new-version audit states, with a thin
 descriptor-relative native namespace shim. Missing targets use atomic no-replace
 publication; existing targets use atomic exchange so the displaced version is
@@ -1335,10 +1321,7 @@ Cancellation settlement retains critical recovery/staging evidence even when
 the ordinary tool receipt loses the cancellation race.
 
 After a rejected exact-file transaction, alternate mutations require a fresh
-independent resource-effect assessment. Canonical Windows owners are
-`src/overlay/computer_control/uia_task/exact_edit_guard.rs`,
-`src/overlay/computer_control/uia_task/resource_boundary.rs`, and
-`src/overlay/computer_control/uia_task/request_authorization.rs`. The shared
+independent resource-effect assessment.
 `parity-fixtures/phone-control/exact-resource-boundary.json` specifies activation,
 retirement, dispatch/cancellation truth and capability cases. Argument path
 occurrence or absence never decides permission. Assess the actual selected
@@ -1980,8 +1963,6 @@ tool plan and capability route.
   `parity-fixtures/android-webview-overlays/rendering-contract.json`
 - Shared socket lifecycle fixture:
   `parity-fixtures/gemini-live-session/lifecycle.json`
-- Windows acceptance suite:
-  `tests/computer_control_golden_suite.json`
 
 ### Verified Android evidence (2026-07-26)
 

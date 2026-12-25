@@ -12,7 +12,7 @@
 - Windows finite request lifecycle: [src/api/gemini_live/worker.rs](../../src/api/gemini_live/worker.rs)
 - Windows continuous reconnect/rotation policy: [src/api/realtime_audio/s2s/live/continuous.rs](../../src/api/realtime_audio/s2s/live/continuous.rs)
 - Windows transcription recovery: [src/api/realtime_audio/transcription/main_loop.rs](../../src/api/realtime_audio/transcription/main_loop.rs)
-- Windows agent protocol and reconnect safety: [src/overlay/computer_control/protocol.rs](../../src/overlay/computer_control/protocol.rs), [src/overlay/computer_control/runtime](../../src/overlay/computer_control/runtime)
+- Windows agent protocol and reconnect safety: [src/overlay/computer_control/session/wire.rs](../../src/overlay/computer_control/session/wire.rs), [src/overlay/computer_control/session](../../src/overlay/computer_control/session)
 - Android structural frame decoder: [GeminiLiveProtocol.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/shared/live/GeminiLiveProtocol.kt)
 - Android setup-gated transport: [GeminiLiveReadySession.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/shared/live/GeminiLiveReadySession.kt)
 

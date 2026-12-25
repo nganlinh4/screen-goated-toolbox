@@ -10,7 +10,7 @@ Windows supports screen, window, region, microphone, system-audio, and supported
 
 ## Computer Control
 
-Computer Control combines the current screen context with a stable catalog of browser and operating-system tools. It may require browser integration or Windows permissions for a requested action. Consequential actions require the app's normal confirmation checkpoint. Stop cancels the active control job rather than merely closing its interface.
+Computer Control is a glowing orb that listens, sees the screen and helps in any app. Speak to it, or press the orb to type. It clicks, types and opens things, and it writes and draws on the screen: marks and labels on what it explains, notes, checklists, timers, and pictures. Hover a drawing to remove it. Before it pays, sends, publishes or deletes something, it always asks; answer aloud or with the buttons. To stop it, move the mouse, press a key, speak, or press the stop button at the orb. The buttons at the orb also turn its voice and its hearing off. It needs a Gemini API key. Sound is sent only while someone talks, and nothing is saved.
 
 ## Screen Record
 

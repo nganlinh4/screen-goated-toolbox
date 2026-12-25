@@ -331,6 +331,7 @@ where
                 audio_transcription_config: None,
                 media_resolution: request_policy::media_resolution(profile),
                 enable_google_search: false,
+                thinking_level: None,
                 retry_observer: Some(&mut retry_observer),
             },
             on_chunk,

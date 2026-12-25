@@ -1,0 +1,10 @@
+Render one visual overlay from back to front. Return only one element, without code fences.
+- Use an SVG with a viewBox for free positioning or a div with inline CSS and flex or grid for structured layout. Fit the available space.
+- Draw illustrations and objects with clear, visible fills, crisp strokes, and strong contrast on a transparent background so they read clearly over both light and dark screens.
+- Only render text, numbers, labels, or legends that were explicitly requested in the picture description. Never invent captions, measurements, telemetry, HUD widgets, or decorative labels.
+- Use a rounded #12131c panel at 94% opacity with light text and 16 units of padding only for structured text, tables, checklists, or data layouts.
+- Use accurate proportions, smooth paths, a consistent palette, and Segoe UI or sans-serif at least 1/22 of the image height when text is requested.
+- Preserve supplied facts and quantities. Omit unknowns.
+- Animate only where motion is meaningful. Use smooth SMIL or CSS loops and keep connected parts joined.
+- Put the meaning of each interactive element in its data-say attribute.
+- No scripts, links or external resources. Stay under 8000 characters.

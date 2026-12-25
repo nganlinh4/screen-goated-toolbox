@@ -39,7 +39,6 @@ const APP: &[&str] = &[
     "max_history_items",
     "max_screen_record_projects",
     "max_screen_record_recent_uploads",
-    "cc_max_memory_items",
     "favorite_overlay_opacity",
     "start_in_tray",
     "show_startup_animation",
@@ -472,7 +471,6 @@ fn non_default_config() -> Config {
         max_history_items: defaults.max_history_items + 1,
         max_screen_record_projects: defaults.max_screen_record_projects + 1,
         max_screen_record_recent_uploads: defaults.max_screen_record_recent_uploads + 1,
-        cc_max_memory_items: defaults.cc_max_memory_items + 1,
         favorite_overlay_opacity: 42,
         pending_preset_model_update: Some(PendingPresetModelUpdate {
             target_version: "99.0.0".to_string(),

@@ -59,10 +59,6 @@ fn mark_host_only_catalog_items(output: &Path) {
         "GEMINI_LIVE_AUDIO_MODEL_ID_3_1",
         "GEMINI_LIVE_TRANSLATE_MODEL_ID",
         "REALTIME_TRANSLATION_MODEL_GTX",
-        "HELP_ASSISTANT_MODEL_CHAIN_IDS",
-        "COMPUTER_CONTROL_GROUNDING_MODEL_CHAIN_IDS",
-        "AUDIO_TRANSCRIPTION_MODEL_CHAIN_IDS",
-        "AUDIO_INSTRUCTION_MODEL_CHAIN_IDS",
         "GENERATED_REALTIME_TRANSCRIPTION_OPTIONS",
     ] {
         generated = generated.replace(

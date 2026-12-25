@@ -1,5 +1,3 @@
-#[path = "build_support/computer_control_delivery.rs"]
-mod computer_control_delivery;
 #[path = "build_support/creation_delivery.rs"]
 mod creation_delivery;
 #[path = "build_support/delivery_channel.rs"]
@@ -20,6 +18,8 @@ mod recorder_delivery;
 mod screen_text_detector_delivery;
 #[path = "build_support/vc_runtime_delivery.rs"]
 mod vc_runtime_delivery;
+#[path = "build_support/visual_grounder_delivery.rs"]
+mod visual_grounder_delivery;
 
 #[path = "build_support/web_asset_delivery.rs"]
 mod web_asset_delivery;
@@ -45,13 +45,13 @@ fn main() {
     creation_delivery::generate(&manifest_dir, &out_dir);
     help_index_delivery::generate(&manifest_dir, &out_dir);
     icon_atlas::generate(&manifest_dir, &out_dir);
-    computer_control_delivery::generate(&manifest_dir, &out_dir);
     external_tool_delivery::generate(&manifest_dir, &out_dir);
     local_asr_delivery::generate(&manifest_dir, &out_dir);
     recorder_delivery::generate(&manifest_dir, &out_dir);
     screen_text_detector_delivery::generate(&manifest_dir, &out_dir);
     web_asset_delivery::generate(&manifest_dir, &out_dir);
     vc_runtime_delivery::generate(&manifest_dir, &out_dir);
+    visual_grounder_delivery::generate(&manifest_dir, &out_dir);
 
     let assets_dir = manifest_dir.join("assets");
 
@@ -91,18 +91,19 @@ fn main() {
     println!("cargo:rerun-if-changed=build_support/model_catalog_realtime.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_retry.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_validation.rs");
+    println!("cargo:rerun-if-changed=build_support/model_catalog_validation/endpoints.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_validation/presentation.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_validation/vision.rs");
     println!("cargo:rerun-if-changed=build_support/creation_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/delivery_channel.rs");
     println!("cargo:rerun-if-changed=build_support/icon_atlas.rs");
-    println!("cargo:rerun-if-changed=build_support/computer_control_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/external_tool_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/local_asr_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/recorder_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/screen_text_detector_delivery.rs");
     println!("cargo:rerun-if-changed=src/component_registry/screen_text_detector/protocol.rs");
     println!("cargo:rerun-if-changed=build_support/vc_runtime_delivery.rs");
+    println!("cargo:rerun-if-changed=build_support/visual_grounder_delivery.rs");
     println!("cargo:rerun-if-changed={}", model_manifest_path.display());
 }
 

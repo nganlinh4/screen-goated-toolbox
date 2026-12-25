@@ -238,11 +238,6 @@ fn production_code_uses_centralized_win32_raii_helpers() {
             "use shell_policy::ThreadInputAttachment",
         ),
         ("SetWindowsHookExW", &[], "use shell_policy::HookGuard"),
-        (
-            "SetWinEventHook",
-            &[],
-            "use shell_policy::WinEventHookGuard",
-        ),
         ("CoInitialize", &[], "use crate::com_scope::ComScope"),
         (
             "CoInitializeEx",

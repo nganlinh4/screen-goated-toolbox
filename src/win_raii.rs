@@ -19,7 +19,11 @@ use windows::Win32::System::Memory::GlobalSize;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Threading::{
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use windows::core::PWSTR;
 
 /// Wrap an owned Win32 kernel `HANDLE` in [`OwnedHandle`], rejecting null and
 /// `INVALID_HANDLE_VALUE`.
@@ -32,6 +36,24 @@ pub(crate) unsafe fn own_handle(handle: HANDLE) -> Option<OwnedHandle> {
         return None;
     }
     Some(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+}
+
+/// The program file of a running process, unless its rights keep it hidden.
+pub(crate) fn process_exe_path(pid: u32) -> Option<String> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let _handle_guard = own_handle(handle)?;
+        let mut buffer = [0u16; 1024];
+        let mut size = buffer.len() as u32;
+        QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        )
+        .ok()?;
+        (size > 0).then(|| String::from_utf16_lossy(&buffer[..size as usize]))
+    }
 }
 
 /// Releases a COM task allocator buffer via `CoTaskMemFree` when dropped.

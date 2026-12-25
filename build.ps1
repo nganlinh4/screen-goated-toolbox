@@ -321,22 +321,6 @@ if ($LASTEXITCODE -ne 0) {
 $recorderDelivery = Join-Path $recorderOutput "sgt_recorder.delivery.json"
 Assert-TrackedDelivery $recorderDelivery (Join-Path $trackedDeliveryRoot "recorder-v1.json")
 
-# Build the standalone Computer Control cognition engine and require delivery
-# metadata produced only after the immutable release asset was read back.
-Write-Host "Verifying Computer Control engine delivery..." -ForegroundColor Cyan
-$computerControlOutput = Join-Path $releasePackageRoot "sgt_computer_control"
-Initialize-DeliveryOutput $computerControlOutput `
-    (Join-Path $trackedDeliveryRoot "computer-control-v1.json") `
-    "sgt_computer_control.delivery.json"
-& (Join-Path $PSScriptRoot "scripts\build-computer-control-engine-pack.ps1") `
-    -OutputDir $computerControlOutput -CargoTargetDir $packageCargoTarget -RequireDelivery
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "FAILED: Computer Control engine delivery is not release-ready." -ForegroundColor Red
-    exit $LASTEXITCODE
-}
-$computerControlDelivery = Join-Path $computerControlOutput "sgt_computer_control.delivery.json"
-Assert-TrackedDelivery $computerControlDelivery (Join-Path $trackedDeliveryRoot "computer-control-v1.json")
-
 # --- Continue Main Build ---
 # Extract version from Cargo.toml
 $cargoContent = Get-Content "Cargo.toml" -Raw

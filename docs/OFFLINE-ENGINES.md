@@ -39,7 +39,7 @@ history: check out commit `23471bf6` (the last commit that contains them) or run
    - A one-shot install id belongs in `interrupted_installs.rs`.
 3. **Runtime launch**
    - Prefer an isolated worker process with its own protocol crate under
-     `native/` (see `screen_translate_worker` and `computer_control_engine`),
+     `native/` (see `screen_translate_worker`),
      launched from a leased, verified component.
    - Live Translate dispatch: `src/api/realtime_audio/transcription.rs`
      (`TranscriptionMethod`); show model downloads in the overlay through

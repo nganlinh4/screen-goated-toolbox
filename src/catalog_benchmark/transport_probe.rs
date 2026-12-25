@@ -154,6 +154,7 @@ fn run_google(
             audio_transcription_config: None,
             media_resolution: variant.resolution,
             enable_google_search: false,
+            thinking_level: None,
             retry_observer: None,
         },
         &mut |_| {},

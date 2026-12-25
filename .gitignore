@@ -5,14 +5,10 @@
 !/native/recorder_worker/Cargo.lock
 /native/recorder_worker/target/
 /native/recorder_protocol/target/
-!/native/computer_control_engine/Cargo.lock
-!/native/computer_control_protocol/Cargo.lock
 !/native/language_catalog/Cargo.lock
 !/native/recorder_protocol/Cargo.lock
 !/native/screen_text_detector_protocol/Cargo.lock
 !/native/screen_translate_worker/Cargo.lock
-/native/computer_control_engine/target/
-/native/computer_control_protocol/target/
 /native/screen_text_detector_protocol/target/
 /native/language_catalog/target/
 .env

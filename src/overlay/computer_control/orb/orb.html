@@ -27,6 +27,7 @@
          border:1px solid rgba(255,255,255,.18); border-radius:13px; padding:10px 15px;
          outline:none; caret-color:#9db4ff; box-shadow:0 12px 36px rgba(0,0,0,.55); }
   #cmd::placeholder { color:rgba(238,240,246,.42); }
+  /*STAGE_CSS*/
 </style>
 </head>
 <body>
@@ -35,6 +36,7 @@
   <div id="caption"></div>
   <input id="cmd" type="text" placeholder="/*CMD_PLACEHOLDER*/" autocomplete="off" autocorrect="off" spellcheck="false" />
 
+<!--STAGE-->
 <script>
 (() => {
   const TAU=Math.PI*2;
@@ -294,7 +296,7 @@
   }
   // The window region (SetWindowRgn) is the ONLY visible AND clickable area — it clips pixels too — so it
   // must be generous enough that the orb's soft glow fully fades inside it, or you'd see a hard square edge.
-  function reportRegion(){ if(!W) return; positionCaption();
+  function reportRegion(){ if(!W) return; positionCaption(); if(window.cc&&window.cc.onmove) window.cc.onmove();
     // While flying in/out, track the animated orb tightly per frame so clicks outside the orb keep
     // passing through to windows behind it instead of dropping the region across the whole desktop.
     if(vis==='in'||vis==='out'){
@@ -311,13 +313,21 @@
     if(cmdOpen){ const br=cmdEl.getBoundingClientRect(); if(br.width>2){ x1=Math.min(x1,br.left-12); y1=Math.min(y1,br.top-12); x2=Math.max(x2,br.right+12); y2=Math.max(y2,br.bottom+12); } }
     postRegionBox(x1, y1, x2, y2); }
 
+  // The part of the page around the orb that a monitor shows: the host says which parts there are.
+  let rooms=[];
+  function room(){ const x=W*CX_FRAC, y=H*CY_FRAC; let nearest={x:0,y:0,w:W,h:H}, least=Infinity;
+    for(const r of rooms){ const d=Math.hypot(x-clamp(x,r.x,r.x+r.w), y-clamp(y,r.y,r.y+r.h));
+      if(d<least){ least=d; nearest=r; } }
+    return nearest; }
+
   // ---- typed command box: click (tap, no drag) the orb to type a command instead of speaking ----
   function positionCmd(){ if(!W) return; const ox=W*CX_FRAC, oy=H*CY_FRAC, Rn=Math.min(W,H)*0.16*mag;
-    cmdEl.style.width=clamp(W*0.2,190,300)+'px';
-    cmdEl.style.right=Math.max(10,W-(ox+Rn*1.6))+'px';            // right edge near the orb's right
-    cmdEl.style.bottom=Math.max(10,H-(oy-Rn*2.0))+'px'; }         // sit just above the orb
-  function openCmd(){ if(cmdOpen||vis!=='live') return; cmdOpen=true; positionCmd();
-    cmdEl.value=''; cmdEl.style.display='block'; reportRegion(); postIPC({type:'openCommand'});
+    const r=room(), w=clamp(r.w*0.2,190,300), h=cmdEl.offsetHeight, above=oy-Rn*2.0-h;
+    const left=clamp(ox+Rn*1.6-w, r.x+10, r.x+r.w-10-w);          // right edge near the orb's right
+    const top=above>=r.y+10 ? above : oy+Rn*2.0+30;               // just above the orb, or below it and its label
+    cmdEl.style.width=w+'px'; cmdEl.style.right=(W-left-w)+'px'; cmdEl.style.bottom=(H-top-h)+'px'; }
+  function openCmd(){ if(cmdOpen||vis!=='live') return; cmdOpen=true;
+    cmdEl.value=''; cmdEl.style.display='block'; positionCmd(); reportRegion(); postIPC({type:'openCommand'});
     setTimeout(()=>{ try{cmdEl.focus();}catch(_){} },0); }        // focus after Rust takes window focus
   function hideBox(){ if(!cmdOpen) return; cmdOpen=false; cmdEl.style.display='none';
     try{cmdEl.blur();}catch(_){} reportRegion(); }                // visual only — Rust restores focus
@@ -329,6 +339,8 @@
 
   // ---- drag (the user repositions the orb; Rust persists it) ----
   let downX=0, downY=0, moved=false;
+  function endDrag(){ if(!dragging) return; dragging=false; cv.style.cursor='grab';
+    if(moved){ postIPC({type:'orbMoved', cxFrac:CX_FRAC, cyFrac:CY_FRAC}); reportRegion(); } }
   cv.addEventListener('pointerdown', e=>{
     const ox=W*CX_FRAC, oy=H*CY_FRAC, RR=Math.min(W,H)*0.16*mag*1.3;  // small grab radius — right on the orb
     if(Math.hypot(e.clientX-ox, e.clientY-oy) <= RR){
@@ -336,15 +348,15 @@
       dragDX=e.clientX-ox; dragDY=e.clientY-oy; try{cv.setPointerCapture(e.pointerId);}catch(_){} }
   });
   cv.addEventListener('pointermove', e=>{
+    if(!e.buttons) endDrag();   // the release went to another window
     if(!dragging){ const ox=W*CX_FRAC, oy=H*CY_FRAC, RR=Math.min(W,H)*0.16*mag*1.3;
       cv.style.cursor = (Math.hypot(e.clientX-ox, e.clientY-oy) <= RR) ? 'grab' : 'default'; return; }
     if(!moved && Math.hypot(e.clientX-downX, e.clientY-downY) > 6){   // crossed the threshold → a real drag
       moved=true; cv.style.cursor='grabbing'; lastRegionKey='drag'; postIPC({type:'orbDrag'}); }
-    if(moved){ CX_FRAC=clamp((e.clientX-dragDX)/W, 0.06, 0.94); CY_FRAC=clamp((e.clientY-dragDY)/H, 0.08, 0.92); } });
-  cv.addEventListener('pointerup', e=>{ if(!dragging) return; dragging=false; cv.style.cursor='grab';
+    if(moved){ CX_FRAC=clamp((e.clientX-dragDX)/W, 0.06, 0.94); CY_FRAC=clamp((e.clientY-dragDY)/H, 0.08, 0.92); if(window.cc.onmove) window.cc.onmove(); } });
+  cv.addEventListener('pointerup', e=>{ if(!dragging) return; endDrag();
     try{cv.releasePointerCapture(e.pointerId);}catch(_){}
-    if(moved){ postIPC({type:'orbMoved', cxFrac:CX_FRAC, cyFrac:CY_FRAC}); reportRegion(); }
-    else { cmdOpen ? dismissCmd() : openCmd(); } });   // a tap (no drag) toggles the command box
+    if(!moved){ cmdOpen ? dismissCmd() : openCmd(); } });   // a tap (no drag) toggles the command box
 
   // ---- public API driven by Rust evaluate_script ----
   let settleTimer=null;
@@ -360,15 +372,19 @@
     setAudio(level){ audioExt=clamp(+level||0,0,1); audioExtActive=true; },
     setIcon(name){ iconOverride=(name&&ICONS[name])?name:null; }, // live glyph override (e.g. sentiment); auto-cleared on next setState
     show(){ lastRegionKey=''; if(vis==='gone'||vis==='out'){ vis='in'; vp=0; flowBurst=5; reseed=true; run(); } reportRegion(); },
-    hide(){ if(cmdOpen) dismissCmd(); if(vis==='in'||vis==='live'){ vis='out'; vp=0; flowBurst=4; launchOut=true; } captionText=""; renderCaption(); },
-    configurePlacement(cfg){ cfg=cfg||{}; if(cfg.mag!=null&&cfg.mag!==mag){ mag=cfg.mag; sizeCanvas(); }
+    hide(){ endDrag(); if(cmdOpen) dismissCmd(); if(vis==='in'||vis==='live'){ vis='out'; vp=0; flowBurst=4; launchOut=true; } captionText=""; renderCaption(); },
+    configurePlacement(cfg){ cfg=cfg||{}; if(cfg.rooms) rooms=cfg.rooms; if(cfg.mag!=null&&cfg.mag!==mag){ mag=cfg.mag; sizeCanvas(); }
       if(cfg.cxFrac!=null)CX_FRAC=clamp(cfg.cxFrac,0.04,0.96); if(cfg.cyFrac!=null)CY_FRAC=clamp(cfg.cyFrac,0.06,0.94);
       CX_TARGET=CX_FRAC; CY_TARGET=CY_FRAC; relocating=false; reportRegion(); },
     // Glide to a new corner (Rust dodges the orb away from where the agent is about to act, or sends
     // it back home). The spring-bypassed tween (see step) keeps the region locked to the orb en route.
     moveTo(cx,cy){ if(dragging||vis!=='live') return; relocFromX=CX_FRAC; relocFromY=CY_FRAC;
       CX_TARGET=clamp(cx,0.04,0.96); CY_TARGET=clamp(cy,0.06,0.94); relocT=0; relocating=true; },
-    closeCmd(){ hideBox(); },   // Rust calls this to hide the box when the cursor leaves the orb
+    closeCmd(){ hideBox(); },   // Rust calls this to hide the box when another window takes focus
+    openCmd(){ openCmd(); },
+    endDrag(){ endDrag(); },    // Rust calls this when the mouse was released elsewhere
+    // Where the orb rests, for what is laid out around it (Windows stage).
+    where(){ return {x:W*CX_FRAC, y:H*CY_FRAC, r:Math.min(W,H)*0.16*mag, live:vis==='live'||vis==='in', room:room()}; },
   };
 
   resize(); enter(0);

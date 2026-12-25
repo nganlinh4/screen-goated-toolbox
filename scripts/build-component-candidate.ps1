@@ -5,7 +5,6 @@ param(
         "creation",
         "web-assets",
         "recorder",
-        "computer-control",
         "local-asr",
         "vc-runtime",
         "external-tools"
@@ -69,12 +68,6 @@ switch ($Component) {
             -OutputDir $output -CargoTargetDir $cargoTarget
         $manifestName = "sgt_recorder.packages.json"
         $trackedRelative = "component-delivery/windows/recorder-v1.json"
-    }
-    "computer-control" {
-        & (Join-Path $PSScriptRoot "build-computer-control-engine-pack.ps1") `
-            -OutputDir $output -CargoTargetDir $cargoTarget
-        $manifestName = "sgt_computer_control.packages.json"
-        $trackedRelative = "component-delivery/windows/computer-control-v1.json"
     }
     "local-asr" {
         & (Join-Path $PSScriptRoot "build-local-asr-packs.ps1") -OutputDir $output

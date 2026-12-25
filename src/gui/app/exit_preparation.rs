@@ -227,6 +227,7 @@ pub(crate) fn release_owned_resources() {
             let _ = icon.set_visible(false);
         }
     });
+    end_computer_control();
     crate::overlay::screen_translate::shutdown_for_exit();
     let _ = crate::overlay::three_d_generator::shutdown();
     let _ = crate::overlay::image_to_svg::shutdown();
@@ -234,6 +235,23 @@ pub(crate) fn release_owned_resources() {
     crate::overlay::result::scene_compositor::shutdown_for_exit();
     crate::overlay::status_compositor::shutdown_for_exit();
     crate::overlay::realtime_webview::shutdown_for_exit();
+}
+
+/// Stop a running Computer Control session and give it a moment to let go of
+/// every key and mouse button, which would stay down after the process is gone.
+fn end_computer_control() {
+    use crate::overlay::computer_control::{is_active, stop_overlay};
+    use std::time::{Duration, Instant};
+
+    const LETS_GO_WITHIN: Duration = Duration::from_millis(400);
+    if !is_active() {
+        return;
+    }
+    stop_overlay();
+    let started = Instant::now();
+    while is_active() && started.elapsed() < LETS_GO_WITHIN {
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[cfg(test)]

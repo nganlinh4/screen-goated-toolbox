@@ -36,6 +36,11 @@
       "path": "component-delivery/windows/computer-control-v1.json"
     },
     {
+      "name": "windows-visual-grounder-v1",
+      "platform": "windows-x64",
+      "path": "component-delivery/windows/visual-grounder-v1.json"
+    },
+    {
       "name": "windows-local-asr-v1",
       "platform": "windows-x64",
       "path": "component-delivery/windows/local-asr-v1.json"
@@ -73,6 +78,8 @@
     { "id": "recorder-worker", "mode": "before-open", "checkHours": 24, "group": "recorder" },
     { "id": "screen-text-detector", "mode": "before-session", "checkHours": 24, "group": "screen-translate" },
     { "id": "computer-control-engine", "mode": "before-session", "checkHours": 24, "group": "computer-control" },
+    { "id": "llama-vulkan-runtime", "mode": "curated", "checkHours": 168, "group": "visual-grounder" },
+    { "id": "visual-grounder-deixis-0.8b", "mode": "before-session", "checkHours": 24, "group": "visual-grounder" },
     { "id": "onnx-directml-runtime", "mode": "curated", "checkHours": 168, "group": "local-asr" },
     { "id": "vc14-x64-runtime", "mode": "dependency", "checkHours": 168, "group": "native-dependencies" },
     { "id": "android-downloader-yt-dlp", "mode": "typed-failure", "checkHours": 24, "group": "android-downloader" },

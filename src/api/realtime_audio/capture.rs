@@ -318,14 +318,6 @@ fn device_failure(kind: FailureKind) -> impl FnOnce(anyhow::Error) -> anyhow::Er
     }
 }
 
-/// Name of the current default input device — for detecting a device change (e.g.
-/// headphones plugged/unplugged switching the default mic) so a caller can re-init.
-pub fn current_input_device_name() -> Option<String> {
-    concrete_default_input_device()
-        .and_then(|d| d.description().ok())
-        .map(|desc| desc.name().to_string())
-}
-
 #[cfg(target_os = "windows")]
 fn current_default_endpoint_id(flow: EDataFlow) -> Option<String> {
     unsafe {

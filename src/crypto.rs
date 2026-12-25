@@ -23,7 +23,6 @@ mod digest;
 #[path = "crypto/dpapi.rs"]
 pub(crate) mod dpapi;
 #[cfg(not(feature = "recorder-worker"))]
-pub(crate) use digest::sha256_hex;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use digest::sha256_reader;
 use sha2::{Digest, Sha256};

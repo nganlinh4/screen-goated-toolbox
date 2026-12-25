@@ -3208,15 +3208,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
-name = "psl2"
-version = "0.1.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38bd6297f1ad685cf6724ee4586a714110a43d6d14a73af8f4f765585fbdab82"
-dependencies = [
- "idna",
-]
-
-[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3522,7 +3513,6 @@ dependencies = [
  "native-tls",
  "open",
  "parking_lot",
- "psl2",
  "pulldown-cmark",
  "quick-xml",
  "raw-window-handle",
@@ -3530,8 +3520,6 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sgt-computer-control-engine",
- "sgt-computer-control-protocol",
  "sgt-language-catalog",
  "sgt-recorder-protocol",
  "sgt-screen-text-detector-protocol",
@@ -3550,6 +3538,7 @@ dependencies = [
  "wgpu",
  "windows",
  "windows-core",
+ "windows-future",
  "winreg",
  "winres",
  "wry",
@@ -3669,24 +3658,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "170fb83ab34de17dc69aa7c67482b22218ddb85da56546f9bd6b929e32a05930"
 dependencies = [
  "stable_deref_trait",
-]
-
-[[package]]
-name = "sgt-computer-control-engine"
-version = "1.0.0"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "serde_json",
- "sgt-computer-control-protocol",
-]
-
-[[package]]
-name = "sgt-computer-control-protocol"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
 ]
 
 [[package]]

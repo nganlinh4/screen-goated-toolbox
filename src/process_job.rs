@@ -47,8 +47,6 @@ mod launch_tests;
 pub(crate) use launch_slot::LaunchSlot;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use launch_slot::Permit;
-#[path = "process_job/batch_line.rs"]
-mod batch_line;
 #[path = "process_job/helper.rs"]
 mod helper;
 pub(crate) use helper::HelperCommand;
@@ -127,31 +125,6 @@ impl ContainedChild {
                 Err(error)
             }
         }
-    }
-
-    /// Create the child suspended and already inside its job in one native
-    /// call (`PROC_THREAD_ATTRIBUTE_JOB_LIST`). Unlike [`Self::spawn`], no
-    /// instant exists where a creator crash could leave it outside containment.
-    #[cfg(not(feature = "recorder-worker"))]
-    pub(crate) fn spawn_atomic(command: &HelperCommand) -> Result<Self> {
-        owned::ensure_reaper()?;
-        let job = JobControl(
-            Arc::new(create_job()?),
-            Arc::new(Mutex::new(completion::Members::default())),
-        );
-        policy::configure(&job, Inheritance::Contained)?;
-        let (child, thread) = helper::spawn(command, &job)?;
-        Ok(Self {
-            child: Child::Helper(child),
-            job,
-            primary_thread: Some(thread),
-            assigned: true,
-        })
-    }
-
-    #[cfg(all(test, not(feature = "recorder-worker")))]
-    pub(crate) fn assigned_at_creation(&self) -> bool {
-        matches!(self.child, Child::Helper(_))
     }
 
     pub(crate) fn resume(&self) -> Result<()> {

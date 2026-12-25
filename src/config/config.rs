@@ -55,10 +55,6 @@ fn default_screen_record_upload_limit() -> usize {
     12
 }
 
-fn default_cc_memory_limit() -> usize {
-    20
-}
-
 fn default_show_startup_animation() -> bool {
     true
 }
@@ -192,11 +188,6 @@ pub struct Config {
     /// Maximum uploaded backgrounds shown in Screen Recorder's recent picker.
     #[serde(default = "default_screen_record_upload_limit")]
     pub max_screen_record_recent_uploads: usize,
-
-    /// Maximum Computer Control conversations kept in searchable memory. Its own
-    /// cap so the (numerous) normal history items can't evict CC conversations.
-    #[serde(default = "default_cc_memory_limit")]
-    pub cc_max_memory_items: usize,
 
     /// Default opacity percentage for new result overlays
     #[serde(default = "default_result_overlay_opacity_percent")]
@@ -451,7 +442,6 @@ impl Default for Config {
             max_history_items: default_history_limit(),
             max_screen_record_projects: default_projects_limit(),
             max_screen_record_recent_uploads: default_screen_record_upload_limit(),
-            cc_max_memory_items: default_cc_memory_limit(),
             favorite_overlay_opacity: default_result_overlay_opacity_percent(),
             result_controls_discovery_pulse_count: 0,
             restore_defaults_selection: RestoreDefaultsSelection::default(),

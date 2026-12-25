@@ -267,18 +267,13 @@ fn run_cleanup(ctx: &egui::Context) -> usize {
             &mut attention_count,
         );
         record_result(
-            "Computer Control integrations",
-            crate::overlay::computer_control::ui_remove_all(),
-            &mut attention_count,
-        );
-        record_result(
-            "Computer Control",
-            crate::overlay::computer_control::remove_downloaded_engine(),
-            &mut attention_count,
-        );
-        record_result(
             "Screen Translate detector",
             crate::component_registry::screen_text_detector::remove(),
+            &mut attention_count,
+        );
+        record_result(
+            "visual grounder",
+            crate::component_registry::visual_grounder::remove(),
             &mut attention_count,
         );
         crate::overlay::stop_realtime_overlay();

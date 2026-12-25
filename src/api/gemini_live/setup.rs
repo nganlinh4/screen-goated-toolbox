@@ -9,10 +9,10 @@ use serde_json::{Map, Value, json};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaResolution {
     Low,
-    /// Only the catalog transport probe measures this tier.
-    #[cfg(all(test, not(feature = "recorder-worker")))]
-    Medium,
     #[cfg(not(feature = "recorder-worker"))]
+    Medium,
+    /// Only catalog probes measure this tier.
+    #[cfg(all(test, not(feature = "recorder-worker")))]
     High,
 }
 
@@ -20,9 +20,9 @@ impl MediaResolution {
     pub(crate) fn api_value(self) -> &'static str {
         match self {
             Self::Low => "MEDIA_RESOLUTION_LOW",
-            #[cfg(all(test, not(feature = "recorder-worker")))]
-            Self::Medium => "MEDIA_RESOLUTION_MEDIUM",
             #[cfg(not(feature = "recorder-worker"))]
+            Self::Medium => "MEDIA_RESOLUTION_MEDIUM",
+            #[cfg(all(test, not(feature = "recorder-worker")))]
             Self::High => "MEDIA_RESOLUTION_HIGH",
         }
     }
@@ -79,6 +79,7 @@ impl LiveSetupBuilder {
     /// thinking control, or a budget) keep their own policy, because they
     /// reject a `thinkingLevel` at setup.
     #[cfg(not(feature = "recorder-worker"))]
+    #[cfg(all(test, not(feature = "recorder-worker")))]
     pub fn thinking_override(mut self, thinking_config: Value) -> Self {
         let accepts_level = matches!(
             crate::model_config::live_endpoint_profile(&self.api_model)

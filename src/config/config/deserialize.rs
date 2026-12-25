@@ -71,7 +71,6 @@ impl<'de> Deserialize<'de> for Config {
         field!(max_history_items);
         field!(max_screen_record_projects);
         field!(max_screen_record_recent_uploads);
-        field!(cc_max_memory_items);
         field!(favorite_overlay_opacity);
         field!(result_controls_discovery_pulse_count);
         field!(restore_defaults_selection);
@@ -159,6 +158,16 @@ mod tests {
                 .unwrap()
                 .contains_key("graphics_mode")
         );
+    }
+
+    #[test]
+    fn a_file_with_the_removed_conversation_limit_still_loads() {
+        let old = r#"{"cc_max_memory_items":35,"max_history_items":70}"#;
+        let decoded: Config = serde_json::from_str(old).unwrap();
+
+        assert_eq!(decoded.max_history_items, 70);
+        let saved = serde_json::to_value(decoded).unwrap();
+        assert!(saved.get("cc_max_memory_items").is_none());
     }
 
     #[test]

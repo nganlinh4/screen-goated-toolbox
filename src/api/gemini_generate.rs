@@ -38,6 +38,8 @@ pub struct GeminiGenerateRequest<'a> {
     pub audio_transcription_config: Option<&'a serde_json::Value>,
     pub media_resolution: Option<MediaResolution>,
     pub enable_google_search: bool,
+    /// Overrides how much the model thinks by default.
+    pub thinking_level: Option<&'a str>,
     pub retry_observer: Option<&'a mut dyn FnMut(Duration)>,
 }
 
@@ -97,6 +99,7 @@ where
         audio_transcription_config,
         media_resolution,
         enable_google_search,
+        thinking_level,
         mut retry_observer,
     } = request;
     anyhow::ensure!(
@@ -112,7 +115,7 @@ where
     );
     let url = gemini_content_url(model, streaming);
 
-    let payload = gemini_payload(
+    let mut payload = gemini_payload(
         parts,
         model,
         response_schema,
@@ -120,6 +123,9 @@ where
         enable_google_search,
         audio_transcription_config,
     );
+    if let Some(level) = thinking_level {
+        think_at(&mut payload, level);
+    }
 
     // Optional provider tools are deliberately absent. Supporting a tool is a
     // capability, not consent to invoke its separate quota/cost on every request.
@@ -228,6 +234,13 @@ where
         );
         on_chunk(&result.content);
         Ok(result)
+    }
+}
+
+/// Only an endpoint that takes levels gets another one.
+fn think_at(payload: &mut serde_json::Value, level: &str) {
+    if let Some(own) = payload.pointer_mut("/generationConfig/thinkingConfig/thinkingLevel") {
+        *own = level.into();
     }
 }
 

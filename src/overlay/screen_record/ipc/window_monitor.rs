@@ -6,9 +6,7 @@ use base64::Engine as _;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Shell::ExtractIconExW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -16,27 +14,6 @@ use super::super::window_capture_eligibility::{self, WindowCaptureEligibility};
 
 mod bounded_thumbnail;
 pub(super) use bounded_thumbnail::capture_window_thumbnail_with_timeout;
-
-pub(super) fn get_process_exe_path(pid: u32) -> Option<String> {
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let _handle_guard = crate::win_raii::own_handle(handle)?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buffer.as_mut_ptr()),
-            &mut size,
-        );
-
-        if result.is_ok() && size > 0 {
-            Some(String::from_utf16_lossy(&buffer[..size as usize]))
-        } else {
-            None
-        }
-    }
-}
 
 pub(super) fn extract_icon_data_url_from_exe(exe_path: &str) -> Option<String> {
     unsafe {
@@ -271,7 +248,7 @@ pub(super) fn gather_window_metadata() -> Result<Vec<serde_json::Value>, String>
         let icon_data_url = window
             .process_id()
             .ok()
-            .and_then(get_process_exe_path)
+            .and_then(crate::win_raii::process_exe_path)
             .and_then(|path| extract_icon_data_url_from_exe(&path));
         let mut is_admin = false;
         if let Ok(pid) = window.process_id() {

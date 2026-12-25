@@ -265,6 +265,11 @@ pub(super) fn claim_model_attempt_at(model_id: &str, now: Instant) -> Option<Str
     }
 }
 
+/// Whether a request to it would be refused here, without reaching the provider.
+pub fn is_model_resting(model_id: &str) -> bool {
+    model_cooldown_skip_reason(model_id).is_some()
+}
+
 pub(super) fn model_cooldown_skip_reason(model_id: &str) -> Option<String> {
     model_cooldown_skip_reason_at(model_id, Instant::now())
 }

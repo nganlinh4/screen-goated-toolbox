@@ -72,8 +72,8 @@ const UNBENCHMARKED_FEED_QUALITY_TIER: u8 = 4;
 use cooldown::model_cooldown_skip_reason;
 #[cfg(not(feature = "recorder-worker"))]
 pub use cooldown::{
-    claim_model_attempt, record_chain_failure, record_model_failure, record_model_success,
-    release_model_probe,
+    claim_model_attempt, is_model_resting, record_chain_failure, record_model_failure,
+    record_model_success, release_model_probe,
 };
 
 /// A model whose provider reported too few tokens left this minute.

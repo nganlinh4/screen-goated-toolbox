@@ -13,11 +13,11 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * The one request-contract checkpoint shared by every exact-effect authorizer,
- * ported from Windows `uia_task/request_authorization.rs`: bounded user-authored
- * request history recorded per turn, and the independent model quorum. An
- * authorizer owns only its proposal context, instruction, and result codes.
- * Code never interprets request wording; it compares identities and verdicts.
+ * The one request-contract checkpoint shared by every exact-effect authorizer:
+ * bounded user-authored request history recorded per turn, and the independent
+ * model quorum. An authorizer owns only its proposal context, instruction, and
+ * result codes. Code never interprets request wording; it compares identities
+ * and verdicts.
  */
 internal class RequestContractChecker(
     private val modelIds: () -> List<String>,

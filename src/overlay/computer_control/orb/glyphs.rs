@@ -65,6 +65,39 @@ glyph_table![
     "visibility",
 ];
 
+macro_rules! stage_icon_table {
+    ($($name:literal),+ $(,)?) => {
+        const STAGE_ICONS: &[(&str, &str)] = &[$((
+            $name,
+            include_str!(concat!("../../../../ui-shared/material-symbols/", $name, ".svg")),
+        )),+];
+    };
+}
+
+stage_icon_table![
+    "arrow_back",
+    "arrow_forward",
+    "check_small",
+    "close",
+    "keyboard",
+    "mic",
+    "stop",
+    "volume_off",
+    "volume_up"
+];
+
+/// Icons of the stage's buttons, as JSON by name.
+pub(super) fn stage_icons() -> String {
+    let icons = STAGE_ICONS
+        .iter()
+        .map(|(name, svg)| ((*name).to_string(), svg.trim().into()))
+        .collect::<serde_json::Map<_, serde_json::Value>>();
+    // Inside a script element, "</" could end it early.
+    serde_json::Value::Object(icons)
+        .to_string()
+        .replace("</", "<\\/")
+}
+
 const SLOT_OPEN: &str = "<!--sgt-material-symbol:";
 const SLOT_CLOSE: &str = "-->";
 
@@ -142,6 +175,22 @@ mod tests {
             "keyboard_double_arrow_right",
         ] {
             assert!(html.contains(&format!("{name}:'<svg")), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_icon_the_stage_names_is_in_its_table() {
+        let icons: serde_json::Value = serde_json::from_str(&super::stage_icons()).unwrap();
+        for name in [
+            "check_small",
+            "close",
+            "keyboard",
+            "mic",
+            "stop",
+            "volume_off",
+            "volume_up",
+        ] {
+            assert!(icons[name].as_str().unwrap().ends_with("</svg>"), "{name}");
         }
     }
 

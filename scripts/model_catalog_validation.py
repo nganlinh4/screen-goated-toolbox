@@ -437,7 +437,14 @@ def _validate_chains(manifest: dict, enabled_ids: set[str]) -> None:
         _validate_chain(chain, key, enabled_ids)
         if len(chain) != 2:
             raise ValueError(f"{key} must define primary and fallback models")
-    for key in ("audio_transcription", "audio_instruction"):
+    for key in (
+        "audio_transcription",
+        "audio_instruction",
+        "control_thinking",
+        "control_working",
+        "control_stuck",
+        "control_painting",
+    ):
         _validate_chain(manifest["feature_model_chains"].get(key), key, enabled_ids)
 
 
@@ -463,7 +470,12 @@ def _validate_endpoints(manifest: dict, models: list[dict]) -> None:
         endpoint for endpoint, metadata in endpoints.items()
         if metadata["lifecycle"] in {"deprecated", "retired"}
     }
-    for key in ("gemini_live_api_model_2_5", "gemini_live_api_model_3_1", "control_live_api_model"):
+    for key in (
+        "gemini_live_api_model_2_5",
+        "gemini_live_api_model_3_1",
+        "control_live_api_model",
+        "phone_control_live_api_model",
+    ):
         endpoint = manifest["constants"][key]
         profile = endpoints.get(endpoint)
         if profile is None or profile.get("live_protocol") != "native-audio":

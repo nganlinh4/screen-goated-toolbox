@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "architecture": "x64",
+  "runtime": {
+    "id": "llama-vulkan-runtime",
+    "version": "b13683",
+    "asset": "llama-vulkan-runtime-b13683-aff41fc12da5d9a0.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/llama-vulkan-runtime-b13683-aff41fc12da5d9a0.zip",
+    "sizeBytes": 23131428,
+    "sha256": "aff41fc12da5d9a0f1bee0ac8c92e2f633974d0d5a92f0de815bdb18d09442b6",
+    "unpackedSizeBytes": 60236115,
+    "files": [
+      {
+        "path": "bin/x64/ggml-base.dll",
+        "sizeBytes": 892416,
+        "sha256": "40cab05049213b3ef85c9624e3f9274a78387271d24adcea01c1f619ea6e2091"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-alderlake.dll",
+        "sizeBytes": 1545728,
+        "sha256": "8c9b4caf3ca111fd7557a25f4913e390b1c75fb3819d27763cd7d66ccb6e82af"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-cannonlake.dll",
+        "sizeBytes": 1783296,
+        "sha256": "8cfdf652602df83cc70e8babea358e614086182729e2c9acde3972bbfe7f1451"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-cascadelake.dll",
+        "sizeBytes": 1751040,
+        "sha256": "a2d14949c34ee380dfa5c1e7191424c34d4b9ed9d70168ce41a8395c503ad6d0"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-cooperlake.dll",
+        "sizeBytes": 1760256,
+        "sha256": "c41c895c47c055333127a8e61f6408cd15da45eee036c0a784cfd583e2073aec"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-haswell.dll",
+        "sizeBytes": 1554432,
+        "sha256": "16dd20a37f807a6be04d6fe9cc16990a9138bdc4ce0267806cfd7d193424bc86"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-icelake.dll",
+        "sizeBytes": 1761792,
+        "sha256": "4cb23a97c22d3d00a0ad329f2051d809da589e0e5f422994a59066728a8e6b90"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-ivybridge.dll",
+        "sizeBytes": 1420800,
+        "sha256": "8c5347ef653bce6baa04c3ddaf5fb4ff48725304af7b2a158cbab0c0287edb91"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-piledriver.dll",
+        "sizeBytes": 1415680,
+        "sha256": "7c07074d09e68b8bbd59b5fe847c8e7c089e62c2361c94df6228b4a380ab74d3"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-sandybridge.dll",
+        "sizeBytes": 1392128,
+        "sha256": "6ebcb3b787628391043295608d16b342c9a06cfdcd8293a3b5d57920124c7afc"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-sapphirerapids.dll",
+        "sizeBytes": 2040320,
+        "sha256": "f8210a5d3dbea18aa5619f905a9edd1ecbef4f52efe793fc32404984999d4693"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-skylakex.dll",
+        "sizeBytes": 1775104,
+        "sha256": "4d0798cdd333f00ced0c95fb42fa22f476d51f86f3ed9629fc699132ff178a93"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-sse42.dll",
+        "sizeBytes": 1014272,
+        "sha256": "9b48c867ee3aef45afc3d4d9580309b8ccf0fd7d1b9571eeb11bcdd439d02738"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-x64.dll",
+        "sizeBytes": 1002496,
+        "sha256": "58f7b6cfb5967b9e535da99b7d57b471ea39cc9326fd881a660406995cb56b38"
+      },
+      {
+        "path": "bin/x64/ggml-cpu-zen4.dll",
+        "sizeBytes": 1771008,
+        "sha256": "81b142095bd74ca00bb15d3859bf932f1fc2756a2b3a73a3d90bd9ae13491e16"
+      },
+      {
+        "path": "bin/x64/ggml-vulkan.dll",
+        "sizeBytes": 8512512,
+        "sha256": "b9dd80dc8ecd61a7c755853d390fbb2d5259f47340cdc81bf3144bd718fe6506"
+      },
+      {
+        "path": "bin/x64/ggml.dll",
+        "sizeBytes": 78848,
+        "sha256": "82346111b06d70a8558bc53e276ecb10bb0cbd683107e887679fe7c2efe8467c"
+      },
+      {
+        "path": "bin/x64/libomp.dll",
+        "sizeBytes": 856064,
+        "sha256": "1e4222f195d84e7355109d778e751dfe3c085e42c947f7fe3d7853181329dd40"
+      },
+      {
+        "path": "bin/x64/llama-common.dll",
+        "sizeBytes": 8959488,
+        "sha256": "67e0e746e8a19fb2706c13f409dcc64ed20ee6d6e867a5919c0fea8ea5b23eb8"
+      },
+      {
+        "path": "bin/x64/llama-server-impl.dll",
+        "sizeBytes": 10682368,
+        "sha256": "3b72efd5b14f6f400c01cb999f9b7fe9da2dbc6bd026627f7c9be5393391309f"
+      },
+      {
+        "path": "bin/x64/llama-server.exe",
+        "sizeBytes": 10240,
+        "sha256": "fd56e3edf4594ecc323b504fd5a5c5df518d7c21dd87af86a4ca3049e68dba97"
+      },
+      {
+        "path": "bin/x64/llama.dll",
+        "sizeBytes": 4719104,
+        "sha256": "5c335293754cb6cbbc011e2bab6b978e4d57a446a952356bf7c5ce98e1e6d08a"
+      },
+      {
+        "path": "bin/x64/mtmd.dll",
+        "sizeBytes": 3515904,
+        "sha256": "60fce779abd04d35ae0dfb3eb382808ae5e049fbde2269d958c2f2670693f3b0"
+      },
+      {
+        "path": "licenses/LICENSE-LLVM-OpenMP.txt",
+        "sizeBytes": 19741,
+        "sha256": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4"
+      },
+      {
+        "path": "licenses/LICENSE-llama.cpp.txt",
+        "sizeBytes": 1078,
+        "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+      }
+    ]
+  },
+  "model": {
+    "id": "visual-grounder-deixis-0.8b",
+    "version": "1.0.0",
+    "asset": "visual-grounder-deixis-0.8b-1.0.0-b1b98fecce02a3c3.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/visual-grounder-deixis-0.8b-1.0.0-b1b98fecce02a3c3.zip",
+    "sizeBytes": 650639018,
+    "sha256": "b1b98fecce02a3c349bfcb6e59411b88a8b1b4c0270b22cb56b168d7eba40d64",
+    "unpackedSizeBytes": 650638526,
+    "files": [
+      {
+        "path": "licenses/LICENSE-Deixis-0.8B.txt",
+        "sizeBytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      {
+        "path": "models/deixis-0.8b/Deixis-0.8B-Q4_K_M.gguf",
+        "sizeBytes": 534702848,
+        "sha256": "bb1a5330b13f2731e3e4629ba6aa53fabe8d14d3cb6edc0911a19157d74b7254"
+      },
+      {
+        "path": "models/deixis-0.8b/mmproj-Deixis-0.8B-Q8_0.gguf",
+        "sizeBytes": 115924320,
+        "sha256": "c087549b656520c17c9b2e09c04db73d21b37a55ea277dadc3c8fb33c97341e7"
+      }
+    ]
+  }
+}

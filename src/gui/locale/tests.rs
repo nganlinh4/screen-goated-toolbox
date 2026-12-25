@@ -130,7 +130,7 @@ fn locale_root_contains_only_the_twenty_typed_sections() {
 fn locale_leaf_fields_have_one_section_owner() {
     let sections = [
         ("badge", include_str!("badge.rs"), 54),
-        ("workspace", include_str!("workspace.rs"), 29),
+        ("workspace", include_str!("workspace.rs"), 28),
         ("preset_basics", include_str!("preset_basics.rs"), 40),
         ("desktop_settings", include_str!("desktop_settings.rs"), 43),
         ("preset_editor", include_str!("preset_editor.rs"), 51),
@@ -152,7 +152,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         ("overlay", include_str!("overlay.rs"), 49),
         ("auxiliary", include_str!("auxiliary.rs"), 12),
         ("failure", include_str!("failure.rs"), 33),
-        ("computer_control", include_str!("computer_control.rs"), 9),
+        ("computer_control", include_str!("computer_control.rs"), 7),
     ];
     let mut owners = BTreeMap::new();
 
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 670);
+    assert_eq!(owners.len(), 667);
     assert_eq!(owners["history_write_failed"], "workspace");
     assert_eq!(owners["history_load_failed"], "workspace");
     for field in [
@@ -244,7 +244,7 @@ fn templated_notices_keep_their_placeholders_in_every_language() {
 fn downloaded_tools_progress_and_cards_are_localized() {
     assert_eq!(
         public_field_names(include_str!("managed_tools.rs")).len(),
-        124
+        117
     );
     let english = LocaleText::get("en");
     for code in ["en", "ko", "vi"] {
@@ -266,10 +266,12 @@ fn downloaded_tools_progress_and_cards_are_localized() {
         let managed = &locale.auxiliary.managed_tools;
         for value in [
             managed.tool_screen_recorder_card,
-            managed.tool_computer_control_card,
             managed.tool_screen_translate_card,
             managed.tool_screen_translate_detector,
             managed.tool_desc_screen_translate_detector,
+            managed.tool_visual_grounder_card,
+            managed.tool_visual_grounder,
+            managed.tool_desc_visual_grounder,
             managed.tool_creation_payload,
             managed.tool_desc_creation_product,
             managed.tool_creation_interface,
@@ -285,8 +287,6 @@ fn downloaded_tools_progress_and_cards_are_localized() {
             managed.tool_status_unavailable,
             managed.tool_status_repair_required,
             managed.tool_action_repair,
-            managed.tool_mcp_time_desc,
-            managed.tool_mcp_blender_desc,
         ] {
             assert!(!value.trim().is_empty(), "{code}");
         }
@@ -332,6 +332,10 @@ fn downloaded_tools_progress_and_cards_are_localized() {
         assert_ne!(
             localized.auxiliary.managed_tools.tool_action_repair,
             english.auxiliary.managed_tools.tool_action_repair
+        );
+        assert_ne!(
+            localized.auxiliary.managed_tools.tool_desc_visual_grounder,
+            english.auxiliary.managed_tools.tool_desc_visual_grounder
         );
     }
 }

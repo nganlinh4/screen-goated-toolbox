@@ -259,7 +259,7 @@ internal class PhoneControlRuntime(
                     Log.i(
                         TAG,
                         "live_session_opened " +
-                            "model=${GeneratedLiveModelCatalog.CONTROL_LIVE_API_MODEL} " +
+                            "model=${GeneratedLiveModelCatalog.PHONE_CONTROL_LIVE_API_MODEL} " +
                             "open_ms=${SystemClock.elapsedRealtime() - startedMs}",
                     )
                 }

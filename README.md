@@ -9,7 +9,7 @@ Screen Goated Toolbox (SGT) is a Windows-first AI productivity app with an Andro
 - Visual preset graph for screen, text, microphone, and system-audio workflows.
 - Cloud and local text, vision, speech, translation, and TTS providers.
 - Live transcription/translation overlays with microphone, device, and per-app capture.
-- Gemini Live computer control with screen context, browser bridge, typed OS tools, and optional app integrations.
+- Computer Control: talk to an orb that sees the screen, uses the mouse and keyboard in any app, and writes and draws on the screen.
 - Screen recorder/editor with timeline effects, camera zoom, cursor rendering, backgrounds, subtitles, narration, and GPU export.
 - Embedded mini apps for focused media and creative workflows.
 - Preset wheel, favorite bubble, history, clipboard, and result overlays.
@@ -103,7 +103,6 @@ scope here. See [`docs/COMPONENT_DELIVERY.md`](docs/COMPONENT_DELIVERY.md) and
 - [Mobile workflow](mobile/README.md)
 - [Screen recorder frontend](screen-record/README.md)
 - [Native runtimes](native/README.md)
-- [Browser-control extension](src/overlay/computer_control/browser_ext/README.md)
 
 ## Support
 

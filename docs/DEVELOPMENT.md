@@ -35,6 +35,10 @@ Useful options:
 .\run-dev.ps1 -CargoCommand test
 ```
 
+For Computer Control, the launcher prints the isolated session log path.
+See [diagnosing a run](COMPUTER_CONTROL_DEVELOPMENT.md#diagnosing-a-run)
+for the timeline, optional text capture and privacy precautions.
+
 The normal launch installs exactly what each frontend's `package-lock.json` names
 (`npm ci` through `scripts/build-frontend-dependencies.ps1`, skipped while
 `node_modules` already matches it) and rebuilds all embedded frontends. It never
@@ -173,9 +177,7 @@ read/execute access. A writable portable location cannot be used for elevated
 startup; install the application with administrator-protected permissions first.
 The elevated task runs with the user's environment, which unelevated processes
 can change, so an elevated instance removes inherited `WEBVIEW2_*` and
-`SGT_*WEBVIEW2*` variables at entry; explicit test flags still apply. It also
-does not start the Computer Control loopback API, whose token file every process
-of the user can read.
+`SGT_*WEBVIEW2*` variables at entry; explicit test flags still apply.
 
 Native task inspection checks the exact action, arguments, logon trigger and
 current-user principal. Identified unsafe legacy registrations are disabled;
@@ -232,7 +234,7 @@ For Creation frontend work, the second command is sufficient: after building
 the frontend, `run-dev.ps1` compares every packaged web file with the local
 staging contract and rebuilds/stages Creation only when the bytes differ.
 
-Supported wrapper names are `creation`, `web-assets`, `recorder`, `computer-control`,
+Supported wrapper names are `creation`, `web-assets`, `recorder`,
 `local-asr` (the ONNX/DirectML runtime), `vc-runtime`, and `external-tools`. `-Select <id>`
 may update one component in a multi-component contract; repeat it when several
 components changed. Android native runtimes and model packages use their
@@ -419,17 +421,7 @@ successful card/fit milestones, intermediate overlay timings, and individual
 transcription/paste updates require `SGT_VERBOSE_LOGS=1` at launch. This switch
 also restores detailed successful vision-call metrics and five-second capture
 health summaries. It does not enable transcript contents. Unit tests do not
-append to the user's session log or Computer Control JSONL logs.
-
-Computer Control's `SGT/logs/cc-events.jsonl` is a rolling global diagnostic log
-limited to 16 MiB. Compaction retains recent complete JSON records and adds a
-`telemetry_compacted` omission marker; it can lose global diagnostic records if
-the process crashes during compaction. Content marked sensitive remains only
-in the per-session `events.jsonl`, which is never rewritten: it keeps its first
-64 MiB and then records one `telemetry_session_capped` marker and omits later
-records.
-Both paths honor `SGT_RUNTIME_STATE_ROOT`. Factory reset closes telemetry handles
-while cleaning up, and subsequent events can open fresh logs.
+append to the user's session log.
 
 Microphone capture automatically writes `[AudioCapture]` records in development
 and release builds. Each stream has an ID and opening/configured/playing/released
@@ -682,7 +674,7 @@ boundary.
 Every automatically growing, persistent, user-visible repeating collection must
 have a bounded default, automatic pruning, per-item deletion, and a persisted
 localized maximum-items control in the UI that displays it. The Result Library,
-Computer Control memory, Screen Recorder projects and uploaded backgrounds,
+Screen Recorder projects and uploaded backgrounds,
 Translation Gummy transcripts, and TTS Playground clips are the reference
 implementations. Changing the limit must prune through the same owner that
 deletes the collection's managed files; a visual-only or process-memory-only

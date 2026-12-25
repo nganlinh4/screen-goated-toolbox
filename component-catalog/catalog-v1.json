@@ -128,6 +128,22 @@
       "capabilities": ["media_download_javascript"],
       "dependencies": [],
       "removable": true
+    },
+    {
+      "id": "llama-vulkan-runtime",
+      "displayName": "Computer Control visual grounder runtime",
+      "kind": "native-runtime",
+      "capabilities": ["local_vision_inference"],
+      "dependencies": ["vc14-x64-runtime"],
+      "removable": true
+    },
+    {
+      "id": "visual-grounder-deixis-0.8b",
+      "displayName": "Computer Control visual grounder",
+      "kind": "model",
+      "capabilities": ["visual_grounding"],
+      "dependencies": [],
+      "removable": true
     }
   ]
 }
