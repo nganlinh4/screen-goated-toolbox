@@ -66,6 +66,10 @@ const MAX_INTERACTIVE_FIRST_TOKEN_MS: u64 = 8_000;
 const MIN_INTERACTIVE_ATTEMPT_TIMEOUT_MS: u64 = 5_000;
 #[cfg(not(feature = "recorder-worker"))]
 const MAX_INTERACTIVE_ATTEMPT_TIMEOUT_MS: u64 = 30_000;
+/// A model that searches the web reads pages before its first word: 3.5 to 6 s
+/// where the same model needs one second without.
+#[cfg(not(feature = "recorder-worker"))]
+const WEB_SEARCH_ALLOWANCE_MS: u64 = 10_000;
 const UNBENCHMARKED_FEED_QUALITY_TIER: u8 = 4;
 
 #[cfg(not(feature = "recorder-worker"))]
@@ -139,6 +143,12 @@ pub fn interactive_request_timeouts(
         .min(Duration::from_millis(MAX_INTERACTIVE_ATTEMPT_TIMEOUT_MS));
     timeouts.response_start = (timeouts.response_start + generation).min(timeouts.total);
     timeouts.first_token = (timeouts.first_token + generation).min(timeouts.total);
+    if workload.searches_web {
+        let search = Duration::from_millis(WEB_SEARCH_ALLOWANCE_MS);
+        timeouts.total += search;
+        timeouts.response_start += search;
+        timeouts.first_token += search;
+    }
     timeouts
 }
 

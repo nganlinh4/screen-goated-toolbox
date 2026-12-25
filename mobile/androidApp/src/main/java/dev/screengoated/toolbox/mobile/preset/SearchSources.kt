@@ -4,15 +4,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** More would bury the answer. */
-private const val LISTED_PAGES = 8
+private const val PAGES_PER_PLACE = 2
+private const val PAGES_WITHOUT_PLACE = 8
 
 /** `[1.4, 1.7]` and `【7†L8-L10】`, with the space before them. */
 private val MARKS = Regex(""" *(?:\[\s*\d{1,3}\.\d{1,3}\s*(?:,\s*\d{1,3}\.\d{1,3}\s*)*\]|【\d*†[^】]*】)""")
 
 /**
  * The pages that a web search used arrive next to its answer, not in it. This puts
- * them in place of the marks that models leave there, which mean nothing to a
- * reader. Windows: `src/api/search_sources.rs`.
+ * footnotes in place of the marks that models leave there, which mean nothing to a
+ * reader. The addresses stand at the end, once each: they can be very long, and the
+ * text gets copied. Windows: `src/api/search_sources.rs`.
  */
 internal class SearchSources {
     private data class Page(val site: String, val url: String) {
@@ -50,7 +52,8 @@ internal class SearchSources {
             Support(
                 end = end,
                 pages = (0 until indices.length()).map { indices.optInt(it, -1) }
-                    .filter { pages.getOrNull(it)?.isUsable == true },
+                    .filter { pages.getOrNull(it)?.isUsable == true }
+                    .take(PAGES_PER_PLACE),
             )
         }.sortedBy(Support::end)
     }
@@ -88,23 +91,33 @@ internal class SearchSources {
             if (support.end < done || !bytes.isCharacterEnd(support.end)) continue
             cited.append(String(bytes, done, support.end - done).replace(MARKS, ""))
             done = support.end
-            support.pages.forEachIndexed { position, page ->
+            for (page in support.pages) {
                 if (page !in numbered) numbered += page
-                if (position == 0) cited.append(' ')
-                cited.append("[[${numbered.indexOf(page) + 1}]](${pages[page].url})")
+                cited.append(" [${footnote(numbered.indexOf(page) + 1)}]")
+            }
+            // Directly after a footnote, these would make it another kind of link.
+            if (support.pages.isNotEmpty() && done < bytes.size && bytes[done].toInt().toChar() in "([:") {
+                cited.append(' ')
             }
         }
         cited.append(String(bytes, done, bytes.size - done).replace(MARKS, ""))
 
-        val listed = if (numbered.isEmpty()) {
-            pages.filter(Page::isUsable).map { "[${it.site}](${it.url})" }
-        } else {
-            numbered.mapIndexed { index, page -> "[[${index + 1}] ${pages[page].site}](${pages[page].url})" }
+        if (numbered.isEmpty()) {
+            numbered += pages.indices.filter { pages[it].isUsable }.take(PAGES_WITHOUT_PLACE)
         }
-        if (listed.isEmpty()) return cited.toString()
-        return cited.trimEnd().toString() + "\n\n---\n\n" + listed.take(LISTED_PAGES).joinToString(" · ")
+        if (numbered.isEmpty()) return cited.toString()
+        val names = numbered.mapIndexed { index, page ->
+            footnote(index + 1).let { "[$it ${pages[page].site}][$it]" }
+        }
+        val addresses = numbered.mapIndexed { index, page -> "[${footnote(index + 1)}]: ${pages[page].url}" }
+        val text = withoutWholeFence(cited.toString()) ?: cited
+        return listOf(text.trimEnd(), "---", names.joinToString(" · "), addresses.joinToString("\n"))
+            .joinToString("\n\n")
     }
 }
+
+private fun footnote(number: Int): String =
+    number.toString().map { "⁰¹²³⁴⁵⁶⁷⁸⁹"[it.digitToInt()] }.joinToString("")
 
 private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull(::optJSONObject)
 

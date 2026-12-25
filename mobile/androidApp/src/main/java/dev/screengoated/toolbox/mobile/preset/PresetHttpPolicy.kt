@@ -17,7 +17,9 @@ internal fun OkHttpClient.newPresetCall(
     model: PresetModelDescriptor,
     streamingEnabled: Boolean,
     job: Job? = null,
-    policy: PresetRequestDeadlinePolicy = presetRequestDeadlinePolicy(model, request.encodedBytes()),
+    searchEnabled: Boolean = false,
+    policy: PresetRequestDeadlinePolicy =
+        presetRequestDeadlinePolicy(model, request.encodedBytes(), searchEnabled),
 ): PresetCall {
     val readTimeout = if (streamingEnabled) {
         0L
@@ -112,7 +114,9 @@ internal data class PresetRequestDeadlinePolicy(
 internal fun presetRequestDeadlinePolicy(
     model: PresetModelDescriptor,
     encodedRequestBytes: Long,
+    searchEnabled: Boolean = false,
 ): PresetRequestDeadlinePolicy {
+    val searchAllowance = if (searchEnabled) WEB_SEARCH_ALLOWANCE_MILLIS else 0L
     val latencyMillis = model.typicalLatencyMs?.toLong() ?: INTERACTIVE_DEFAULT_LATENCY_MILLIS
     val requestAllowance = requestAllowanceMillis(encodedRequestBytes)
     val attemptTimeout = latencyMillis
@@ -129,12 +133,12 @@ internal fun presetRequestDeadlinePolicy(
             .saturatingMultiply(INTERACTIVE_RESPONSE_START_LATENCY_MULTIPLIER)
             .saturatingAdd(requestAllowance)
             .coerceIn(MINIMUM_INTERACTIVE_RESPONSE_START_MILLIS, MAXIMUM_INTERACTIVE_RESPONSE_START_MILLIS)
-            .coerceAtMost(attemptTimeout),
+            .coerceAtMost(attemptTimeout) + searchAllowance,
         firstTokenTimeoutMillis = latencyMillis
             .saturatingMultiply(INTERACTIVE_FIRST_TOKEN_LATENCY_MULTIPLIER)
             .coerceIn(MINIMUM_INTERACTIVE_FIRST_TOKEN_MILLIS, MAXIMUM_INTERACTIVE_FIRST_TOKEN_MILLIS)
-            .coerceAtMost(attemptTimeout),
-        attemptTimeoutMillis = attemptTimeout,
+            .coerceAtMost(attemptTimeout) + searchAllowance,
+        attemptTimeoutMillis = attemptTimeout + searchAllowance,
     )
 }
 
@@ -207,6 +211,9 @@ private const val MINIMUM_INTERACTIVE_FIRST_TOKEN_MILLIS = 3_000L
 private const val MAXIMUM_INTERACTIVE_FIRST_TOKEN_MILLIS = 8_000L
 private const val MINIMUM_INTERACTIVE_ATTEMPT_MILLIS = 5_000L
 private const val MAXIMUM_INTERACTIVE_ATTEMPT_MILLIS = 30_000L
+
+/** A model that searches the web reads pages before its first word. */
+private const val WEB_SEARCH_ALLOWANCE_MILLIS = 10_000L
 internal const val PROVIDER_TRANSPORT_UNAVAILABLE = "PROVIDER_TRANSPORT_UNAVAILABLE"
 private const val MAXIMUM_ERROR_BODY_BYTES = 16 * 1024
 private const val MAXIMUM_ERROR_TEXT_CHARS = 2_000

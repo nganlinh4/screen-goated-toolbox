@@ -18,12 +18,15 @@ internal suspend fun okhttp3.OkHttpClient.executePresetOpenAiRequest(
     model: PresetModelDescriptor,
     streamingEnabled: Boolean,
     allowRateLimitWait: Boolean = false,
+    searchEnabled: Boolean = false,
 ): okhttp3.Response {
     var retried = false
     var activeRequest = request
     while (true) {
         coroutineContext.ensureActive()
-        val response = newPresetCall(activeRequest, model, streamingEnabled, job = coroutineContext[Job]).execute()
+        val response = newPresetCall(
+            activeRequest, model, streamingEnabled, job = coroutineContext[Job], searchEnabled = searchEnabled,
+        ).execute()
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (response.isSuccessful) return response
 

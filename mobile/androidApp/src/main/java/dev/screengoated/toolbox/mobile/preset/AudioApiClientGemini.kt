@@ -63,7 +63,7 @@ internal suspend fun AudioApiClient.transcribeWithGemini(
     val policy = audioRequestDeadlinePolicy(model, wavBytes.size)
     return if (useStreaming) {
         val requestContext = coroutineContext
-        val call = httpClient.newPresetCall(request, model, streamingEnabled = true, requestContext[Job], policy)
+        val call = httpClient.newPresetCall(request, model, streamingEnabled = true, requestContext[Job], policy = policy)
         call.execute().use { response ->
             ModelUsageStats.update(model.provider, model.fullName, response.headers)
             if (!response.isSuccessful) {

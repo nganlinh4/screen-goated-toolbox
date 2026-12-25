@@ -18,7 +18,7 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
             Event::Start(Tag::Link { .. }) => link = Some(String::new()),
             Event::End(TagEnd::Link) => {
                 let label = link.take().unwrap_or_default();
-                if !is_source_number(&label) {
+                if !is_footnote(&label) {
                     spoken.push_str(&label);
                 }
             }
@@ -60,14 +60,9 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
     lines.join("\n")
 }
 
-/// `[1]`, or `[1] site.example` in the list of sources.
-fn is_source_number(label: &str) -> bool {
-    label
-        .strip_prefix('[')
-        .and_then(|rest| rest.split_once(']'))
-        .is_some_and(|(number, _)| {
-            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
-        })
+/// `¹`, or `¹ site.example` in the list of sources.
+fn is_footnote(label: &str) -> bool {
+    label.starts_with(['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'])
 }
 
 #[cfg(test)]

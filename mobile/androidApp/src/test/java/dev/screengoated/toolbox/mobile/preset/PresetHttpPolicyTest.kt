@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.shared.preset.PRESET_SEARCH_MODEL_ID
 import okhttp3.Protocol
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -34,6 +35,17 @@ class PresetHttpPolicyTest {
         assertEquals(15_000L, bounded.responseStartTimeoutMillis)
         assertEquals(8_000L, bounded.firstTokenTimeoutMillis)
         assertEquals(30_000L, bounded.attemptTimeoutMillis)
+    }
+
+    @Test
+    fun webSearchGetsTimeBeforeTheFirstWord() {
+        val model = requireNotNull(PresetModelCatalog.getById(PRESET_SEARCH_MODEL_ID))
+        val plain = presetRequestDeadlinePolicy(model, encodedRequestBytes = 1_000)
+        val searching = presetRequestDeadlinePolicy(model, encodedRequestBytes = 1_000, searchEnabled = true)
+        assertEquals(plain.firstTokenTimeoutMillis + 10_000L, searching.firstTokenTimeoutMillis)
+        assertEquals(plain.responseStartTimeoutMillis + 10_000L, searching.responseStartTimeoutMillis)
+        assertEquals(plain.attemptTimeoutMillis + 10_000L, searching.attemptTimeoutMillis)
+        assertEquals(plain.connectTimeoutMillis, searching.connectTimeoutMillis)
     }
 
     @Test
@@ -72,6 +84,7 @@ class PresetHttpPolicyTest {
         assertEquals(4L, fixture.getLong("attempt_latency_multiplier"))
         assertEquals(5_000L, fixture.getLong("minimum_attempt_timeout_ms"))
         assertEquals(30_000L, fixture.getLong("maximum_attempt_timeout_ms"))
+        assertEquals(10_000L, fixture.getLong("web_search_allowance_ms"))
         assertTrue(fixture.isNull("dispatch_attempt_cap"))
         assertEquals(
             "fresh_initial_budget_per_dispatched_attempt",

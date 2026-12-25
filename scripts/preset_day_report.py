@@ -22,7 +22,7 @@ PREAMBLE = re.compile(
     re.IGNORECASE,
 )
 WHOLE_FENCE = re.compile(r"^\s*```")
-LINK = re.compile(r"\]\((https?://[^\s)]+)\)")
+LINK = re.compile(r"\](?:\(|: )(https?://[^\s)]+)")
 Screenshot = Callable[..., str]
 
 

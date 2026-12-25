@@ -8,7 +8,7 @@ import java.io.File
 /** Replays the shared cases for what happens to an answer after its last word, which Windows replays too. */
 class AnswerSharedCasesTest {
     @Test
-    fun pagesOfASearchBecomeLinksInItsAnswer() = replay("search-sources.json") { case ->
+    fun pagesOfASearchBecomeFootnotesInItsAnswer() = replay("search-sources.json") { case ->
         val event = case.getJSONObject("event")
         val answer = if (case.getString("provider") == "gemini") {
             parseGeminiCompletion(event)
@@ -31,7 +31,7 @@ class AnswerSharedCasesTest {
             ),
         )
         // Byte 2 is in the middle of the first letter.
-        assertEquals("ế thì sao?\n\n---\n\n[a.example](https://a.example)", sources.apply("ế thì sao?"))
+        assertEquals("ế thì sao?\n\n---\n\n[¹ a.example][¹]\n\n[¹]: https://a.example", sources.apply("ế thì sao?"))
     }
 
     @Test

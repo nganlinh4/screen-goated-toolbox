@@ -2,6 +2,7 @@
 pub struct InteractiveRequestWorkload {
     pub encoded_request_bytes: u64,
     pub expected_response_bytes: u64,
+    pub searches_web: bool,
 }
 
 impl InteractiveRequestWorkload {
@@ -9,7 +10,7 @@ impl InteractiveRequestWorkload {
         Self {
             encoded_request_bytes: (text_bytes as u64)
                 .saturating_add((image_bytes as u64).div_ceil(3).saturating_mul(4)),
-            expected_response_bytes: 0,
+            ..Self::default()
         }
     }
 }

@@ -23,8 +23,8 @@ private val parser = Parser.builder()
     .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create()))
     .build()
 
-/** `[1]`, or `[1] site.example` in the list of sources. */
-private val SOURCE_NUMBER = Regex("""^\[\d+].*""")
+/** `¹`, or `¹ site.example` in the list of sources. */
+private val FOOTNOTE = Regex("""^[¹²³⁴⁵⁶⁷⁸⁹].*""")
 private val SPACES = Regex("""\s+""")
 
 /**
@@ -64,7 +64,7 @@ private class SpokenWords : AbstractVisitor() {
     override fun visit(link: Link) {
         val start = spoken.length
         visitChildren(link)
-        if (SOURCE_NUMBER.matches(spoken.substring(start))) spoken.setLength(start)
+        if (FOOTNOTE.matches(spoken.substring(start))) spoken.setLength(start)
     }
 
     override fun visit(paragraph: Paragraph) {

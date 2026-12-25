@@ -145,10 +145,13 @@ pub fn execute_block(request: ExecuteBlockRequest<'_>) -> Option<String> {
         RefineContext::Image(bytes) => bytes.len(),
         _ => 0,
     };
-    let workload = InteractiveRequestWorkload::for_input(
-        final_prompt.len().saturating_add(input_text.len()),
-        media_bytes,
-    );
+    let workload = InteractiveRequestWorkload {
+        searches_web: block.search_enabled,
+        ..InteractiveRequestWorkload::for_input(
+            final_prompt.len().saturating_add(input_text.len()),
+            media_bytes,
+        )
+    };
     let window_shown = Arc::new(Mutex::new(block.block_type != "image"));
     let processing_hwnd_arc = Arc::new(Mutex::new(processing_hwnd_shared));
 

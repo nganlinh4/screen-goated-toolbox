@@ -1,12 +1,16 @@
 //! The pages that a web search used arrive next to its answer, not in it. In the
 //! answer, models leave marks that mean nothing to a reader (`[1.4, 1.7]`,
 //! `【7†L8】`), and links that they write themselves are often made up. This puts
-//! the real pages in place of the marks.
+//! footnotes with the real pages in place of the marks. The addresses stand at the
+//! end, once each: they can be very long, and the text gets copied.
 
 use serde_json::Value;
 
+use super::output_normalization::without_whole_fence;
+
 /// More would bury the answer.
-const LISTED_PAGES: usize = 8;
+const PAGES_PER_PLACE: usize = 2;
+const PAGES_WITHOUT_PLACE: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Page {
@@ -72,6 +76,7 @@ impl SearchSources {
                         .iter()
                         .filter_map(|index| Some(index.as_u64()? as usize))
                         .filter(|&index| self.pages.get(index).is_some_and(Page::is_usable))
+                        .take(PAGES_PER_PLACE)
                         .collect(),
                 })
             })
@@ -107,41 +112,51 @@ impl SearchSources {
             };
             cited.push_str(&without_marks(part));
             done = support.end;
-            for (position, &page) in support.pages.iter().enumerate() {
-                let number = match numbered.iter().position(|&known| known == page) {
-                    Some(index) => index + 1,
-                    None => {
-                        numbered.push(page);
-                        numbered.len()
-                    }
-                };
-                let space = if position == 0 { " " } else { "" };
-                let url = &self.pages[page].url;
-                cited.push_str(&format!("{space}[[{number}]]({url})"));
+            for &page in &support.pages {
+                if !numbered.contains(&page) {
+                    numbered.push(page);
+                }
+                let number = numbered.iter().position(|&known| known == page);
+                cited.push_str(&format!(" [{}]", footnote(number.unwrap_or_default() + 1)));
+            }
+            // Directly after a footnote, these would make it another kind of link.
+            if !support.pages.is_empty() && answer[done..].starts_with(['(', '[', ':']) {
+                cited.push(' ');
             }
         }
         cited.push_str(&without_marks(&answer[done..]));
 
-        let listed: Vec<String> = if numbered.is_empty() {
-            let usable = self.pages.iter().filter(|page| page.is_usable());
-            usable
-                .map(|page| format!("[{}]({})", page.site, page.url))
-                .collect()
-        } else {
-            let pages = numbered.iter().map(|&page| &self.pages[page]);
-            pages
-                .enumerate()
-                .map(|(index, page)| format!("[[{}] {}]({})", index + 1, page.site, page.url))
-                .collect()
-        };
-        if !listed.is_empty() {
-            let shown = &listed[..listed.len().min(LISTED_PAGES)];
-            cited.truncate(cited.trim_end().len());
-            cited.push_str("\n\n---\n\n");
-            cited.push_str(&shown.join(" · "));
+        if numbered.is_empty() {
+            let usable = (0..self.pages.len()).filter(|&page| self.pages[page].is_usable());
+            numbered.extend(usable.take(PAGES_WITHOUT_PLACE));
         }
-        cited
+        if numbered.is_empty() {
+            return cited;
+        }
+        let listed = numbered.iter().enumerate().map(|(index, &page)| {
+            let number = footnote(index + 1);
+            let Page { site, url } = &self.pages[page];
+            (
+                format!("[{number} {site}][{number}]"),
+                format!("[{number}]: {url}"),
+            )
+        });
+        let (names, addresses): (Vec<_>, Vec<_>) = listed.unzip();
+        format!(
+            "{}\n\n---\n\n{}\n\n{}",
+            without_whole_fence(&cited).unwrap_or(&cited).trim_end(),
+            names.join(" · "),
+            addresses.join("\n")
+        )
     }
+}
+
+fn footnote(number: usize) -> String {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let digits = number.to_string().into_bytes().into_iter();
+    digits
+        .map(|digit| DIGITS[usize::from(digit - b'0')])
+        .collect()
 }
 
 impl Page {
@@ -216,7 +231,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pages_of_a_search_become_links_in_its_answer() {
+    fn the_pages_of_a_search_become_footnotes_in_its_answer() {
         let fixture: Value = serde_json::from_str(include_str!(
             "../../parity-fixtures/preset-system/search-sources.json"
         ))
@@ -252,7 +267,7 @@ mod tests {
         let answer = sources.apply("ế thì sao?".to_string());
         assert_eq!(
             answer,
-            "ế thì sao?\n\n---\n\n[a.example](https://a.example)"
+            "ế thì sao?\n\n---\n\n[¹ a.example][¹]\n\n[¹]: https://a.example"
         );
     }
 }

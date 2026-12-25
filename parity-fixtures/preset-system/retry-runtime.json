@@ -210,6 +210,7 @@
     "attempt_latency_multiplier": 4,
     "minimum_attempt_timeout_ms": 5000,
     "maximum_attempt_timeout_ms": 30000,
+    "web_search_allowance_ms": 10000,
     "dispatch_attempt_cap": null,
     "chain_budget_mode": "fresh_initial_budget_per_dispatched_attempt",
     "chain_traversal": "until_success_cancellation_terminal_error_or_exhaustion",

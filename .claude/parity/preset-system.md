@@ -330,11 +330,13 @@
   name of a programming language is part of the answer. Prompts do not have to
   forbid fences. Cases: `whole_answer_fences` in `text-provider-routing.json`.
 - After an explicit search, the marks that models leave for their own sources are
-  removed and the pages that the provider reports become numbered links after the
-  sentences they support, with a list below. When the provider gives no places, only
-  the list is added. Cases: `search-sources.json`.
+  removed and the pages that the provider reports become footnotes (`[¹]`) after the
+  sentences they support, at most two at each, with their sites and addresses below.
+  When the provider gives no places, only the list is added. The footnotes are
+  Markdown reference links, so that a long address is in the text once. Cases:
+  `search-sources.json`.
 - Read-aloud, from the speaker button and after a step, gets the words of a result:
-  no Markdown characters, link addresses or source numbers. Cases: `spoken-text.json`.
+  no Markdown characters, link addresses or footnotes. Cases: `spoken-text.json`.
 - Search capability preserves explicit-search retry compatibility and draws
   the model-list marker. The separate catalog-owned
   `search_tool_enabled_by_default` flag controls normal request behavior. Ordinary
@@ -451,6 +453,8 @@
   cancellation remains active. Unary responses retain bounded completion.
   Every dispatched attempt gets a fresh initial budget; earlier attempts never
   consume a later candidate's budget. There is no separate attempt cap or
+  A step that searches the web gets ten seconds more for its response start, first
+  token and attempt: the model searches and reads before its first word.
   primary-model whole-chain deadline. DNS, TLS, connect, and request-send
   failures block sibling endpoints from that provider for the current request;
   response-start, first-token, and unary attempt timeouts remain model-specific.

@@ -54,7 +54,7 @@ private fun couldBecomeWrapper(start: String): Boolean =
     WRAPPERS.any { it.startsWith(start.trimEnd().lowercase()) }
 
 /** The answer inside one fence that opens on its first line and closes on its last. */
-private fun withoutWholeFence(answer: String): String? {
+internal fun withoutWholeFence(answer: String): String? {
     val fenced = answer.trimEnd()
     if (!fenced.startsWith(FENCE) || '\n' !in fenced) return null
     val name = fenced.removePrefix(FENCE).substringBefore('\n')

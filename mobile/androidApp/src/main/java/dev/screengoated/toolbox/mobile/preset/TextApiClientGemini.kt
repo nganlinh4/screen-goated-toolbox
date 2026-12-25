@@ -65,7 +65,9 @@ private suspend fun TextApiClient.streamGeminiStreaming(
     var contentStarted = false
 
     val job = coroutineContext[Job]
-    val result = httpClient.newPresetCall(request, model, streamingEnabled = true, job = job).execute().use { response ->
+    val result = httpClient.newPresetCall(
+        request, model, streamingEnabled = true, job = job, searchEnabled = searchEnabled,
+    ).execute().use { response ->
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
@@ -116,7 +118,9 @@ private suspend fun TextApiClient.generateGeminiBlocking(
         .post(payload.toString().toRequestBody(jsonMediaType))
         .build()
 
-    httpClient.newPresetCall(request, model, streamingEnabled = false).execute().use { response ->
+    httpClient.newPresetCall(
+        request, model, streamingEnabled = false, searchEnabled = searchEnabled,
+    ).execute().use { response ->
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code

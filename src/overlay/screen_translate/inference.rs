@@ -140,6 +140,7 @@ where
                             .saturating_add(64)
                     })
                     .sum(),
+                searches_web: false,
             },
         );
         if let Some(reason) =

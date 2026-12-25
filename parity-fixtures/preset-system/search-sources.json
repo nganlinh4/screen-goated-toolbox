@@ -1,11 +1,11 @@
 {
-  "description": "How the sources that a search returns next to its answer become links in it. `event` is a provider event with the whole answer; `expected` is what the user gets.",
+  "description": "How the pages that a search returns next to its answer become footnotes in it. `event` is a provider event with the whole answer; `expected` is what the user gets.",
   "canonical_files": [
     "src/api/search_sources.rs"
   ],
   "cases": [
     {
-      "name": "Gemini marks of its own become numbered links where they are supported",
+      "name": "marks of Gemini become footnotes at the places they support",
       "provider": "gemini",
       "event": {
         "candidates": [
@@ -63,7 +63,60 @@
           }
         ]
       },
-      "expected": "KTX costs 54,400 won. [[1]](https://redirect.example/a) Giá vé trẻ em giảm 50%. [[2]](https://redirect.example/b)[[1]](https://redirect.example/a)\n\n---\n\n[[1] klook.com](https://redirect.example/a) · [[2] korail.com](https://redirect.example/b)"
+      "expected": "KTX costs 54,400 won. [¹] Giá vé trẻ em giảm 50%. [²] [¹]\n\n---\n\n[¹ klook.com][¹] · [² korail.com][²]\n\n[¹]: https://redirect.example/a\n[²]: https://redirect.example/b"
+    },
+    {
+      "name": "two sources are enough for one place, and what follows does not become an address",
+      "provider": "gemini",
+      "event": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Open daily(9-18)"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "groundingMetadata": {
+              "groundingChunks": [
+                {
+                  "web": {
+                    "uri": "https://redirect.example/a",
+                    "title": "a.example"
+                  }
+                },
+                {
+                  "web": {
+                    "uri": "https://redirect.example/b",
+                    "title": "b.example"
+                  }
+                },
+                {
+                  "web": {
+                    "uri": "https://redirect.example/c",
+                    "title": "c.example"
+                  }
+                }
+              ],
+              "groundingSupports": [
+                {
+                  "segment": {
+                    "endIndex": 10
+                  },
+                  "groundingChunkIndices": [
+                    0,
+                    1,
+                    2
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "Open daily [¹] [²] (9-18)\n\n---\n\n[¹ a.example][¹] · [² b.example][²]\n\n[¹]: https://redirect.example/a\n[²]: https://redirect.example/b"
     },
     {
       "name": "sources without a place are listed",
@@ -92,7 +145,46 @@
           }
         ]
       },
-      "expected": "It opens at nine.\n\n---\n\n[museum.example](https://redirect.example/a)"
+      "expected": "It opens at nine.\n\n---\n\n[¹ museum.example][¹]\n\n[¹]: https://redirect.example/a"
+    },
+    {
+      "name": "a fence around the answer does not stay in front of the sources",
+      "provider": "gemini",
+      "event": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "```markdown\nIt opens at nine.\n```"
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "groundingMetadata": {
+              "groundingChunks": [
+                {
+                  "web": {
+                    "uri": "https://redirect.example/a",
+                    "title": "museum.example"
+                  }
+                }
+              ],
+              "groundingSupports": [
+                {
+                  "segment": {
+                    "endIndex": 29
+                  },
+                  "groundingChunkIndices": [
+                    0
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "It opens at nine. [¹]\n\n---\n\n[¹ museum.example][¹]\n\n[¹]: https://redirect.example/a"
     },
     {
       "name": "an answer without a search is untouched",
@@ -153,7 +245,7 @@
           }
         ]
       },
-      "expected": "Adults pay ₩54,400, children half.\n\n---\n\n[kids.example](https://www.kids.example/board/28?locale=en) · [fares.example](https://fares.example/ktx)"
+      "expected": "Adults pay ₩54,400, children half.\n\n---\n\n[¹ kids.example][¹] · [² fares.example][²]\n\n[¹]: https://www.kids.example/board/28?locale=en\n[²]: https://fares.example/ktx"
     },
     {
       "name": "marks go even when no page was opened",

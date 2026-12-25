@@ -51,7 +51,9 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
     val fullContent = StringBuilder()
     var thinkingShown = false
     var contentStarted = false
-    return httpClient.executePresetOpenAiRequest(request, payload, providerName, model, streamingEnabled = true).use { response ->
+    return httpClient.executePresetOpenAiRequest(
+        request, payload, providerName, model, streamingEnabled = true, searchEnabled = searchEnabled,
+    ).use { response ->
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
@@ -105,7 +107,9 @@ internal fun TextApiClient.runGroqCompound(
         .post(payload.toString().toRequestBody(jsonMediaType))
         .build()
 
-    httpClient.newPresetCall(request, model, streamingEnabled = false).execute().use { response ->
+    httpClient.newPresetCall(
+        request, model, streamingEnabled = false, searchEnabled = true,
+    ).execute().use { response ->
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
@@ -193,7 +197,9 @@ private suspend fun TextApiClient.generateOpenAiCompatibleBlocking(
         )
         .build()
 
-    httpClient.executePresetOpenAiRequest(request, payload, providerName, model, streamingEnabled = false).use { response ->
+    httpClient.executePresetOpenAiRequest(
+        request, payload, providerName, model, streamingEnabled = false, searchEnabled = searchEnabled,
+    ).use { response ->
 
         val content = parseOpenAiCompletion(response.body.string())
         if (content.isBlank()) {

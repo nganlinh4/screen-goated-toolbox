@@ -10,8 +10,8 @@
       "spoken": "Giá vé\nVé 54.400 won, xem KTX.\nTrẻ em nửa giá."
     },
     {
-      "name": "numbers of sources and the list of them are not read",
-      "markdown": "It costs 54,400 won. [[1]](https://a.example/x) Children pay half. [[2]](https://b.example)[[1]](https://a.example/x)\n\n---\n\n[[1] a.example](https://a.example/x) · [[2] b.example](https://b.example)",
+      "name": "footnotes and the list of sources are not read",
+      "markdown": "It costs 54,400 won. [¹] Children pay half. [²] [¹]\n\n---\n\n[¹ a.example][¹] · [² b.example][²]\n\n[¹]: https://a.example/x\n[²]: https://b.example",
       "spoken": "It costs 54,400 won. Children pay half."
     },
     {

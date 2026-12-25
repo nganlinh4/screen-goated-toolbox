@@ -75,7 +75,7 @@ fn could_become_wrapper(start: &str) -> bool {
 }
 
 /// The answer inside one fence that opens on its first line and closes on its last.
-fn without_whole_fence(answer: &str) -> Option<&str> {
+pub(super) fn without_whole_fence(answer: &str) -> Option<&str> {
     let (name, rest) = answer.trim_end().strip_prefix(FENCE)?.split_once('\n')?;
     if !name.trim().is_empty() && !is_wrapper(name) {
         return None;
