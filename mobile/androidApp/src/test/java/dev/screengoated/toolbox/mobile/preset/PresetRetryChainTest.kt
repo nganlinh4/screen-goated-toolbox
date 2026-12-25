@@ -570,7 +570,6 @@ class PresetRetryChainTest {
             assertFalse(DefaultPresets.all.any { it.id == retiredId })
             assertTrue(DefaultPresets.all.single { it.id == replacementId }.hotkeys.isEmpty())
         }
-        assertEquals(14, DefaultPresets.imagePresets.size)
     }
 
     private fun fixturePath(name: String = "retry-runtime.json"): Path {

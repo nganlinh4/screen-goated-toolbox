@@ -4,7 +4,7 @@
 //!
 //! ## Structure
 //! - `config`: Main Config struct
-//! - `preset`: Preset and ProcessingBlock with builder patterns
+//! - `preset`: Preset, ProcessingBlock and the built-in presets
 //! - `types`: Core types (enums, TTS settings, hotkeys)
 //! - `io`: Load/save operations
 //!
@@ -14,18 +14,6 @@
 //!
 //! // Load config from disk
 //! let config = load_config();
-//!
-//! // Create a new preset using the builder pattern
-//! use crate::config::preset::{PresetBuilder, BlockBuilder};
-//! let preset = PresetBuilder::new("my_preset", "My Preset")
-//!     .image()
-//!     .blocks(vec![
-//!         BlockBuilder::image(crate::model_config::DEFAULT_IMAGE_MODEL_ID)
-//!             .prompt("Extract text.")
-//!             .language("Vietnamese")
-//!             .build()
-//!     ])
-//!     .build();
 //! ```
 
 #[allow(clippy::module_inception)]

@@ -1,3 +1,9 @@
+# Catalogs
+
+- `model_catalog.json`: every built-in model; see below.
+- `presets.json`: every built-in preset; see [Built-in presets](#built-in-presets).
+- `whisper-languages.json`: the source languages Whisper accepts.
+
 # Model Catalog Contract
 
 `model_catalog.json` is the single source of truth for built-in model identity,
@@ -371,3 +377,44 @@ marker and preserves all current settings.
 Android has no equivalent self-update staging hook. Clean or explicitly reset
 runtime settings consume the generated recommendations; persisted Android
 choices remain unchanged.
+
+# Built-in presets
+
+`presets.json` is the single source of truth for the built-in presets of Windows
+(`src/config/preset/defaults/`) and Android (`scripts/preset_catalog.py`): their
+order, names, steps, prompts and starting languages. A new installation gets
+them as they are here, and so does "restore defaults".
+
+| Field of a preset | Meaning |
+| --- | --- |
+| `kind` | What starts it: `image`, `text_select`, `text_input`, `mic`, `device_audio` |
+| `paste` | Types the result into the app that was in front |
+| `stop_on_silence` | Recording ends by itself |
+| `stay_open` | The text input stays for the next text |
+| `ask_first` | The user types what to do; it is added to the prompt of the first step |
+| `master` | Opens the wheel of presets instead of doing something itself |
+| `connections` | `[from, to]` pairs of steps; without them each step continues with the next |
+
+| Field of a step | Meaning |
+| --- | --- |
+| `type` | `input` passes the input on; `image`, `text` and `audio` call a model |
+| `model` | A constant of the model catalog by name, or a model id |
+| `prompt` | A key of `prompts`; `{language1}` becomes the language of the step |
+| `language` | `own`, `foreign`, or a language by name; `own` when left out |
+| `render` | `markdown` shows the finished result only; left out, it is formatted while it arrives |
+| `stream`, `show` | Left out: only text steps stream, and all but input steps have a window |
+| `copy`, `speak`, `search` | Copies or reads out the result; lets the model search the web |
+
+Rules:
+
+- Write each prompt once, under `prompts`, and refer to it. A long one may be a
+  list of lines.
+- Settings hold copies of the prompts, so when one changes, add its new
+  fingerprint to `shipped_prompts` and keep the old ones; the test that fails
+  prints it. A saved prompt with a known fingerprint follows the current one.
+- The steps of a released preset stay as they are, because saved copies would
+  not follow. For other steps, make a new preset and retire the old id in
+  `RETIRED_BUILTIN_PRESET_MIGRATIONS` (`src/config/io.rs`), which hands its
+  hotkeys and favorite to the replacement.
+- After a change, regenerate the shared vector with `SGT_WRITE_PARITY_FIXTURES=1`
+  and the `default_presets_match_the_shared_vector` test.

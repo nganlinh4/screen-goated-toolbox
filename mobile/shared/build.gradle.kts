@@ -11,7 +11,8 @@ val generatedLiveModelCatalogSources = layout.buildDirectory.dir("generated/live
 val generatedPresetDefaultModelsSources = layout.buildDirectory.dir("generated/presetDefaultModels")
 
 // The generator imports these; a change to either must regenerate the catalog.
-val catalogGeneratorModules = listOf("model_catalog_validation.py", "model_catalog_realtime.py")
+val catalogGeneratorModules =
+    listOf("model_catalog_validation.py", "model_catalog_realtime.py", "preset_catalog.py")
     .map { rootProject.projectDir.parentFile.resolve("scripts/$it") }
 
 val generateLiveModelCatalog by tasks.registering(Exec::class) {
@@ -42,11 +43,13 @@ val generatePresetDefaultModels by tasks.registering(Exec::class) {
     val generator = repoRoot.resolve("scripts/generate_android_preset_model_catalog.py")
     inputs.file(manifestSource)
     inputs.file(generator)
+    inputs.file(repoRoot.resolve("catalog/presets.json"))
     inputs.files(catalogGeneratorModules)
     val outputFile = generatedPresetDefaultModelsSources.get()
         .asFile
         .resolve("dev/screengoated/toolbox/mobile/shared/preset/GeneratedPresetDefaultModels.kt")
     outputs.file(outputFile)
+    outputs.file(outputFile.resolveSibling("GeneratedDefaultPresets.kt"))
     commandLine(
         "py",
         "-3",

@@ -1,0 +1,58 @@
+{
+  "description": "What becomes of the prompt of a saved built-in when it is loaded. `saved` is the prompt in the settings; `current` says whether it follows the prompt in catalog/presets.json.",
+  "canonical_files": [
+    "catalog/presets.json",
+    "src/config/preset/defaults/refresh.rs"
+  ],
+  "cases": [
+    {
+      "name": "a prompt released long ago",
+      "preset_id": "preset_translate",
+      "saved": "Extract text from this image and translate it to {language1}. Output ONLY the translation text directly.",
+      "current": true
+    },
+    {
+      "name": "the prompt of another built-in",
+      "preset_id": "preset_translate",
+      "saved": "Extract text.",
+      "current": true
+    },
+    {
+      "name": "a released prompt with an addition",
+      "preset_id": "preset_translate",
+      "saved": "Extract text from this image and translate it to {language1}. Output ONLY the translation text directly. Be brief.",
+      "current": false
+    },
+    {
+      "name": "words of the user",
+      "preset_id": "preset_translate",
+      "saved": "Translate it like a pirate.",
+      "current": false
+    },
+    {
+      "name": "a prompt the user removed",
+      "preset_id": "preset_translate",
+      "saved": "",
+      "current": false
+    },
+    {
+      "name": "a preset that asks first was released without a prompt",
+      "preset_id": "preset_ask_image",
+      "saved": "",
+      "current": true
+    },
+    {
+      "name": "the user added a step",
+      "preset_id": "preset_translate",
+      "saved": "Extract text.",
+      "extra_step": true,
+      "current": false
+    },
+    {
+      "name": "a preset of the user",
+      "preset_id": "1a2b",
+      "saved": "Extract text.",
+      "current": false
+    }
+  ]
+}

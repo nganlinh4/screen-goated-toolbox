@@ -1,7 +1,7 @@
 # Preset Audio Parity
 
 ## Canonical Source
-- Windows audio preset defaults: [src/config/preset/defaults/audio.rs](../../src/config/preset/defaults/audio.rs)
+- Windows audio preset defaults: [catalog/presets.json](../../catalog/presets.json)
 - Windows audio preset hotkey/runtime entry: [src/hotkey/processor.rs](../../src/hotkey/processor.rs)
 - Windows recording overlay shell: [src/overlay/recording/mod.rs](../../src/overlay/recording/mod.rs)
 - Windows recording window/messages: [src/overlay/recording/window.rs](../../src/overlay/recording/window.rs), [src/overlay/recording/messages.rs](../../src/overlay/recording/messages.rs)

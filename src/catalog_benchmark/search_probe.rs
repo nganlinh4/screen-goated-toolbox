@@ -34,10 +34,10 @@ pub(super) fn run() -> Result<()> {
     .filter(|model| named.is_some() || model_supports_text_search(model))
     .collect::<Vec<_>>();
     ensure!(!models.is_empty(), "no selected model supports search");
-    let block = crate::config::preset::defaults::create_text_presets()
+    let block = crate::config::preset::defaults::default_preset(PRESET_ID)
+        .blocks
         .into_iter()
-        .find(|preset| preset.id == PRESET_ID)
-        .and_then(|preset| preset.blocks.into_iter().find(|block| block.search_enabled))
+        .find(|block| block.search_enabled)
         .context("the internet search preset has a search block")?;
     let mut pacer = Pacer::from_env(&credentials)?;
     for query in QUERIES {

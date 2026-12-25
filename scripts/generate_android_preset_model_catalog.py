@@ -6,6 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
+import preset_catalog
 from model_catalog_validation import validate_manifest
 
 PROVIDER_MAP = {
@@ -62,6 +63,7 @@ def kotlin_string(value: str) -> str:
     escaped = (
         value.replace("\\", "\\\\")
         .replace('"', '\\"')
+        .replace("$", "\\$")
         .replace("\n", "\\n")
     )
     return f'"{escaped}"'
@@ -544,6 +546,10 @@ def main() -> None:
         Path(args.preset_output).with_name("GeneratedSpeechLanguages.kt").write_text("\n".join(speech_lines), encoding="utf-8")
     if args.preset_defaults_output:
         generate_preset_defaults_kotlin(manifest, Path(args.preset_defaults_output))
+        presets = preset_catalog.load(Path(args.manifest_source).with_name("presets.json"))
+        Path(args.preset_defaults_output).with_name("GeneratedDefaultPresets.kt").write_text(
+            preset_catalog.kotlin(presets, kotlin_string), encoding="utf-8"
+        )
     if args.live_output:
         generate_live_kotlin(manifest, Path(args.live_output))
 

@@ -16,7 +16,17 @@
   are in `parity-fixtures/preset-system/selection-copy.json`; Windows replays
   them in `copy_probe_parity_tests.rs`.
 
-- Windows built-ins are canonical seed data. Android persists user overrides by preset ID; restore removes the override.
+- `catalog/presets.json` holds the built-ins, their names and their prompts for
+  both platforms. Windows reads it in `src/config/preset/defaults/mod.rs`;
+  `scripts/preset_catalog.py` writes the Kotlin for Android at build time.
+  Never define a built-in or a copy of its prompt anywhere else.
+- Saved settings hold full copies of prompts: every built-in on Windows, and
+  the steps of an edited built-in on Android. A saved prompt that is word for
+  word a released one follows the current prompt on load; anything the user
+  wrote, or a preset whose steps they changed, stays as it is.
+  `shipped_prompts` in the catalog lists the fingerprints of all released
+  prompts. Shared cases: `parity-fixtures/preset-system/prompt-refresh.json`.
+- Android persists user overrides by preset ID; restore removes the override.
   `parity-fixtures/preset-system/default-presets.json` is generated from
   `get_default_presets()` (`src/config/preset/defaults/parity_tests.rs`; rerun
   with `SGT_WRITE_PARITY_FIXTURES=1`) and replayed against the Android built-ins

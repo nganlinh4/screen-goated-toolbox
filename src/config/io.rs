@@ -386,6 +386,7 @@ fn migrate_preset_list(
     }
 
     for preset in presets.iter_mut() {
+        crate::config::preset::defaults::refresh_prompts(preset);
         if preset.blocks.is_empty() && !preset.is_master {
             preset.blocks.push(ProcessingBlock {
                 block_type: preset.preset_type.clone(),

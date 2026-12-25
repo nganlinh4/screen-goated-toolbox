@@ -10,7 +10,7 @@
     "uncertain_restoration": "exclude_keyboard_fallback"
   },
   "canonical_windows_files": [
-    "src/config/preset/defaults/audio.rs",
+    "catalog/presets.json",
     "src/hotkey/processor.rs",
     "src/overlay/recording/mod.rs",
     "src/overlay/recording/ui.rs",

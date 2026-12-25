@@ -33,10 +33,7 @@ fn preset_image_chain_diagnostic() -> Result<()> {
     }
     let model =
         crate::model_config::get_model_by_id(&plan.models[0]).context("Unknown initial model")?;
-    let mut preset = crate::config::preset::defaults::create_image_presets()
-        .into_iter()
-        .find(|preset| preset.id == "preset_ocr")
-        .context("OCR preset")?;
+    let mut preset = crate::config::preset::defaults::default_preset("preset_ocr");
     let block = preset.blocks.first_mut().context("OCR block")?;
     block.model = model.id.clone();
     block.prompt = plan.prompt.clone();

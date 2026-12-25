@@ -195,150 +195,6 @@ fn generate_preset_id() -> String {
 }
 
 // ============================================================================
-// PRESET BUILDER
-// ============================================================================
-
-/// Builder for creating Presets with a fluent API.
-///
-/// # Example
-/// ```
-/// let preset = PresetBuilder::new("preset_translate", "Translate")
-///     .image()
-///     .blocks(vec![block1, block2])
-///     .connections(vec![(0, 1)])
-///     .build();
-/// ```
-#[derive(Clone)]
-pub struct PresetBuilder {
-    preset: Preset,
-}
-
-impl PresetBuilder {
-    /// Create a new preset with ID and name
-    pub fn new(id: &str, name: &str) -> Self {
-        Self {
-            preset: Preset {
-                id: id.to_string(),
-                name: name.to_string(),
-                blocks: vec![],
-                ..Default::default()
-            },
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Preset Type Setters
-    // -------------------------------------------------------------------------
-
-    /// Set as image preset
-    pub fn image(mut self) -> Self {
-        self.preset.preset_type = "image".to_string();
-        self
-    }
-
-    /// Set as text preset with select input mode
-    pub fn text_select(mut self) -> Self {
-        self.preset.preset_type = "text".to_string();
-        self.preset.text_input_mode = "select".to_string();
-        self
-    }
-
-    /// Set as text preset with type input mode
-    pub fn text_type(mut self) -> Self {
-        self.preset.preset_type = "text".to_string();
-        self.preset.text_input_mode = "type".to_string();
-        self
-    }
-
-    /// Set as audio preset with mic source
-    pub fn audio_mic(mut self) -> Self {
-        self.preset.preset_type = "audio".to_string();
-        self.preset.audio_source = "mic".to_string();
-        self
-    }
-
-    /// Set as audio preset with device source
-    pub fn audio_device(mut self) -> Self {
-        self.preset.preset_type = "audio".to_string();
-        self.preset.audio_source = "device".to_string();
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Block Configuration
-    // -------------------------------------------------------------------------
-
-    /// Set the processing blocks
-    pub fn blocks(mut self, blocks: Vec<ProcessingBlock>) -> Self {
-        self.preset.blocks = blocks;
-        self
-    }
-
-    /// Set block connections
-    pub fn connections(mut self, connections: Vec<(usize, usize)>) -> Self {
-        self.preset.block_connections = connections;
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Output Behavior
-    // -------------------------------------------------------------------------
-
-    /// Enable auto-paste
-    pub fn auto_paste(mut self) -> Self {
-        self.preset.auto_paste = true;
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Audio Options
-    // -------------------------------------------------------------------------
-
-    /// Enable auto-stop recording on silence
-    pub fn auto_stop(mut self) -> Self {
-        self.preset.auto_stop_recording = true;
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Text Options
-    // -------------------------------------------------------------------------
-
-    /// Enable continuous input mode
-    pub fn continuous(mut self) -> Self {
-        self.preset.continuous_input = true;
-        self
-    }
-
-    /// Enable dynamic prompt mode (user types custom prompt)
-    pub fn dynamic_prompt(mut self) -> Self {
-        self.preset.prompt_mode = "dynamic".to_string();
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Special Flags
-    // -------------------------------------------------------------------------
-
-    /// Mark as MASTER preset
-    pub fn master(mut self) -> Self {
-        self.preset.is_master = true;
-        self.preset.show_controller_ui = true;
-        self.preset.blocks = vec![]; // MASTER presets don't have blocks
-        self
-    }
-
-    // -------------------------------------------------------------------------
-    // Build
-    // -------------------------------------------------------------------------
-
-    /// Build the final Preset
-    pub fn build(self) -> Preset {
-        self.preset
-    }
-}
-
-// ============================================================================
 // PRESET HELPER METHODS
 // ============================================================================
 
@@ -370,6 +226,22 @@ impl Preset {
             }
         }
         None
+    }
+
+    /// This preset with what the user typed as the task of its first step.
+    #[cfg(not(feature = "recorder-worker"))]
+    pub fn with_request(&self, request: &str) -> Self {
+        let mut preset = self.clone();
+        if let Some(index) = preset.first_reachable_processing_index()
+            && let Some(block) = preset.blocks.get_mut(index)
+        {
+            block.prompt = if block.prompt.is_empty() {
+                request.to_string()
+            } else {
+                format!("{}\n\nUser request: {request}", block.prompt)
+            };
+        }
+        preset
     }
 
     /// Check if this is a built-in preset (ID starts with "preset_")

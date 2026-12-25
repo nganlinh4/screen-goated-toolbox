@@ -1,0 +1,403 @@
+{
+  "schema_version": 1,
+  "languages": {"own": "Vietnamese", "foreign": "Korean"},
+  "prompts": {
+    "translate_image": "Extract text from this image and translate it to {language1}. Output ONLY the translation text directly, do not add introductory text.",
+    "extract_table": "Extract all data from any tables, forms, or structured content in this image. Format the output as a markdown table. Output ONLY the table, no explanations.",
+    "translate_back": "Translate to {language1}. Output ONLY the translation.",
+    "extract_text": "Extract all text from this image exactly as it appears. Output ONLY the text.",
+    "show_qr_content": [
+      "Format this QR code content for display. Rules:",
+      "- If URL: Make it a clickable markdown link [URL](URL) and describe what this link points to",
+      "- If vCard/contact: Format as a readable contact card with name, phone, email, address",
+      "- If WiFi (WIFI:S:...): Extract and display SSID, password, and security type clearly",
+      "- If plain text: Display as-is, translate if not in {language1}",
+      "- If calendar event: Format as readable event with date/time/location",
+      "- If email/SMS: Format with recipient and content clearly",
+      "Output clean markdown. DO NOT include code blocks or backticks."
+    ],
+    "summarize_image": "Analyze this image and summarize its content in {language1}. Only return the summary text, super concisely. Format the output as a markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
+    "describe_image": "Describe this image in {language1}. Format the output as a markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
+    "read_claims": "Extract and describe all text, claims, statements, and information visible in this image. Include any context that might be relevant for fact-checking. Output the content clearly.",
+    "check_facts": "Fact-check the following claims/information. Search the internet to verify accuracy. Provide a clear verdict (TRUE/FALSE/PARTIALLY TRUE/UNVERIFIABLE) for each claim with evidence and sources. Respond in {language1}. Format as markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
+    "read_everything": "Analyze this image and extract all text, claims, and key information. Be detailed and comprehensive.",
+    "learning_card": "Create a standalone INTERACTIVE HTML learning card/game for the following text. Use internal CSS for a beautiful, modern, colored design, game-like and comprehensive interface. Only OUTPUT the raw HTML code, DO NOT include HTML file indicator (```html) or triple backticks.",
+    "verified_summary": "Search the internet to ensure of the accuracy of the following text as well as getting as much source information as possible. Summarize the following text into a detailed markdown summary with clickable links to the sources. Structure it clearly. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
+    "translate_text": "Translate the following text to {language1}. Output ONLY the translation.",
+    "keywords": "Summarize the essence of this text into 3-5 keywords or a short phrase in {language1}.",
+    "fix_grammar": "Correct grammar, spelling, and punctuation errors in the following text. Do not change the meaning or tone. Output ONLY the corrected text.",
+    "rephrase": "Paraphrase the following text using varied vocabulary while maintaining the exact original meaning and language. Output ONLY the paraphrased text.",
+    "make_formal": "Rewrite the following text to be professional and formal, suitable for business communication. CRITICAL: Your output MUST be in the EXACT SAME LANGUAGE as the input text (if input is Korean, output Korean; if Vietnamese, output Vietnamese; if Japanese, output Japanese, etc.). Do NOT translate to English. Maintain the original meaning. Output ONLY the rewritten text.",
+    "explain": "Explain what this is in {language1}. Be concise but thorough. Mention the purpose, key logic, and any important patterns or techniques used. Format the output as a markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) triple backticks.",
+    "edit_as_asked": "Edit the following text according to the user's instructions below. Follow the user's request precisely — if they ask to change the language, change it. Output ONLY the edited result without any introductory text, explanations, or quotes.",
+    "translate_typed": "Translate the following text to {language1}. Output ONLY the translation. Text to translate:",
+    "answer_fully": "Answer the following question or request helpfully and comprehensively. Format the output as markdown creatively. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks. QUESTION/REQUEST:",
+    "search_web": "Search the internet for information about the following query and provide a comprehensive summary. Include key facts, recent developments, and relevant details with clickable links to sources if possible. Format the output as markdown creatively. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks. SEARCH FOR:",
+    "make_game": "Create a complete, standalone HTML game. Choose controls that fit the game: keyboard, mouse/pointer, touch, or a combination. Show clear control instructions in the game, and ensure keyboard input works after the player clicks or taps the game. Avoid the looping Game Over UI at startup. Use modern and trending CSS on the internet for a polished look, prefer using images or icons or svg assets from the internet for a convincing game aesthetics. Provide HTML code only. Only OUTPUT the raw HTML code, DO NOT include HTML file indicator (```html) or triple backticks. Create the game based on the following request:",
+    "transcribe": "Transcribe the audio into text. Output ONLY the transcript.",
+    "translate_speech": "Translate the audio to {language1}. Only output the translated text.",
+    "answer_briefly": "Answer the following question concisely and helpfully. Format as markdown. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks.",
+    "search_web_spoken": "Search the internet for information about the following query and provide a comprehensive summary. Include key facts, recent developments, and relevant details with clickable links to sources if possible. Format the output as markdown creatively. Only OUTPUT the markdown, DO NOT include markdown file indicator (```markdown) or triple backticks."
+  },
+  "presets": [
+    {
+      "id": "preset_translate", "kind": "image", "hotkeys": [{"code": 192, "modifiers": 0}],
+      "names": {"en": "Translate region", "vi": "Dịch vùng", "ko": "영역 번역"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "translate_image", "language": "own", "render": "markdown"}
+      ]
+    },
+    {
+      "id": "preset_translate_auto_paste", "kind": "image", "paste": true,
+      "names": {"en": "Trans reg (Auto paste)", "vi": "Dịch vùng (Tự dán)", "ko": "영역 번역 (자동 붙.)"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "translate_image", "language": "own", "stream": true, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_extract_table", "kind": "image",
+      "names": {"en": "Extract Table", "vi": "Trích bảng", "ko": "표 추출"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "extract_table", "language": "own", "render": "markdown", "copy": true}
+      ]
+    },
+    {
+      "id": "preset_translate_retranslate", "kind": "image",
+      "names": {"en": "Trans reg+Retrans", "vi": "Dịch vùng+Dịch lại", "ko": "영역 번역+재번역"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "translate_image", "language": "foreign", "render": "markdown", "copy": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_back", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_ocr", "kind": "image",
+      "names": {"en": "Extract text", "vi": "Lấy text từ ảnh", "ko": "텍스트 추출"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "extract_text", "language": "English", "render": "markdown", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_ocr_read", "kind": "image",
+      "names": {"en": "Read this region", "vi": "Đọc vùng này", "ko": "영역 읽기"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "extract_text", "language": "English", "render": "markdown", "show": false, "speak": true}
+      ]
+    },
+    {
+      "id": "preset_quick_screenshot", "kind": "image",
+      "names": {"en": "Quick screenshot", "vi": "Chụp MH nhanh", "ko": "빠른 스크린샷"},
+      "steps": [
+        {"type": "input", "copy": true}
+      ]
+    },
+    {
+      "id": "preset_qr_scanner", "kind": "image",
+      "names": {"en": "QR Scanner", "vi": "Quét mã QR", "ko": "QR 스캔"},
+      "steps": [
+        {"type": "image", "model": "qrserver-qr-scanner-vision", "show": false, "copy": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "show_qr_content", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_summarize", "kind": "image",
+      "names": {"en": "Summarize region", "vi": "Tóm tắt vùng", "ko": "영역 요약"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "summarize_image", "language": "own", "stream": true}
+      ]
+    },
+    {
+      "id": "preset_desc", "kind": "image",
+      "names": {"en": "Describe image", "vi": "Mô tả ảnh", "ko": "이미지 설명"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "describe_image", "language": "own", "stream": true}
+      ]
+    },
+    {
+      "id": "preset_ask_image", "kind": "image", "ask_first": true,
+      "names": {"en": "Ask about image", "vi": "Hỏi về ảnh", "ko": "이미지 질문"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "language": "own", "stream": true}
+      ]
+    },
+    {
+      "id": "preset_fact_check", "kind": "image",
+      "names": {"en": "Fact Check", "vi": "Kiểm chứng thông tin", "ko": "정보 확인"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "read_claims", "language": "own", "show": false},
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "prompt": "check_facts", "language": "own", "search": true}
+      ]
+    },
+    {
+      "id": "preset_omniscient_god", "kind": "image",
+      "names": {"en": "Omniscient God", "vi": "Thần Trí tuệ", "ko": "전지전능한 신"},
+      "steps": [
+        {"type": "image", "model": "DEFAULT_IMAGE_MODEL_ID", "prompt": "read_everything", "language": "English", "render": "markdown"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "learning_card", "language": "own", "render": "markdown"},
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "prompt": "verified_summary", "language": "own", "search": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "own"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "keywords", "language": "own"}
+      ],
+      "connections": [[0, 3], [0, 1], [3, 4], [3, 2]]
+    },
+    {
+      "id": "preset_hang_image", "kind": "image",
+      "names": {"en": "Image Overlay", "vi": "Treo ảnh", "ko": "이미지 오버레이"},
+      "steps": [
+        {"type": "input", "render": "markdown", "show": true}
+      ]
+    },
+    {
+      "id": "preset_image_master", "kind": "image", "master": true,
+      "names": {"en": "Image MASTER", "vi": "Ảnh MASTER", "ko": "이미지 마스터"}
+    },
+    {
+      "id": "preset_read_aloud", "kind": "text_select",
+      "names": {"en": "Read aloud", "vi": "Đọc to", "ko": "크게 읽기"},
+      "steps": [
+        {"type": "input", "speak": true}
+      ]
+    },
+    {
+      "id": "preset_translate_select", "kind": "text_select",
+      "names": {"en": "Trans (Select text)", "vi": "Dịch", "ko": "번역 (선택 텍스트)"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "own", "copy": true}
+      ]
+    },
+    {
+      "id": "preset_translate_arena", "kind": "text_select",
+      "names": {"en": "Trans (Arena)", "vi": "Dịch (Arena)", "ko": "번역 (아레나)"},
+      "steps": [
+        {"type": "input"},
+        {"type": "text", "model": "PRESET_TRANSLATE_ARENA_GTX_MODEL_ID", "prompt": "translate_back", "language": "own"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "own"},
+        {"type": "text", "model": "PRESET_TEXT_ARENA_FAST_MODEL_ID", "prompt": "translate_text", "language": "own"}
+      ],
+      "connections": [[0, 1], [0, 2], [0, 3]]
+    },
+    {
+      "id": "preset_trans_retrans_select", "kind": "text_select",
+      "names": {"en": "Trans+Retrans (Select)", "vi": "Dịch+ Dịch lại", "ko": "번역+재번역 (선택)"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "foreign", "copy": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_back", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_select_translate_replace", "kind": "text_select", "paste": true,
+      "names": {"en": "Select-Trans-Replace", "vi": "Dịch và Thay", "ko": "선택-번역-교체"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "own", "render": "markdown", "stream": false, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_fix_grammar", "kind": "text_select", "paste": true,
+      "names": {"en": "Fix Grammar", "vi": "Sửa ngữ pháp", "ko": "문법 수정"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "fix_grammar", "language": "own", "render": "markdown", "stream": false, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_rephrase", "kind": "text_select", "paste": true,
+      "names": {"en": "Rephrase", "vi": "Viết lại", "ko": "다시 쓰기"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "rephrase", "language": "own", "render": "markdown", "stream": false, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_make_formal", "kind": "text_select", "paste": true,
+      "names": {"en": "Make Formal", "vi": "Chuyên nghiệp hóa", "ko": "공식적으로"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "make_formal", "language": "own", "render": "markdown", "stream": false, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_explain", "kind": "text_select",
+      "names": {"en": "Explain", "vi": "Giải thích", "ko": "설명"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "explain", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_ask_text", "kind": "text_select", "ask_first": true,
+      "names": {"en": "Ask about text...", "vi": "Hỏi về text...", "ko": "텍스트 질문..."},
+      "steps": [
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "language": "own", "search": true}
+      ]
+    },
+    {
+      "id": "preset_edit_as_follows", "kind": "text_select", "paste": true, "ask_first": true,
+      "names": {"en": "Edit as follows:", "vi": "Sửa như sau:", "ko": "다음과 같이 수정:"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "edit_as_asked", "language": "own", "render": "markdown", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_101_on_this", "kind": "text_select",
+      "names": {"en": "101 on this", "vi": "Tất tần tật", "ko": "이것의 모든 것"},
+      "steps": [
+        {"type": "input"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "learning_card", "language": "own", "render": "markdown"},
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "prompt": "verified_summary", "language": "own", "search": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_text", "language": "own"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "keywords", "language": "own"}
+      ],
+      "connections": [[0, 3], [0, 1], [3, 4], [3, 2]]
+    },
+    {
+      "id": "preset_hang_text", "kind": "text_select",
+      "names": {"en": "Text Overlay", "vi": "Treo text", "ko": "텍스트 오버레이"},
+      "steps": [
+        {"type": "input", "show": true}
+      ]
+    },
+    {
+      "id": "preset_text_select_master", "kind": "text_select", "master": true,
+      "names": {"en": "Select MASTER", "vi": "Bôi MASTER", "ko": "선택 마스터"}
+    },
+    {
+      "id": "preset_trans_retrans_typing", "kind": "text_input", "stay_open": true,
+      "names": {"en": "Trans+Retrans (Type)", "vi": "Dịch+Dịch lại (Tự gõ)", "ko": "번역+재번역 (입력)"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_typed", "language": "foreign", "copy": true},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_back", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_ask_ai", "kind": "text_input",
+      "names": {"en": "Ask AI", "vi": "Hỏi AI", "ko": "AI 질문"},
+      "steps": [
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "answer_fully"}
+      ]
+    },
+    {
+      "id": "preset_internet_search", "kind": "text_input",
+      "names": {"en": "Internet Search", "vi": "Tìm kiếm internet", "ko": "인터넷 검색"},
+      "steps": [
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "prompt": "search_web", "search": true}
+      ]
+    },
+    {
+      "id": "preset_make_game", "kind": "text_input",
+      "names": {"en": "Make a Game", "vi": "Tạo con game", "ko": "게임 만들기"},
+      "steps": [
+        {"type": "text", "model": "PRESET_TEXT_GAME_MODEL_ID", "prompt": "make_game", "render": "markdown"}
+      ]
+    },
+    {
+      "id": "preset_quick_note", "kind": "text_input",
+      "names": {"en": "Quick Note", "vi": "Note nhanh", "ko": "빠른 메모"},
+      "steps": [
+        {"type": "input", "show": true}
+      ]
+    },
+    {
+      "id": "preset_text_type_master", "kind": "text_input", "master": true,
+      "names": {"en": "Type MASTER", "vi": "Gõ MASTER", "ko": "입력 마스터"}
+    },
+    {
+      "id": "preset_transcribe", "kind": "mic", "paste": true, "stop_on_silence": true,
+      "names": {"en": "Transcribe speech", "vi": "Lời nói thành văn", "ko": "음성 받아쓰기"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "prompt": "transcribe", "language": "own", "render": "markdown", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_continuous_writing_online", "kind": "mic", "paste": true,
+      "names": {"en": "Continuous Writing", "vi": "Viết liên tục", "ko": "연속 입력"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_CONTINUOUS_MODEL_ID", "language": "own", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_fix_pronunciation", "kind": "mic", "stop_on_silence": true,
+      "names": {"en": "Fix pronunciation", "vi": "Chỉnh phát âm", "ko": "발음 교정"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "language": "own", "render": "markdown", "show": false, "speak": true}
+      ]
+    },
+    {
+      "id": "preset_transcribe_retranslate", "kind": "mic", "paste": true, "stop_on_silence": true,
+      "names": {"en": "Quick 4NR reply 1", "vi": "Trả lời ng.nc.ngoài 1", "ko": "빠른 외국인 답변 1"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "language": "foreign", "show": false},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_back", "language": "foreign", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_quicker_foreigner_reply", "kind": "mic", "paste": true, "stop_on_silence": true,
+      "names": {"en": "Quick 4NR reply 2", "vi": "Trả lời ng.nc.ngoài 2", "ko": "빠른 외국인 답변 2"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_DIRECT_TRANSLATE_MODEL_ID", "prompt": "translate_speech", "language": "foreign", "stream": true, "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_quick_ai_question", "kind": "mic", "stop_on_silence": true,
+      "names": {"en": "Quick AI Question", "vi": "Hỏi nhanh AI", "ko": "빠른 AI 질문"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "language": "own", "show": false},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "answer_briefly"}
+      ]
+    },
+    {
+      "id": "preset_voice_search", "kind": "mic", "stop_on_silence": true,
+      "names": {"en": "Voice Search", "vi": "Nói để search", "ko": "음성 검색"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "language": "own", "show": false},
+        {"type": "text", "model": "PRESET_SEARCH_MODEL_ID", "prompt": "search_web_spoken", "search": true}
+      ]
+    },
+    {
+      "id": "preset_quick_record", "kind": "mic", "stop_on_silence": true,
+      "names": {"en": "Quick Record", "vi": "Thu âm nhanh", "ko": "빠른 녹음"},
+      "steps": [
+        {"type": "input", "render": "markdown", "show": true}
+      ]
+    },
+    {
+      "id": "preset_audio_mic_master", "kind": "mic", "master": true, "stop_on_silence": true,
+      "names": {"en": "Mic MASTER", "vi": "Mic MASTER", "ko": "마이크 마스터"}
+    },
+    {
+      "id": "preset_study_language", "kind": "device_audio",
+      "names": {"en": "Study language", "vi": "Học ngoại ngữ", "ko": "언어 학습"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_TRANSCRIBE_MODEL_ID", "language": "own"},
+        {"type": "text", "model": "DEFAULT_TEXT_MODEL_ID", "prompt": "translate_back", "language": "own"}
+      ]
+    },
+    {
+      "id": "preset_record_device", "kind": "device_audio", "stop_on_silence": true,
+      "names": {"en": "Device Record", "vi": "Thu âm máy", "ko": "시스템 녹음"},
+      "steps": [
+        {"type": "input", "render": "markdown", "show": true}
+      ]
+    },
+    {
+      "id": "preset_transcribe_english_offline", "kind": "device_audio", "paste": true,
+      "names": {"en": "Continuous transcription", "vi": "Chép liên tục", "ko": "연속 받아쓰기"},
+      "steps": [
+        {"type": "audio", "model": "PRESET_AUDIO_DEVICE_CONTINUOUS_MODEL_ID", "language": "Auto", "show": false, "copy": true}
+      ]
+    },
+    {
+      "id": "preset_audio_device_master", "kind": "device_audio", "master": true,
+      "names": {"en": "Sound MASTER", "vi": "Tiếng MASTER", "ko": "사운드 마스터"}
+    }
+  ],
+  "shipped_prompts": [
+    "04af24690e12c33b", "04dfc31e55a15a06", "07dd79af836c112b", "0f8f50b96cdd72b1", "11c16bcbdab3de44",
+    "18b6f6f337101d80", "1d594d470a2d2ada", "21c413d47961222c", "25684045200e3d95", "2e6370d045bb8f28",
+    "34ad7b823fa389ab", "364d20e04948443f", "3f513e0d4d12fa7e", "4b1d0a1910a7c9fe", "4b9fd8266e211925",
+    "4c23af494af5c816", "510f2df1255e54cd", "56d5393a8e61cba6", "5d1f1f2373330c06", "5d5ca28dcbdd9e51",
+    "69d8335b29b239f6", "6afe3d528d5a07d1", "7692f852fb688e7c", "77d2e558c0c4e3af", "797e833e5a1abb23",
+    "884f06d36c0d9100", "89704e2267c512d1", "99169ff193e81530", "9aae1b5c8caed957", "9eaa8a5037f90f3c",
+    "a09054045f102939", "a1d1cbe6055e7c56", "a20f89d806418817", "a5b0464bb4150708", "ac8ba458a8b025d5",
+    "af14bdd6a835d1c8", "b04b2e6b0dbb57fe", "b569fb2e1127ea54", "b7e6d52d11546072", "c2597405087960c5",
+    "c26d915d5e46e69f", "c350caf6237649d8", "c9820d11b58c79ad", "c99aca17612cbf0e", "cd14f2467f0198dc",
+    "d48023499abd4561", "d65c3fb978c0d5cb", "d89515819b297d77", "dac0b83bfabad663", "dcd17af4314c3f1b",
+    "de2aaea4ee961222", "e2d7cd541e7c081a", "e3a6eb337c337e80", "e3f5be9bd205a4ec", "e438cdaeeeea7b5a",
+    "e5f42b55124f02db", "e7ebeb15db1bf6f5", "e8dfc1f7f3c410b2", "e98c562648a65b8e", "f31d7221cbdf9645",
+    "f3d1ebec4194969e", "fabd41f46d4c5a0d", "fd1196fb7d02357e", "fe32e87feb184619"
+  ]
+}

@@ -45,17 +45,7 @@ pub fn start_processing_pipeline(
             cancel_hotkey,
             false,
             move |user_prompt, _input_hwnd, _session| {
-                let mut modified_preset = (*preset).clone();
-                if let Some(index) = modified_preset.first_reachable_processing_index()
-                    && let Some(target_block) = modified_preset.blocks.get_mut(index)
-                {
-                    if target_block.prompt.is_empty() {
-                        target_block.prompt = user_prompt.clone();
-                    } else {
-                        target_block.prompt =
-                            format!("{}\n\nUser request: {}", target_block.prompt, user_prompt);
-                    }
-                }
+                let modified_preset = preset.with_request(&user_prompt);
 
                 let context = RefineContext::Image((*png_data).clone());
                 let config_clone = (*config).clone();

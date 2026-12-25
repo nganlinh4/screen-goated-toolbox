@@ -390,12 +390,11 @@ impl Manifest {
             screen_crop_cases >= 5 && original_file_cases >= 3,
             "OCR suite must retain a daily-use mix of screen crops and original files"
         );
+        let ocr_preset = crate::config::preset::defaults::default_preset("preset_ocr");
         let preset_cases: Vec<_> = self
             .ocr_cases
             .iter()
-            .filter(|case| {
-                case.instruction == crate::config::preset::defaults::OCR_EXTRACTION_PROMPT
-            })
+            .filter(|case| case.instruction == ocr_preset.blocks[0].prompt)
             .collect();
         ensure!(
             preset_cases.len() == 5,

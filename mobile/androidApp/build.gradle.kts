@@ -191,7 +191,7 @@ val generatePresetModelCatalog by tasks.registering(Exec::class) {
     inputs.file(manifestSource)
     inputs.file(generator)
     inputs.files(
-        listOf("model_catalog_validation.py", "model_catalog_realtime.py")
+        listOf("model_catalog_validation.py", "model_catalog_realtime.py", "preset_catalog.py")
             .map { repoRoot.resolve("scripts/$it") },
     )
     val outputFile = generatedPresetModelCatalogSources.get()

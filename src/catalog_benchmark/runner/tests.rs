@@ -33,16 +33,8 @@ fn ocr_runtime_inputs_apply_manifest_crops() {
 
 #[test]
 fn canonical_ocr_cases_match_the_built_in_rust_preset() {
-    let presets = crate::config::preset::defaults::create_image_presets();
-    let preset = presets
-        .iter()
-        .find(|preset| preset.id == "preset_ocr")
-        .expect("built-in Extract text preset");
+    let preset = crate::config::preset::defaults::default_preset("preset_ocr");
     let block = preset.blocks.first().expect("OCR image block");
-    assert_eq!(
-        block.prompt,
-        crate::config::preset::defaults::OCR_EXTRACTION_PROMPT
-    );
     assert_eq!(block.render_mode, "markdown");
     assert!(!block.streaming_enabled);
 
@@ -64,15 +56,10 @@ fn canonical_ocr_cases_match_the_built_in_rust_preset() {
 
 #[test]
 fn preset_text_cases_send_the_built_in_prompts() {
-    let presets = crate::config::preset::defaults::create_text_presets();
     let manifest = Manifest::load().unwrap();
     for (preset_id, cases) in [("preset_translate_select", 3), ("preset_fix_grammar", 1)] {
-        let block = &presets
-            .iter()
-            .find(|preset| preset.id == preset_id)
-            .expect("built-in text preset")
-            .blocks[0];
-        let prompt = block.prompt.replace("{language1}", "Vietnamese");
+        let preset = crate::config::preset::defaults::default_preset(preset_id);
+        let prompt = preset.blocks[0].prompt.replace("{language1}", "Vietnamese");
         assert_eq!(
             manifest
                 .text_cases

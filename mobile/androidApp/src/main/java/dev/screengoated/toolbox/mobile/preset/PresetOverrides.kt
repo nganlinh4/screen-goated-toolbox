@@ -5,6 +5,8 @@ import dev.screengoated.toolbox.mobile.shared.preset.PresetHotkey
 import dev.screengoated.toolbox.mobile.shared.preset.PresetType
 import dev.screengoated.toolbox.mobile.shared.preset.ProcessingBlock
 import dev.screengoated.toolbox.mobile.shared.preset.WindowGeometry
+import dev.screengoated.toolbox.mobile.shared.preset.shippedPresetPrompts
+import java.security.MessageDigest
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -73,7 +75,7 @@ fun Preset.applyOverride(override: PresetOverride): Preset {
         nameVi = override.nameVi ?: nameVi,
         nameKo = override.nameKo ?: nameKo,
         presetType = override.presetType ?: presetType,
-        blocks = override.blocks ?: blocks,
+        blocks = override.blocks?.withCurrentPrompts(this) ?: blocks,
         blockConnections = override.blockConnections ?: blockConnections,
         graphExplicit = override.graphExplicit ?: graphExplicit,
         promptMode = override.promptMode ?: promptMode,
@@ -93,6 +95,29 @@ fun Preset.applyOverride(override: PresetOverride): Preset {
         windowGeometry = override.windowGeometry ?: windowGeometry,
     )
 }
+
+/**
+ * An override holds all steps of an edited built-in, so without this it would keep the
+ * prompts of the version it was edited in. A prompt that is still word for word one that
+ * was released is not the user's own, and follows the current one, as on Windows.
+ */
+private fun List<ProcessingBlock>.withCurrentPrompts(canonical: Preset): List<ProcessingBlock> {
+    if (size != canonical.blocks.size) return this
+    return zip(canonical.blocks) { saved, current ->
+        // Presets that ask first were released without a prompt of their own.
+        val wasReleased = if (saved.prompt.isEmpty()) {
+            canonical.promptMode == "dynamic"
+        } else {
+            promptFingerprint(saved.prompt) in shippedPresetPrompts
+        }
+        if (saved.blockType == current.blockType && wasReleased) saved.copy(prompt = current.prompt) else saved
+    }
+}
+
+private fun promptFingerprint(prompt: String): String =
+    MessageDigest.getInstance("SHA-256").digest(prompt.toByteArray())
+        .joinToString("") { "%02x".format(it) }
+        .take(16)
 
 fun Preset.toFullOverride(): PresetOverride {
     return PresetOverride(
