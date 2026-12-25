@@ -266,10 +266,20 @@ fn popup_viewport_builder(title: String, size: egui::Vec2) -> egui::ViewportBuil
         // Keep a painted child off-screen. Win32 moves the retained surface;
         // changing these creation properties would recreate its HWND.
         .with_active(false)
-        .with_visible(true)
+        // winit shows a new window at its default place and size before it moves it,
+        // which flashes an empty frame on the desktop. `show_once_parked` follows up.
+        .with_visible(false)
+}
+
+/// Shows the viewport being rendered if it is new; it has reached its off-screen place.
+fn show_once_parked(context: &egui::Context, title: &str) {
+    if win32::popup_window(title).is_some_and(|window| !win32::is_shown(window)) {
+        context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+    }
 }
 
 fn render_main_viewport(ui: &mut egui::Ui) {
+    show_once_parked(ui.ctx(), &main_viewport_title());
     let placement = current_placement(ui.ctx().zoom_factor());
     if !VISIBLE.load(Ordering::SeqCst) {
         if let Some(window) = win32::popup_window(&main_viewport_title()) {
@@ -301,6 +311,7 @@ fn render_main_viewport(ui: &mut egui::Ui) {
 }
 
 fn render_flyout_viewport(ui: &mut egui::Ui) {
+    show_once_parked(ui.ctx(), &flyout_viewport_title());
     let placement = current_placement(ui.ctx().zoom_factor());
     let generation = GENERATION.load(Ordering::SeqCst);
     let expanded =
@@ -359,7 +370,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn viewport_creation_properties_avoid_winit_shadow_mode() {
+    fn viewport_creation_properties_avoid_winit_shadow_mode_and_a_flash() {
         let placement = layout::place(
             layout::PhysicalPoint { x: 100, y: 100 },
             layout::WorkArea {
@@ -373,7 +384,7 @@ mod tests {
         );
         let builder = main_viewport_builder();
         assert_eq!(builder.active, Some(false));
-        assert_eq!(builder.visible, Some(true));
+        assert_eq!(builder.visible, Some(false));
         assert_eq!(builder.decorations, Some(true));
         assert_eq!(builder.position, Some(egui::pos2(-32_000.0, -32_000.0)));
         assert_eq!(
@@ -387,7 +398,7 @@ mod tests {
 
         let flyout = flyout_viewport_builder(placement);
         assert_eq!(flyout.active, Some(false));
-        assert_eq!(flyout.visible, Some(true));
+        assert_eq!(flyout.visible, Some(false));
         assert_eq!(flyout.decorations, Some(true));
         assert_eq!(
             flyout.inner_size,
