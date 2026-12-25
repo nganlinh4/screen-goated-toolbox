@@ -69,8 +69,4 @@ pub struct ShellLocaleText {
     pub theme_tooltip_light: &'static str,
     pub theme_tooltip_system: &'static str,
     pub splash_click_to_continue: &'static str,
-    pub splash_loading_translating: &'static str,
-    pub splash_loading_ocr: &'static str,
-    pub splash_loading_transcribing: &'static str,
-    pub splash_ready: &'static str,
 }

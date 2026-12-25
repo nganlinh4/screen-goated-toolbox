@@ -49,6 +49,17 @@ impl LakeScratch {
     }
 }
 
+/// Filters a mirrored sky colour through the water: without it, near-white highlights
+/// mixed into the dark lake turn neutral grey instead of the lake's own hue.
+#[inline]
+fn through_water(sky: u32, water: u32, k: f32) -> u32 {
+    let channel = |shift: u32| {
+        let filter = 1.0 - k + k * ((water >> shift) & 0xFF) as f32 / 255.0;
+        ((((sky >> shift) & 0xFF) as f32 * filter) as u32) << shift
+    };
+    0xFF00_0000 | channel(16) | channel(8) | channel(0)
+}
+
 #[inline]
 fn water_height(tables: &SharedTables, x: f32, r: f32, roll: f32, chop: f32) -> f32 {
     let a = tables.swell.sample(x * 0.85, r * 2.05 - roll);
@@ -95,8 +106,10 @@ pub(super) fn draw_living_lake(
     let mist_drift = t * 4.8;
 
     let sky_light_k = if is_day { 0.48 } else { 0.94 };
+    let tint_k = if is_day { 0.58 } else { 0.72 };
     for i in 0..sky_n {
-        scratch.sky_comp[i] = add_rgb(color[i], light[i], sky_light_k);
+        let sky = add_rgb(color[i], light[i], sky_light_k);
+        scratch.sky_comp[i] = through_water(sky, pal.glade_soft, tint_k);
     }
 
     let open = glade_open.clamp(0.0, 1.0);
@@ -199,8 +212,9 @@ pub(super) fn draw_living_lake(
         } else {
             lerp(0.62, 0.16, near.powf(0.68))
         };
-        let footer_velvet = smooth(141.0, 159.0, y as f32) * if is_day { 0.42 } else { 0.38 };
-        let footer_ease = 1.0 - smooth(143.0, 155.0, y as f32) * 0.64;
+        // Calm, dark water behind the title block.
+        let footer_velvet = smooth(131.0, 147.0, y as f32) * if is_day { 0.52 } else { 0.62 };
+        let footer_ease = 1.0 - smooth(134.0, 145.0, y as f32) * 0.80;
 
         let gi = dy + 2;
         let axis = scratch.center[gi];

@@ -45,13 +45,9 @@ pub(super) const H: usize = 180;
 pub(super) const CY: f32 = 60.0;
 pub(super) const HY: usize = 113;
 pub(super) const WATER_H: usize = H - HY;
-pub(super) const R_MOON: f32 = 20.0;
-pub(super) const R_SUN: f32 = 16.0;
+/// Radius shared by the eclipse and the day sun, so both seat the `G`.
+pub(super) const R_DISC: f32 = 20.0;
 pub(super) const BEAD_BASE: f32 = -0.58;
-
-pub(super) const CHIP_X0: usize = 7;
-pub(super) const CHIP_Y0: usize = 7;
-pub(super) const CHIP_SIZE: usize = 13;
 
 pub(super) const T_ALIGN: f32 = 0.30;
 pub(super) const T_VEIL_DELAY: f32 = 0.08;

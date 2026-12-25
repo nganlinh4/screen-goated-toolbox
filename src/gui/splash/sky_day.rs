@@ -2,7 +2,7 @@
 //! feathered solar radiance) and shared amphitheater headland ridges.
 
 use super::canvas::{
-    CY, DrawCtx, HY, HeroPhase, R_SUN, add_glow_ellipse, add_light, bayer, blend_px, lerp, mix_rgb,
+    CY, DrawCtx, HY, HeroPhase, R_DISC, add_glow_ellipse, add_light, bayer, blend_px, mix_rgb,
     sample_ramp, smooth,
 };
 use super::palette::WHITE;
@@ -85,7 +85,7 @@ pub(super) fn draw_crepuscular_shafts(dc: &mut DrawCtx<'_>, t: f32, vis: f32, fl
         );
     }
     let boost = vis * (1.0 + flash * 0.48);
-    let r_min = R_SUN * 0.7;
+    let r_min = R_DISC * 0.55;
     for i in 0..sky_n {
         let d = dc.sky_dist[i];
         if !(r_min..=r_max).contains(&d) {
@@ -107,7 +107,7 @@ pub(super) fn draw_crepuscular_shafts(dc: &mut DrawCtx<'_>, t: f32, vis: f32, fl
             }
         }
         if acc > 0.005 {
-            let fall = smooth(r_min, R_SUN + 14.0, d) * smooth(r_max, 22.0, d);
+            let fall = smooth(r_min, R_DISC + 10.0, d) * smooth(r_max, 22.0, d);
             add_light(dc.light, i, dc.pal.shaft_color, acc * fall * boost);
         }
     }
@@ -192,6 +192,13 @@ pub(super) fn draw_cloud_bank(
     }
 }
 
+/// Warms a colour by holding back its green and blue.
+fn deepen(col: u32, green: f32, blue: f32) -> u32 {
+    let g = (((col >> 8) & 0xFF) as f32 * green) as u32;
+    let b = (((col >> 16) & 0xFF) as f32 * blue) as u32;
+    (col & 0xFF00_00FF) | (b << 16) | (g << 8)
+}
+
 pub(super) fn draw_solar_radiance(dc: &mut DrawCtx<'_>, phase: HeroPhase) {
     let DrawCtx {
         w,
@@ -210,7 +217,7 @@ pub(super) fn draw_solar_radiance(dc: &mut DrawCtx<'_>, phase: HeroPhase) {
         flash,
         breathe: breathe_scale,
     } = phase;
-    let r = R_SUN * breathe_scale;
+    let r = R_DISC * breathe_scale;
     let pulse = 0.94 + 0.06 * (t * 2.2).sin();
     add_glow_ellipse(
         light,
@@ -241,28 +248,47 @@ pub(super) fn draw_solar_radiance(dc: &mut DrawCtx<'_>, phase: HeroPhase) {
         add_light(light, (cy_u + 1) * w + x, pal.warm_accent, a * 0.48);
     }
 
-    let outer = r + 6.0;
-    let rim_col = mix_rgb(pal.corona[5], pal.warm_accent, 0.6);
+    // The sun ignites white-hot, then cools into a solid warm disc that seats the `G`
+    // the way the eclipsed moon does at night.
+    let heat = (1.0 - align_u).max(flash).clamp(0.0, 1.0);
+    let body = [
+        deepen(pal.warm_accent, 0.86, 0.56),
+        deepen(pal.warm_accent, 0.94, 0.78),
+        pal.warm_accent,
+        WHITE,
+    ];
+    let halo_col = mix_rgb(pal.corona[5], pal.warm_accent, 0.6);
+    let outer = r + 9.0;
     let sx0 = (cx - outer).floor().max(0.0) as usize;
     let sx1 = (cx + outer).ceil().min((w - 1) as f32) as usize;
     let sy0 = (CY - outer).floor().max(0.0) as usize;
     let sy1 = (CY + outer).ceil().min((HY - 1) as f32) as usize;
     for y in sy0..=sy1 {
         let row = y * w;
+        let height_u = 0.5 - (y as f32 - CY) / (2.0 * r);
         for x in sx0..=sx1 {
             let idx = row + x;
             let d = sky_dist[idx];
             if d > outer {
                 continue;
             }
-            let u = d / outer;
-            let soft_a = (1.0 - u).powf(1.55) * lerp(0.72, 1.0, align_u);
-            if u + (bayer(x, y) - 0.5) * 0.12 < 0.52 {
-                blend_px(color, idx, WHITE, (soft_a * 1.45).min(1.0));
-            } else {
-                blend_px(color, idx, rim_col, soft_a * 0.88);
+            if d > r + 0.15 {
+                let fall = 1.0 - (d - r) / (outer - r);
+                blend_px(color, idx, halo_col, fall * fall * 0.62);
+                add_light(light, idx, WHITE, fall * fall * 0.30);
+                continue;
             }
-            add_light(light, idx, WHITE, soft_a * 0.52);
+            let rim = d > r - 1.1;
+            let dither = (bayer(x, y) - 0.5) * 0.16;
+            let surface = sample_ramp(&body, height_u * 0.92, dither);
+            color[idx] = mix_rgb(surface, WHITE, heat.max(if rim { 0.80 } else { 0.0 }));
+            light[idx] = 0;
+            add_light(
+                light,
+                idx,
+                WHITE,
+                heat * 0.60 + if rim { 0.34 } else { 0.0 },
+            );
         }
     }
 }

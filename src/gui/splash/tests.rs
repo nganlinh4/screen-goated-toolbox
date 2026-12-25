@@ -1,26 +1,79 @@
 use super::*;
 
-fn lines(text: SplashText) -> [&'static str; 5] {
-    [
-        text.click_prompt,
-        text.translating,
-        text.ocr,
-        text.transcribing,
-        text.ready,
-    ]
+#[test]
+fn a_dismissal_during_the_intro_is_kept_until_the_title_stands() {
+    let mut requested = false;
+    assert!(!dismissal_due(false, 0.10, &mut requested));
+    assert!(!dismissal_due(true, 0.20, &mut requested));
+    assert!(!dismissal_due(
+        false,
+        CLICK_READY_TIME - 0.01,
+        &mut requested
+    ));
+    assert!(dismissal_due(false, CLICK_READY_TIME, &mut requested));
 }
 
 #[test]
-fn splash_lines_follow_the_ui_language() {
-    let english = SplashText::new("en");
-    assert_eq!(english.click_prompt, "CLICK ANYWHERE TO CONTINUE");
-    assert!(lines(english).iter().all(|line| line.is_ascii()));
-    for code in ["ko", "vi"] {
-        let localized = SplashText::new(code);
-        assert_ne!(localized.click_prompt, english.click_prompt, "{code}");
-        assert_ne!(localized.ready, english.ready, "{code}");
-        assert!(!localized.click_prompt.is_ascii(), "{code}");
+fn dismiss_keys_work_and_do_not_reach_the_interface_beneath() {
+    let press = |key| {
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut seen = (false, false);
+        let mut output = ctx.run_ui(input, |ui| {
+            let dismissed = dismiss_key_pressed(ui.ctx());
+            seen = (dismissed, ui.input(|i| i.key_pressed(key)));
+        });
+        output.textures_delta.clear();
+        seen
+    };
+    for key in DISMISS_KEYS {
+        assert_eq!(press(key), (true, false), "{key:?}");
     }
+    assert_eq!(press(egui::Key::A), (false, true));
+}
+
+#[test]
+fn the_interface_takes_input_only_once_it_can_be_seen() {
+    const { assert!(EXIT_INPUT_RELEASE < EXIT_DURATION) };
+    let w = canvas::BASE_W;
+    for pal in palette::NIGHT.iter().chain(palette::DAY.iter()) {
+        let mut scene = SyzygyScene::new(pal, w, true);
+        scene.render(2.0, Some(EXIT_INPUT_RELEASE));
+        let clear = scene.pixels().iter().filter(|p| p.a() < 128).count();
+        assert!(clear > w * H * 9 / 10, "{}: only {clear} clear", pal.name);
+    }
+}
+
+#[test]
+fn switching_moods_wipes_from_the_old_picture_to_the_new_one() {
+    let w = canvas::BASE_W;
+    let (night, day) = (&palette::NIGHT[0], &palette::DAY[0]);
+    let mut scene = SyzygyScene::new(night, w, true);
+    scene.render(3.0, None);
+    let before = scene.pixels().to_vec();
+    scene.switch_mood(day, 3.0);
+    let same = |a: &[Color32], b: &[Color32]| a.iter().zip(b).filter(|(x, y)| x == y).count();
+
+    scene.render(3.0, None);
+    assert!(same(scene.pixels(), &before) > w * H * 9 / 10);
+    scene.render(3.2, None);
+    assert!(scene.pixels().iter().all(|p| p.a() == 255));
+    let halfway = same(scene.pixels(), &before);
+    assert!(halfway > w * H / 10 && halfway < w * H * 9 / 10);
+
+    scene.render(4.0, None);
+    let mut fresh = SyzygyScene::new(day, w, true);
+    fresh.render(4.0, None);
+    assert_eq!(same(scene.pixels(), fresh.pixels()), w * H);
 }
 
 #[test]

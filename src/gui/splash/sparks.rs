@@ -1,7 +1,7 @@
 //! 120 Hz fixed-step curl-wind spark, ember ribbon, and water-crest star pool.
 
 use super::canvas::{
-    BASE_W, BEAD_BASE, CY, H, HY, R_MOON, Rng, SharedTables, T_ALIGN, WATER_H, out_quint,
+    BASE_W, BEAD_BASE, CY, H, HY, R_DISC, Rng, SharedTables, T_ALIGN, WATER_H, out_quint,
 };
 use super::palette::{Palette, WHITE};
 use super::veil::veil_progress;
@@ -109,7 +109,7 @@ impl SparkPool {
             let start_r = if is_day {
                 self.rng.range(8.0, 18.0)
             } else {
-                R_MOON + self.rng.range(1.2, 6.0)
+                R_DISC + self.rng.range(1.2, 6.0)
             };
             let col = if i % 3 == 0 {
                 WHITE
@@ -146,7 +146,7 @@ impl SparkPool {
         let (ox, oy) = if is_day {
             (cx, CY)
         } else {
-            (cx + BEAD_BASE.cos() * R_MOON, CY + BEAD_BASE.sin() * R_MOON)
+            (cx + BEAD_BASE.cos() * R_DISC, CY + BEAD_BASE.sin() * R_DISC)
         };
         let offset = if is_day { 0.0 } else { 1.8 };
         for i in 0..20 {
@@ -543,7 +543,7 @@ fn pick_kind(rng: &mut Rng, t_star: f32, t_ribbon: f32) -> SparkKind {
     }
 }
 
-fn plot_pixel(
+pub(super) fn plot_pixel(
     pixels: &mut [Color32],
     w: usize,
     is_day: bool,

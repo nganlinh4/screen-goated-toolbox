@@ -3,19 +3,20 @@
 
 use super::aurora::{self, AuroraScratch};
 use super::canvas::{
-    BEAD_BASE, CY, DrawCtx, H, HY, HeroPhase, R_MOON, Rng, SharedTables, T_ALIGN, T_VEIL_DELAY,
-    add_light, bayer, blend_px, blend_ramp, build_sky_polar, in_cubic, in_quad, lerp, mix_rgb,
-    out_cubic, out_expo, out_quad, out_quart, shared, smooth,
+    BEAD_BASE, CY, DrawCtx, H, HY, HeroPhase, R_DISC, Rng, SharedTables, T_ALIGN, T_VEIL_DELAY,
+    add_light, bayer, blend_px, blend_ramp, build_sky_polar, hash2, in_cubic, in_quad, lerp,
+    mix_rgb, out_cubic, out_expo, out_quad, out_quart, shared, smooth,
 };
 use super::eclipse::{self, Plume};
+use super::goat;
+use super::hud::{draw_theme_chip, draw_version_divider};
 use super::lake::{self, LakeScratch};
+use super::mood_switch::MoodSwitch;
 use super::palette::{Palette, WHITE, hex};
 use super::sky_day::{self, Cirrus, CloudLobe};
 use super::sparks::SparkPool;
 use super::veil::{CompositeInput, build_veil_map, composite_frame, veil_progress};
-use super::wordmark::{
-    draw_equatorial_filament, draw_readiness_hairline, draw_theme_chip, draw_word_sgt,
-};
+use super::wordmark::{draw_equatorial_filament, draw_word_sgt};
 use eframe::egui::Color32;
 use std::f32::consts::PI;
 
@@ -37,6 +38,7 @@ struct WidthLayers {
     birds: Vec<Bird>,
     ridge_far: Vec<usize>,
     ridge_near: Vec<usize>,
+    crag: Vec<usize>,
     in_wisps: Vec<InWisp>,
 }
 
@@ -49,7 +51,8 @@ fn build_width_layers(pal: &Palette, w: usize) -> WidthLayers {
         let warped = (y as f32 / (HY - 1) as f32).powf(1.12);
         let row = y * w;
         for x in 0..w {
-            let q = (warped * 20.0 + (bayer(x, y) - 0.5) * 0.92).floor() / 20.0;
+            // Dither only where bands meet, so each band also gets calm flat rows.
+            let q = (warped * 20.0 + (bayer(x, y) - 0.5) * 0.52).floor() / 20.0;
             sky[row + x] = blend_ramp(&pal.sky, q);
         }
     }
@@ -91,6 +94,7 @@ fn build_width_layers(pal: &Palette, w: usize) -> WidthLayers {
         birds,
         ridge_far,
         ridge_near,
+        crag: goat::build_crag(w, pal.seed),
         in_wisps,
     }
 }
@@ -108,6 +112,8 @@ pub(super) struct SyzygyScene {
     lake_scratch: LakeScratch,
     pixels: Vec<Color32>,
     last_frame_key: Option<(usize, u32, Option<u32>)>,
+    chip_hovered: bool,
+    switching: Option<MoodSwitch>,
 }
 
 impl SyzygyScene {
@@ -126,7 +132,20 @@ impl SyzygyScene {
             lake_scratch: LakeScratch::new(w),
             pixels: vec![Color32::BLACK; w * H],
             last_frame_key: None,
+            chip_hovered: false,
+            switching: None,
         }
+    }
+
+    /// Replaces the mood at time `t`, wiping over whatever is on the canvas now.
+    pub(super) fn switch_mood(&mut self, pal: &'static Palette, t: f32) {
+        let from = std::mem::take(&mut self.pixels);
+        *self = Self::new(pal, self.w, t >= T_ALIGN);
+        self.switching = Some(MoodSwitch::new(from, self.w, t));
+    }
+
+    pub(super) fn set_chip_hovered(&mut self, hovered: bool) {
+        self.chip_hovered = hovered;
     }
 
     /// Rebuilds aspect-dependent buffers for `w` while preserving active sparks and timing.
@@ -269,6 +288,8 @@ impl SyzygyScene {
                     draw_equatorial_filament(&mut dc, post_align);
                 }
                 sky_day::draw_ridges(&mut dc, &self.layers.ridge_far, &self.layers.ridge_near);
+                goat::draw_crag(&mut dc, &self.layers.crag);
+                goat::draw_standing(&mut dc, t, exit_elapsed);
                 lake::draw_living_lake(&mut dc, &mut self.lake_scratch, t, glade_open);
                 let veil_map = self.veil_map.as_deref().unwrap_or(&[]);
                 draw_word_sgt(&mut dc, veil_map, t, breath_flash, veil_p);
@@ -276,8 +297,9 @@ impl SyzygyScene {
             self.apply_vignette_and_lift(t);
 
             let leave = exit_elapsed.map_or(1.0, |e| 1.0 - smooth(0.0, T_VEIL_DELAY + 0.04, e));
-            draw_theme_chip(&mut self.color, w, pal, smooth(0.74, 1.10, t) * leave);
-            draw_readiness_hairline(&mut make_dc!(), t, exit_elapsed, leave);
+            let chip_a = smooth(0.74, 1.10, t) * leave;
+            draw_theme_chip(&mut self.color, w, pal, chip_a, self.chip_hovered);
+            draw_version_divider(&mut make_dc!(), t, exit_elapsed);
             let veil_map = self.veil_map.as_deref().unwrap_or(&[]);
             let input = CompositeInput {
                 w,
@@ -295,6 +317,15 @@ impl SyzygyScene {
         let veil_map = self.veil_map.as_deref().unwrap_or(&[]);
         self.sparks
             .draw(w, &mut self.pixels, pal, veil_map, in_exit_veil, veil_p);
+        goat::draw_leap(&mut self.pixels, w, pal, exit_elapsed);
+        self.switching = self.switching.take().filter(|switch| {
+            let rim = Color32::from_rgb(
+                (pal.accent & 0xFF) as u8,
+                ((pal.accent >> 8) & 0xFF) as u8,
+                ((pal.accent >> 16) & 0xFF) as u8,
+            );
+            exit_elapsed.is_none() && switch.apply(t, w, rim, &mut self.pixels)
+        });
         true
     }
 
@@ -359,6 +390,10 @@ impl SyzygyScene {
         }
         if t >= 1.46 {
             let ss_u = (t - 1.46).rem_euclid(6.5) / 0.48;
+            let nth = ((t - 1.46) / 6.5) as i32;
+            let vary = |salt: i32| hash2(nth, salt, pal.seed) - 0.5;
+            let heading = if nth % 2 == 0 { 1.0 } else { -1.0 };
+            let (from_x, from_y) = (-107.0 + vary(1) * 34.0, 13.0 + vary(2) * 12.0);
             if ss_u < 1.0 {
                 let head_t = out_quad(ss_u);
                 let env = (ss_u * PI).sin();
@@ -368,8 +403,8 @@ impl SyzygyScene {
                     if su < 0.0 {
                         continue;
                     }
-                    let sx = lerp(cx - 107.0, cx - 41.0, su).round() as i32;
-                    let sy = (lerp(13.0, 37.0, su) + su * su * 4.8).round() as i32;
+                    let sx = (cx + heading * (from_x + 66.0 * su)).round() as i32;
+                    let sy = (from_y + 20.0 * su + su * su * 4.8).round() as i32;
                     if (0..w as i32).contains(&sx) && (0..HY as i32).contains(&sy) {
                         let ta = (1.0 - f) * (1.0 - f) * env;
                         let col = if f < 0.24 { WHITE } else { pal.glade_warm };
@@ -436,7 +471,7 @@ impl SyzygyScene {
     fn draw_inward_wisps(&mut self, t: f32) {
         let (w, cx) = (self.w, self.w as f32 * 0.5);
         let (tx, ty) = if self.pal.is_night {
-            (cx + BEAD_BASE.cos() * R_MOON, CY + BEAD_BASE.sin() * R_MOON)
+            (cx + BEAD_BASE.cos() * R_DISC, CY + BEAD_BASE.sin() * R_DISC)
         } else {
             (cx, CY)
         };

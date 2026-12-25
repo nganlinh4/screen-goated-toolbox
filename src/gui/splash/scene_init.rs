@@ -1,6 +1,6 @@
 //! Procedural seeding helpers for static and ambient splash scenery layers.
 
-use super::canvas::{BASE_W, CY, HY, R_MOON, Rng, blend_px, lerp, mix_rgb, smooth};
+use super::canvas::{BASE_W, CY, HY, R_DISC, Rng, blend_px, lerp, mix_rgb, smooth};
 use super::eclipse::Plume;
 use super::palette::{AuroraStyle, Palette, WHITE, hex};
 use super::sky_day::{Cirrus, CloudLobe};
@@ -55,7 +55,7 @@ pub(super) fn build_stars(w: usize, pal: &Palette, rng: &mut Rng, sky: &mut [u32
     let mut stars = Vec::new();
     for _ in 0..scaled_count(if is_nebula { 168 } else { 132 }, w) {
         let (x, y) = (rng.int_inclusive(1, w - 2), rng.int_inclusive(2, HY - 10));
-        if (x as f32 - cx).hypot(y as f32 - CY) < R_MOON + 3.0 {
+        if (x as f32 - cx).hypot(y as f32 - CY) < R_DISC + 3.0 {
             continue;
         }
         let tr = rng.next_f32();
@@ -91,7 +91,7 @@ pub(super) fn build_stars(w: usize, pal: &Palette, rng: &mut Rng, sky: &mut [u32
         let y = (along * 82.0 + 2.0 - spread * 0.72).round() as i32;
         if (0..w as i32).contains(&x)
             && (0..(HY - 14) as i32).contains(&y)
-            && (x as f32 - cx).hypot(y as f32 - CY) >= R_MOON + 14.0
+            && (x as f32 - cx).hypot(y as f32 - CY) >= R_DISC + 14.0
         {
             let fade = (1.0 - spread.abs() / 28.0) * smooth((HY - 12) as f32, 34.0, y as f32);
             blend_px(

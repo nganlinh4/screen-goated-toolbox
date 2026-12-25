@@ -58,44 +58,46 @@ fn marks_never_touch_or_overwrite_the_letter() {
 }
 
 #[test]
-fn every_splash_line_in_english_and_vietnamese_uses_the_authored_font() {
+fn the_prompt_uses_the_authored_font_in_english_and_vietnamese() {
     for code in ["en", "vi"] {
         let shell = crate::gui::locale::LocaleText::get(code).shell;
-        for line in [
-            shell.splash_click_to_continue,
-            shell.splash_loading_translating,
-            shell.splash_loading_ocr,
-            shell.splash_loading_transcribing,
-            shell.splash_ready,
-        ] {
-            assert!(
-                layout(&line.to_uppercase(), true).is_some(),
-                "{code}: {line}"
-            );
-        }
+        let line = shell.splash_click_to_continue;
+        assert!(layout(line, Face::Small).is_some(), "{code}: {line}");
     }
 }
 
 #[test]
+fn letters_and_digits_never_share_a_shape() {
+    for face in FACES {
+        let mut seen: HashMap<BTreeSet<(i32, i32)>, char> = HashMap::new();
+        for ch in ('A'..='Z').chain('0'..='9') {
+            if let Some(other) = seen.insert(cell_set(&face.ascii(ch)), ch) {
+                panic!("{face:?}: {ch} draws the same cells as {other}");
+            }
+        }
+    }
+    // With three columns, N had to borrow the shape of M.
+    let width = |ch| Face::Small.ascii(ch).width;
+    assert!(width('N') > width('H') && width('M') > width('N'));
+}
+
+#[test]
 fn ascii_small_lines_keep_the_compact_face() {
-    let line = layout("A!", true).unwrap();
-    assert_eq!((line.width, line.height), (7, 5));
+    let line = layout("A!", Face::Small).unwrap();
+    assert_eq!((line.width, line.height), (5, 5));
     let rows: Vec<String> = (0..5)
         .map(|y| {
-            (0..7)
+            (0..5)
                 .map(|x| if line.ink(x, y) { '#' } else { '.' })
                 .collect()
         })
         .collect();
-    assert_eq!(
-        rows,
-        [".#...#.", "#.#..#.", "###..#.", "#.#....", "#.#..#."]
-    );
+    assert_eq!(rows, [".#..#", "#.#.#", "###.#", "#.#..", "#.#.#"]);
 }
 
 #[test]
 fn vietnamese_small_lines_keep_the_compact_face() {
-    let line = layout("ĐỂ", true).unwrap();
+    let line = layout("ĐỂ", Face::Small).unwrap();
     // Đ is 4 wide, then a gap, then Ể: its hook beside the circumflex
     // overhangs two columns past the 3-wide E.
     assert_eq!(line.width, 10);
@@ -103,13 +105,13 @@ fn vietnamese_small_lines_keep_the_compact_face() {
     assert_eq!(line.height, 10);
     // The overhang never widens the advance: "ẾP" spaces like "EP".
     assert_eq!(
-        layout("ẾP", true).unwrap().width,
-        layout("EP", true).unwrap().width
+        layout("ẾP", Face::Small).unwrap().width,
+        layout("EP", Face::Small).unwrap().width
     );
 }
 
 #[test]
 fn unauthored_scripts_are_left_to_the_rasterizer() {
-    assert!(layout("번역 중...", true).is_none());
-    assert!(layout("ß", false).is_none());
+    assert!(layout("번역 중...", Face::Small).is_none());
+    assert!(layout("ß", Face::Large).is_none());
 }

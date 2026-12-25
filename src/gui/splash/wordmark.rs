@@ -1,12 +1,10 @@
-//! Sculpted `SGT` chamfered pixel monogram, equatorial flare filament, readiness
-//! hairline groove, and top-left pixel mood-toggle chip.
+//! Sculpted `SGT` chamfered pixel monogram and equatorial flare filament.
 
 use super::canvas::{
-    CHIP_SIZE, CHIP_X0, CHIP_Y0, CY, DrawCtx, HY, StarStyle, T_VEIL_DELAY, add_light, bayer,
-    blend_px, draw_star4, lerp, mix_rgb, out_cubic, out_expo, out_quart, out_quint, sample_ramp,
-    smooth,
+    CY, DrawCtx, HY, StarStyle, add_light, bayer, blend_px, draw_star4, lerp, mix_rgb, out_cubic,
+    out_expo, out_quint, sample_ramp, smooth,
 };
-use super::palette::{Palette, WHITE, hex};
+use super::palette::WHITE;
 use std::f32::consts::PI;
 
 pub(super) struct Glyph {
@@ -123,10 +121,6 @@ pub(super) fn build_glyphs() -> [Glyph; 3] {
         },
     ]
 }
-
-const MOON_7X7: [&[u8; 7]; 7] = [
-    b"0011100", b"0111000", b"1110000", b"1110000", b"1110001", b"0111110", b"0011100",
-];
 
 pub(super) fn draw_equatorial_filament(dc: &mut DrawCtx<'_>, fu: f32) {
     let (w, cx, pal) = (dc.w, dc.cx, dc.pal);
@@ -390,131 +384,6 @@ pub(super) fn draw_word_sgt(
                 alpha: env,
                 light_k: 0.96,
             },
-        );
-    }
-}
-
-pub(super) fn draw_theme_chip(color: &mut [u32], w: usize, pal: &Palette, alpha: f32) {
-    if alpha <= 0.01 {
-        return;
-    }
-    let fill = if pal.is_night {
-        hex(0x091322)
-    } else {
-        hex(0x112945)
-    };
-    let border = mix_rgb(pal.accent, WHITE, 0.42);
-    for y in 0..CHIP_SIZE {
-        for x in 0..CHIP_SIZE {
-            let edge_x = x == 0 || x + 1 == CHIP_SIZE;
-            let edge_y = y == 0 || y + 1 == CHIP_SIZE;
-            if edge_x && edge_y {
-                continue;
-            }
-            let edge = edge_x || edge_y;
-            blend_px(
-                color,
-                (CHIP_Y0 + y) * w + (CHIP_X0 + x),
-                if edge { border } else { fill },
-                alpha * if edge { 0.48 } else { 0.44 },
-            );
-        }
-    }
-    let icx = (CHIP_X0 + 6) as i32;
-    let icy = (CHIP_Y0 + 6) as i32;
-    if pal.is_night {
-        for dy in -1..=1 {
-            for dx in -1..=1 {
-                blend_px(
-                    color,
-                    (icy + dy) as usize * w + (icx + dx) as usize,
-                    WHITE,
-                    alpha * 0.92,
-                );
-            }
-        }
-        for (dx, dy) in [
-            (0, -3),
-            (0, 3),
-            (-3, 0),
-            (3, 0),
-            (-2, -2),
-            (2, -2),
-            (-2, 2),
-            (2, 2),
-        ] {
-            blend_px(
-                color,
-                (icy + dy) as usize * w + (icx + dx) as usize,
-                pal.accent,
-                alpha * 0.85,
-            );
-        }
-    } else {
-        for (gy, row) in MOON_7X7.iter().enumerate() {
-            for (gx, &ch) in row.iter().enumerate() {
-                if ch == b'1' {
-                    blend_px(
-                        color,
-                        (CHIP_Y0 + 3 + gy) * w + (CHIP_X0 + 3 + gx),
-                        WHITE,
-                        alpha * 0.94,
-                    );
-                }
-            }
-        }
-    }
-}
-
-pub(super) fn draw_readiness_hairline(
-    dc: &mut DrawCtx<'_>,
-    t: f32,
-    exit_elapsed: Option<f32>,
-    leave: f32,
-) {
-    let a = smooth(0.66, 1.06, t) * leave;
-    if a <= 0.01 {
-        return;
-    }
-    let (w, pal) = (dc.w, dc.pal);
-    let cxi = dc.cx.round() as i32;
-    let max_half = 50i32.min(cxi - 2);
-    let load_u = out_quart(((t - 0.48) / 0.66).clamp(0.0, 1.0));
-    let retract = exit_elapsed.map_or(1.0, |e| 1.0 - smooth(0.0, T_VEIL_DELAY + 0.03, e) * 0.36);
-    let half_w = (max_half as f32 * load_u * retract).round() as i32;
-    let bar_y = 158usize;
-    for x in (cxi - max_half)..=(cxi + max_half) {
-        let fade = smooth(
-            max_half as f32,
-            (max_half - 12) as f32,
-            (x - cxi).abs() as f32,
-        );
-        blend_px(
-            dc.color,
-            bar_y * w + x as usize,
-            pal.sub_dim,
-            a * 0.30 * fade,
-        );
-    }
-    let settle_glow = 1.0 - smooth(1.06, 1.38, t);
-    for x in (cxi - half_w)..=(cxi + half_w) {
-        let dist = (x - cxi).abs() as f32;
-        let fade = smooth(max_half as f32, (max_half - 16) as f32, dist);
-        let tip_hot = smooth((half_w - 6).max(0) as f32, half_w.max(1) as f32, dist) * settle_glow;
-        let col = if tip_hot > 0.45 { WHITE } else { pal.accent };
-        let line_a = a * (0.48 + 0.46 * settle_glow) * (0.35 + 0.65 * fade);
-        let idx = bar_y * w + x as usize;
-        blend_px(dc.color, idx, col, (line_a + tip_hot * 0.5).min(1.0));
-        add_light(dc.light, idx, col, line_a * 0.50 + tip_hot * 0.85);
-    }
-    let jewel_a = a * (0.78 + 0.22 * (t * 2.8).sin());
-    blend_px(dc.color, bar_y * w + cxi as usize, WHITE, jewel_a);
-    for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-        blend_px(
-            dc.color,
-            (bar_y as i32 + dy) as usize * w + (cxi + dx) as usize,
-            pal.accent,
-            jewel_a * 0.72,
         );
     }
 }

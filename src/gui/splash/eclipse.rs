@@ -1,7 +1,7 @@
 //! Night total eclipse with dipole-bent equatorial solar-wind plumes and diamond ring flare.
 
 use super::canvas::{
-    BEAD_BASE, CY, DrawCtx, HY, HeroPhase, R_MOON, add_glow_disc, add_glow_ellipse, add_light,
+    BEAD_BASE, CY, DrawCtx, HY, HeroPhase, R_DISC, add_glow_disc, add_glow_ellipse, add_light,
     bayer, blend_px, mix_rgb, sample_ramp, smooth,
 };
 use super::palette::WHITE;
@@ -37,7 +37,7 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
         flash,
         breathe: breathe_scale,
     } = phase;
-    let r = R_MOON * breathe_scale;
+    let r = R_DISC * breathe_scale;
     let mx = cx + (1.0 - align_u) * -14.0;
     let my = CY + (1.0 - align_u) * 2.4;
 

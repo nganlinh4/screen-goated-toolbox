@@ -72,9 +72,5 @@ pub(super) fn get() -> ShellLocaleText {
         theme_tooltip_light: "Giao diện: Sáng",
         theme_tooltip_system: "Giao diện: Hệ thống (Tự động)",
         splash_click_to_continue: "NHẤP VÀO BẤT KỲ ĐÂU ĐỂ TIẾP TỤC",
-        splash_loading_translating: "ĐANG DỊCH...",
-        splash_loading_ocr: "OCR...",
-        splash_loading_transcribing: "ĐANG CHÉP LỜI...",
-        splash_ready: "SẴN SÀNG!",
     }
 }

@@ -49,10 +49,8 @@ impl TextBitmap {
 }
 
 /// Lays out `s` in the authored font, or `None` when a character has no
-/// authored glyph. `tiny` picks the compact 3x5 face, otherwise the 5x7 face;
-/// both carry the Vietnamese marks.
-pub(crate) fn layout(s: &str, tiny: bool) -> Option<TextBitmap> {
-    let face = if tiny { Face::Small } else { Face::Large };
+/// authored glyph. Both faces carry the Vietnamese marks.
+pub(crate) fn layout(s: &str, face: Face) -> Option<TextBitmap> {
     let glyphs: Vec<Glyph> = s
         .chars()
         .map(|ch| letter(ch, face))
@@ -70,13 +68,19 @@ pub(crate) fn layout(s: &str, tiny: bool) -> Option<TextBitmap> {
     Some(TextBitmap::from_cells(&cells, width, face.art().rows))
 }
 
-#[derive(Clone, Copy, Debug)]
-enum Face {
+/// The compact 5-row face for small lines, or the 5x7 face for the title.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Face {
     Small,
     Large,
 }
 
 impl Face {
+    /// Height of an unmarked letter in cells.
+    pub(crate) fn rows(self) -> usize {
+        self.art().rows as usize
+    }
+
     fn art(self) -> &'static FaceArt {
         match self {
             Face::Small => &SMALL,
@@ -86,7 +90,9 @@ impl Face {
 
     fn ascii(self, ch: char) -> Glyph {
         match self {
-            Face::Small => ascii_glyph(3, &small_rows(ch)),
+            Face::Small => ascii_glyph(small_width(ch), &small_rows(ch)),
+            // A full-width blank would split the title into three separate signs.
+            Face::Large if ch == ' ' => ascii_glyph(3, &[]),
             Face::Large => ascii_glyph(5, &large_rows(ch)),
         }
     }
@@ -365,8 +371,19 @@ fn large_rows(ch: char) -> [u8; 7] {
     FONT[ascii_index(ch).unwrap_or(36)]
 }
 
-/// Compact 3x5 face (bit 2 = leftmost): the same cell size as the 5x7 face,
-/// fewer cells per glyph, so the small lines are physically smaller.
+/// Three columns cannot tell M, N, and H apart, so the letters with diagonals are
+/// wider, and the points take only the column they fill.
+fn small_width(ch: char) -> i32 {
+    match ch.to_ascii_uppercase() {
+        'M' | 'W' => 5,
+        'N' => 4,
+        '.' | '!' => 1,
+        _ => 3,
+    }
+}
+
+/// Compact 5-row face (lowest bit = rightmost column of [`small_width`]): the same
+/// cell size as the 5x7 face, fewer cells per glyph, so small lines stay small.
 #[rustfmt::skip]
 fn small_rows(ch: char) -> [u8; 5] {
     const FONT: [[u8; 5]; 39] = [
@@ -382,8 +399,8 @@ fn small_rows(ch: char) -> [u8; 5] {
         [1,1,1,5,2], // J
         [5,6,4,6,5], // K
         [4,4,4,4,7], // L
-        [5,7,7,5,5], // M
-        [5,7,5,5,5], // N
+        [17,27,21,17,17], // M
+        [9,13,11,9,9], // N
         [2,5,5,5,2], // O
         [6,5,6,4,4], // P
         [2,5,5,3,1], // Q
@@ -392,7 +409,7 @@ fn small_rows(ch: char) -> [u8; 5] {
         [7,2,2,2,2], // T
         [5,5,5,5,7], // U
         [5,5,5,5,2], // V
-        [5,5,7,7,5], // W
+        [17,17,21,27,17], // W
         [5,5,2,5,5], // X
         [5,5,2,2,2], // Y
         [7,1,2,4,7], // Z
@@ -407,8 +424,8 @@ fn small_rows(ch: char) -> [u8; 5] {
         [2,5,2,5,2], // 8
         [2,5,3,1,6], // 9
         [0,0,0,0,0], // space
-        [0,0,0,0,2], // .
-        [2,2,2,0,2], // !
+        [0,0,0,0,1], // .
+        [1,1,1,0,1], // !
     ];
     FONT[ascii_index(ch).unwrap_or(36)]
 }

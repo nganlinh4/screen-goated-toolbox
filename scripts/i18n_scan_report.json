@@ -91,14 +91,14 @@
     },
     {
       "system": "src/gui/locale (Rust)",
-      "enKeyCount": 794,
+      "enKeyCount": 790,
       "locales": {
         "ko": {
-          "keyCount": 794,
+          "keyCount": 790,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
-          "identicalCount": 11,
+          "identicalCount": 10,
           "missing": [],
           "extra": [],
           "placeholderMismatch": [],
@@ -149,23 +149,18 @@
               "line": 935
             },
             {
-              "key": "splash_loading_ocr",
-              "value": "OCR...",
-              "line": 959
-            },
-            {
               "key": "tts_edge_title",
               "value": "Microsoft Edge TTS",
-              "line": 1085
+              "line": 1081
             }
           ]
         },
         "vi": {
-          "keyCount": 794,
+          "keyCount": 790,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
-          "identicalCount": 20,
+          "identicalCount": 19,
           "missing": [],
           "extra": [],
           "placeholderMismatch": [],
@@ -256,19 +251,14 @@
               "line": 926
             },
             {
-              "key": "splash_loading_ocr",
-              "value": "OCR...",
-              "line": 950
-            },
-            {
               "key": "tts_playground_tab_tts_clone",
               "value": "TTS / Clone",
-              "line": 1025
+              "line": 1021
             },
             {
               "key": "tts_edge_title",
               "value": "Microsoft Edge TTS",
-              "line": 1076
+              "line": 1072
             }
           ]
         }

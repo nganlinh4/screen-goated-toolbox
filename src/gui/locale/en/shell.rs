@@ -72,9 +72,5 @@ pub(super) fn get() -> ShellLocaleText {
         theme_tooltip_light: "Theme: Light",
         theme_tooltip_system: "Theme: System (Auto)",
         splash_click_to_continue: "CLICK ANYWHERE TO CONTINUE",
-        splash_loading_translating: "TRANSLATING...",
-        splash_loading_ocr: "OCR...",
-        splash_loading_transcribing: "TRANSCRIBING...",
-        splash_ready: "READY TO ROCK!",
     }
 }
