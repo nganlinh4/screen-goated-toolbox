@@ -100,3 +100,31 @@ fn streaming_markdown_never_rescans_the_whole_answer_for_html() {
     assert!(renderer.render(fenced).isolated_document.is_some());
     assert!(DOCUMENT_SCANS.with(std::cell::Cell::get) > 0);
 }
+
+#[test]
+fn the_sources_of_a_search_are_links_after_a_streamed_answer() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../parity-fixtures/preset-system/search-sources.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let answer = case["expected"].as_str().unwrap();
+        let mut renderer = IncrementalMarkdown::default();
+        renderer.render(answer.split("\n\n---").next().unwrap());
+        let body = renderer.render(answer).body;
+        assert_eq!(body, full_body(answer), "{name}");
+        for line in answer.lines().filter(|line| line.starts_with('[')) {
+            if let Some((label, address)) = line.split_once("]: ") {
+                let label = label.trim_start_matches('[');
+                assert!(
+                    body.contains(&format!("href=\"{address}\"")),
+                    "{name}: missing {address} in {body}"
+                );
+                assert!(!body.contains(&format!("[{label}]")), "{name}: {body}");
+                assert!(!body.contains(&format!("[{label} ")), "{name}: {body}");
+                assert!(!body.contains(&format!("[{label}]:")), "{name}: {body}");
+            }
+        }
+    }
+}

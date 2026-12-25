@@ -1,7 +1,10 @@
 package dev.screengoated.toolbox.mobile.preset
 
+import dev.screengoated.toolbox.mobile.service.preset.renderPresetMarkdownHtml
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
@@ -16,6 +19,20 @@ class AnswerSharedCasesTest {
             consumeOpenAiCompletion("data: $event\n\n".reader().buffered(), {}, {})
         }
         assertEquals(case.getString("name"), case.getString("expected"), answer)
+    }
+
+    @Test
+    fun footnotesAreLinksInTheResultWindow() = replay("search-sources.json") { case ->
+        val answer = case.getString("expected")
+        val html = renderPresetMarkdownHtml(answer)
+        Regex("""(?m)^\[([^\]]+)]: (.+)$""").findAll(answer).forEach { match ->
+            val label = match.groupValues[1]
+            val address = match.groupValues[2]
+            assertTrue("${case.getString("name")}: missing $address in $html", "href=\"$address\"" in html)
+            assertFalse("${case.getString("name")}: unresolved [$label] in $html", "[$label]" in html)
+            assertFalse("${case.getString("name")}: unresolved [$label ...] in $html", "[$label " in html)
+            assertFalse("${case.getString("name")}: raw definition [$label]: in $html", "[$label]:" in html)
+        }
     }
 
     @Test

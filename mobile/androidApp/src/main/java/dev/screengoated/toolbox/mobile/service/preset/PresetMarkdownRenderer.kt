@@ -15,24 +15,30 @@ internal data class PresetRenderedContent(
     val isRawHtmlDocument: Boolean,
 )
 
+private val presetMarkdownExtensions: List<Extension> = listOf(
+    TablesExtension.create(),
+    StrikethroughExtension.create(),
+    TaskListItemsExtension.create(),
+)
+
+private val presetMarkdownParser: Parser = Parser.builder()
+    .extensions(presetMarkdownExtensions)
+    .build()
+
+private val presetMarkdownHtmlRenderer: HtmlRenderer = HtmlRenderer.builder()
+    .extensions(presetMarkdownExtensions)
+    .escapeHtml(false)
+    .softbreak("<br />")
+    .build()
+
+internal fun renderPresetMarkdownHtml(markdown: String): String =
+    presetMarkdownHtmlRenderer.render(presetMarkdownParser.parse(markdown))
+
 internal class PresetMarkdownRenderer(
     context: Context,
 ) {
     private val appContext = context.applicationContext
     private val symbols = MaterialSymbolSvgs.fromAssets(appContext)
-    private val extensions: List<Extension> = listOf(
-        TablesExtension.create(),
-        StrikethroughExtension.create(),
-        TaskListItemsExtension.create(),
-    )
-    private val parser = Parser.builder()
-        .extensions(extensions)
-        .build()
-    private val renderer = HtmlRenderer.builder()
-        .extensions(extensions)
-        .escapeHtml(false)
-        .softbreak("<br />")
-        .build()
 
     fun render(
         markdown: String,
@@ -45,9 +51,8 @@ internal class PresetMarkdownRenderer(
                 isRawHtmlDocument = true,
             )
         }
-        val document = parser.parse(markdown)
         return PresetRenderedContent(
-            html = renderer.render(document),
+            html = renderPresetMarkdownHtml(markdown),
             isRawHtmlDocument = false,
         )
     }
