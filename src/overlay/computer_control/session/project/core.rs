@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 use super::super::{mind, review};
 use super::detour::Turn;
-use super::{Next, core_schema, decision, quick};
+use super::{Next, core_schema, decision, quick, vet};
 use crate::overlay::computer_control::eyes::{Eyes, PageText, Screen, View, text_in_front};
+use crate::overlay::computer_control::hands::{Picture, Work};
 use crate::overlay::computer_control::judge::Judge;
 use crate::overlay::computer_control::race::Cancel;
 use crate::overlay::computer_control::{diary, trace};
@@ -83,12 +84,14 @@ pub(super) struct CoreInput {
     pub is_proven: bool,
     /// What this job did, without the work before it.
     pub steps: Vec<String>,
+    /// What the latest step printed, when it was a program.
+    pub output: Option<String>,
     /// A picture of the present screen. Without one the round looks itself.
     pub view: Option<View>,
     /// The monitor the last look was asked for.
     pub screen: Option<Screen>,
     pub zoom: Option<View>,
-    pub motion_frames: Vec<Vec<u8>>,
+    pub pictures: Vec<Picture>,
     /// An end of this job is worth an independent look.
     pub second_look: bool,
     /// Time for a busy service to recover.
@@ -192,11 +195,19 @@ fn decide(input: &CoreInput, view: &View, cancel: &Cancel) -> Result<(Next, Stri
         json!({ "round": input.round, "escalated": escalate, "answer": answer }),
     );
     diary::note("core", || format!("{state} {tool} ({})", field("seen")));
-    let next = match decision::resolve(&answer, &input.record, cancel) {
+    let next = decision::resolve(&answer, &input.record, cancel);
+    let next = match next {
         Next::Finished(claim) if input.second_look => {
             let page = page.get().and_then(Option::as_ref);
             second_look(input, view, page, claim, cancel)
         }
+        Next::Act {
+            work: Work::Program(ref request),
+            ..
+        } => match vet::objection(input, request, cancel) {
+            Some(why) => Next::Unusable(format!("run_program: {why}")),
+            None => next,
+        },
         next => next,
     };
     Ok((next, decision::text(&answer, "seen")))
@@ -268,11 +279,9 @@ fn second_look(
 
 fn parts(input: &CoreInput, view: &View, page: Option<&PageText>, escalate: bool) -> Vec<Value> {
     let mut parts: Vec<Value> = Vec::new();
-    for (at, frame) in input.motion_frames.iter().enumerate() {
-        parts.push(json!({
-            "text": format!("Motion frame {} captured during previous wait_for:", at + 1)
-        }));
-        parts.push(mind::high_picture_part(frame));
+    for picture in &input.pictures {
+        parts.push(json!({ "text": format!("{}:", picture.label) }));
+        parts.push(mind::high_picture_part(&picture.jpeg));
     }
     parts.push(if escalate {
         mind::sharp_picture_part(&view.jpeg)
@@ -344,10 +353,11 @@ mod tests {
             turn: None,
             is_proven: false,
             steps: Vec::new(),
+            output: None,
             view: None,
             screen: None,
             zoom: None,
-            motion_frames: Vec::new(),
+            pictures: Vec::new(),
             second_look: false,
             wait_first: Duration::ZERO,
         }

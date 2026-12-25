@@ -16,6 +16,7 @@ mod frame;
 mod inventory;
 mod items;
 mod painter;
+mod panels;
 mod placing;
 mod ties;
 
@@ -30,6 +31,7 @@ use crate::win_raii::lock_unpoisoned;
 use artist::{Claim, Order, Reply};
 pub(super) use board::replay;
 use frame::script_json;
+pub(super) use panels::{Framed, mark_things, note, pictures};
 
 static JOB: Mutex<Option<String>> = Mutex::new(None);
 
@@ -41,16 +43,7 @@ const DRAWN_WITHIN: Duration = Duration::from_millis(1500);
 pub(super) fn show(args: &Value) -> Result<Value, String> {
     let parsed = items::parse(args)?;
     let had_items = !parsed.items.is_empty();
-    let (sender, answer) = sync_channel(1);
-    let claim = Claim::default();
-    let reply = Reply {
-        sender,
-        claim: claim.clone(),
-    };
-    artist::order(Order::Show(parsed, Some(reply)));
-    let report = report(&answer, &claim, SHOW_REPLY_WITHIN, DRAWN_WITHIN);
-    trace::event!("event=show_placed status={}", trace::status(&report));
-    trace::capture_json("show_placed", report.clone());
+    let report = draw(parsed);
     if had_items && trace::is_capturing() {
         trace::spawn(move || {
             std::thread::sleep(Duration::from_millis(850));
@@ -62,6 +55,21 @@ pub(super) fn show(args: &Value) -> Result<Value, String> {
         });
     }
     Ok(report)
+}
+
+/// Draw what was checked, and wait until it is known what came of it.
+fn draw(request: items::Request) -> Value {
+    let (sender, answer) = sync_channel(1);
+    let claim = Claim::default();
+    let reply = Reply {
+        sender,
+        claim: claim.clone(),
+    };
+    artist::order(Order::Show(request, Some(reply)));
+    let report = report(&answer, &claim, SHOW_REPLY_WITHIN, DRAWN_WITHIN);
+    trace::event!("event=show_placed status={}", trace::status(&report));
+    trace::capture_json("show_placed", report.clone());
+    report
 }
 
 /// The artist's report, or what is known without it.
@@ -86,19 +94,7 @@ fn report(answer: &Receiver<Value>, claim: &Claim, places: Duration, drawn: Dura
 
 /// Present the checked text verbatim. Only the host creates this item.
 pub(super) fn result(text: &str) {
-    let item = items::Item {
-        id: "gathered-result".into(),
-        kind: "note",
-        look: serde_json::json!({"id":"gathered-result", "kind":"result", "text":text, "look":"bubble"}),
-        ..Default::default()
-    };
-    artist::order(Order::Show(
-        items::Request {
-            items: vec![item],
-            clear: Vec::new(),
-        },
-        None,
-    ));
+    artist::order(Order::Show(panels::text("gathered-result", text), None));
 }
 
 /// Ring what the hands are about to touch, for a moment.

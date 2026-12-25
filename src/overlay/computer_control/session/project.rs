@@ -8,6 +8,7 @@ mod core;
 mod core_schema;
 mod decision;
 mod detour;
+mod direct;
 mod effect;
 mod gather;
 mod gather_round;
@@ -15,6 +16,7 @@ mod open;
 mod quick;
 mod record;
 mod schema;
+mod vet;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -458,11 +460,12 @@ impl Project {
             repeats: open.repeats,
             turn: open.turn.take(),
             is_proven: std::mem::take(&mut open.is_proven),
+            output: open.output.take(),
             steps: open.record.own_steps(TOLD_ENTRIES),
             view: open.view.take(),
             screen: open.screen,
             zoom: open.zoom.take(),
-            motion_frames: std::mem::take(&mut open.motion_frames),
+            pictures: std::mem::take(&mut open.pictures),
             second_look: open.was_visible && !open.was_corrected,
             wait_first,
         };

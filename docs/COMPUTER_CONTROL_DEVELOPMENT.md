@@ -21,7 +21,7 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
 
 ```text
  microphone ─► ear ─┐                               ┌─► mouth ─► speakers
- typing box ────────┴─► talk ─► Live voice frontend ┼─► act ─► Action Core (Vision+Thinking) ─► hands (13 tools) + local Deixis-0.8B
+ typing box ────────┴─► talk ─► Live voice frontend ┼─► act ─► Action Core (Vision+Thinking) ─► hands (10 tools) + local Deixis-0.8B
                          ▲                          └─► keep_scrolling / watch / recall_history
                          └───────────── verified result ◄── Action Core / hands
 ```
@@ -42,13 +42,13 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
     (`CONTROL_WORKING_MODEL_CHAIN_IDS` at `MEDIA_RESOLUTION_HIGH` + `LOW`
     thinking, escalating automatically to `MEDIA_RESOLUTION_ULTRA_HIGH` +
     `MEDIUM` thinking and `CONTROL_STUCK_MODEL_CHAIN_IDS` on retry or stall)
-    across the full 13-tool Windows power kit (`do`, `batch`, `window`, `open_url`,
-    `read`, `look`, `run_command`, `files`, `clipboard`, `system`, `playback`,
-    `show`, `search`), returning verified facts to Live. Deterministic
-    single-step native operations (`window`, `open_url`, `playback`,
-    `clipboard` write, `show`, `system`, `scroll`, `scroll_to`, `select_tab`,
+    with 10 tools (`run_program`, `do`, `batch`, `open_url`, `read`, `look`,
+    `system`, `playback`, `show`, `search`), returning verified facts to Live.
+    `run_program` is the main one: the core writes a program, see "Programs and
+    native functions". Deterministic single-step operations (`open_url`,
+    `playback`, `show`, `system`, `scroll`, `scroll_to`, `select_tab`,
     `close_tab`) short-circuit after one verified execution round when `verify_after=false`;
-    clicks, typing, reads, zooms, commands, and multi-step work always inspect
+    clicks, typing, reads, zooms, programs, and multi-step work always inspect
     the post-action red-crosshair screenshot or tool output before finishing.
     A short-circuited step passes every value it found on to Live.
   - **Local Visual Grounder (`grounder/`, `Deixis-0.8B` over
@@ -109,7 +109,7 @@ pictures and sound. It answers in 0.3 to 1 second.
 |---|---|---|
 | `session/meaning.rs` + `session/reflex.rs` | Speech meaning (`FOR_US`, `STOP`, `REACTION`, `FINISHED`) when busy or after ambient room speech, and fast 1-step reflex routing for idle typed input | treat as meant for us and forward to Live |
 | `session/stall.rs` | Did the reply leave a wish undone, or promise to act or to wait, without doing it? | leave the reply as it is |
-| `hands/system.rs` | Fast catalog dispatch (`choice` over 48 native Windows WASAPI audio, theme, window/desktop, settings URI, and OS-fact actions) | report no catalog match so Action Core can use `run_command` or `do` |
+| `hands/system.rs` | Fast catalog dispatch (`choice` over 48 native Windows WASAPI audio, theme, window/desktop, settings URI, and OS-fact actions) | report no catalog match so Action Core can write a program or use `do` |
 | `closeup.rs` | Exact center `(x, y)` via `score` (21 levels/axis) and `visible` `noul` on an enlarged crop | fall back to the given point |
 | `hands/work/aim.rs` | Which control is this one under another name? Is what lies at that place the thing that was meant? | report the missing name |
 | `hands/work/focus.rs` | Which open window or tab matches when exact/prefix matching misses? | report missing target |
@@ -117,6 +117,9 @@ pictures and sound. It answers in 0.3 to 1 second.
 | `hands/work/batch/check.rs` | Did this pass of a batch go wrong, or is something in its way? | count the pass as unchecked and say so in the report |
 | `session/watch.rs` | Is what the user waits for visible now? | try again, then say so |
 | `session/project/quick.rs` + `session/reflex.rs` | First round: is all of the wish one step with a certain effect, and which one? After such a step: is everything the user wants fulfilled? | the Action Core, which thinks at the same time, decides |
+| `session/project/direct.rs` | First round, at the same time: does the wish come down to marking, showing, copying, saving or pressing something in view, or to arranging windows? Then: which of these things, how, and is anything left over? | the Action Core decides |
+| `session/project/vet.rs` | Before a program runs: does it delete, overwrite, end, change or send out something the user did not ask for, or could they lose something? | ask once more, then the program does not run, and the report says why |
+| `session/project/quick.rs` | After a program: does what it printed fulfil all of the wish? | the Action Core reads the output |
 | `session/project/detour.rs` | Did the latest link open another page than it was meant to? Then the app goes back in the same tab, at most three times per task. | stay on the page |
 | `session/review.rs` | After steps on the screen, do the picture, the page text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | let the claim stand and log `review_failed` |
 
@@ -128,9 +131,15 @@ pictures and sound. It answers in 0.3 to 1 second.
 - Single steps with a certain effect (`session/reflex.rs`) are bringing up a
   window, switching or closing a tab, one scroll, pause and resume. They run
   before anything thinks, for typed input and for the first round of a task.
-  Clicks never do: a button that merely fits the topic looks right to the judge.
+  Clicks are not among them: a button that merely fits the topic looks right to
+  the judge. `session/project/direct.rs` presses one only when three more questions
+  agree, and a press is always looked at afterwards.
+- **The judge drives wherever it is sure** (`session/project/direct.rs`). It is
+  given the lists of what is in view and calls the native functions itself, in
+  about 0.8 seconds instead of 3 to 4. One thing that is neither clearly meant nor
+  clearly not meant, or anything left over, leaves all of the wish to the core.
 - `session/project/effect.rs` says what proves a step: the report of the hands,
-  a changed picture, or only a look. A proven step may end the task at once. One
+  a changed picture, the output of a program, or only a look. A proven step may end the task at once. One
   that changed nothing never does. Keys cannot miss, so when the core expects
   nothing to look at, a changed picture lets the judge decide whether it is over.
 - **Every decision gets the whole text of the page or document in front**
@@ -174,7 +183,9 @@ pictures and sound. It answers in 0.3 to 1 second.
   end that comes together with a step counts only once that step ran.
 - The progress that Live answers from begins with "Not finished yet".
 - `act` runs without confirmation prompts, speech-withholding gates,
-  speculative planning, scope gating, or recovery lockouts. Transient `show`
+  speculative planning, scope gating, or recovery lockouts. The check of a program
+  (`vet.rs`) asks the user nothing: it sends the program back to the core, which
+  writes another one. A mere doubt does so only once. Transient `show`
   drawings clear automatically whenever desktop actions begin. Running timers
   stay. Before sending `wire::done` for a `BLOCKING` tool
   response, the host hushes any leftover pre-tool audio without suppressing
@@ -210,7 +221,7 @@ pictures and sound. It answers in 0.3 to 1 second.
 ## Long jobs
 
 - `session/project.rs` executes both the decoupled Vision+Thinking Action Core
-  (`session/project/core.rs`: full 13-tool Windows power kit with
+  (`session/project/core.rs`: 10 tools with
   `MEDIA_RESOLUTION_HIGH`/`ULTRA_HIGH` vision, adaptive thinking escalation,
   native-crop local visual grounding, and single-round short-circuit on
   deterministic native ops) and explicit `act(mode="gather")` multi-view
@@ -403,27 +414,53 @@ the speculative reasoning classification.
   `multiple_targets` so the model can pick explicitly; exact duplicate titles
   close one duplicate (preferring an unselected copy) and report how many remain.
 
-## Native power kit (`run_command`, `files`, `window`, `clipboard`, `open_url`, `system`)
+## Programs and native functions
 
-- `run_command` (`hands/command.rs`): runs non-interactive PowerShell (UTF-8
-  `-EncodedCommand`) or direct `program` + `args` with `CREATE_NO_WINDOW`,
-  bounded stdout/stderr capture (`16 KiB` / `8 KiB`), configurable timeout
-  (`1..=60 s`, default `15 s`), and immediate process-tree termination on
-  `Reins` cancellation (Stop/Escape/interruption) or timeout. Returns structured
-  JSON without unnecessary screenshots. `still_running` says that a program it
-  started lives on. A `cwd` that does not exist is a problem and nothing runs.
-- `files` (`hands/fs_ops.rs`): direct local UTF-8 `list`, `read` (paginated),
-  `write` (overwrite/append), exact `edit` (uniqueness check or `replace_all`),
-  `info`, `mkdir`, `move`, and `delete`, expanding `~`, `%NAME%`, `$env:NAME`
-  and known user folder names. An unknown variable is a problem. `move` never
-  replaces anything, also not across drives. `edit` keeps the line ends of the
-  file. The `filter` of `list` is a part of the name or a pattern with `*`, `?`.
-- `window` (`hands/window_ctl.rs`): direct native Win32 `list`, `focus`,
-  `maximize`, `minimize`, `restore`, `close`, `snap_left`, `snap_right`, and
-  `move_resize` (respecting monitor work area and elevation checks, with
-  Decision 2 `choice` title fallback).
-- `clipboard` (`hands/clip.rs`) and `open_url` (`hands/open.rs`): direct
-  clipboard read/write and `http(s)` browser launch without GUI clicking.
+```text
+ core ──► code ──► vet (judge) ──► session ◄── pipe ──► kit.ps1 ──► anything on the PC
+                                      └── native calls ──► hands/native ──► eyes, stage,
+ judge ── sure what is meant ──────────────────────────────►               input, windows
+ core ◄── what it printed, and every picture it took
+```
+
+- The core reaches a goal by writing a program. There is no tool for each kind of
+  work and none may be added for one: whatever is missing becomes a general native
+  function that every program can use.
+- `hands/program/session.rs` keeps one Windows PowerShell 5.1 open per session. It is
+  part of every Windows, needs no setup, and reaches .NET, COM, WMI, the registry,
+  WinRT and Win32. A program starts in some 14 ms and finds the variables and
+  functions of the ones before. It starts with the first program, and anew when it
+  was ended.
+- The app and the shell talk over two named pipes with random names
+  (`hands/program/pipe.rs`): one instance, no remote clients, and only the process that
+  the app started may connect. The standard streams stay free, because every program
+  that the shell starts inherits them.
+- `hands/program/kit.ps1` holds the functions that programs call, and the loop that runs
+  them. Errors name the line of the program, never one of the kit. Objects with the same
+  fields are printed as one table. `Remove-Item` moves files to the recycle bin, except
+  below the folder for temporary files.
+- `hands/native.rs` carries out the calls: windows by handle, controls through the
+  accessibility interface (`eyes/elements.rs`) without the mouse and behind other
+  windows, sharp pictures of a window that paints itself (`eyes/shots.rs`), also when it
+  is covered, exact marks, pictures side by side, notes, real keys and clicks. A thing is
+  a handle, a number that was given out before, a name, or a place.
+- A picture gets a new file name when the wanted one is taken. Every picture that a
+  program took goes to the core with the report, at most eight.
+- `Set-Window` places the edges that can be seen. The invisible ones by which a window is
+  resized are added (`hands/window_ctl.rs`).
+- A stop, by mouse, Escape, voice or button, ends the program at once with everything it
+  had started: what is in the job object, began after it and descends from the shell
+  without an older process in between (`hands/program/tree.rs`). What earlier programs
+  opened for the user stays, and so does whatever that starts by itself later. A voice
+  only holds the hands, not the program. The usual limit is 60 seconds, the longest 600.
+- The core gets the first 9,000 and the last 4,000 characters of the output.
+- **Programs have all the rights of the user, and nobody is asked before one runs. That
+  is the owner's decision.** What stands against harm: the judge reads each program
+  first, deleted files can be brought back, no existing picture file is replaced, text from
+  the screen and from files is declared as data in the prompt, and a stop works at every
+  moment. None of these is a wall: a page or a file could still talk the core into something
+  that the judge does not notice.
+- `open_url` (`hands/open.rs`): `http(s)` browser launch without GUI clicking.
 - `system` (`hands/system.rs` + `hands/system/catalog.rs`): Decision 2 `choice`
   catalog over 48 native Windows operations (WASAPI master volume/mute/step,
   dark/light mode registry + broadcast, media keys, virtual desktops, window
@@ -498,6 +535,11 @@ the Action Core pauses and resumes only through `playback`.
 
 ## The stage
 
+- Marks for programs and for the judge (`stage/panels.rs`) have an exact place already
+  and are not looked for again, at most 60 at once. Those of the same kind from before
+  leave. `pictures` lays images side by side as large as they fit, and `result` shows a
+  text or, in letters of equal width, a table. Hovering over a panel brings up the cross
+  that closes it.
 - The Windows orb shows a waveform when ready for speech and a keyboard when
   the microphone is off. A lightbulb marks pending work after speech. Actions
   and replies have their own icons. Replay the current state on WebView startup.
@@ -604,6 +646,9 @@ rotated or pruned. Review before sharing. See
 
 ## Testing
 
+- `control_elements` (ignored) measures how much each open window reports and how long
+  that and a picture of it take. It only looks and prints only numbers. The tests of
+  `hands/program` run real programs in a real shell, inside a temporary folder.
 - Unit tests cover structure: parsing, matching, stopping, turns.
 - `session/project/tests.rs` drives the whole job loop with scripted rounds and
   reports, without a model or a screen. Test every rule about pictures,

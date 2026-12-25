@@ -29,11 +29,15 @@ pub(in crate::overlay::computer_control) struct ControlSummary {
     pub mark: u64,
     /// Another control of its kind has the same name.
     pub has_namesake: bool,
+    /// The entry that it belongs to, such as one of many posts.
+    pub owner: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::overlay::computer_control) struct Snapshot {
     pub windows: Vec<String>,
+    /// Those of `windows`, in the same order.
+    pub handles: Vec<isize>,
     pub tabs: Vec<String>,
     pub controls: Vec<ControlSummary>,
     pub url: Option<String>,
@@ -70,11 +74,11 @@ pub(in crate::overlay::computer_control::eyes) fn snapshot(
         let front_win = win_order.remove(pos);
         win_order.insert(0, front_win);
     }
-    let win_list: Vec<String> = win_order
+    let (win_list, handles) = win_order
         .into_iter()
         .take(MOST_SNAPSHOT_WINDOWS)
-        .map(|w| w.title.clone())
-        .collect();
+        .map(|w| (w.title.clone(), w.handle_raw()))
+        .unzip();
     let page_areas: Vec<Area> = controls
         .iter()
         .filter(|c| c.kind == "page")
@@ -107,7 +111,7 @@ pub(in crate::overlay::computer_control::eyes) fn snapshot(
     let mut ctrls = Vec::new();
     let mut seen_exact = HashSet::new();
     let mut seen_coarse = HashSet::new();
-    let mut push_ctrl = |c: &Control, exact_only: bool| {
+    let mut push_ctrl = |c: &Control, owner: Option<&Control>, exact_only: bool| {
         if ctrls.len() >= MOST_SNAPSHOT_CONTROLS {
             return;
         }
@@ -137,21 +141,25 @@ pub(in crate::overlay::computer_control::eyes) fn snapshot(
             has_namesake: controls
                 .iter()
                 .any(|other| other.kind == c.kind && other.name == c.name && other.mark != c.mark),
+            owner: owner.map(|owner| short_to(&owner.name, MOST_NAME_CHARS)),
         });
     };
 
     // Stage A: number every enabled interactive control printed in `notes` first.
-    for c in select(controls).listed().filter(|c| is_interactive(c)) {
-        push_ctrl(c, true);
+    for section in &select(controls).sections {
+        for c in section.controls.iter().filter(|c| is_interactive(c)) {
+            push_ctrl(c, section.owner, true);
+        }
     }
     // Stage B: append remaining enabled controls so `auto` can rank deep page items.
     for c in order {
         if is_interactive(c) {
-            push_ctrl(c, false);
+            push_ctrl(c, None, false);
         }
     }
     Snapshot {
         windows: win_list,
+        handles,
         tabs,
         controls: ctrls,
         url,

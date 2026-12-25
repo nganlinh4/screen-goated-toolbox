@@ -117,7 +117,7 @@ impl Rehearsed {
             tool: String::new(),
             answer,
             view,
-            extra_frames: Vec::new(),
+            pictures: Vec::new(),
         });
     }
 
@@ -142,9 +142,9 @@ fn done() -> Value {
 
 #[test]
 fn a_picture_from_before_a_step_never_judges_that_step() {
-    let mut job = rehearse(vec![act("run_command", true), act("do", true)]);
+    let mut job = rehearse(vec![act("run_program", true), act("do", true)]);
     assert!(job.act().view.is_some());
-    job.report(json!({ "status": "done", "stdout": "made it" }), None);
+    job.report(json!({ "status": "done", "output": "made it" }), None);
     job.act();
     assert!(!job.round(1).has_picture, "it has to look again");
     assert!(job.round(1).record.contains("made it"));
@@ -271,7 +271,7 @@ fn a_single_native_step_ends_the_job_with_what_it_found() {
 
 #[test]
 fn what_the_user_adds_joins_the_running_task_and_its_call_gets_the_result() {
-    let mut job = rehearse(vec![act("window", false)]);
+    let mut job = rehearse(vec![act("system", false)]);
     job.act();
     assert_eq!(
         job.project

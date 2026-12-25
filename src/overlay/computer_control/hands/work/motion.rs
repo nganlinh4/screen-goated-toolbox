@@ -9,10 +9,10 @@ use crate::overlay::computer_control::steps::{Step, Target};
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 
 /// While this lives, the assistant's own window lets every click through.
-pub(super) struct AtWork;
+pub(in crate::overlay::computer_control::hands) struct AtWork;
 
 impl AtWork {
-    pub(super) fn begin() -> Self {
+    pub(in crate::overlay::computer_control::hands) fn begin() -> Self {
         orb::set_hands_at_work(true);
         Self
     }
@@ -25,7 +25,7 @@ impl Drop for AtWork {
 }
 
 /// While a window with more rights is in front, Windows drops all our input.
-pub(super) fn within_reach() -> Result<(), Trouble> {
+pub(in crate::overlay::computer_control::hands) fn within_reach() -> Result<(), Trouble> {
     match front().filter(|window| window.is_out_of_reach()) {
         Some(window) => Err(Trouble::Problem(
             "elevated_window",

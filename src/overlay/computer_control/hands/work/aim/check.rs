@@ -147,6 +147,7 @@ mod tests {
             y: top + height / 2,
             mark: 0,
             has_namesake: false,
+            owner: None,
         }
     }
 

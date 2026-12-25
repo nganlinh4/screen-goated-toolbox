@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow};
 use windows::core::BOOL;
 
-use super::jpeg;
+use super::pictures;
 use crate::win_gdi::{MemoryDc, OwnedGdiObject, SelectedObject, WindowDc};
 
 /// The model reads pictures at this short edge; larger ones only cost time.
@@ -158,6 +158,19 @@ impl Screen {
             .collect()
     }
 
+    /// The monitor that the middle of `area` is on.
+    pub(in crate::overlay::computer_control) fn with(area: Area) -> Option<Self> {
+        let mut all = Self::all().into_iter();
+        all.find(|screen| screen.area.contains(area.center()))
+    }
+
+    /// All of it but the taskbar.
+    pub(in crate::overlay::computer_control) fn work_area(self) -> Area {
+        let (x, y) = self.area.center();
+        let monitor = unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) };
+        monitor_info(monitor).map_or(self.area, |info| Area::from_rect(info.rcWork))
+    }
+
     pub(in crate::overlay::computer_control) fn to_pixels(self, x: f64, y: f64) -> (i32, i32) {
         let along = |value: f64, start: i32, size: i32| {
             let offset = (value.clamp(0.0, 1000.0) / 1000.0 * f64::from(size)).round() as i32;
@@ -205,7 +218,7 @@ impl Screen {
                 cy,
             );
         }
-        jpeg::encode(&pixels, width as u32, height as u32, JPEG_QUALITY)
+        pictures::jpeg(&pixels, width as u32, height as u32, JPEG_QUALITY)
     }
 
     /// A picture of `area` for the local visual grounder, pixel by pixel unless
@@ -218,7 +231,7 @@ impl Screen {
         let area = area.clipped_to(self.area);
         let (width, height) = grounder_size(area.width, area.height, longest);
         let pixels = copy_for_model(area, width, height)?;
-        jpeg::encode(&pixels, width as u32, height as u32, GROUNDER_QUALITY)
+        pictures::jpeg(&pixels, width as u32, height as u32, GROUNDER_QUALITY)
     }
 
     /// `size` around a place, moved so that it stays on this monitor.
@@ -262,7 +275,7 @@ impl Screen {
         ensure!(!raw.is_empty(), "requested crop region is empty");
         let (out_w, out_h) = crop_output_size(raw.width, raw.height);
         let pixels = copy_for_model(raw, out_w, out_h)?;
-        let jpeg = jpeg::encode(&pixels, out_w as u32, out_h as u32, 0.85)?;
+        let jpeg = pictures::jpeg(&pixels, out_w as u32, out_h as u32, 0.85)?;
         Ok((raw, jpeg))
     }
 
@@ -302,7 +315,7 @@ impl Screen {
         let area = self.piece_around(place, CLOSE_UP);
         let (width, height) = (area.width, area.height);
         let pixels = copy_for_model(area, width * 2, height * 2)?;
-        let jpeg = jpeg::encode(&pixels, width as u32 * 2, height as u32 * 2, JPEG_QUALITY)?;
+        let jpeg = pictures::jpeg(&pixels, width as u32 * 2, height as u32 * 2, JPEG_QUALITY)?;
         Ok((area, jpeg))
     }
 
@@ -424,19 +437,23 @@ unsafe extern "system" fn collect_monitor(
 }
 
 fn monitor_area(monitor: HMONITOR) -> Option<Area> {
+    monitor_info(monitor).map(|info| Area::from_rect(info.rcMonitor))
+}
+
+fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFO> {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
     unsafe { GetMonitorInfoW(monitor, &mut info) }
         .as_bool()
-        .then(|| Area::from_rect(info.rcMonitor))
+        .then_some(info)
 }
 
 /// Copy `area` of the desktop into a `width` x `height` top-down BGRA buffer.
 /// Without the label beside the orb. It names what is being done, and models
 /// that see it take it for a button of the program that does just that.
-fn copy_for_model(area: Area, width: i32, height: i32) -> Result<Vec<u8>> {
+pub(super) fn copy_for_model(area: Area, width: i32, height: i32) -> Result<Vec<u8>> {
     #[cfg(test)]
     crate::overlay::computer_control::hands::fence::check_sight()?;
     let mut pixels = copy_scaled(area, width, height)?;

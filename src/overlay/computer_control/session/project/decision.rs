@@ -6,9 +6,7 @@ use serde_json::{Value, json};
 use super::super::search;
 use super::Next;
 use crate::overlay::computer_control::eyes::Passage;
-use crate::overlay::computer_control::hands::{
-    Work, clip, command, fs_ops, look, open, playback, system, window_ctl,
-};
+use crate::overlay::computer_control::hands::{Work, look, open, playback, program, system};
 use crate::overlay::computer_control::race::Cancel;
 use crate::overlay::computer_control::steps::batch::Batch;
 use crate::overlay::computer_control::{stage, steps};
@@ -48,7 +46,6 @@ pub(super) fn resolve(answer: &Value, record: &str, cancel: &Cancel) -> Next {
     let next = match tool {
         "do" => choice.steps(),
         "batch" => choice.batch(),
-        "window" => choice.window(),
         "open_url" => choice.open_url(),
         "read" => Ok(choice.read()),
         "look" => look::parse(choice.args("region")).map(|request| {
@@ -59,15 +56,10 @@ pub(super) fn resolve(answer: &Value, record: &str, cancel: &Cancel) -> Next {
                 true,
             )
         }),
-        "run_command" => command::parse(choice.args("command")).map(|request| {
-            let summary = choice.asked("run_command", "command");
-            choice.act("run_command", Work::Command(request), summary, true)
+        "run_program" => program::parse(choice.args("program")).map(|request| {
+            let summary = format!("run_program {}", request.purpose);
+            choice.act("run_program", Work::Program(request), summary, true)
         }),
-        "files" => fs_ops::parse(choice.args("files")).map(|request| {
-            let summary = choice.asked("files", "files");
-            choice.act("files", Work::Files(request), summary, true)
-        }),
-        "clipboard" => choice.clipboard(),
         "system" => system::parse(choice.args("system")).map(|request| {
             let summary = format!("system {:?}", request.request);
             choice.act(
@@ -147,14 +139,6 @@ impl Choice<'_> {
         Ok(self.act("batch", Work::Batch(batch), summary, true))
     }
 
-    fn window(&self) -> Result<Next, String> {
-        let request = window_ctl::parse(self.args("window"))?;
-        let is_query = matches!(request.action, window_ctl::WindowAction::List);
-        let summary = format!("window {:?}", request.action);
-        let verify_after = is_query || self.verify_after;
-        Ok(self.act("window", Work::Window(request), summary, verify_after))
-    }
-
     fn open_url(&self) -> Result<Next, String> {
         let url = open::parse_url(&json!({ "url": self.args("url") }))?;
         let summary = format!("open_url {url}");
@@ -171,18 +155,6 @@ impl Choice<'_> {
         };
         let from = if query.is_some() { 0 } else { from };
         self.act("read", Work::Read(Passage { query, from }), summary, true)
-    }
-
-    fn clipboard(&self) -> Result<Next, String> {
-        let request = clip::parse(self.args("clipboard"))?;
-        let is_read = matches!(request, clip::Request::Read);
-        let summary = match is_read {
-            true => "clipboard read",
-            false => "clipboard write",
-        };
-        let verify_after = is_read || self.verify_after;
-        let work = Work::Clipboard(request);
-        Ok(self.act("clipboard", work, summary.to_string(), verify_after))
     }
 
     fn show(&self, say: String) -> Result<Next, String> {
@@ -271,10 +243,14 @@ mod tests {
     }
 
     #[test]
-    fn a_list_of_windows_is_always_read() {
-        let window = |action: &str| json!({ "state": "act", "verify_after": false, "tool": "window", "window": { "action": action } });
-        assert!(!verifies(window("maximize")));
-        assert!(verifies(window("list")));
+    fn what_a_program_printed_is_always_read() {
+        let program = json!({ "purpose": "add", "code": "3 + 4" });
+        let answer = json!({
+            "state": "act", "verify_after": false, "tool": "run_program", "program": program
+        });
+        assert!(verifies(answer));
+        let empty = json!({ "state": "act", "tool": "run_program", "program": { "code": " " } });
+        assert!(matches!(resolved(empty), Next::Unusable(_)));
     }
 
     #[test]

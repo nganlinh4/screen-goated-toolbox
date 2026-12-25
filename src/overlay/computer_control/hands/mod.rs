@@ -8,23 +8,22 @@
 //! ```
 
 mod browser;
-pub(super) mod clip;
-pub(super) mod command;
 mod diagnostics;
 #[cfg(test)]
 pub(super) mod fence;
 pub(super) mod files;
-pub(super) mod fs_ops;
 pub(super) mod input;
 pub(super) mod keys;
 pub(super) mod look;
+pub(super) mod native;
 pub(super) mod open;
 pub(super) mod playback;
+pub(super) mod program;
 pub(super) mod reins;
 mod showing;
 pub(super) mod system;
 mod titles;
-pub(super) mod window_ctl;
+mod window_ctl;
 mod work;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -79,10 +78,10 @@ pub(super) enum Work {
     Look(look::Request),
     Read(Passage),
     Playback(playback::Request),
-    Command(command::Request),
-    Files(fs_ops::Request),
-    Window(window_ctl::Request),
-    Clipboard(clip::Request),
+    /// Code of the brain, with all that Windows offers.
+    Program(program::Request),
+    /// Calls of the app's own functions that the judge was sure of.
+    Native(Vec<native::Call>),
     OpenUrl(String),
     System(system::Request),
 }
@@ -99,8 +98,14 @@ pub(super) struct Report {
     pub tool: String,
     pub answer: Value,
     pub view: Option<View>,
-    /// Optional chronological motion frames captured during `wait_for`.
-    pub extra_frames: Vec<Vec<u8>>,
+    pub pictures: Vec<Picture>,
+}
+
+/// A picture beside the one of the screen, and what it shows.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Picture {
+    pub label: String,
+    pub jpeg: Vec<u8>,
 }
 
 /// What the model decided on: the picture it saw last. Its coordinates and

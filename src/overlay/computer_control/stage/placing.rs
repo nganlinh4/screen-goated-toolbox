@@ -83,6 +83,13 @@ impl Placer<'_> {
         {
             look["stay"] = TRANSIENT_MARK_STAY_SECONDS.into();
         }
+        if let Some((area, name)) = &item.exact {
+            return Ok(Placed {
+                look,
+                area: Some(*area),
+                name: Some(name.clone()).filter(|name| !name.is_empty()),
+            });
+        }
         let screen = self.screen;
         let short = screen.area.width.min(screen.area.height);
         let along = |share: f64, whole: i32| (share / 1000.0 * f64::from(whole)) as i32;
@@ -300,6 +307,10 @@ pub(super) fn without_doubles(
     let mut drawn: Vec<(&Item, Area)> = Vec::new();
     let mut checked = Vec::with_capacity(places.len());
     for (item, place) in items.iter().zip(places) {
+        if item.exact.is_some() {
+            checked.push(place);
+            continue;
+        }
         let area = place.as_ref().ok().and_then(|placed| placed.area);
         let double = area.and_then(|area| {
             drawn.iter().find(|(other, there)| {

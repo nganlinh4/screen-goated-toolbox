@@ -24,14 +24,14 @@ use windows::core::{HSTRING, PCWSTR};
 use winreg::RegKey;
 use winreg::enums::HKEY_CURRENT_USER;
 
-use super::command::run_powershell_brief;
 use super::input;
 use super::keys::parse_key_sequence;
 use super::open::launch_uri;
 use super::playback;
+use super::program::Bench;
 use super::reins::Reins;
 use super::showing::Before;
-use super::window_ctl::{WindowAction, control_front};
+use super::window_ctl::{Change, change_front, snap_front};
 use super::{Trouble, answer};
 use crate::overlay::computer_control::eyes::{Screen, front};
 use crate::overlay::computer_control::judge::{Evidence, Judge};
@@ -79,7 +79,12 @@ pub(in crate::overlay::computer_control) fn parse(args: &Value) -> Result<Reques
 }
 
 /// Returns `(response_json, needs_fresh_view)`.
-pub(super) fn execute(request: &Request, judge: &Judge, reins: &Reins) -> (Value, bool) {
+pub(super) fn execute(
+    request: &Request,
+    judge: &Judge,
+    bench: &mut Bench,
+    reins: &Reins,
+) -> (Value, bool) {
     if let Err(why) = reins.check() {
         return (answer(0, 1, &[], Some(&Trouble::Stopped(why))), false);
     }
@@ -99,7 +104,7 @@ pub(super) fn execute(request: &Request, judge: &Judge, reins: &Reins) -> (Value
         "system_action",
         json!({ "request": request.request, "id": action.id, "conf": conf, "value": request.value }),
     );
-    run_action(action, request.value, judge, reins)
+    run_action(action, request.value, bench, reins)
 }
 
 fn select_action(request: &Request, judge: &Judge) -> Result<(&'static SystemAction, f64), String> {
@@ -125,7 +130,8 @@ fn select_action(request: &Request, judge: &Judge) -> Result<(&'static SystemAct
     match chosen {
         Some((idx, conf)) if conf >= MIN_SYSTEM_CONF => Ok((&ACTIONS[idx], conf)),
         _ => Err(
-            "no built-in system catalog action matched; use run_command or do instead".to_string(),
+            "no built-in system catalog action matched; write a program or use do instead"
+                .to_string(),
         ),
     }
 }
@@ -133,7 +139,7 @@ fn select_action(request: &Request, judge: &Judge) -> Result<(&'static SystemAct
 fn run_action(
     action: &SystemAction,
     value: Option<i64>,
-    judge: &Judge,
+    bench: &mut Bench,
     reins: &Reins,
 ) -> (Value, bool) {
     match action.id {
@@ -154,11 +160,11 @@ fn run_action(
         "volume_toggle_mute" => (wrap(audio::set_mute(None)), false),
         "media_next" => (playback::skip(playback::Track::Next, reins), false),
         "media_previous" => (playback::skip(playback::Track::Previous, reins), false),
-        "maximize_window" => control_front(WindowAction::Maximize, judge, reins),
-        "minimize_window" => control_front(WindowAction::Minimize, judge, reins),
-        "restore_window" => control_front(WindowAction::Restore, judge, reins),
-        "snap_window_left" => control_front(WindowAction::SnapLeft, judge, reins),
-        "snap_window_right" => control_front(WindowAction::SnapRight, judge, reins),
+        "maximize_window" => change_front(Change::Maximize, reins),
+        "minimize_window" => change_front(Change::Minimize, reins),
+        "restore_window" => change_front(Change::Restore, reins),
+        "snap_window_left" => snap_front("left", reins),
+        "snap_window_right" => snap_front("right", reins),
         "show_desktop" => (press_hotkey("win+d", reins), true),
         "task_view" => (press_hotkey("win+tab", reins), true),
         "next_virtual_desktop" => (press_hotkey("ctrl+win+right", reins), true),
@@ -190,6 +196,7 @@ fn run_action(
         "query_datetime" => (query_datetime(), false),
         "audio_devices" => (
             ps_query(
+                bench,
                 "Get-CimInstance Win32_SoundDevice | Select-Object Name,Status | ConvertTo-Json -Compress",
                 reins,
             ),
@@ -197,6 +204,7 @@ fn run_action(
         ),
         "query_battery" => (
             ps_query(
+                bench,
                 "$b = Get-CimInstance Win32_Battery; if (-not $b) { '{\"present\":false}' } else { $b | Select-Object EstimatedChargeRemaining,BatteryStatus,EstimatedRunTime | ConvertTo-Json -Compress }",
                 reins,
             ),
@@ -204,6 +212,7 @@ fn run_action(
         ),
         "query_top_processes" => (
             ps_query(
+                bench,
                 "Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 Name,Id,@{N='MemoryMB';E={[math]::Round($_.WorkingSet64/1MB,1)}},@{N='CPUSec';E={[math]::Round($_.CPU,1)}} | ConvertTo-Json -Compress",
                 reins,
             ),
@@ -211,6 +220,7 @@ fn run_action(
         ),
         "query_network" => (
             ps_query(
+                bench,
                 "Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -ne '127.0.0.1' } | Select-Object InterfaceAlias,IPAddress,PrefixLength | ConvertTo-Json -Compress",
                 reins,
             ),
@@ -399,8 +409,8 @@ fn query_datetime() -> Value {
     })
 }
 
-fn ps_query(script: &str, reins: &Reins) -> Value {
-    match run_powershell_brief(script, QUERY_TIMEOUT, reins) {
+fn ps_query(bench: &mut Bench, script: &str, reins: &Reins) -> Value {
+    match bench.ask(script, QUERY_TIMEOUT, reins) {
         Ok(out) => {
             let parsed: Value = serde_json::from_str(&out).unwrap_or(Value::String(out));
             json!({ "status": "done", "data": parsed })

@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use super::core::{CoreInput, task};
 use super::effect::Proof;
-use super::{Next, detour};
+use super::{Next, detour, direct};
 use crate::overlay::computer_control::eyes::{Snapshot, View};
 use crate::overlay::computer_control::hands::Work;
 use crate::overlay::computer_control::judge::{Batch, Evidence, Judge};
@@ -18,23 +18,25 @@ use crate::overlay::computer_control::steps::described;
 use crate::overlay::computer_control::trace;
 
 const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+/// A longer output needs someone who picks out what the user wants to know.
+const MOST_TOLD_CHARS: usize = 2_500;
 
 const IS_FULFILLED: &str = "Do the steps that were carried out fulfil everything the user wants, \
     so that nothing is left to do, to find out or to tell them?";
 const IS_MISSING: &str = "Is anything the user wants still missing, even a small part of it, or was \
     something done differently than they said?";
 /// Eleven fulfilled wishes had 0.81 or more for the first question and 0.24 or
-/// less for the second, fifteen others 0.20 or less and 0.73 or more.
+/// less for the second, fifteen others 0.20 or less and 0.73 or more. With what
+/// programs printed, eight had 0.75 and 0.13, and eleven others 0.54 and 0.71.
 const FULFILLED_FROM: f64 = 0.8;
 const MISSING_BELOW: f64 = 0.2;
 
 pub(super) fn answer(input: &CoreInput, view: &View) -> Option<Next> {
     let asked = task(&input.goal, &input.added);
     let settled = if input.round == 1 {
-        only_step(&input.judge, &asked, &view.snapshot)
+        first_step(&input.judge, &asked, view)
     } else if input.is_proven {
-        is_fulfilled(&input.judge, &asked, &input.steps)
-            .map(|is_over| is_over.then(|| Next::Finished("Everything asked for is done.".into())))
+        is_fulfilled(input, &asked)
     } else if let Some(turn) = &input.turn {
         let asked = format!("{asked}\n{}", input.context);
         turn.is_wrong(&input.judge, &asked, &view.jpeg)
@@ -46,6 +48,23 @@ pub(super) fn answer(input: &CoreInput, view: &View) -> Option<Next> {
         crate::log_info!("[Control] the judge could not settle it: {error:#}");
         None
     })
+}
+
+/// Two kinds of short questions at once: about a single step, and about the
+/// native functions.
+fn first_step(judge: &Judge, asked: &str, view: &View) -> Result<Option<Next>> {
+    let (single, ability) = std::thread::scope(|scope| {
+        let ability = scope.spawn(trace::carried(|| direct::ability(judge, asked, view)));
+        let single = only_step(judge, asked, &view.snapshot);
+        (single, ability.join().unwrap_or(Ok(None)))
+    });
+    if let Ok(Some(step)) = single {
+        return Ok(Some(step));
+    }
+    match ability? {
+        Some(ability) => direct::step(judge, asked, view, ability),
+        None => single,
+    }
 }
 
 /// The step that is all of the wish.
@@ -74,16 +93,31 @@ fn only_step(judge: &Judge, asked: &str, screen: &Snapshot) -> Result<Option<Nex
     }))
 }
 
-fn is_fulfilled(judge: &Judge, asked: &str, steps: &[String]) -> Result<bool> {
-    let words = format!(
+/// The end, if nothing is left to do. What a program printed is what the user
+/// gets to know.
+fn is_fulfilled(input: &CoreInput, asked: &str) -> Result<Option<Next>> {
+    let output = input.output.as_deref();
+    if output.is_some_and(|output| output.chars().count() > MOST_TOLD_CHARS) {
+        return Ok(None);
+    }
+    let mut words = format!(
         "The user wants: {asked}\nSteps carried out, with their reports:\n{}",
-        steps.join("\n")
+        input.steps.join("\n")
     );
+    if let Some(output) = output {
+        words.push_str(&format!("\nAll that the latest step printed:\n{output}"));
+    }
     let evidence = Evidence::default().text(&words);
-    let [fulfilled, missing] = judge.ask(evidence, [IS_FULFILLED, IS_MISSING], ANSWER_WITHIN)?;
+    let questions = [IS_FULFILLED, IS_MISSING];
+    let [fulfilled, missing] = input.judge.ask(evidence, questions, ANSWER_WITHIN)?;
     let is_over = fulfilled >= FULFILLED_FROM && missing < MISSING_BELOW;
     trace::event!(
         "event=over_check fulfilled={fulfilled:.2} missing={missing:.2} is_over={is_over}"
     );
-    Ok(is_over)
+    Ok(is_over.then(|| {
+        Next::Finished(match output {
+            Some(output) => format!("Done. This is what came out:\n{output}"),
+            None => "Everything asked for is done.".to_string(),
+        })
+    }))
 }

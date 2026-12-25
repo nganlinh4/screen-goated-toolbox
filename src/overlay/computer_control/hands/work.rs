@@ -5,7 +5,7 @@ mod batch;
 mod click;
 mod focus;
 mod keep;
-mod motion;
+pub(super) mod motion;
 mod parting;
 mod reading;
 mod reveal;
@@ -26,8 +26,11 @@ use anyhow::Result;
 use serde_json::json;
 
 use super::input::{self, HeldButton};
+use super::program::Bench;
 use super::reins::Reins;
-use super::{CHANGED_NOTHING, Job, LastShown, Order, PLACE_WAS_USED, Report, Trouble, answer};
+use super::{
+    CHANGED_NOTHING, Job, LastShown, Order, PLACE_WAS_USED, Picture, Report, Trouble, answer,
+};
 use crate::overlay::computer_control::eyes::{
     Eyes, One, Patience, Screen, View, Window, front, wait_for_rest,
 };
@@ -66,7 +69,7 @@ pub(super) struct Worker {
 struct Outcome {
     body: serde_json::Value,
     pointer_mark: Option<(i32, i32)>,
-    motion_frames: Vec<Vec<u8>>,
+    motion_frames: Vec<Picture>,
 }
 
 impl Outcome {
@@ -113,7 +116,7 @@ struct Run<'a> {
     /// Mouse buttons held across steps of this batch. Dropping them lets go.
     held_buttons: Vec<HeldButton<'a>>,
     /// Chronological motion frames captured during `wait_for`.
-    motion_frames: Vec<Vec<u8>>,
+    motion_frames: Vec<Picture>,
 }
 
 impl Worker {
@@ -137,6 +140,7 @@ impl Worker {
         mut count: Arc<AtomicUsize>,
     ) {
         let mut eyes = Eyes::new();
+        let mut bench = Bench::default();
         let mut failed = false;
         while let Ok((context, order)) = orders.recv() {
             let open_jobs = count.as_ref();
@@ -165,7 +169,7 @@ impl Worker {
                 Order::Call(job) => job,
             };
             trace::event!("event=batch_start");
-            let clean = self.serve(eyes.as_ref(), job, open_jobs);
+            let clean = self.serve(eyes.as_ref(), &mut bench, job, open_jobs);
             failed = !clean && open_jobs.load(Ordering::SeqCst) != 0;
         }
     }
@@ -175,7 +179,7 @@ impl Worker {
         job: Job,
         answer: serde_json::Value,
         view: Option<View>,
-        extra_frames: Vec<Vec<u8>>,
+        pictures: Vec<Picture>,
         open_jobs: &AtomicUsize,
     ) {
         trace::event!(
@@ -194,7 +198,7 @@ impl Worker {
             tool: job.tool,
             answer,
             view,
-            extra_frames,
+            pictures,
         });
         open_jobs.fetch_sub(1, Ordering::SeqCst);
     }
@@ -415,8 +419,10 @@ impl Run<'_> {
     }
 
     pub(super) fn push_motion_frame(&mut self, jpeg: Vec<u8>) {
-        if self.motion_frames.len() < 3 {
-            self.motion_frames.push(jpeg);
+        let number = self.motion_frames.len() + 1;
+        if number <= 3 {
+            let label = format!("Motion frame {number} captured during the previous wait_for");
+            self.motion_frames.push(Picture { label, jpeg });
         }
     }
 

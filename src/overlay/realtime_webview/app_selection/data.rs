@@ -10,9 +10,6 @@ use windows::Win32::Media::Audio::{
     MMDeviceEnumerator, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_APARTMENTTHREADED, CoCreateInstance};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{BOOL, Interface};
 
@@ -145,29 +142,6 @@ fn child_window_pids(hwnd: HWND) -> HashSet<u32> {
     pids
 }
 
-fn process_parent_map() -> HashMap<u32, u32> {
-    let mut parents = HashMap::new();
-    unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return parents;
-        };
-        let _snapshot_guard = crate::win_raii::own_handle(snapshot);
-        let mut entry = PROCESSENTRY32W {
-            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
-        };
-        if Process32FirstW(snapshot, &mut entry).is_ok() {
-            loop {
-                parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
-                if Process32NextW(snapshot, &mut entry).is_err() {
-                    break;
-                }
-            }
-        }
-    }
-    parents
-}
-
 fn is_same_process_tree_branch(
     process_id: u32,
     ancestor_id: u32,
@@ -218,7 +192,7 @@ fn resolve_capture_pid_for_window(
 #[cfg(not(feature = "recorder-worker"))]
 pub fn refresh_audio_capture_pid(candidate: &AudioAppCandidate) -> u32 {
     let active_sessions = active_audio_session_candidates();
-    let parents = process_parent_map();
+    let parents = crate::win_raii::process_parents();
     let (capture_pid, resolved_audio) =
         resolve_capture_pid_for_window(candidate.pid, &active_sessions, &parents);
     if resolved_audio {
@@ -279,7 +253,7 @@ pub fn enumerate_audio_app_candidates() -> Vec<AudioAppCandidate> {
     let mut apps: Vec<AudioAppCandidate> = Vec::new();
     let mut seen_pids: HashSet<u32> = HashSet::new();
     let active_sessions = active_audio_session_candidates();
-    let parents = process_parent_map();
+    let parents = crate::win_raii::process_parents();
 
     unsafe {
         let mut callback_data = (&mut apps, &mut seen_pids, &active_sessions, &parents);

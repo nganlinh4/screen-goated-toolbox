@@ -11,8 +11,8 @@ pub(super) fn schema() -> Value {
         "required": ["seen", "state", "job"],
         "propertyOrdering": [
             "seen", "state", "say", "job", "verify_after", "tool",
-            "app", "steps", "batch", "window", "url", "query", "from", "region",
-            "command", "files", "clipboard", "system", "playback", "show"
+            "program", "app", "steps", "batch", "url", "query", "from", "region",
+            "system", "playback", "show"
         ],
         "properties": {
             "seen": {
@@ -33,16 +33,32 @@ pub(super) fn schema() -> Value {
             },
             "verify_after": {
                 "type": "boolean",
-                "description": "False ONLY for deterministic single-step native ops (window, open_url, playback, clipboard write, show, system, scroll, scroll_to, select_tab, close_tab, one key or shortcut) that complete the goal without needing visual verification. True for clicks, typing, read, look, run_command, files, search, clipboard read, or multi-step tasks."
+                "description": "False ONLY for deterministic single-step native ops (open_url, playback, show, system, scroll, scroll_to, select_tab, close_tab, one key or shortcut) that complete the goal without needing visual verification. True for programs, clicks, typing, read, look, search, or multi-step tasks."
             },
             "tool": {
                 "type": "string",
                 "description": "Only with state=act, or show together with state=done.",
                 "enum": [
-                    "do", "batch", "window", "open_url", "read", "look",
-                    "run_command", "files", "clipboard", "system",
-                    "playback", "show", "search"
+                    "run_program", "do", "batch", "open_url", "read", "look",
+                    "system", "playback", "show", "search"
                 ]
+            },
+            "program": {
+                "type": "object",
+                "description": "For tool=run_program.",
+                "required": ["purpose", "code"],
+                "propertyOrdering": ["purpose", "code", "timeout_seconds"],
+                "properties": {
+                    "purpose": {
+                        "type": "string",
+                        "description": "One short sentence: what this program does and how its output proves it."
+                    },
+                    "code": { "type": "string", "description": "The PowerShell 5.1 program." },
+                    "timeout_seconds": {
+                        "type": "integer",
+                        "description": "Only when it may take longer than 60 seconds; 600 at most."
+                    }
+                }
             },
             "app": {
                 "type": "string",
@@ -50,23 +66,6 @@ pub(super) fn schema() -> Value {
             },
             "steps": steps::steps_schema(),
             "batch": steps::batch::schema(),
-            "window": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": [
-                            "list", "focus", "maximize", "minimize", "restore",
-                            "snap_left", "snap_right", "close", "move_resize"
-                        ]
-                    },
-                    "title": { "type": "string" },
-                    "x": { "type": "integer" },
-                    "y": { "type": "integer" },
-                    "width": { "type": "integer" },
-                    "height": { "type": "integer" }
-                }
-            },
             "url": {
                 "type": "string",
                 "description": "For tool=open_url: exact http or https URL to open in a new tab."
@@ -88,44 +87,6 @@ pub(super) fn schema() -> Value {
                     "top": { "type": "integer" },
                     "right": { "type": "integer" },
                     "bottom": { "type": "integer" }
-                }
-            },
-            "command": {
-                "type": "object",
-                "description": "For tool=run_command: PowerShell command or executable program + args.",
-                "properties": {
-                    "command": { "type": "string" },
-                    "program": { "type": "string" },
-                    "args": { "type": "array", "items": { "type": "string" } },
-                    "cwd": { "type": "string" },
-                    "timeout_seconds": { "type": "integer" }
-                }
-            },
-            "files": {
-                "type": "object",
-                "description": "For tool=files: direct local UTF-8 file operation.",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": ["list", "read", "write", "edit", "info", "mkdir", "move", "delete"]
-                    },
-                    "path": { "type": "string" },
-                    "destination": { "type": "string" },
-                    "content": { "type": "string" },
-                    "append": { "type": "boolean" },
-                    "old_text": { "type": "string" },
-                    "new_text": { "type": "string" },
-                    "replace_all": { "type": "boolean" },
-                    "start_line": { "type": "integer" },
-                    "max_lines": { "type": "integer" },
-                    "filter": { "type": "string", "description": "Only for list: a part of the name, or a pattern with * and ?." }
-                }
-            },
-            "clipboard": {
-                "type": "object",
-                "properties": {
-                    "action": { "type": "string", "enum": ["read", "write"] },
-                    "text": { "type": "string" }
                 }
             },
             "system": {
@@ -218,6 +179,27 @@ mod tests {
         assert!(!text.contains("\"STRING\""), "must lowercase steps_schema");
         assert!(!text.contains("\"OBJECT\""), "must lowercase steps_schema");
         let tools = s["properties"]["tool"]["enum"].as_array().unwrap();
-        assert_eq!(tools.len(), 13);
+        assert_eq!(tools.len(), 10);
+    }
+
+    /// The service answers "not found" when the order names a missing field.
+    #[test]
+    fn the_order_names_every_field_and_no_other() {
+        fn check(schema: &Value) {
+            if let Some(order) = schema["propertyOrdering"].as_array() {
+                let mut order: Vec<&str> = order.iter().filter_map(Value::as_str).collect();
+                let fields = schema["properties"].as_object().unwrap();
+                let mut fields: Vec<&str> = fields.keys().map(String::as_str).collect();
+                order.sort_unstable();
+                fields.sort_unstable();
+                assert_eq!(order, fields);
+            }
+            match schema {
+                Value::Object(all) => all.values().for_each(check),
+                Value::Array(all) => all.iter().for_each(check),
+                _ => {}
+            }
+        }
+        check(&schema());
     }
 }

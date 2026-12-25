@@ -57,6 +57,11 @@ impl Window {
         }
     }
 
+    /// Where its edges are now that can be seen.
+    pub(in crate::overlay::computer_control) fn area_now(&self) -> Option<Area> {
+        seen_edges(self.handle())
+    }
+
     /// A menu or an open list. Floating palettes have a title bar.
     pub(super) fn is_menu(&self) -> bool {
         let style = unsafe { GetWindowLongPtrW(self.handle(), GWL_STYLE) } as u32;
@@ -275,19 +280,26 @@ fn is_shown(window: HWND) -> bool {
     }
 }
 
-fn describe(window: HWND) -> Window {
+fn seen_edges(window: HWND) -> Option<Area> {
+    let mut frame = RECT::default();
+    unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&raw mut frame).cast(),
+            size_of::<RECT>() as u32,
+        )
+    }
+    .ok()?;
+    Some(Area::from_rect(frame))
+}
+
+pub(super) fn describe(window: HWND) -> Window {
     unsafe {
         let mut title = [0_u16; 256];
         let length = GetWindowTextW(window, &mut title).max(0) as usize;
         let mut process = 0;
         GetWindowThreadProcessId(window, Some(&mut process));
-        let mut frame = RECT::default();
-        let _ = DwmGetWindowAttribute(
-            window,
-            DWMWA_EXTENDED_FRAME_BOUNDS,
-            (&raw mut frame).cast(),
-            size_of::<RECT>() as u32,
-        );
         let style = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
         Window {
             handle: window.0 as isize,
@@ -298,7 +310,7 @@ fn describe(window: HWND) -> Window {
                 .collect::<String>()
                 .trim()
                 .to_string(),
-            area: Area::from_rect(frame),
+            area: seen_edges(window).unwrap_or_default(),
             minimized: IsIconic(window).as_bool(),
             helper: style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0) != 0,
         }

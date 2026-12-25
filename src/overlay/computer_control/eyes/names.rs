@@ -17,6 +17,7 @@ use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface};
 
 use super::Spot;
+use super::cached;
 use super::capture::Area;
 use super::focus::{Focus, text_of};
 use super::tick::Tick;
@@ -34,11 +35,11 @@ const FIRST_CONTACT_PAUSE: Duration = Duration::from_millis(250);
 const FEW_CONTROLS: usize = 25;
 const MOST_CONTROLS: i32 = 1500;
 const MOST_TEXTS: i32 = 5000;
-const MOST_HINT_CHARS: usize = 90;
+const SMALLEST_PICTURE: i32 = 32;
 /// How many things around the words on a control may still be that control.
 const MOST_LAYERS: usize = 6;
 
-const KINDS: [(UIA_CONTROLTYPE_ID, &str); 18] = [
+const KINDS: [(UIA_CONTROLTYPE_ID, &str); 19] = [
     (UIA_TabItemControlTypeId, "tab"),
     (UIA_EditControlTypeId, "text field"),
     (UIA_ComboBoxControlTypeId, "dropdown"),
@@ -56,6 +57,7 @@ const KINDS: [(UIA_CONTROLTYPE_ID, &str); 18] = [
     (UIA_DataItemControlTypeId, "row"),
     (UIA_HeaderItemControlTypeId, "column header"),
     (UIA_CustomControlTypeId, "item"),
+    (UIA_ImageControlTypeId, "picture"),
     (UIA_TextControlTypeId, "text"),
 ];
 
@@ -106,6 +108,15 @@ pub(super) struct Reader {
     grouped: IUIAutomationCondition,
     // Declared last: the interfaces above must be released first.
     _com: ComScope,
+}
+
+/// Until this is dropped, the reader waits longer.
+pub(super) struct Patient<'a>(&'a Reader);
+
+impl Drop for Patient<'_> {
+    fn drop(&mut self) {
+        self.0.answer_within(ANSWER_MS);
+    }
 }
 
 impl Reader {
@@ -171,6 +182,19 @@ impl Reader {
                 grouped,
                 _com: com,
             })
+        }
+    }
+
+    /// Leave a program more time than a look at the screen has, as long as the
+    /// result lives.
+    pub(super) fn waiting(&self, milliseconds: u32) -> Patient<'_> {
+        self.answer_within(milliseconds);
+        Patient(self)
+    }
+
+    fn answer_within(&self, milliseconds: u32) {
+        if let Ok(bounded) = self.automation.cast::<IUIAutomation2>() {
+            let _ = unsafe { bounded.SetTransactionTimeout(milliseconds) };
         }
     }
 
@@ -246,6 +270,7 @@ impl Reader {
                 .filter_map(|index| found.GetElement(index).ok())
                 .filter_map(|element| read(&element))
                 .filter(|control| !control.name.is_empty() && !control.area.is_empty())
+                .filter(|control| control.kind != "picture" || !is_icon(control.area))
                 .collect())
         }
     }
@@ -351,17 +376,11 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
         let kind_id = element.CachedControlType().ok()?;
         let rank = KINDS.iter().position(|(id, _)| *id == kind_id);
         let kind = rank.map_or("", |rank| KINDS[rank].1);
-        let state = state(element);
-        let has_pattern = |property| {
-            element
-                .GetCachedPropertyValueEx(property, true)
-                .ok()
-                .and_then(|value| bool::try_from(&value).ok())
-                .unwrap_or(false)
-        };
+        let state = cached::state(element);
+        let has_pattern = |property| cached::flag(element, property) == Some(true);
         let actionable = match kind {
             "" | "page" | "text" => false,
-            "row" => {
+            "row" | "picture" => {
                 state == "selected"
                     || has_pattern(UIA_IsInvokePatternAvailablePropertyId)
                     || has_pattern(UIA_IsSelectionItemPatternAvailablePropertyId)
@@ -369,7 +388,7 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             _ => true,
         };
         Some(Control {
-            name: name(element),
+            name: cached::name(element),
             kind,
             rank: rank.unwrap_or(KINDS.len()),
             area: Area::from_rect(element.CachedBoundingRectangle().ok()?),
@@ -387,6 +406,11 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             mark: mark(element),
         })
     }
+}
+
+/// Too small to be what anyone calls a picture. What it is on has the name.
+fn is_icon(area: Area) -> bool {
+    area.width.min(area.height) < SMALLEST_PICTURE
 }
 
 pub(super) fn is_kind(word: &str) -> bool {
@@ -412,53 +436,6 @@ fn mark(element: &IUIAutomationElement) -> u64 {
         numbers.hash(&mut hasher);
         hasher.finish().max(1)
     })
-}
-
-/// Many a button with only an icon has no name, but says what it does.
-fn name(element: &IUIAutomationElement) -> String {
-    let said = |property| {
-        let value = unsafe { element.GetCachedPropertyValueEx(property, true) }.ok()?;
-        let text = BSTR::try_from(&value).ok()?.to_string();
-        let words: Vec<&str> = text.split_whitespace().collect();
-        (!words.is_empty()).then(|| words.join(" "))
-    };
-    said(UIA_NamePropertyId)
-        .or_else(|| {
-            let hint = said(UIA_LegacyIAccessibleDescriptionPropertyId)
-                .or_else(|| said(UIA_HelpTextPropertyId))?;
-            Some(hint.chars().take(MOST_HINT_CHARS).collect())
-        })
-        .unwrap_or_default()
-}
-
-fn state(element: &IUIAutomationElement) -> &'static str {
-    let number = |property| unsafe {
-        // `true` skips the default an unsupported property would report.
-        element
-            .GetCachedPropertyValueEx(property, true)
-            .ok()
-            .and_then(|value| i32::try_from(&value).ok())
-    };
-    let flag = |property| unsafe {
-        element
-            .GetCachedPropertyValueEx(property, true)
-            .ok()
-            .and_then(|value| bool::try_from(&value).ok())
-    };
-    match number(UIA_ToggleToggleStatePropertyId) {
-        Some(on) if on == ToggleState_On.0 => return "on",
-        Some(off) if off == ToggleState_Off.0 => return "off",
-        _ => {}
-    }
-    if flag(UIA_SelectionItemIsSelectedPropertyId) == Some(true) {
-        return "selected";
-    }
-    if number(UIA_ExpandCollapseExpandCollapseStatePropertyId)
-        == Some(ExpandCollapseState_Expanded.0)
-    {
-        return "open";
-    }
-    ""
 }
 
 #[cfg(test)]

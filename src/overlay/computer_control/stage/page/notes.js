@@ -55,7 +55,10 @@
   makers.result=(item,spec,screen)=>{
     const note=item.note=el('div','note bubble result',item.el);
     const body=el('div','result-body',note);
-    note.style.maxWidth=Math.min(520,screen.w*.65)+'px';
+    // Lines with wide gaps inside are columns, which only fit in equal letters.
+    const isTable=String(spec.text).split('\n').filter(l=>/\S {2,}\S/.test(l)).length>2;
+    note.classList.toggle('columns',isTable);
+    note.style.maxWidth=(isTable?screen.w*.8:Math.min(520,screen.w*.65))+'px';
     const line=22, height=Math.max(1,Math.floor((screen.h*.82-72)/line))*line;
     body.style.maxHeight=height+'px';
     const content=el('div','',body);
@@ -78,6 +81,23 @@
       back.onclick=()=>go(page-1); next.onclick=()=>go(page+1); go(0);
     }
     dress(item,spec,screen);
+  };
+
+  // Pictures side by side: as large as fits, all of one height in a row.
+  makers.pictures=(item,spec,screen)=>{
+    const note=item.note=el('div','note bubble pictures',item.el), all=spec.pictures, gap=12;
+    const widest=screen.w*.84, highest=screen.h*.74;
+    const rowsOf=count=>{ const each=Math.ceil(all.length/count), rows=[];
+      for(let i=0;i<all.length;i+=each) rows.push(all.slice(i,i+each)); return rows; };
+    const heightFor=rows=>Math.min(...rows.map(row=>(widest-gap*(row.length-1))/row.reduce((sum,p)=>sum+p.w/p.h,0)),
+      (highest-(gap+22)*rows.length)/rows.length, Math.max(...all.map(p=>p.h))*2/devicePixelRatio);
+    let best=null;
+    for(let count=1;count<=all.length;count++){ const rows=rowsOf(count), h=heightFor(rows); if(!best||h>best.h) best={rows,h}; }
+    for(const row of best.rows){ const line=el('div','picture-row',note);
+      for(const p of row){ const box=el('figure','',line), img=el('img','',box);
+        img.src=p.src; img.style.height=best.h+'px'; img.style.width=best.h*p.w/p.h+'px';
+        if(p.caption){ const words=el('figcaption','',box); words.textContent=p.caption; words.style.maxWidth=img.style.width; } } }
+    dress(item,{...spec,look:'bubble',at:{x:screen.x+screen.w/2,y:screen.y+screen.h/2}},screen);
   };
 
   const clock=s=>{ const n=Math.max(0,Math.ceil(s)), h=Math.floor(n/3600), m=Math.floor(n/60)%60, two=v=>String(v).padStart(2,'0');

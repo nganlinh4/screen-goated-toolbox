@@ -15,7 +15,9 @@ const RESULT_CHARS: usize = 1_500;
 /// A longer value follows after all short ones.
 const SHORT_VALUE_CHARS: usize = 200;
 /// Fields that say how a request went, not what it found.
-const BOOKKEEPING: [&str; 5] = ["status", "finished_steps", "of", "zoomed", "motion_frames"];
+const BOOKKEEPING: [&str; 5] = ["status", "finished_steps", "of", "zoomed", "pictures"];
+/// Fields that only the one who wrote the program needs.
+const OF_PROGRAMS: [&str; 2] = ["program", "took_seconds"];
 
 const SEEN_CHARS: usize = 400;
 
@@ -118,7 +120,11 @@ pub(super) fn entry(summary: &str, answer: &Value) -> String {
 
 /// What a finished request found out, for the voice model.
 pub(super) fn result(summary: &str, answer: &Value) -> String {
-    let found = facts(answer, RESULT_CHARS);
+    let mut told = answer.clone();
+    if let Some(fields) = told.as_object_mut() {
+        fields.retain(|name, _| !OF_PROGRAMS.contains(&name.as_str()));
+    }
+    let found = facts(&told, RESULT_CHARS);
     if found.is_empty() {
         format!("Completed: {summary}")
     } else {
@@ -231,9 +237,9 @@ mod tests {
 
     #[test]
     fn what_was_left_out_is_said() {
-        let answer = json!({ "status": "done", "stdout": "x".repeat(40_000), "exit_code": 0 });
+        let answer = json!({ "status": "done", "output": "x".repeat(40_000), "took_seconds": 2 });
         let entry = entry("run", &answer);
-        assert!(entry.contains("exit_code: 0"));
+        assert!(entry.contains("took_seconds: 2"));
         assert!(entry.contains("of 40000 characters shown]"));
     }
 
@@ -259,6 +265,9 @@ mod tests {
             result("scroll", &json!({ "status": "done" })),
             "Completed: scroll"
         );
+        let program = json!({ "status": "done", "output": "7", "program": "3 + 4" });
+        assert_eq!(result("add", &program), "add: output: 7");
+        assert!(entry("add", &program).contains("3 + 4"));
     }
 
     #[test]

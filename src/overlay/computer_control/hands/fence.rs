@@ -68,7 +68,7 @@ pub(in crate::overlay::computer_control) fn keep_known(windows: &mut Vec<Window>
 pub(super) fn check_work(work: &Work) -> Result<()> {
     let stays_inside = matches!(
         work,
-        Work::Steps(_) | Work::Batch(_) | Work::Look(_) | Work::Read(_) | Work::Window(_)
+        Work::Steps(_) | Work::Batch(_) | Work::Look(_) | Work::Read(_)
     );
     if std::env::var_os("CONTROL_ONLY").is_some() && !stays_inside {
         bail!("this tool must not be used now");

@@ -384,11 +384,7 @@ impl Talk {
                 }
                 if matches!(
                     round.work,
-                    Work::Steps(_)
-                        | Work::Batch(_)
-                        | Work::Window(_)
-                        | Work::OpenUrl(_)
-                        | Work::System(_)
+                    Work::Steps(_) | Work::Batch(_) | Work::OpenUrl(_) | Work::System(_)
                 ) {
                     stage::clear_marks();
                 }
@@ -450,7 +446,7 @@ impl Talk {
             tool: "act".to_string(),
             answer: told.answer,
             view: told.view,
-            extra_frames: Vec::new(),
+            pictures: Vec::new(),
         };
         if self.mouth.is_speaking() || !self.said.is_empty() {
             self.hush();

@@ -324,6 +324,7 @@ mod tests {
             y: 30,
             mark: 3,
             has_namesake: false,
+            owner: None,
         };
         let marked = |mark| Control {
             mark,

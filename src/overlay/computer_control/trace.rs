@@ -148,8 +148,8 @@ pub(super) fn status(body: &serde_json::Value) -> &str {
 pub(super) fn tool_name(name: &str) -> &str {
     match name {
         "act" | "keep_scrolling" | "watch" | "recall_history" | "end_session" | "do" | "batch"
-        | "look" | "read" | "run_command" | "files" | "window" | "clipboard" | "open_url"
-        | "system" | "search" | "playback" | "show" | "reflex" | "project" => name,
+        | "look" | "read" | "run_program" | "native" | "open_url" | "system" | "search"
+        | "playback" | "show" | "reflex" | "project" => name,
         _ => "unknown",
     }
 }

@@ -53,6 +53,11 @@ body {
 .chip.main:hover { filter:brightness(1.13); }
 
 .result-body { overflow:hidden; font-size:16px; line-height:22px; }
+.result.columns { max-width:none; } .result.columns .result-body { font:14px/22px Consolas,monospace; white-space:pre; }
+.note.pictures { max-width:none; padding:14px; display:grid; gap:12px; justify-items:center; }
+.picture-row { display:flex; gap:12px; } .picture-row figure { margin:0; } .picture-row img { display:block; border-radius:8px; }
+.picture-row figcaption { font-size:14px; line-height:18px; padding-top:4px; text-align:center; color:var(--soft);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .result-nav { display:flex; align-items:center; justify-content:space-between; gap:14px;
   margin-top:10px; padding-top:8px; border-top:1px solid var(--edge);
   color:var(--soft); font-size:14px; font-variant-numeric:tabular-nums; }

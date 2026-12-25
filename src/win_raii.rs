@@ -2,6 +2,7 @@
 //! sessions, cross-thread boxed `PostMessageW` handoffs, and panic-safe FFI
 //! callback boundaries.
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
@@ -14,6 +15,9 @@ use windows::Win32::System::Com::CoTaskMemFree;
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::DataExchange::GetClipboardData;
 use windows::Win32::System::DataExchange::{CloseClipboard, OpenClipboard};
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
 #[cfg(not(feature = "recorder-worker"))]
 use windows::Win32::System::Memory::GlobalSize;
 use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
@@ -36,6 +40,27 @@ pub(crate) unsafe fn own_handle(handle: HANDLE) -> Option<OwnedHandle> {
         return None;
     }
     Some(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+}
+
+/// Every running process with the one that started it, which may have ended.
+pub(crate) fn process_parents() -> HashMap<u32, u32> {
+    let mut parents = HashMap::new();
+    unsafe {
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return parents;
+        };
+        let _snapshot_guard = own_handle(snapshot);
+        let mut entry = PROCESSENTRY32W {
+            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = Process32FirstW(snapshot, &mut entry);
+        while found.is_ok() {
+            parents.insert(entry.th32ProcessID, entry.th32ParentProcessID);
+            found = Process32NextW(snapshot, &mut entry);
+        }
+    }
+    parents
 }
 
 /// The program file of a running process, unless its rights keep it hidden.

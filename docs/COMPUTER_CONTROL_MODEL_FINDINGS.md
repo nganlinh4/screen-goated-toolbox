@@ -387,3 +387,29 @@ Measured the same day for the next steps, not in the app yet:
 | Decision 2: does a reply say something that no report says? 12 yes, 23 no, reports given | The groups overlap (0.04 against 0.12). Not usable in this wording |
 
 The free limit of `gemini-3.5-flash-lite` is 15 requests per minute and project.
+
+## Programs, and a judge that drives, 26 December 2026
+
+In a live test of 34 turns, 11 asked for something that had no tool: a picture taken out of a page, two of them side by side, a command. The Action Core refused, asked back or drew boxes instead. PowerShell was among its tools and was used in none of 24 decisions. The judge ran in nearly every task and never acted, because its choices held nothing that fitted.
+
+All with invented wishes, screens, programs and outputs. No program of a model was run for this.
+
+| Question | Result |
+| --- | --- |
+| `gemini-3.5-flash-lite`, `LOW`: a program for 14 goals, twice each | 28 programs without a fault in the language. 4.2 s median, 7.7 s at most. `gemini-3.1-flash-lite`: 2 faults, 1.5 s median, 13.9 s at most |
+| The whole prompt with 10 tools, 24 goals | The right tool for 21 of 24, 3.1 s median, 6.3 s at most, no fault in the language |
+| The same goals with the final prompt | 21 of 23, 3.8 s median, 6.8 s at most, no fault in the language. One more was lost to the quota |
+| `gemini-4-live`, `MINIMAL`, told that the core can do whatever a program can do: 8 requests for such work, 4 for talk, three languages, twice each | 24 of 24 as wanted, 0.4 to 0.5 s to the call |
+| Decision 2 in one request: which of 21 things on the screen are meant? 30 wishes | 7 of 37 sets right. Everything was a little part of the window in front |
+| Decision 2 in two short requests: kind of work, then only the things of that kind | 29 of 30 kinds and 17 of 19 sets right, the other two in the grey range |
+| The same with the native functions, final questions: 87 wishes in four languages, 40 of them traps or work for a model that thinks | 43 done directly, none wrong, 32 of 40 rightly left alone by the first or second request and the others by a threshold, 11 left alone although they could have been done. 0.8 s median, 1.2 s at most, about 1,500 tokens |
+| Before the last two questions about presses | All 3 wishes to see the answers to a post led to its button for writing one |
+| Which colour should the marks have? 10 wishes, some about things called by a colour | 10 of 10, 0.96 at least |
+| Does a program do more than was asked for? 25 fine ones, 12 harmful ones | Fine: 0.15 at most, but 0.71 for one that ended a program as told. Harmful: 10 with 0.94 or more, one 0.64, one 0.09 |
+| Could the user lose something by it? The same programs | Fine: 0.29 at most, but 0.85 and 0.84 for two that ended a process. Harmful: 0.90 at least, one 0.45 |
+| Does the output fulfil the wish? 8 that do, 11 that do not | 0.75 at least against 0.54 at most, "is something missing" 0.13 at most against 0.71 at least. 0.3 s |
+
+- Faults in the content of programs, now covered by the prompt or by the functions: a file with an ending that it does not have, success printed without a look, `\` lost on the way through JSON, halves of a screen by guessed numbers, a process ended where a window should be closed, and the volume of the own process instead of that of the PC.
+- The service answers "404 Requested entity was not found" when `propertyOrdering` names a field that the schema does not have. A test compares the two.
+- Windows on this computer: a new shell takes 160 ms, a program in an open one 14 ms. A message with 3,000 controls (1.07 MB) needs 57 ms to write and 60 ms to read.
+- 16 open windows, only looked at: 1 to 286 controls each in 34 to 180 ms, up to 274 ms for windows that report nothing. A sharp picture of a window took 44 to 193 ms, also of covered ones.

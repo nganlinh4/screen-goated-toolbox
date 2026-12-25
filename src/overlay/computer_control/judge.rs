@@ -10,6 +10,8 @@
 //!  closeup  "exact center of unnamed icon?"   picture    on an enlarged crop
 //!  watch    "has it happened yet?"            picture    when the screen changes
 //!  wait     "is it on the screen by now?"     picture    when it has no name
+//!  direct   "which things, what with them?"   text       first round of a task
+//!  vet      "does it do more or any harm?"    text       before a program runs
 //!  review   "is that really done?"            picture    for multi-round jobs
 //! ```
 

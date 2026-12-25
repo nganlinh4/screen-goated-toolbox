@@ -30,14 +30,6 @@ pub(super) struct Selection<'a> {
     pub is_complete: bool,
 }
 
-impl<'a> Selection<'a> {
-    pub(super) fn listed(&self) -> impl Iterator<Item = &'a Control> {
-        self.sections
-            .iter()
-            .flat_map(|section| section.controls.iter().copied())
-    }
-}
-
 /// `controls` holds the owners too. They have no kind.
 pub(super) fn select(controls: &[Control]) -> Selection<'_> {
     let pages: Vec<Area> = controls
@@ -173,7 +165,12 @@ mod tests {
             controls.push(control(&format!("Own {at}"), "button", [at * 9, 500, 8, 8]));
         }
         let selection = select(&controls);
-        let listed: Vec<&str> = selection.listed().map(|it| it.name.as_str()).collect();
+        let listed: Vec<&str> = selection
+            .sections
+            .iter()
+            .flat_map(|section| &section.controls)
+            .map(|it| it.name.as_str())
+            .collect();
         assert_eq!(listed[0], "Own 0");
         let count = |start| listed.iter().filter(|name| name.starts_with(start)).count();
         assert_eq!((count("Own"), count("Frame")), (30, MOST_IN_FRAME_PER_KIND));

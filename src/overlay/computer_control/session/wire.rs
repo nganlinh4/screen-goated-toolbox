@@ -218,6 +218,7 @@ pub(super) fn answered(call: &str, tool: &str, problem: Option<&str>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::overlay::computer_control::hands::Picture;
 
     #[test]
     fn an_outcome_keeps_what_the_steps_noticed() {
@@ -272,7 +273,10 @@ mod tests {
             tool: "do".to_string(),
             answer: json!({ "status": "done" }),
             view: Some(super::super::sample_view(0)),
-            extra_frames: vec![vec![9, 8]],
+            pictures: vec![Picture {
+                label: "a part".to_string(),
+                jpeg: vec![9, 8],
+            }],
         };
         let message = done(vec![report("6"), report("7")], "The user asked: draw");
         assert_eq!(

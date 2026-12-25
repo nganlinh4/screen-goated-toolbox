@@ -1,6 +1,6 @@
 //! How it can be known what a step did.
 
-use crate::overlay::computer_control::hands::{Work, window_ctl::WindowAction};
+use crate::overlay::computer_control::hands::Work;
 use crate::overlay::computer_control::steps::{Action, Plan};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -12,6 +12,9 @@ pub(super) enum Proof {
     /// Keys cannot miss. When the core expects nothing to look at, a change is
     /// enough.
     Keys,
+    /// It printed what came of it. Whether that is all that the user wants is for
+    /// the judge to say.
+    Output,
     /// Only a look at the screen tells whether it was the right thing.
     Look,
 }
@@ -20,8 +23,8 @@ impl Proof {
     pub(super) fn of(work: &Work) -> Self {
         match work {
             Work::Steps(plan) => Self::of_steps(plan),
-            Work::Window(request) if !matches!(request.action, WindowAction::List) => Self::Report,
-            Work::Playback(_) => Self::Report,
+            Work::Playback(_) | Work::Native(_) => Self::Report,
+            Work::Program(_) => Self::Output,
             _ => Self::Look,
         }
     }
@@ -52,7 +55,7 @@ impl Proof {
     /// `is_expected`: the core saw no need to look at it.
     pub(super) fn holds(self, has_changed: Option<bool>, is_expected: bool) -> bool {
         match self {
-            Self::Report => true,
+            Self::Report | Self::Output => true,
             Self::Change => has_changed == Some(true),
             Self::Keys => is_expected && has_changed == Some(true),
             Self::Look => false,

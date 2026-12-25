@@ -5,8 +5,9 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::super::{Job, Shown, Trouble, Work, answer};
-use super::super::{clip, command, fs_ops, look, open, playback, system, window_ctl};
+use super::super::program::{Bench, Made};
+use super::super::{Job, Picture as Shot, Shown, Trouble, Work, answer};
+use super::super::{look, open, playback, system};
 use super::{Outcome, Worker};
 use crate::overlay::computer_control::eyes::{Eyes, Patience, Screen, View, wait_for_rest};
 use crate::overlay::computer_control::trace;
@@ -18,7 +19,7 @@ struct Served {
     picture: Picture,
     /// Where the last pointer action landed.
     pointer_mark: Option<(i32, i32)>,
-    motion_frames: Vec<Vec<u8>>,
+    pictures: Vec<Shot>,
 }
 
 enum Picture {
@@ -46,7 +47,14 @@ impl Served {
             body,
             picture,
             pointer_mark: None,
-            motion_frames: Vec::new(),
+            pictures: Vec::new(),
+        }
+    }
+
+    fn made(made: Made) -> Self {
+        Self {
+            pictures: made.pictures,
+            ..Self::new(made.body, Picture::AtRest(Patience::PICTURE))
         }
     }
 
@@ -55,7 +63,7 @@ impl Served {
             body: outcome.body,
             picture: Picture::Now(None),
             pointer_mark: outcome.pointer_mark,
-            motion_frames: outcome.motion_frames,
+            pictures: outcome.motion_frames,
         }
     }
 }
@@ -65,6 +73,7 @@ impl Worker {
     pub(super) fn serve(
         &self,
         eyes: Result<&Eyes, &anyhow::Error>,
+        bench: &mut Bench,
         job: Job,
         open_jobs: &AtomicUsize,
     ) -> bool {
@@ -75,7 +84,8 @@ impl Worker {
             self.report(job, body, None, Vec::new(), open_jobs);
             return true;
         }
-        if let Some(body) = self.serve_unseen(&job.work) {
+        if let Work::Playback(request) = &job.work {
+            let body = playback::execute(request, &self.reins);
             let is_done = body["status"] == "done";
             self.report(job, body, None, Vec::new(), open_jobs);
             return is_done;
@@ -94,7 +104,7 @@ impl Worker {
             }
         };
         let started = Instant::now();
-        let mut served = self.serve_seen(eyes, &job.work);
+        let mut served = self.serve_seen(eyes, bench, &job.work);
         let acted = started.elapsed();
         if let Picture::AtRest(patience) = served.picture {
             served.picture = Picture::Now(None);
@@ -114,8 +124,8 @@ impl Worker {
                 Picture::None | Picture::AtRest(_) => None,
             };
         }
-        if !served.motion_frames.is_empty() {
-            served.body["motion_frames"] = served.motion_frames.len().into();
+        if !served.pictures.is_empty() {
+            served.body["pictures"] = served.pictures.len().into();
         }
         crate::log_info!(
             "[Control] {} {} acted_ms={} total_ms={}",
@@ -125,21 +135,11 @@ impl Worker {
             started.elapsed().as_millis()
         );
         let is_done = served.body["status"] == "done";
-        self.report(job, served.body, view, served.motion_frames, open_jobs);
+        self.report(job, served.body, view, served.pictures, open_jobs);
         is_done
     }
 
-    /// Tools that work without the screen.
-    fn serve_unseen(&self, work: &Work) -> Option<Value> {
-        Some(match work {
-            Work::Playback(request) => playback::execute(request, &self.reins),
-            Work::Command(request) => command::execute(request, &self.reins),
-            Work::Files(request) => fs_ops::execute(request, &self.reins),
-            Work::Clipboard(request) => clip::execute(request),
-            _ => return None,
-        })
-    }
-    fn serve_seen(&self, eyes: &Eyes, work: &Work) -> Served {
+    fn serve_seen(&self, eyes: &Eyes, bench: &mut Bench, work: &Work) -> Served {
         match work {
             Work::Steps(plan) => Served::acted(self.carry_out(eyes, plan)),
             Work::Batch(batch) => Served::acted(self.carry_out_batch(eyes, batch)),
@@ -151,23 +151,19 @@ impl Worker {
                 },
                 Picture::None,
             ),
-            Work::Window(request) => {
-                let (body, is_visual) = window_ctl::execute(request, &self.judge, &self.reins);
-                Served::new(body, Picture::after(is_visual, Patience::PICTURE))
-            }
+            Work::Program(request) => Served::made(bench.run(request, Some(eyes), &self.reins)),
+            Work::Native(calls) => Served::made(bench.carry_out(calls, Some(eyes), &self.reins)),
             Work::OpenUrl(url) => {
                 let body = open::execute_url(url, &self.reins);
                 let is_done = body["status"] == "done";
                 Served::new(body, Picture::after(is_done, Patience::OPENED))
             }
             Work::System(request) => {
-                let (body, is_visual) = system::execute(request, &self.judge, &self.reins);
+                let (body, is_visual) = system::execute(request, &self.judge, bench, &self.reins);
                 let shows = is_visual && body["status"] == "done";
                 Served::new(body, Picture::after(shows, Patience::OPENED))
             }
-            Work::Playback(_) | Work::Command(_) | Work::Files(_) | Work::Clipboard(_) => {
-                unreachable!("served without the screen")
-            }
+            Work::Playback(_) => unreachable!("served without the screen"),
         }
     }
 

@@ -2,6 +2,7 @@
 
 use serde_json::{Value, json};
 
+use crate::overlay::computer_control::eyes::Area;
 use crate::overlay::computer_control::steps::{
     Target, only_a_place, positive_id, split_id_prefix, without_place,
 };
@@ -32,6 +33,18 @@ const KINDS: [&str; 14] = [
     "choices",
 ];
 
+/// Kinds that can be drawn at any number of places at once.
+const MARKS: [&str; 8] = [
+    "ring",
+    "box",
+    "highlight",
+    "underline",
+    "arrow",
+    "cross",
+    "dot",
+    "spotlight",
+];
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Item {
     pub id: String,
@@ -46,6 +59,8 @@ pub(super) struct Item {
     pub strokes: Vec<Vec<(f64, f64)>>,
     /// What a sketch should show; the painter paints it.
     pub idea: Option<String>,
+    /// What it is about, when that was found already: its place and its name.
+    pub exact: Option<(Area, String)>,
     /// Everything that needs no place: goes to the page as it is.
     pub look: Value,
 }
@@ -79,6 +94,28 @@ pub(super) fn parse(args: &Value) -> Result<Request, String> {
         })
         .collect::<Result<_, _>>()?;
     Ok(Request { items, clear })
+}
+
+/// The same mark for many things whose places are known.
+pub(super) fn marks(things: Vec<(Area, String)>, look: &Value) -> Result<Request, String> {
+    let mut one = look.clone();
+    // Any place will do: each mark gets its own.
+    (one["x"], one["y"]) = (0.into(), 0.into());
+    let one = parse_item(&one, 0)?;
+    if !MARKS.contains(&one.kind) {
+        return Err(format!("{} is no mark; use {}", one.kind, MARKS.join(", ")));
+    }
+    let numbered = |(at, thing): (usize, (Area, String))| {
+        let mut item = one.clone();
+        item.id = format!("{}{}", one.kind, at + 1);
+        item.look["id"] = item.id.as_str().into();
+        item.exact = Some(thing);
+        item
+    };
+    Ok(Request {
+        items: things.into_iter().enumerate().map(numbered).collect(),
+        clear: Vec::new(),
+    })
 }
 
 fn parse_item(item: &Value, index: usize) -> Result<Item, String> {
@@ -153,6 +190,7 @@ fn parse_item(item: &Value, index: usize) -> Result<Item, String> {
         idea: words("idea")
             .filter(|_| kind == "sketch")
             .map(str::to_string),
+        exact: None,
         look: Value::Null,
     };
     match kind {
@@ -264,6 +302,24 @@ mod tests {
         assert!(one(json!({"kind": "arrow", "x": 3, "y": 4})).is_ok());
         assert!(one(json!({"kind": "ring"})).unwrap_err().contains("target"));
         assert!(one(json!({"kind": "line", "x": 3, "y": 4})).is_err());
+    }
+
+    #[test]
+    fn one_mark_is_drawn_for_each_thing_at_its_own_place() {
+        let things = || {
+            vec![
+                (Area::default(), "a".to_string()),
+                (Area::default(), "b".into()),
+            ]
+        };
+        let request = marks(things(), &json!({ "kind": "box", "color": "red" })).unwrap();
+        let ids: Vec<&str> = request.items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(ids, ["box1", "box2"]);
+        assert_eq!(request.items[1].look["id"], "box2");
+        assert_eq!(request.items[1].exact.as_ref().unwrap().1, "b");
+        assert_eq!(marks(things(), &json!({})).unwrap().items[0].kind, "ring");
+        assert!(marks(things(), &json!({ "kind": "timer", "seconds": 5 })).is_err());
+        assert!(marks(things(), &json!({ "color": "url(x)" })).is_err());
     }
 
     #[test]

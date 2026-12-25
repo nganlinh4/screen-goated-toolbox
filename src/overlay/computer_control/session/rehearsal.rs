@@ -267,6 +267,47 @@ fn control_names() {
     }
 }
 
+/// How much each open window reports, and how long that and a picture of it take.
+/// Only looks, and prints only numbers.
+#[test]
+#[ignore = "measures the windows that are open now"]
+fn control_elements() {
+    use crate::overlay::computer_control::eyes::{Eyes, Wanted, titled};
+    crate::initialization::set_process_dpi_awareness();
+    let eyes = Eyes::new().unwrap();
+    let all = Wanted::new("", "", false).unwrap();
+    for window in titled() {
+        let program = window.program().unwrap_or_default();
+        let program = program.rsplit('\\').next().unwrap_or_default();
+        let started = std::time::Instant::now();
+        let found = eyes.elements(&window, &all);
+        let took = started.elapsed().as_millis();
+        let started = std::time::Instant::now();
+        let words = eyes
+            .text_of_window(&window)
+            .map(|words| words.chars().count());
+        let read = started.elapsed().as_millis();
+        let started = std::time::Instant::now();
+        let size = window.portrait().ok().map(|portrait| {
+            let pixels = portrait.whole();
+            (pixels.width, pixels.height)
+        });
+        let painted = started.elapsed().as_millis();
+        let mut kinds = std::collections::BTreeMap::new();
+        let (mut in_view, mut placed) = (0, 0);
+        for element in found.iter().flat_map(|(found, _)| found) {
+            *kinds.entry(element.kind).or_insert(0) += 1;
+            in_view += usize::from(element.in_view);
+            placed += usize::from(element.hold.place().is_some());
+        }
+        println!(
+            "{program}: {in_view} in view, {placed} placed, {kinds:?}, {took} ms; text \
+             {words:?} chars, {read} ms; picture {size:?}, {painted} ms, read {}",
+            found.is_ok()
+        );
+    }
+}
+
 /// Tries a single way of working in a real program, without the voice model.
 #[test]
 #[ignore = "needs CONTROL_STEPS, a request as the model would send it; uses the real mouse"]

@@ -10,7 +10,7 @@ use super::effect::Proof;
 use super::gather::Gather;
 use super::record::{self, Record};
 use crate::overlay::computer_control::eyes::{Screen, View, changed};
-use crate::overlay::computer_control::hands::{Report, is_doubtful};
+use crate::overlay::computer_control::hands::{Picture, Report, is_doubtful};
 
 /// Steps in a row without any change on the screen.
 pub(super) const MOST_UNCHANGED: usize = 4;
@@ -74,6 +74,8 @@ pub(super) struct Open {
     pub turn: Option<Turn>,
     /// The latest step had the effect it was meant to have, for certain.
     pub is_proven: bool,
+    /// What the latest step printed, when it was a program.
+    pub output: Option<String>,
     pub stumbles: usize,
     pub round_started: Instant,
     pub state: State,
@@ -82,7 +84,8 @@ pub(super) struct Open {
     /// The monitor the last look was asked for.
     pub screen: Option<Screen>,
     pub zoom: Option<View>,
-    pub motion_frames: Vec<Vec<u8>>,
+    /// More pictures that the latest step made, each with its label.
+    pub pictures: Vec<Picture>,
     /// What the latest round saw, for the record.
     pub seen: String,
     /// Steps on the screen ran, so a claimed end gets a second look.
@@ -117,13 +120,14 @@ impl Open {
             repeats: 0,
             turn: None,
             is_proven: false,
+            output: None,
             stumbles: 0,
             round_started: Instant::now(),
             state: State::Thinking,
             view: None,
             screen: None,
             zoom: None,
-            motion_frames: Vec::new(),
+            pictures: Vec::new(),
             seen: String::new(),
             was_visible: false,
             was_corrected: false,
@@ -161,7 +165,10 @@ impl Open {
             view if is_zoomed => (None, view),
             view => (view.filter(|_| !is_late), None),
         };
-        self.motion_frames = report.extra_frames;
+        self.pictures = report.pictures;
+        let is_program = answer["program"].is_string();
+        let output = answer["output"].as_str().filter(|_| is_program);
+        self.output = output.map(str::to_string);
         // Without a picture of the same monitor nobody knows.
         let screens = before
             .as_ref()

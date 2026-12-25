@@ -5,6 +5,7 @@
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
@@ -117,6 +118,16 @@ impl Eyes {
         crate::overlay::computer_control::hands::fence::check_sight().ok()?;
         let text = PageText::cut(&all_text(&self.pattern_in_front()?)?, 0, MOST_CHARS);
         (!text.is_empty()).then_some(text)
+    }
+
+    /// All that the document of a window says, or nothing without a document.
+    pub(in crate::overlay::computer_control::eyes) fn document_text(
+        &self,
+        window: HWND,
+    ) -> Option<String> {
+        let document = primary_document(&self.reader.automation, window)?;
+        let pattern = unsafe { document.element.GetCurrentPatternAs(UIA_TextPatternId) }.ok()?;
+        all_text(&pattern)
     }
 
     fn pattern_in_front(&self) -> Option<IUIAutomationTextPattern> {

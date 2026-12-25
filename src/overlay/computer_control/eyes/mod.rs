@@ -11,16 +11,19 @@
 
 mod alike;
 mod annotate;
+mod cached;
 mod capture;
 mod drawn;
+mod elements;
 mod find;
 mod focus;
-mod jpeg;
 mod matching;
 mod names;
 mod page;
+mod pictures;
 mod rights;
 mod settle;
+mod shots;
 mod tabs;
 mod tick;
 mod tie;
@@ -32,14 +35,17 @@ use anyhow::Result;
 
 pub(super) use alike::{Again, One, Which};
 pub(super) use capture::{Area, FineLook, Screen};
+pub(super) use elements::{Hold, Use, Wanted, Words};
 pub(super) use find::{Finding, Spot};
 pub(super) use focus::Focus;
 pub(super) use matching::{is_titled_prefix, likeness, plain};
 pub(super) use names::Control;
 pub(super) use page::{ControlSummary, PageText, Passage, Snapshot, is_same_name, text_in_front};
+pub(super) use pictures::Pixels;
 pub(super) use settle::{
     Patience, attended, changed, changed_around, changed_share, wait_for_rest,
 };
+pub(super) use shots::Portrait;
 pub(super) use tabs::{Tab, strip_tab_status};
 pub(super) use tick::{Tick, scale_at};
 pub(super) use tie::{Place, Tie};

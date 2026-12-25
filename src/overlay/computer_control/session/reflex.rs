@@ -212,6 +212,7 @@ mod tests {
     fn snap() -> Snapshot {
         Snapshot {
             windows: vec!["Editor".into(), "Long Music Video - Browser".into()],
+            handles: vec![1, 2],
             tabs: vec!["Home (active)".into(), "Docs".into()],
             controls: Vec::new(),
             url: None,

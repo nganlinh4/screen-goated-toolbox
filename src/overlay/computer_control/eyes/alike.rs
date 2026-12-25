@@ -324,6 +324,7 @@ mod tests {
             y: 0,
             mark,
             has_namesake: true,
+            owner: None,
         };
         // The first entry is gone, and the second one took its place.
         let mut now = entries(&["Second"]);
