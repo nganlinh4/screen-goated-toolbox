@@ -185,6 +185,7 @@ pub(super) fn draw_cloud_bank(
                 col,
                 layer_a * smooth(hy_f, (HY - 4) as f32, y as f32),
             );
+            dc.body[idx] = 1.0;
             if y <= y_top + 1 && silver > 0.24 {
                 add_light(dc.light, idx, WHITE, silver * 0.48 * vis);
             }
@@ -313,6 +314,7 @@ pub(super) fn draw_ridges(dc: &mut DrawCtx<'_>, ridge_far: &[usize], ridge_near:
                     pal.ridge_far
                 };
                 dc.light[idx] = 0;
+                dc.body[idx] = 1.0;
             }
         }
         if nh > 0 {
@@ -326,6 +328,7 @@ pub(super) fn draw_ridges(dc: &mut DrawCtx<'_>, ridge_far: &[usize], ridge_near:
                     pal.ridge_near
                 };
                 dc.light[idx] = 0;
+                dc.body[idx] = 1.0;
                 if rim {
                     add_light(dc.light, idx, pal.ridge_rim, rk * 0.44);
                 }

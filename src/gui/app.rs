@@ -57,6 +57,8 @@ impl eframe::App for SettingsApp {
             self.poll_startup(ctx);
         }
         if self.config_conflict.is_some() {
+            // The question it asks must be seen.
+            self.splash = None;
             self.check_restore_signal(ctx);
             logic::handle_close_request(ctx);
             self.render_config_save_failure(ui);
@@ -124,8 +126,8 @@ impl eframe::App for SettingsApp {
         }
 
         // --- UI LAYOUT ---
-        // Warm up the hidden Settings UI once beneath frame 0 of the opaque splash,
-        // then pause re-laying out invisible panels until the exit begins.
+        // Warm up the Settings UI once while the splash keeps the window off the screen,
+        // then pause re-laying out invisible panels until it is about to be revealed.
         let render_main_ui = main_ui_ready
             && (!self.main_ui_warmed || self.splash.as_ref().is_none_or(|s| !s.covers_main_ui()));
         if render_main_ui {
@@ -162,10 +164,10 @@ impl eframe::App for SettingsApp {
             self.main_ui_warmed = true;
         }
 
-        // Render Splash Overlay (Last Last)
-        // Note: Splash remains visible during its exit animation, covering the UI.
-        if let Some(splash) = &self.splash
-            && splash.paint(ctx, &self.config.theme_mode)
+        if self
+            .splash
+            .as_ref()
+            .is_some_and(|splash| splash.take_theme_request())
         {
             let is_currently_dark = ctx.global_style().visuals.dark_mode;
             self.config.theme_mode = if is_currently_dark {

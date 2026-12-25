@@ -7,6 +7,7 @@
 
 use super::palette::Palette;
 use super::wordmark::{Glyph, build_glyphs};
+use eframe::egui::Color32;
 use std::sync::OnceLock;
 
 pub(super) struct DrawCtx<'a> {
@@ -14,6 +15,8 @@ pub(super) struct DrawCtx<'a> {
     pub cx: f32,
     pub color: &'a mut [u32],
     pub light: &'a mut [u32],
+    /// How solid each sky cell is: clouds, hills, and the goat outreach the scene's edge.
+    pub body: &'a mut [f32],
     pub sky_ang: &'a [f32],
     pub sky_dist: &'a [f32],
     pub pal: &'a Palette,
@@ -39,11 +42,13 @@ pub(super) struct StarStyle {
 }
 
 pub(super) const BASE_W: usize = 250;
-pub(super) const MIN_W: usize = 180;
-pub(super) const MAX_W: usize = 720;
-pub(super) const H: usize = 180;
-pub(super) const CY: f32 = 60.0;
-pub(super) const HY: usize = 113;
+pub(super) const MIN_W: usize = 240;
+pub(super) const MAX_W: usize = 864;
+pub(super) const H: usize = 256;
+/// Rows of open sky above the composition, which was drawn for a wordmark at row 60.
+pub(super) const SKY_LIFT: usize = 38;
+pub(super) const CY: f32 = 60.0 + SKY_LIFT as f32;
+pub(super) const HY: usize = 113 + SKY_LIFT;
 pub(super) const WATER_H: usize = H - HY;
 /// Radius shared by the eclipse and the day sun, so both seat the `G`.
 pub(super) const R_DISC: f32 = 20.0;
@@ -114,16 +119,6 @@ pub(super) fn out_cubic(t: f32) -> f32 {
 pub(super) fn in_cubic(t: f32) -> f32 {
     let u = t.clamp(0.0, 1.0);
     u * u * u
-}
-
-#[inline]
-pub(super) fn in_out_quad(t: f32) -> f32 {
-    let u = t.clamp(0.0, 1.0);
-    if u < 0.5 {
-        2.0 * u * u
-    } else {
-        1.0 - (-2.0 * u + 2.0).powi(2) * 0.5
-    }
 }
 
 #[inline]
@@ -202,6 +197,22 @@ pub(super) fn add_rgb(dst: u32, col: u32, k: f32) -> u32 {
     let g = (((dst >> 8) & 0xFF) + ((((col >> 8) & 0xFF) as f32 * k + 0.5) as u32)).min(255);
     let b = (((dst >> 16) & 0xFF) + ((((col >> 16) & 0xFF) as f32 * k + 0.5) as u32)).min(255);
     0xFF00_0000 | (b << 16) | (g << 8) | r
+}
+
+/// Lays `col` at opacity `a` over a premultiplied cell, transparent or not.
+#[inline]
+pub(super) fn over(dst: Color32, col: u32, a: f32) -> Color32 {
+    if a <= 0.004 {
+        return dst;
+    }
+    let (a, keep) = (a.min(1.0), 1.0 - a.min(1.0));
+    let mix = |src: u32, dst: u8| ((src & 0xFF) as f32 * a + dst as f32 * keep + 0.5) as u8;
+    Color32::from_rgba_premultiplied(
+        mix(col, dst.r()),
+        mix(col >> 8, dst.g()),
+        mix(col >> 16, dst.b()),
+        mix(255, dst.a()),
+    )
 }
 
 #[inline]

@@ -4,6 +4,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use symphonia::core::codecs::audio::{AudioDecoderOptions, CODEC_ID_NULL_AUDIO};
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::formats::probe::Hint;
@@ -17,7 +18,12 @@ const EXIT_MP3: &[u8] = include_bytes!("../../../assets/splash/exit.mp3");
 const INTRO_GAIN: f32 = 0.26;
 const EXIT_GAIN: f32 = 0.24;
 /// Fade duration applied to a still-playing intro clip when dismissal starts early.
-const EXIT_DUCK_SECS: f32 = 0.12;
+const EXIT_DUCK_SECS: f32 = 0.22;
+/// Speakers that open this late still play the exit from its start, which would be
+/// missed more than the delay is noticed; any later, it joins the picture midway.
+const EXIT_SLACK_SECS: f32 = 0.12;
+/// Longest the exit may ring on after the picture is gone.
+const RING_OUT_LIMIT: Duration = Duration::from_secs(3);
 const FADE_IN_SECS: f32 = 0.004;
 
 struct StereoClip {
@@ -141,7 +147,6 @@ pub struct SharedAudioState {
     pub physics_t: f32,
     pub exit_t: Option<f32>,
     pub is_dark: bool,
-    pub is_finished: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -158,6 +163,7 @@ struct RenderState {
     intro_duck: f32,
     intro_finished: bool,
     exit_pos: Option<f64>,
+    exit_finished: bool,
     startup_frames: u64,
     last: Inputs,
 }
@@ -170,6 +176,7 @@ impl Default for RenderState {
             intro_duck: 1.0,
             intro_finished: false,
             exit_pos: None,
+            exit_finished: false,
             startup_frames: 0,
             last: Inputs::default(),
         }
@@ -197,7 +204,12 @@ impl RenderState {
         if let Some(exit_t) = input.exit_t
             && self.exit_pos.is_none()
         {
-            self.exit_pos = Some(bank.exit.frame_at_secs(exit_t));
+            let skipped = if exit_t < EXIT_SLACK_SECS {
+                0.0
+            } else {
+                exit_t
+            };
+            self.exit_pos = Some(bank.exit.frame_at_secs(skipped));
         }
 
         let intro_clip = bank.intro(self.intro_dark);
@@ -250,6 +262,7 @@ impl RenderState {
         if let Some(pos) = self.intro_pos {
             self.intro_finished = intro_clip.is_exhausted(pos) || self.intro_duck <= 0.0;
         }
+        self.exit_finished = self.exit_pos.is_some_and(|pos| bank.exit.is_exhausted(pos));
     }
 }
 
@@ -257,6 +270,7 @@ pub struct SplashAudio {
     _stream: cpal::Stream,
     pub state: Arc<Mutex<SharedAudioState>>,
     intro_done: Arc<AtomicBool>,
+    exit_done: Arc<AtomicBool>,
 }
 
 impl SplashAudio {
@@ -270,6 +284,8 @@ impl SplashAudio {
         let state_clone = Arc::clone(&state);
         let intro_done = Arc::new(AtomicBool::new(false));
         let intro_done_clone = Arc::clone(&intro_done);
+        let exit_done = Arc::new(AtomicBool::new(false));
+        let exit_done_clone = Arc::clone(&exit_done);
         let sample_rate = config.sample_rate() as f32;
         let channels = config.channels() as usize;
         let mut renderer = RenderState::default();
@@ -278,24 +294,19 @@ impl SplashAudio {
             .build_output_stream(
                 config.into(),
                 move |data: &mut [f32], _| {
-                    let (input, is_finished) = if let Ok(lock) = state_clone.try_lock() {
-                        let input = Inputs {
+                    if let Ok(lock) = state_clone.try_lock() {
+                        renderer.last = Inputs {
                             intro_active: lock.intro_active,
                             physics_t: lock.physics_t,
                             exit_t: lock.exit_t,
                             is_dark: lock.is_dark,
                         };
-                        renderer.last = input;
-                        (input, lock.is_finished)
-                    } else {
-                        (renderer.last, false)
-                    };
-
-                    if is_finished {
-                        data.fill(0.0);
-                        return;
                     }
+                    let input = renderer.last;
                     renderer.render(bank, data, channels, sample_rate, input);
+                    if renderer.exit_finished {
+                        exit_done_clone.store(true, Ordering::Relaxed);
+                    }
                     if renderer.intro_finished {
                         intro_done_clone.store(true, Ordering::Relaxed);
                     }
@@ -310,6 +321,7 @@ impl SplashAudio {
             _stream: stream,
             state,
             intro_done,
+            exit_done,
         })
     }
 
@@ -327,13 +339,25 @@ impl SplashAudio {
     pub fn intro_done(&self) -> bool {
         self.intro_done.load(Ordering::Relaxed)
     }
+
+    /// Lets the exit ring out on its own, then closes the stream.
+    pub fn ring_out(self) {
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            while !self.exit_done.load(Ordering::Relaxed) && started.elapsed() < RING_OUT_LIMIT {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            // Naming all of `self` is what moves the stream in here to keep playing.
+            drop(self);
+        });
+    }
 }
 
 /// Whether the splash still needs its output stream. An open WASAPI stream
 /// keeps the audio engine awake and can hold off idle sleep, so it is closed
 /// once the intro has rung out and reopened only for an audible exit.
-pub(super) fn needs_stream(exiting: bool, quiet_exit: bool, intro_done: bool) -> bool {
-    if exiting { !quiet_exit } else { !intro_done }
+pub(super) fn needs_stream(leaving: bool, quiet_exit: bool, intro_done: bool) -> bool {
+    if leaving { !quiet_exit } else { !intro_done }
 }
 
 #[cfg(test)]
@@ -353,7 +377,7 @@ mod tests {
         for (name, clip, expected) in [
             ("intro_night", &bank.intro_night, 3.00_f32),
             ("intro_day", &bank.intro_day, 3.00_f32),
-            ("exit", &bank.exit, 0.96_f32),
+            ("exit", &bank.exit, 1.90_f32),
         ] {
             let dur = clip.frames.len() as f32 / clip.sample_rate;
             assert!(
@@ -412,7 +436,7 @@ mod tests {
         let mut state = RenderState::default();
         let mut data = buffer();
         let mut exit_sound = false;
-        for step in 0..55 {
+        for step in 0..100 {
             let exit_t = step as f32 * BUFFER_SECS;
             let input = Inputs {
                 intro_active: true,
@@ -424,7 +448,7 @@ mod tests {
             exit_sound |= data.iter().any(|s| s.abs() > 0.01);
         }
         assert!(exit_sound);
-        assert!(state.intro_finished);
+        assert!(state.intro_finished && state.exit_finished);
 
         let mut quiet = RenderState::default();
         quiet.render(
@@ -440,6 +464,24 @@ mod tests {
             },
         );
         assert!(data.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn slightly_late_speakers_still_play_the_exit_from_its_start() {
+        let bank = clips().expect("embedded clips");
+        let start = |exit_t: f32| {
+            let mut state = RenderState::default();
+            let input = Inputs {
+                intro_active: true,
+                physics_t: 6.0,
+                exit_t: Some(exit_t),
+                is_dark: true,
+            };
+            state.render(bank, &mut buffer(), 2, RATE, input);
+            state.exit_pos.expect("the exit plays") / f64::from(bank.exit.sample_rate)
+        };
+        assert!(start(0.10) < f64::from(BUFFER_SECS) * 1.5);
+        assert!(start(0.40) > 0.40);
     }
 
     #[test]

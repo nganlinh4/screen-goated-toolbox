@@ -1,6 +1,6 @@
 //! Procedural seeding helpers for static and ambient splash scenery layers.
 
-use super::canvas::{BASE_W, CY, HY, R_DISC, Rng, blend_px, lerp, mix_rgb, smooth};
+use super::canvas::{BASE_W, CY, HY, R_DISC, Rng, SKY_LIFT, blend_px, lerp, mix_rgb, smooth};
 use super::eclipse::Plume;
 use super::palette::{AuroraStyle, Palette, WHITE, hex};
 use super::sky_day::{Cirrus, CloudLobe};
@@ -88,7 +88,7 @@ pub(super) fn build_stars(w: usize, pal: &Palette, rng: &mut Rng, sky: &mut [u32
         let along = rng.next_f32();
         let spread = (rng.next_f32() + rng.next_f32() - 1.0) * 28.0;
         let x = (along * (w as f32 + 20.0) - 10.0 + spread * 0.42).round() as i32;
-        let y = (along * 82.0 + 2.0 - spread * 0.72).round() as i32;
+        let y = (along * (82 + SKY_LIFT) as f32 + 2.0 - spread * 0.72).round() as i32;
         if (0..w as i32).contains(&x)
             && (0..(HY - 14) as i32).contains(&y)
             && (x as f32 - cx).hypot(y as f32 - CY) >= R_DISC + 14.0
@@ -311,33 +311,37 @@ pub(super) fn build_day_scenery(
             });
         }
     }
+    for (i, c) in cirrus.iter_mut().enumerate() {
+        c.y += SKY_LIFT as f32 * if i % 3 == 0 { 0.35 } else { 0.95 };
+    }
     let back = make_bank(rng, (HY - 12) as f32, 12, 11.0, 21.0, 44.0);
     let front = make_bank(rng, (HY - 3) as f32, 10, 9.0, 17.0, 60.0);
+    let lift = SKY_LIFT as f32;
     let birds = vec![
         Bird {
             x0: 32.0 * ratio,
-            y0: 45.0,
+            y0: 45.0 + lift,
             vx: 6.8,
             phase: 0.2,
             amp: 1.3,
         },
         Bird {
             x0: 44.0 * ratio,
-            y0: 51.0,
+            y0: 51.0 + lift,
             vx: 6.1,
             phase: 2.0,
             amp: 1.0,
         },
         Bird {
             x0: 25.0 * ratio,
-            y0: 54.0,
+            y0: 54.0 + lift,
             vx: 6.4,
             phase: 4.1,
             amp: 1.2,
         },
         Bird {
             x0: 196.0 * ratio,
-            y0: 40.0,
+            y0: 40.0 + lift,
             vx: -4.2,
             phase: 1.1,
             amp: 0.9,

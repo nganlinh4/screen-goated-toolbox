@@ -12,6 +12,8 @@ use super::canvas::{
 };
 
 const GLADE_SPREAD: [f32; 5] = [1.0, 2.0, 6.0, 2.0, 1.0];
+/// Rows over which the water comes from the horizon to the viewer's feet.
+const PERSPECTIVE_ROWS: f32 = 66.0;
 
 pub(super) struct LakeScratch {
     sky_comp: Vec<u32>,
@@ -35,16 +37,6 @@ impl LakeScratch {
             h_above: vec![0.0; w + 2],
             h_here: vec![0.0; w + 2],
             h_below: vec![0.0; w + 2],
-        }
-    }
-
-    pub(super) fn ensure_width(&mut self, w: usize) {
-        let sky_n = w * HY;
-        if self.sky_comp.len() != sky_n {
-            self.sky_comp.resize(sky_n, 0);
-            self.h_above.resize(w + 2, 0.0);
-            self.h_here.resize(w + 2, 0.0);
-            self.h_below.resize(w + 2, 0.0);
         }
     }
 }
@@ -99,7 +91,6 @@ pub(super) fn draw_living_lake(
     } = dc;
     let (w, cx) = (*w, *cx);
     let sky_n = w * HY;
-    scratch.ensure_width(w);
     let is_day = !pal.is_night;
     let roll = t * 1.65;
     let chop = t * 0.85;
@@ -114,7 +105,6 @@ pub(super) fn draw_living_lake(
 
     let open = glade_open.clamp(0.0, 1.0);
     let scale = 0.26 + open * 0.74;
-    let water_span = (WATER_H - 1).max(1) as f32;
     let slot = (t * 0.95).floor() as i32;
     let slot_frac = smooth(0.0, 1.0, t * 0.95 - slot as f32);
     let drop_slot = (t * 1.4).floor() as i32;
@@ -124,7 +114,7 @@ pub(super) fn draw_living_lake(
         let i = (ri + 2) as usize;
         let rf = ri as f32;
         let rc = rf.max(0.0);
-        let near = (rc / water_span).clamp(0.0, 1.0);
+        let near = (rc / PERSPECTIVE_ROWS).min(1.0);
         let meander = (tables.body.sample(18.0, rc * 0.65 - roll * 0.45) - 0.5) * 4.2;
         let shimmer =
             0.36 + 0.64 * (0.5 + 0.5 * (rf * 1.73 + t * 4.2 + (rf * 0.61).sin() * 3.0).sin());
@@ -201,7 +191,7 @@ pub(super) fn draw_living_lake(
 
         let y = HY + dy;
         let dy_f = dy as f32;
-        let near = dy_f / water_span;
+        let near = (dy_f / PERSPECTIVE_ROWS).min(1.0);
         let row = y * w;
         let src_y = ((HY as i32 - 1) - (dy_f.powf(1.12) * 1.24).floor() as i32)
             .clamp(2, (HY - 1) as i32) as usize;
@@ -213,8 +203,8 @@ pub(super) fn draw_living_lake(
             lerp(0.62, 0.16, near.powf(0.68))
         };
         // Calm, dark water behind the title block.
-        let footer_velvet = smooth(131.0, 147.0, y as f32) * if is_day { 0.52 } else { 0.62 };
-        let footer_ease = 1.0 - smooth(134.0, 145.0, y as f32) * 0.80;
+        let footer_velvet = smooth(18.0, 34.0, dy_f) * if is_day { 0.52 } else { 0.62 };
+        let footer_ease = 1.0 - smooth(21.0, 32.0, dy_f) * 0.80;
 
         let gi = dy + 2;
         let axis = scratch.center[gi];
@@ -332,8 +322,9 @@ pub(super) fn draw_living_lake(
                 }
             }
 
-            if footer_velvet > 0.005 {
-                col = mix_rgb(col, pal.sea_deep, footer_velvet);
+            let velvet = footer_velvet * smooth(128.0, 62.0, (xf - cx).abs());
+            if velvet > 0.005 {
+                col = mix_rgb(col, pal.sea_deep, velvet);
             }
             color[row + x] = col;
         }

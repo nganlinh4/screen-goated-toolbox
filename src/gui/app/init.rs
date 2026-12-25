@@ -108,6 +108,12 @@ impl SettingsApp {
             super::exit_preparation::register_tray_icon(tray_icon);
         }
 
+        // eframe shows the window right after its first paint, long before startup has
+        // settled, so the splash has to take it off the screen now.
+        let splash = (config.show_startup_animation && !config.start_in_tray)
+            .then(|| crate::gui::splash::SplashScreen::new(&ctx, &initial_ui_language))
+            .flatten();
+
         Self {
             config,
             config_baseline,
@@ -145,7 +151,7 @@ impl SettingsApp {
             screen_translate_hotkey_conflict_msg: None,
             recording_live_translate_hotkey: false,
             live_translate_hotkey_conflict_msg: None,
-            splash: None, // DELAYED CREATION to stage 35 for perfect $t=0$ timing
+            splash,
             startup_stage: 0,
             custom_chrome_ready: false,
             main_ui_warmed: false,

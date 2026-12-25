@@ -1,6 +1,6 @@
 //! Radial dithered wipe from one mood to the next when the theme is switched.
 
-use super::canvas::{CY, H, bayer, out_quad};
+use super::canvas::{CY, H, bayer, out_quad, over};
 use eframe::egui::Color32;
 
 const DURATION: f32 = 0.70;
@@ -18,7 +18,7 @@ impl MoodSwitch {
 
     /// Restores the old mood wherever the wipe has not arrived yet. Returns `false`
     /// once nothing of it is left.
-    pub(super) fn apply(&self, t: f32, w: usize, rim: Color32, pixels: &mut [Color32]) -> bool {
+    pub(super) fn apply(&self, t: f32, w: usize, rim: u32, pixels: &mut [Color32]) -> bool {
         let u = (t - self.started) / DURATION;
         if u >= 1.0 || self.w != w {
             return false;
@@ -34,7 +34,7 @@ impl MoodSwitch {
                 if ahead > 0.03 {
                     pixels[idx] = self.from[idx];
                 } else if ahead > 0.0 {
-                    pixels[idx] = rim;
+                    pixels[idx] = over(pixels[idx], rim, pixels[idx].a() as f32 / 255.0);
                 }
             }
         }

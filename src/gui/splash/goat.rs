@@ -1,10 +1,9 @@
 //! The resident goat: a rim-lit ibex on a crag that watches the sky while the splash
-//! waits, then leaps over the wordmark as the veil parts.
+//! waits, then springs for the water on dismissal. It lives inside the scene, so the
+//! parting veil takes it in mid-leap.
 
-use super::canvas::{DrawCtx, H, HY, T_VEIL_DELAY, add_light, bayer, hash2, mix_rgb, smooth};
+use super::canvas::{DrawCtx, HY, add_light, bayer, hash2, mix_rgb, smooth};
 use super::palette::{Palette, WHITE};
-use super::sparks::plot_pixel;
-use eframe::egui::Color32;
 
 /// Sprite cells: `B` body, `F` belly shade, `S` far legs, `K` hooves, `H`/`h` horn and
 /// its ridges, `E` ear, `D` beard, `T` tail, `o` eye. The rim light is derived from the
@@ -63,14 +62,17 @@ const LEAP: &Sprite = &[
 const STAND_W: i32 = 23;
 /// Rock height above the waterline at the goat's feet.
 const PERCH_H: i32 = 16;
-const LEAP_SPAN: f32 = 0.50;
-const LEAP_REACH: f32 = 150.0;
-const LEAP_RISE: f32 = 62.0;
+const CROUCH_SPAN: f32 = 0.05;
+const LEAP_SPAN: f32 = 0.52;
+const LEAP_REACH: f32 = 62.0;
+const LEAP_RISE: f32 = 13.0;
+/// How far below the ledge the leap ends, in the water.
+const LEAP_DROP: f32 = 34.0;
 
 /// Horizontal centre of the goat, kept clear of the wordmark on every aspect ratio.
 fn perch_x(w: usize) -> i32 {
     let cx = w as f32 * 0.5;
-    (cx + (cx * 0.69).clamp(60.0, 150.0)).round() as i32
+    (cx + (cx * 0.62).clamp(66.0, 142.0)).round() as i32
 }
 
 fn cell(sprite: &Sprite, x: i32, y: i32) -> u8 {
@@ -139,9 +141,11 @@ pub(super) fn build_crag(w: usize, seed: u32) -> Vec<usize> {
                 -13..13 => PERCH_H,
                 13..17 => PERCH_H + 2 + ledge,
                 17..32 => PERCH_H + 6 + ledge,
-                _ => (PERCH_H + 6 - (dx - 32) / 4).max(5) + ledge,
+                32..58 => PERCH_H + 6 - (dx - 32) / 2 + ledge,
+                58..70 => 7 - (dx - 58) / 2 + ledge.min(0),
+                _ => 0,
             };
-            h as usize
+            h.max(0) as usize
         })
         .collect()
 }
@@ -155,12 +159,18 @@ pub(super) fn draw_crag(dc: &mut DrawCtx<'_>, crag: &[usize]) {
             continue;
         }
         let top = HY - height;
-        let left_open = x == 0 || crag[x - 1] < height;
+        let beside = if x as i32 > gx {
+            x + 1
+        } else {
+            x.saturating_sub(1)
+        };
+        let beside = crag.get(beside).copied().unwrap_or(0);
         let lit = smooth(64.0, 8.0, (x as i32 - gx).abs() as f32);
         for y in top..HY {
             let idx = y * w + x;
-            let cliff = left_open && y < HY - crag[x.saturating_sub(1)];
+            let cliff = (x as i32) < gx && y < HY - beside;
             dc.light[idx] = 0;
+            dc.body[idx] = 1.0;
             dc.color[idx] = if y == top || cliff {
                 let k = if y == top { 0.72 } else { 0.38 } * lit;
                 add_light(dc.light, idx, pal.ridge_rim, k * 0.30);
@@ -174,15 +184,26 @@ pub(super) fn draw_crag(dc: &mut DrawCtx<'_>, crag: &[usize]) {
     }
 }
 
-/// Draws the standing goat into the scene (before the lake, so the water mirrors it).
-/// Returns immediately once the leap has begun.
-pub(super) fn draw_standing(dc: &mut DrawCtx<'_>, t: f32, exit_elapsed: Option<f32>) {
-    if exit_elapsed.is_some_and(|e| e >= T_VEIL_DELAY) {
-        return;
+/// Draws the goat into the scene, before the lake so that the water mirrors it.
+pub(super) fn draw_goat(dc: &mut DrawCtx<'_>, t: f32, exit_elapsed: Option<f32>) {
+    match exit_elapsed {
+        Some(e) if e >= CROUCH_SPAN => draw_leaping(dc, e),
+        _ => draw_standing(dc, t, i32::from(exit_elapsed.is_some())),
     }
-    let (w, pal) = (dc.w, dc.pal);
-    let crouch = i32::from(exit_elapsed.is_some());
-    let x0 = perch_x(w) - STAND_W / 2;
+}
+
+fn plot(dc: &mut DrawCtx<'_>, (x, y): (i32, i32), (col, glow): (u32, f32)) {
+    if (0..dc.w as i32).contains(&x) && (0..HY as i32).contains(&y) {
+        let idx = y as usize * dc.w + x as usize;
+        dc.color[idx] = col;
+        dc.light[idx] = 0;
+        dc.body[idx] = 1.0;
+        add_light(dc.light, idx, dc.pal.ridge_rim, glow);
+    }
+}
+
+fn draw_standing(dc: &mut DrawCtx<'_>, t: f32, crouch: i32) {
+    let x0 = perch_x(dc.w) - STAND_W / 2;
     let y0 = HY as i32 - PERCH_H - STAND.len() as i32;
     // Small, unsynchronised habits keep a still animal alive.
     let ear_up = (t + 0.9).rem_euclid(3.7) < 0.16 || (t + 0.6).rem_euclid(3.7) < 0.10;
@@ -205,17 +226,12 @@ pub(super) fn draw_standing(dc: &mut DrawCtx<'_>, t: f32, exit_elapsed: Option<f
                 b'K' => (0, -crouch),
                 _ => (0, 0),
             };
-            let (mut col, mut glow) = shade(STAND, x, y, pal);
-            if part == b'o' && blink {
-                (col, glow) = (pal.ridge_near, 0.0);
-            }
-            let (px, py) = (x0 + x + dx, y0 + y + dy + crouch);
-            if (0..w as i32).contains(&px) && (0..HY as i32).contains(&py) {
-                let idx = py as usize * w + px as usize;
-                dc.color[idx] = col;
-                dc.light[idx] = 0;
-                add_light(dc.light, idx, pal.ridge_rim, glow);
-            }
+            let look = if part == b'o' && blink {
+                (dc.pal.ridge_near, 0.0)
+            } else {
+                shade(STAND, x, y, dc.pal)
+            };
+            plot(dc, (x0 + x + dx, y0 + y + dy + crouch), look);
         }
     }
 }
@@ -223,85 +239,48 @@ pub(super) fn draw_standing(dc: &mut DrawCtx<'_>, t: f32, exit_elapsed: Option<f
 /// Goat centre and feet height at leap progress `u`.
 fn leap_at(w: usize, u: f32) -> (f32, f32) {
     let feet = (HY as i32 - PERCH_H) as f32;
-    let x = perch_x(w) as f32 - LEAP_REACH * u;
-    (x, feet - LEAP_RISE * 4.0 * u * (1.0 - u))
+    (
+        perch_x(w) as f32 - LEAP_REACH * u,
+        feet - LEAP_RISE * 4.0 * u * (1.0 - u) + LEAP_DROP * u * u,
+    )
 }
 
-/// Draws the leap over the composited frame, so the goat clears the parting veil and
-/// crosses the live interface before scattering into light.
-pub(super) fn draw_leap(
-    pixels: &mut [Color32],
-    w: usize,
-    pal: &Palette,
-    exit_elapsed: Option<f32>,
-) {
-    let Some(e) = exit_elapsed.filter(|&e| e >= T_VEIL_DELAY) else {
-        return;
-    };
-    let u = (e - T_VEIL_DELAY) / LEAP_SPAN;
-    if u >= 1.0 {
-        return;
-    }
-    let is_day = !pal.is_night;
-    let vanish = smooth(0.66, 0.96, u);
-    let sprite_h = LEAP.len() as f32;
-    for k in 1..=22 {
-        let past = u - k as f32 * 0.016;
-        if past <= 0.0 {
-            break;
-        }
-        let (x, feet) = leap_at(w, past);
-        let scatter = |salt: i32, reach: f32| (hash2(k, salt, pal.seed) - 0.5) * reach;
-        let at = (
-            (x + 10.0 + scatter(1, 12.0)).round() as i32,
-            (feet - sprite_h * 0.45 + scatter(2, 13.0) + k as f32 * 0.25).round() as i32,
-        );
-        let fade = (1.0 - k as f32 / 23.0) * (1.0 - vanish * 0.6);
-        let col = if is_day {
-            pal.veil_edge
-        } else if k % 2 == 0 {
-            pal.spark_core
-        } else {
-            pal.spark_tail
-        };
-        plot_pixel(pixels, w, is_day, at, col, fade, 0.8);
-        if k % 3 == 1 {
-            for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let arm = (at.0 + dx, at.1 + dy);
-                plot_pixel(pixels, w, is_day, arm, col, fade * 0.55, 0.6);
-            }
-        }
-    }
+/// 1 where the goat flies before the wind takes it, falling to 0 around that.
+pub(super) fn airspace(w: usize, x: f32, y: f32) -> f32 {
+    let (goat_x, feet) = leap_at(w, 0.28);
+    let dx = (x - goat_x) / 34.0;
+    let dy = (y - feet + LEAP.len() as f32 * 0.5) / 24.0;
+    smooth(1.7, 0.75, dx.hypot(dy))
+}
 
-    let (x, feet) = leap_at(w, u);
-    let half_w = LEAP[0].len() as i32 / 2;
-    let x0 = x.round() as i32 - half_w;
-    // Nose up while rising, down while falling.
-    let tilt = (1.0 - 2.0 * u) * 0.26;
-    let y0 = (feet - sprite_h).round() as i32;
-    for (y, row) in LEAP.iter().enumerate() {
-        for x in 0..row.len() as i32 {
-            if cell(LEAP, x, y as i32) == b'.' {
-                continue;
-            }
-            let lift = ((x - half_w) as f32 * tilt).round() as i32;
-            let (px, py) = (x0 + x, y0 + y as i32 + lift);
-            if !(0..w as i32).contains(&px) || !(0..H as i32).contains(&py) {
-                continue;
-            }
-            let (pxu, pyu) = (px as usize, py as usize);
-            if bayer(pxu, pyu) < vanish {
-                continue;
-            }
-            let (col, _) = shade(LEAP, x, y as i32, pal);
-            let col = mix_rgb(col, pal.spark_core, vanish * 0.8);
-            pixels[pyu * w + pxu] = Color32::from_rgb(
-                (col & 0xFF) as u8,
-                ((col >> 8) & 0xFF) as u8,
-                ((col >> 16) & 0xFF) as u8,
-            );
-        }
+/// The lake is drawn afterwards and swallows whatever dips below the waterline.
+fn draw_leaping(dc: &mut DrawCtx<'_>, exit_elapsed: f32) {
+    for (at, (x, y)) in leaping_cells(dc.w, exit_elapsed) {
+        let look = shade(LEAP, x, y, dc.pal);
+        plot(dc, at, look);
     }
+}
+
+/// Every cell of the goat in mid-air: where it is on the canvas and in the sprite.
+pub(super) fn leaping_cells(
+    w: usize,
+    exit_elapsed: f32,
+) -> impl Iterator<Item = ((i32, i32), (i32, i32))> {
+    let u = (exit_elapsed - CROUCH_SPAN) / LEAP_SPAN;
+    let (x, feet) = leap_at(w, u);
+    let (width, height) = (LEAP[0].len() as i32, LEAP.len() as i32);
+    let half_w = width / 2;
+    let x0 = x.round() as i32 - half_w;
+    let y0 = feet.round() as i32 - height;
+    // Nose up at take-off, down towards the water.
+    let tilt = 0.24 - 0.72 * u;
+    (0..height)
+        .flat_map(move |y| (0..width).map(move |x| (x, y)))
+        .filter(|&(x, y)| cell(LEAP, x, y) != b'.')
+        .map(move |(x, y)| {
+            let lift = ((x - half_w) as f32 * tilt).round() as i32;
+            ((x0 + x, y0 + y + lift), (x, y))
+        })
 }
 
 #[cfg(test)]

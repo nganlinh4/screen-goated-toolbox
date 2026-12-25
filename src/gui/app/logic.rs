@@ -216,11 +216,6 @@ impl SettingsApp {
                 updater.auto_check_for_updates();
             }
 
-            // 3. Pre-bake splash polar lookups and tiled noise off the UI thread.
-            if self.config.show_startup_animation && !self.config.start_in_tray {
-                crate::gui::splash::prewarm();
-            }
-
             self.startup_stage = 2;
             ctx.request_repaint();
         } else if self.startup_stage < 35 {
@@ -251,15 +246,6 @@ impl SettingsApp {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 self.startup_stage = 38;
             } else {
-                // Create the splash while the window is still invisible. When
-                // disabled, render the main UI into that first hidden frame.
-                if self.config.show_startup_animation && self.splash.is_none() {
-                    self.splash = Some(crate::gui::splash::SplashScreen::new(
-                        ctx,
-                        &self.config.ui_language,
-                    ));
-                }
-
                 if !crate::gui::window_state::restored_geometry() {
                     let (available_width, available_height) =
                         crate::gui::window_state::available_size_points();
@@ -274,10 +260,9 @@ impl SettingsApp {
 
             ctx.request_repaint();
         } else if self.startup_stage == 36 {
-            // Splash has rendered one invisible frame — now show the window using
-            // safe native chrome first. This avoids the hidden transparent/
-            // undecorated startup path that can leave the app invisible on some
-            // Windows setups.
+            // Show the window using safe native chrome first. This avoids the hidden
+            // transparent/undecorated startup path that can leave the app invisible on
+            // some Windows setups. A splash keeps it cloaked until it parts.
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             super::utils::show_main_window_native();
             self.startup_stage = 37;
@@ -288,17 +273,6 @@ impl SettingsApp {
             self.startup_stage = 38;
             ctx.request_repaint();
         }
-    }
-
-    /// Called exactly once when the splash screen finishes its exit animation.
-    fn on_splash_finished(&mut self, ctx: &egui::Context) {
-        // Ensure the main window has focus after the splash exit animation.
-        // The splash runs for several seconds; if the user interacted with
-        // another window during that time the egui window may no longer be
-        // the foreground window. Without an explicit focus request the first
-        // click on any button would only activate the window instead of
-        // triggering the action, requiring an unwanted second click.
-        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
 
     pub(crate) fn update_bubble_sync(&mut self) {
@@ -325,21 +299,10 @@ impl SettingsApp {
 
     pub(crate) fn update_splash(&mut self, ctx: &egui::Context) {
         let ready = self.is_main_ui_ready() && self.main_ui_warmed;
-        if let Some(splash) = &mut self.splash {
-            match splash.update(ctx, ready) {
-                crate::gui::splash::SplashStatus::Ongoing => {
-                    // Do NOT return here. Continue to render main UI underneath.
-                }
-                crate::gui::splash::SplashStatus::Finished => {
-                    // A quiet exit happened behind other windows: pulling the
-                    // window forward would interrupt whatever the user is doing.
-                    let exited_quietly = splash.exited_quietly();
-                    self.splash = None;
-                    if !exited_quietly {
-                        self.on_splash_finished(ctx);
-                    }
-                }
-            }
+        if let Some(splash) = &mut self.splash
+            && let crate::gui::splash::SplashStatus::Finished = splash.update(ctx, ready)
+        {
+            self.splash = None;
         }
     }
 

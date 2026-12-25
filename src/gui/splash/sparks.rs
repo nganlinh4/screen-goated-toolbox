@@ -61,12 +61,6 @@ impl SparkPool {
         }
     }
 
-    pub(super) fn shift_x(&mut self, delta_x: f32) {
-        for s in &mut self.sparks {
-            s.x += delta_x;
-        }
-    }
-
     pub(super) fn advance(
         &mut self,
         w: usize,
@@ -543,7 +537,7 @@ fn pick_kind(rng: &mut Rng, t_star: f32, t_ribbon: f32) -> SparkKind {
     }
 }
 
-pub(super) fn plot_pixel(
+fn plot_pixel(
     pixels: &mut [Color32],
     w: usize,
     is_day: bool,

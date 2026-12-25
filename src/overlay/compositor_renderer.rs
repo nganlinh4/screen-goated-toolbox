@@ -27,7 +27,7 @@ use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
+    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice, ID3D11Device,
 };
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice, IDCompositionDevice, IDCompositionVisual,
@@ -371,6 +371,17 @@ fn driver_candidates(software_rendering: bool) -> &'static [D3D_DRIVER_TYPE] {
 pub(crate) fn create_composition_device(
     software_rendering: bool,
 ) -> windows::core::Result<IDCompositionDevice> {
+    with_d3d_device(software_rendering, |device| unsafe {
+        DCompositionCreateDevice(&device.cast::<IDXGIDevice>()?)
+    })
+}
+
+/// Hands `build` a Direct3D device, falling back to the software driver when the
+/// hardware one is missing or cannot build what is asked for.
+pub(crate) fn with_d3d_device<T>(
+    software_rendering: bool,
+    build: impl Fn(&ID3D11Device) -> windows::core::Result<T>,
+) -> windows::core::Result<T> {
     let try_create = |driver_type: D3D_DRIVER_TYPE| unsafe {
         let mut device = None;
         D3D11CreateDevice(
@@ -384,13 +395,12 @@ pub(crate) fn create_composition_device(
             None,
             None,
         )?;
-        let dxgi: IDXGIDevice = device.ok_or_else(pointer_error)?.cast()?;
-        DCompositionCreateDevice(&dxgi)
+        build(&device.ok_or_else(pointer_error)?)
     };
     let mut last_error = None;
     for &driver in driver_candidates(software_rendering) {
         match try_create(driver) {
-            Ok(device) => return Ok(device),
+            Ok(built) => return Ok(built),
             Err(error) => {
                 eprintln!("D3D driver {driver:?} unavailable for composition: {error}");
                 last_error = Some(error);

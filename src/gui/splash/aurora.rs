@@ -1,6 +1,8 @@
 //! Three-curtain folded night aurora adapted from `pixelfx/src/fx/weather/aurora.js` (MIT).
 
-use super::canvas::{BASE_W, BAYER4, DrawCtx, HY, add_light, blend_px, box_blur_sky, smooth};
+use super::canvas::{
+    BASE_W, BAYER4, DrawCtx, HY, SKY_LIFT, add_light, blend_px, box_blur_sky, smooth,
+};
 use super::palette::AuroraStyle;
 use std::f32::consts::TAU;
 
@@ -28,16 +30,6 @@ impl AuroraScratch {
             bloom: vec![0.0; sky_n],
             blur_tmp: vec![0.0; sky_n],
             rays: Vec::with_capacity(96),
-        }
-    }
-
-    pub(super) fn ensure_width(&mut self, w: usize) {
-        let sky_n = w * HY;
-        if self.intensity.len() != sky_n {
-            self.intensity.resize(sky_n, 0.0);
-            self.height_v.resize(sky_n, 0.0);
-            self.bloom.resize(sky_n, 0.0);
-            self.blur_tmp.resize(sky_n, 0.0);
         }
     }
 }
@@ -336,7 +328,6 @@ pub(super) fn draw_aurora(
     let field = &tables.aurora_noise;
     let u_off = (pal.seed as f32 * 37.0) % 256.0;
     let v_off = (pal.seed as f32 * 53.0) % 128.0;
-    scratch.ensure_width(w);
     scratch.intensity.fill(0.0);
     scratch.height_v.fill(0.0);
     scratch.rays.clear();
@@ -365,6 +356,7 @@ pub(super) fn draw_aurora(
                 + 4.5 * (TAU * s / 52.0 + cyc(c.c[2], n)).sin();
             if x >= -2.0 && x < (w + 1) as f32 {
                 let hem = c.y
+                    + SKY_LIFT as f32
                     + c.slope * s * slope_scale
                     + c.amp * (TAU * s / c.lam + cyc(c.c[1], n * 1.7)).sin()
                     + c.rip * (TAU * s / 21.0 - cyc(6.0, n)).sin();

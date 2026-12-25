@@ -71,7 +71,7 @@ pub struct SettingsApp {
     pub(crate) live_translate_hotkey_conflict_msg: Option<HotkeyConflict>,
     pub(crate) splash: Option<crate::gui::splash::SplashScreen>,
 
-    // 0 = Init/Offscreen, 1 = Early init, 2..34 = Wait, 35 = Create splash,
+    // 0 = Init/Offscreen, 1 = Early init, 2..34 = Wait, 35 = Wait for tray,
     // 36 = Show native window, 37 = Re-enable custom chrome, 38 = Ready
     pub(crate) startup_stage: u8,
     pub(crate) custom_chrome_ready: bool,
