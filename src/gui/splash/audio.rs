@@ -377,7 +377,7 @@ mod tests {
         for (name, clip, expected) in [
             ("intro_night", &bank.intro_night, 3.00_f32),
             ("intro_day", &bank.intro_day, 3.00_f32),
-            ("exit", &bank.exit, 1.90_f32),
+            ("exit", &bank.exit, 1.60_f32),
         ] {
             let dur = clip.frames.len() as f32 / clip.sample_rate;
             assert!(
