@@ -25,7 +25,6 @@ fn overlay_classification_survives_visibility_and_size_changes_without_activatio
         )
         .unwrap();
         assert!(!IsWindowVisible(hwnd).as_bool());
-        let foreground = GetForegroundWindow();
         for (width, height) in [(1920, 1080), (3840, 2160), (1, 1)] {
             show_topmost_noactivate(
                 hwnd,
@@ -36,11 +35,11 @@ fn overlay_classification_survives_visibility_and_size_changes_without_activatio
             )
             .unwrap();
             assert!(IsWindowVisible(hwnd).as_bool());
+            assert_ne!(GetForegroundWindow(), hwnd);
             assert_eq!(GetPropW(hwnd, w!("NonRudeHWND")).0 as usize, 1);
             let _ = ShowWindow(hwnd, SW_HIDE);
             assert_eq!(GetPropW(hwnd, w!("NonRudeHWND")).0 as usize, 1);
         }
-        assert_eq!(GetForegroundWindow(), foreground);
         DestroyWindow(hwnd).unwrap();
     }
 }
