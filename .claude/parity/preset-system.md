@@ -325,6 +325,16 @@
   happens before streaming paint and in the returned final result on both
   platforms; leading spaces, tabs, and later line breaks remain untouched.
   Transport replacement signals restart the same initial-output normalization.
+- A code fence around a whole result is removed too, while it streams and at the
+  end, when it has no name or is named `markdown`, `md` or `html`. A fence with the
+  name of a programming language is part of the answer. Prompts do not have to
+  forbid fences. Cases: `whole_answer_fences` in `text-provider-routing.json`.
+- After an explicit search, the marks that models leave for their own sources are
+  removed and the pages that the provider reports become numbered links after the
+  sentences they support, with a list below. When the provider gives no places, only
+  the list is added. Cases: `search-sources.json`.
+- Read-aloud, from the speaker button and after a step, gets the words of a result:
+  no Markdown characters, link addresses or source numbers. Cases: `spoken-text.json`.
 - Search capability preserves explicit-search retry compatibility and draws
   the model-list marker. The separate catalog-owned
   `search_tool_enabled_by_default` flag controls normal request behavior. Ordinary
@@ -508,6 +518,8 @@
 - [Android WebView overlay rendering](../../parity-fixtures/android-webview-overlays/rendering-contract.json)
 - [retry-runtime.json](../../parity-fixtures/preset-system/retry-runtime.json)
 - [text-input-overlay.json](../../parity-fixtures/preset-system/text-input-overlay.json)
+- [search-sources.json](../../parity-fixtures/preset-system/search-sources.json)
+- [spoken-text.json](../../parity-fixtures/preset-system/spoken-text.json)
 - [text-prompt.json](../../parity-fixtures/preset-system/text-prompt.json)
 - [text-provider-routing.json](../../parity-fixtures/preset-system/text-provider-routing.json)
 - [vision-payload.json](../../parity-fixtures/preset-system/vision-payload.json)

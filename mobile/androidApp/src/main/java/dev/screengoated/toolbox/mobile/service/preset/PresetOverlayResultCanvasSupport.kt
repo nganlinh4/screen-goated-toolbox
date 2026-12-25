@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.widget.Toast
 import dev.screengoated.toolbox.mobile.model.normalizedResultOverlayOpacityPercent
 import dev.screengoated.toolbox.mobile.preset.presetStepMessage
+import dev.screengoated.toolbox.mobile.preset.spokenText
 import dev.screengoated.toolbox.mobile.service.tts.TtsConsumer
 import dev.screengoated.toolbox.mobile.service.tts.TtsPriority
 import dev.screengoated.toolbox.mobile.service.tts.TtsRequest
@@ -108,7 +109,7 @@ internal fun PresetOverlayResultModule.handleCanvasMessageSupport(message: Strin
                 tts.stop()
                 updateRuntimeState(window.id) { it.copy(ttsRequestId = 0L, ttsLoading = false) }
             } else {
-                val text = window.windowState.markdownText.trim()
+                val text = spokenText(window.windowState.markdownText).trim()
                 if (text.isEmpty()) return
                 val snapshot = ttsSettingsSnapshotProvider?.invoke() ?: return
                 val requestId = tts.enqueue(

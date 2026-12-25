@@ -1,4 +1,4 @@
-use crate::api::gemini_generate::{GeminiGenerateRequest, stream_gemini_generate};
+use crate::api::gemini_generate::{GeminiGenerateRequest, stream_gemini_generate_detailed};
 use crate::api::openai_compat::stream_openai_compat_payload;
 use anyhow::Result;
 use std::sync::{Arc, atomic::AtomicBool};
@@ -23,7 +23,7 @@ where
 
     let parts = serde_json::json!([{ "text": prompt }]);
 
-    let result = stream_gemini_generate(
+    let result = stream_gemini_generate_detailed(
         GeminiGenerateRequest {
             parts,
             model,
@@ -52,7 +52,7 @@ where
                 return Err(error);
             };
             let compact_schema = crate::api::gemini_schema::compact_response_json_schema(schema);
-            stream_gemini_generate(
+            stream_gemini_generate_detailed(
                 GeminiGenerateRequest {
                     parts: serde_json::json!([{ "text": prompt }]),
                     model,
@@ -74,6 +74,7 @@ where
         }
         other => other,
     }
+    .map(|output| output.sources.apply(output.content))
 }
 
 // --- TAALAS API ---

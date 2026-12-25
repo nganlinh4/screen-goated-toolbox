@@ -8,6 +8,7 @@ use std::sync::{
 };
 
 use super::GeminiGenerateOutput;
+use crate::api::search_sources::SearchSources;
 
 /// A reply that ended normally without any text.
 #[derive(Debug)]
@@ -25,6 +26,7 @@ impl std::error::Error for NoOutputContent {}
 struct Completion {
     text: String,
     stopped: bool,
+    sources: SearchSources,
     #[cfg(test)]
     usage: Option<Value>,
 }
@@ -114,6 +116,7 @@ impl Completion {
             !self.stopped || (text.is_empty() && !thought),
             "PROVIDER_RESPONSE_INVALID:Provider emitted output after completion"
         );
+        self.sources.observe(root);
         self.stopped |= stop;
         self.text.push_str(&text);
         if !text.is_empty() {
@@ -133,6 +136,7 @@ impl Completion {
         ensure!(!self.text.trim().is_empty(), NoOutputContent);
         Ok(GeminiGenerateOutput {
             content: self.text,
+            sources: self.sources,
             #[cfg(test)]
             usage_metadata: self.usage,
         })

@@ -47,7 +47,7 @@ internal fun parseOpenAiCompletion(payload: String): String {
     checkCompletionFinish(choice)
     val content = choice.optJSONObject("message")?.opt("content") as? String
     if (content.isNullOrBlank()) throw IOException("PROVIDER_RESPONSE_INVALID:Provider returned no output content")
-    return content
+    return SearchSources().apply { observe(root) }.apply(content)
 }
 
 private fun completionDelta(choice: JSONObject): OpenAiDelta {
@@ -72,6 +72,7 @@ internal fun consumeOpenAiCompletion(
     onEvent: (OpenAiDelta) -> Unit,
 ): String {
     val content = StringBuilder()
+    val sources = SearchSources()
     val event = mutableListOf<String>()
     var complete = false
     var done = false
@@ -85,6 +86,7 @@ internal fun consumeOpenAiCompletion(
         }
         val root = completionRoot(data)
         checkCompletionError(root)
+        sources.observe(root)
         val choices = root.optJSONArray("choices") ?: throw IOException("PROVIDER_RESPONSE_INVALID:Malformed provider stream event: missing choices")
         if (choices.length() == 0) return false
         firstCompletionChoice(root)?.let { choice ->
@@ -118,5 +120,5 @@ internal fun consumeOpenAiCompletion(
     dispatch()
     if (!complete && !done) throw IOException("PROVIDER_RESPONSE_INVALID:Provider stream ended before completion")
     if (content.isBlank()) throw IOException("PROVIDER_RESPONSE_INVALID:Provider returned no output content")
-    return content.toString()
+    return sources.apply(content.toString())
 }

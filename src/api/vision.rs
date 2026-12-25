@@ -64,32 +64,27 @@ where
     let salvage_restatements =
         crate::model_config::vision_request_profile(&request.provider, &request.model)
             .restates_output;
-    let mut normalizer = crate::api::output_normalization::InitialLineBreakNormalizer::default();
+    let mut normalizer = crate::api::output_normalization::OutputNormalizer::default();
     let mut guard = repetition::RepetitionGuard::default();
     let result = {
         let mut observed_chunk = |chunk: &str| {
             output_observer.observe(chunk);
-            match normalizer.observe(chunk) {
-                crate::api::output_normalization::NormalizedChunk::Paint(text) => {
-                    if !salvage_restatements {
-                        on_chunk(text);
-                    } else {
-                        match guard.observe(text) {
-                            repetition::GuardAction::Paint => on_chunk(text),
-                            repetition::GuardAction::Replace(text) => {
-                                on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
-                            }
-                            repetition::GuardAction::Suppress => {}
-                        }
+            let Some(text) = normalizer.observe(chunk) else {
+                return;
+            };
+            if !salvage_restatements {
+                on_chunk(&text);
+            } else if let Some(replacement) = text.strip_prefix(crate::api::WIPE_SIGNAL) {
+                guard.restart(replacement);
+                on_chunk(&text);
+            } else {
+                match guard.observe(&text) {
+                    repetition::GuardAction::Paint => on_chunk(&text),
+                    repetition::GuardAction::Replace(text) => {
+                        on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
                     }
+                    repetition::GuardAction::Suppress => {}
                 }
-                crate::api::output_normalization::NormalizedChunk::Replace(text) => {
-                    if salvage_restatements {
-                        guard.restart(text);
-                    }
-                    on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
-                }
-                crate::api::output_normalization::NormalizedChunk::Suppress => {}
             }
         };
         translate_image_streaming_inner(request, &mut trace, &mut observed_chunk)

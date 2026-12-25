@@ -1,0 +1,197 @@
+{
+  "description": "How the sources that a search returns next to its answer become links in it. `event` is a provider event with the whole answer; `expected` is what the user gets.",
+  "canonical_files": [
+    "src/api/search_sources.rs"
+  ],
+  "cases": [
+    {
+      "name": "Gemini marks of its own become numbered links where they are supported",
+      "provider": "gemini",
+      "event": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "KTX costs 54,400 won [1.4, 1.7]. Giá vé trẻ em giảm 50% [1.10]."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "groundingMetadata": {
+              "groundingChunks": [
+                {
+                  "web": {
+                    "uri": "https://redirect.example/b",
+                    "title": "korail.com"
+                  }
+                },
+                {
+                  "web": {
+                    "uri": "https://redirect.example/a",
+                    "title": "klook.com"
+                  }
+                },
+                {
+                  "web": {
+                    "uri": "https://redirect.example/c",
+                    "title": "unused.example"
+                  }
+                }
+              ],
+              "groundingSupports": [
+                {
+                  "segment": {
+                    "endIndex": 32
+                  },
+                  "groundingChunkIndices": [
+                    1
+                  ]
+                },
+                {
+                  "segment": {
+                    "startIndex": 33,
+                    "endIndex": 69
+                  },
+                  "groundingChunkIndices": [
+                    0,
+                    1
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "KTX costs 54,400 won. [[1]](https://redirect.example/a) Giá vé trẻ em giảm 50%. [[2]](https://redirect.example/b)[[1]](https://redirect.example/a)\n\n---\n\n[[1] klook.com](https://redirect.example/a) · [[2] korail.com](https://redirect.example/b)"
+    },
+    {
+      "name": "sources without a place are listed",
+      "provider": "gemini",
+      "event": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "It opens at nine."
+                }
+              ]
+            },
+            "finishReason": "STOP",
+            "groundingMetadata": {
+              "groundingChunks": [
+                {
+                  "web": {
+                    "uri": "https://redirect.example/a",
+                    "title": "museum.example"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expected": "It opens at nine.\n\n---\n\n[museum.example](https://redirect.example/a)"
+    },
+    {
+      "name": "an answer without a search is untouched",
+      "provider": "gemini",
+      "event": {
+        "candidates": [
+          {
+            "content": {
+              "parts": [
+                {
+                  "text": "Version [1.4] is out."
+                }
+              ]
+            },
+            "finishReason": "STOP"
+          }
+        ]
+      },
+      "expected": "Version [1.4] is out."
+    },
+    {
+      "name": "Groq names the pages that it opened",
+      "provider": "openai",
+      "event": {
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "Adults pay ₩54,400 【7†L8-L10】, children half【9†L9-L13】.",
+              "executed_tools": [
+                {
+                  "type": "browser_search",
+                  "output": "L0: \nL1: URL: https://exa.ai/search?q=KTX\nL2: # Search Results"
+                },
+                {
+                  "type": "browser.open",
+                  "output": "L0: \nL1: URL: https://www.kids.example/board/28?locale=en\nL2: Fares"
+                },
+                {
+                  "type": "browser.open",
+                  "output": "L0: \nL1: URL:\nL2: https://fares.example/ktx\nL3: Fares"
+                },
+                {
+                  "type": "browser.open",
+                  "output": "L24: the same page further down"
+                },
+                {
+                  "type": "browser.open",
+                  "output": "L0: \nL1: URL: https://www.kids.example/board/28?locale=en\nL2: Fares"
+                },
+                {
+                  "type": "function",
+                  "output": "Error: invalid link ID 0"
+                }
+              ]
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": "Adults pay ₩54,400, children half.\n\n---\n\n[kids.example](https://www.kids.example/board/28?locale=en) · [fares.example](https://fares.example/ktx)"
+    },
+    {
+      "name": "marks go even when no page was opened",
+      "provider": "openai",
+      "event": {
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "Half price【0†L4】.",
+              "executed_tools": [
+                {
+                  "type": "browser_search",
+                  "output": "L0: \nL1: URL: https://exa.ai/search?q=KTX\nL2: # Search Results"
+                }
+              ]
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": "Half price."
+    },
+    {
+      "name": "an ordinary answer is untouched",
+      "provider": "openai",
+      "event": {
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "content": "See 【7†L8】."
+            },
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "expected": "See 【7†L8】."
+    }
+  ]
+}

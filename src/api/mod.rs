@@ -15,6 +15,7 @@ pub(crate) mod provider_credentials;
 pub mod providers;
 pub mod realtime_audio;
 mod reasoning_policy;
+mod search_sources;
 pub mod taalas;
 pub mod text;
 pub mod tts;

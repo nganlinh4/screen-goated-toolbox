@@ -1,0 +1,43 @@
+{
+  "description": "What is read aloud from a Markdown answer: its words, without the characters that format them and without the addresses of links.",
+  "canonical_files": [
+    "src/overlay/result/spoken_text.rs"
+  ],
+  "cases": [
+    {
+      "name": "formatting is not read",
+      "markdown": "## Giá vé\n\nVé **54.400** won, xem `KTX`.\nTrẻ em *nửa giá*.",
+      "spoken": "Giá vé\nVé 54.400 won, xem KTX.\nTrẻ em nửa giá."
+    },
+    {
+      "name": "numbers of sources and the list of them are not read",
+      "markdown": "It costs 54,400 won. [[1]](https://a.example/x) Children pay half. [[2]](https://b.example)[[1]](https://a.example/x)\n\n---\n\n[[1] a.example](https://a.example/x) · [[2] b.example](https://b.example)",
+      "spoken": "It costs 54,400 won. Children pay half."
+    },
+    {
+      "name": "a link is read by its name",
+      "markdown": "See [the timetable](https://a.example/t?x=1) first.",
+      "spoken": "See the timetable first."
+    },
+    {
+      "name": "list items stay apart and keep their numbers",
+      "markdown": "Steps:\n\n1. Open it\n2. Press **Start**\n\n- one\n- two\n\nDone.",
+      "spoken": "Steps:\n1. Open it\n2. Press Start\none\ntwo\nDone."
+    },
+    {
+      "name": "table cells stay apart",
+      "markdown": "| Seat | Price |\n|---|---|\n| First | 80 |",
+      "spoken": "Seat, Price\nFirst, 80"
+    },
+    {
+      "name": "plain text stays as it is",
+      "markdown": "Hẹn gặp lúc 5 giờ nhé?\nĐừng quên vé!",
+      "spoken": "Hẹn gặp lúc 5 giờ nhé?\nĐừng quên vé!"
+    },
+    {
+      "name": "an answer that has no words outside its markup is kept",
+      "markdown": "<div>Hi</div>",
+      "spoken": "<div>Hi</div>"
+    }
+  ]
+}

@@ -158,7 +158,9 @@ fn send_standard_payload_to(
         {
             let content_str = crate::api::openai_compat::parse_chat_completion(&root)?;
 
-            full_content = content_str;
+            let mut sources = crate::api::search_sources::SearchSources::default();
+            sources.observe(&root);
+            full_content = sources.apply(content_str);
 
             on_chunk(&full_content);
         }

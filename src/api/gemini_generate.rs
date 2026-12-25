@@ -45,6 +45,7 @@ pub struct GeminiGenerateRequest<'a> {
 
 pub(crate) struct GeminiGenerateOutput {
     pub content: String,
+    pub sources: super::search_sources::SearchSources,
     #[cfg(test)]
     pub usage_metadata: Option<serde_json::Value>,
 }

@@ -8,10 +8,12 @@ mod refine_session;
 mod restore;
 pub mod scene_compositor;
 pub(crate) mod smoke;
+mod spoken_text;
 pub mod state;
 mod window;
 
 pub use refine::{trigger_edit, trigger_refine_cancel, trigger_refine_submit};
+pub(crate) use spoken_text::spoken_text;
 pub use state::{
     ChainCancelToken, RefineContext, ResultControlOptions, ResultPresentation,
     SourceReplacementRegion, WINDOW_STATES, WindowType, close_chain_windows, link_windows,
@@ -323,7 +325,7 @@ pub fn trigger_speaker(hwnd: HWND) {
             "[TTS] Starting speech - text length: {} chars",
             full_text.len()
         );
-        let request_id = crate::api::tts::TTS_MANAGER.speak(&full_text, hwnd_key);
+        let request_id = crate::api::tts::TTS_MANAGER.speak(&spoken_text(&full_text), hwnd_key);
         crate::log_info!(
             "[TTS] TTS_MANAGER.speak returned request_id: {}",
             request_id

@@ -38,7 +38,7 @@ class TextApiClient(internal val httpClient: OkHttpClient) {
                 "SEARCH_UNSUPPORTED:${model.provider.name.lowercase()}:${model.fullName}"
             }
             val textPrompt = PresetTextPrompt(prompt, inputText, expectsJson)
-            val normalizer = InitialLineBreakNormalizer()
+            val normalizer = OutputNormalizer()
             val normalizedOnChunk: (String) -> Unit = { chunk ->
                 normalizer.observe(textPrompt.observe(chunk))?.let(onChunk)
             }

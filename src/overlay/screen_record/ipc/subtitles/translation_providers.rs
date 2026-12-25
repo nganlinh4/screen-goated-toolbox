@@ -130,7 +130,7 @@ pub fn translate_subtitle_chunk_with_gtx(
         }
         let translated =
             crate::api::realtime_audio::translate_with_google_gtx(text, target_language)
-                .ok_or_else(|| "GTX subtitle translation failed".to_string())?;
+                .map_err(|error| format!("GTX subtitle translation failed: {error:#}"))?;
         let translated = translated.trim();
         if translated.is_empty() {
             return Err(format!(

@@ -238,7 +238,7 @@ pub fn handle_auto_speak(
     cancel_token: &Arc<ChainCancelToken>,
 ) {
     if block.auto_speak && !result_text.trim().is_empty() {
-        let txt_s = result_text.to_string();
+        let txt_s = crate::overlay::result::spoken_text(result_text);
         let hwnd_key = hwnd.map(|h| h.0 as isize).unwrap_or(0);
         let cancel_token = cancel_token.clone();
         std::thread::spawn(move || {

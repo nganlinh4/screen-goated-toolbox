@@ -72,7 +72,7 @@ pub(super) fn upload_audio_to_whisper(
         .map_err(|error| anyhow::anyhow!("Failed to parse transcription: {error}"))?;
     json.get("text")
         .and_then(serde_json::Value::as_str)
-        .map(ToOwned::to_owned)
+        .map(|text| text.trim().to_owned()) // Whisper starts every transcript with a space.
         .ok_or_else(|| anyhow::anyhow!("No text in transcription response"))
 }
 

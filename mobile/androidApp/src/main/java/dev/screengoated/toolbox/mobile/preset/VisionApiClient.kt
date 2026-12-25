@@ -28,7 +28,7 @@ class VisionApiClient(internal val httpClient: OkHttpClient) {
             require(model.modelType == PresetModelType.VISION && model.provider.hasVisionPresetRuntime()) {
                 "Unsupported vision provider: ${model.provider.name.lowercase()}"
             }
-            val normalizer = InitialLineBreakNormalizer()
+            val normalizer = OutputNormalizer()
             val repetitionGuard = model.restatesOutput.takeIf { it }?.let { VisionRepetitionGuard() }
             val guardedOnChunk: (String) -> Unit = guarded@{ rawChunk ->
                 val chunk = normalizer.observe(rawChunk) ?: return@guarded

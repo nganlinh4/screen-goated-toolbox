@@ -16,7 +16,7 @@ pub(super) fn translate_request(
         if text.is_empty() {
             return Ok(String::new());
         }
-        translate_text(text, target_language).map_err(|error| {
+        translate_with_google_gtx(text, target_language).map_err(|error| {
             UserFailure::from_error(&error)
                 .at(crate::model_config::REALTIME_TRANSLATION_MODEL_GTX, None)
         })
@@ -27,12 +27,8 @@ pub(super) fn translate_request(
     })
 }
 
-/// Unofficial Google Translate for callers that only need the text.
-pub fn translate_with_google_gtx(text: &str, target_lang: &str) -> Option<String> {
-    translate_text(text, target_lang).ok()
-}
-
-fn translate_text(text: &str, target_lang: &str) -> anyhow::Result<String> {
+/// Unofficial Google Translate for a text of its own.
+pub fn translate_with_google_gtx(text: &str, target_lang: &str) -> anyhow::Result<String> {
     let url = format!(
         "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl={}&dt=t&q={}",
         gtx_target_code(target_lang),

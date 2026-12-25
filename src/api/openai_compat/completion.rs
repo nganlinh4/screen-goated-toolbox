@@ -8,6 +8,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
+use crate::api::search_sources::SearchSources;
+
 fn check_error(root: &Value) -> Result<()> {
     if let Some(error) = root.get("error").filter(|value| !value.is_null()) {
         let code = error
@@ -64,6 +66,7 @@ pub(super) fn consume_stream<R: BufRead>(
     mut on_event: impl FnMut(&str, &str),
 ) -> Result<String> {
     let mut content = String::new();
+    let mut sources = SearchSources::default();
     let mut complete = false;
     let mut done = false;
     let mut event = Vec::new();
@@ -80,6 +83,7 @@ pub(super) fn consume_stream<R: BufRead>(
         let root: Value = serde_json::from_str(&data)
             .context("PROVIDER_RESPONSE_INVALID:Malformed provider stream event")?;
         check_error(&root)?;
+        sources.observe(&root);
         let choices = root.get("choices").and_then(Value::as_array).context(
             "PROVIDER_RESPONSE_INVALID:Malformed provider stream event: missing choices",
         )?;
@@ -159,7 +163,7 @@ pub(super) fn consume_stream<R: BufRead>(
         !content.trim().is_empty(),
         "PROVIDER_RESPONSE_INVALID:Provider returned no output content"
     );
-    Ok(content)
+    Ok(sources.apply(content))
 }
 
 #[cfg(test)]

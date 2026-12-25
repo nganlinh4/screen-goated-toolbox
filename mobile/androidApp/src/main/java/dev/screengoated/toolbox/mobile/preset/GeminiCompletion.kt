@@ -12,6 +12,7 @@ internal class GeminiNoOutput : IOException("PROVIDER_RESPONSE_INVALID:Provider 
 private class GeminiCompletion {
     private val text = StringBuilder()
     private var stopped = false
+    private val sources = SearchSources()
 
     fun push(root: JSONObject): GeminiDelta {
         if (!root.isNull("error")) invalidGemini("Provider response error: ${root.get("error")}")
@@ -56,6 +57,7 @@ private class GeminiCompletion {
             }
         }
         if (stopped && (delta.isNotEmpty() || thought)) invalidGemini("Provider emitted output after completion")
+        sources.observe(root)
         stopped = stopped || stop
         text.append(delta)
         return GeminiDelta(content = delta.toString(), reasoning = thought)
@@ -64,7 +66,7 @@ private class GeminiCompletion {
     fun finish(): String {
         if (!stopped) invalidGemini("Provider stream ended before completion")
         if (text.isBlank()) throw GeminiNoOutput()
-        return text.toString()
+        return sources.apply(text.toString())
     }
 }
 

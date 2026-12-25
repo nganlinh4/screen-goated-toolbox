@@ -51,7 +51,7 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
     val fullContent = StringBuilder()
     var thinkingShown = false
     var contentStarted = false
-    httpClient.executePresetOpenAiRequest(request, payload, providerName, model, streamingEnabled = true).use { response ->
+    return httpClient.executePresetOpenAiRequest(request, payload, providerName, model, streamingEnabled = true).use { response ->
         ModelUsageStats.update(model.provider, model.fullName, response.headers)
         if (!response.isSuccessful) {
             val code = response.code
@@ -82,8 +82,6 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
             }
         }
     }
-
-    return fullContent.toString()
 }
 
 internal fun isGroqCompound(fullName: String): Boolean = fullName.startsWith("groq/compound")

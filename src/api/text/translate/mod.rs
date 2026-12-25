@@ -85,16 +85,13 @@ where
 {
     let mut copied_marks =
         prompt::CopiedMarks::new(&request.instruction, &request.text, request.expects_json());
-    let mut normalizer = crate::api::output_normalization::InitialLineBreakNormalizer::default();
+    let mut normalizer = crate::api::output_normalization::OutputNormalizer::default();
     let result = {
-        let mut normalized_on_chunk =
-            |chunk: &str| match normalizer.observe(&copied_marks.observe(chunk)) {
-                crate::api::output_normalization::NormalizedChunk::Paint(text) => on_chunk(text),
-                crate::api::output_normalization::NormalizedChunk::Replace(text) => {
-                    on_chunk(&format!("{}{text}", crate::api::WIPE_SIGNAL));
-                }
-                crate::api::output_normalization::NormalizedChunk::Suppress => {}
-            };
+        let mut normalized_on_chunk = |chunk: &str| {
+            if let Some(text) = normalizer.observe(&copied_marks.observe(chunk)) {
+                on_chunk(&text);
+            }
+        };
         translate_text_streaming_inner(request, &mut normalized_on_chunk)
     };
     result.map(|output| normalizer.finish(copied_marks.finish(output)))
@@ -262,15 +259,9 @@ fn translate_text_streaming_inner(
                 })
                 .collect::<String>();
 
-            match crate::api::realtime_audio::translate_with_google_gtx(&text, &target_lang) {
-                Some(translated) => {
-                    on_chunk(&translated);
-                    return Ok(translated);
-                }
-                None => {
-                    return Err(anyhow::anyhow!("GTX translation failed"));
-                }
-            }
+            full_content =
+                crate::api::realtime_audio::translate_with_google_gtx(&text, &target_lang)?;
+            on_chunk(&full_content);
         }
         Some(Provider::Taalas) => {
             // --- TAALAS API (chatjimmy.ai / HC1 silicon) ---

@@ -1,0 +1,88 @@
+//! What is read aloud from an answer. Answers are Markdown, and a voice that gets
+//! them as they are reads out stars, table bars and whole link addresses.
+
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+
+/// The words of a Markdown text, one block on a line.
+pub(crate) fn spoken_text(markdown: &str) -> String {
+    let options =
+        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let mut spoken = String::with_capacity(markdown.len());
+    let mut link: Option<String> = None;
+    let mut numbers: Vec<Option<u64>> = Vec::new();
+    for event in Parser::new_ext(markdown, options) {
+        let target = link.as_mut().unwrap_or(&mut spoken);
+        match event {
+            Event::Text(text) | Event::Code(text) => target.push_str(&text),
+            Event::SoftBreak | Event::HardBreak => target.push('\n'),
+            Event::Start(Tag::Link { .. }) => link = Some(String::new()),
+            Event::End(TagEnd::Link) => {
+                let label = link.take().unwrap_or_default();
+                if !is_source_number(&label) {
+                    spoken.push_str(&label);
+                }
+            }
+            Event::Start(Tag::List(first)) => {
+                spoken.push('\n');
+                numbers.push(first);
+            }
+            Event::End(TagEnd::List(_)) => {
+                spoken.push('\n');
+                numbers.pop();
+            }
+            Event::Start(Tag::Item) => {
+                spoken.push('\n');
+                if let Some(Some(number)) = numbers.last_mut() {
+                    spoken.push_str(&format!("{number}. "));
+                    *number += 1;
+                }
+            }
+            Event::End(TagEnd::TableCell) => spoken.push_str(", "),
+            Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::CodeBlock
+                | TagEnd::TableHead
+                | TagEnd::TableRow,
+            ) => spoken.push('\n'),
+            _ => {}
+        }
+    }
+    let lines: Vec<String> = spoken
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|line| line.trim_end_matches(',').to_string())
+        .filter(|line| line.chars().any(char::is_alphanumeric))
+        .collect();
+    if lines.is_empty() {
+        return markdown.to_string();
+    }
+    lines.join("\n")
+}
+
+/// `[1]`, or `[1] site.example` in the list of sources.
+fn is_source_number(label: &str) -> bool {
+    label
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .is_some_and(|(number, _)| {
+            !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_voice_gets_the_words_of_an_answer() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../parity-fixtures/preset-system/spoken-text.json"
+        ))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let spoken = spoken_text(case["markdown"].as_str().unwrap());
+            assert_eq!(spoken, case["spoken"], "{}", case["name"]);
+        }
+    }
+}

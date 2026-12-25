@@ -5,7 +5,10 @@
       "requires_caller_validation_and_recovery": true,
       "groq_response_format": null,
       "temperature": 0,
-      "groq_short_rate_limit_retry": {"attempts": 1, "max_delay_seconds": 2},
+      "groq_short_rate_limit_retry": {
+        "attempts": 1,
+        "max_delay_seconds": 2
+      },
       "unary_preserves_provider_enforcement": true
     },
     "android_locally_validated_caller": false
@@ -36,7 +39,80 @@
       "leading-tab",
       "later-line-breaks"
     ],
-    "restart_on_transport_replacement": true
+    "restart_on_transport_replacement": true,
+    "whole_answer_fences": [
+      {
+        "name": "a fence around the whole answer goes",
+        "chunks": [
+          "\n``",
+          "`mark",
+          "down\n# Ti",
+          "tle\n",
+          "text\n```"
+        ],
+        "shown": "# Title\ntext\n```",
+        "final": "# Title\ntext"
+      },
+      {
+        "name": "code inside the answer stays",
+        "chunks": [
+          "```md\nRun:\n```bash\nls\n```\n```"
+        ],
+        "shown": "Run:\n```bash\nls\n```\n```",
+        "final": "Run:\n```bash\nls\n```"
+      },
+      {
+        "name": "a page is not code",
+        "chunks": [
+          "```html\n<p>Hi</p>\n```\n"
+        ],
+        "shown": "<p>Hi</p>\n```\n",
+        "final": "<p>Hi</p>"
+      },
+      {
+        "name": "a fence without a name goes at the end",
+        "chunks": [
+          "```\nplain\n```"
+        ],
+        "shown": "```\nplain\n```",
+        "final": "plain"
+      },
+      {
+        "name": "an answer that is code keeps its fence",
+        "chunks": [
+          "```python\nprint(1)\n```"
+        ],
+        "shown": "```python\nprint(1)\n```",
+        "final": "```python\nprint(1)\n```"
+      },
+      {
+        "name": "two blocks are not one fence",
+        "chunks": [
+          "```\na\n```\nthen\n```\nb\n```"
+        ],
+        "shown": "```\na\n```\nthen\n```\nb\n```",
+        "final": "```\na\n```\nthen\n```\nb\n```"
+      },
+      {
+        "name": "a short answer in quotes is no fence",
+        "chunks": [
+          "`a",
+          "`"
+        ],
+        "shown": "`a`",
+        "final": "`a`"
+      },
+      {
+        "name": "a replaced answer starts again",
+        "chunks": [
+          "Thinking",
+          "<restart>```markdown\n",
+          "Hi\n```"
+        ],
+        "shown": "Hi\n```",
+        "final": "Hi"
+      }
+    ]
   },
   "cases": [
     {

@@ -8,6 +8,7 @@ import android.widget.Toast
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.model.MobileTtsMethod
 import dev.screengoated.toolbox.mobile.preset.PresetEffectLease
+import dev.screengoated.toolbox.mobile.preset.spokenText
 import dev.screengoated.toolbox.mobile.service.tts.TtsCompletionStatus
 import dev.screengoated.toolbox.mobile.service.tts.TTS_REQUEST_REJECTED
 import dev.screengoated.toolbox.mobile.service.tts.TtsConsumer
@@ -34,7 +35,7 @@ internal class PresetAutoSpeakCoordinator(
         blockIdx: Int,
         lease: PresetEffectLease,
     ) {
-        val trimmed = text.trim()
+        val trimmed = spokenText(text).trim()
         if (trimmed.isEmpty()) {
             return
         }
