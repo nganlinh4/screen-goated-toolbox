@@ -6,6 +6,15 @@ use sha2::{Digest as _, Sha256};
 use super::{RemovalOutcome, request_remove, resume_pending};
 use crate::component_registry::{self, ComponentReceipt, OwnedComponentFile};
 
+/// Resuming works through every pending removal, so it must not meet the one
+/// that another test keeps from finishing on purpose.
+fn pending_list_alone() -> std::sync::MutexGuard<'static, ()> {
+    static PENDING_LIST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    PENDING_LIST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn install(id: &str, version: &str, dependencies: &[&str]) -> std::path::PathBuf {
     let root = component_registry::ensure_version_root(id, version).unwrap();
     std::fs::write(root.join("component.bin"), b"owned").unwrap();
@@ -58,6 +67,7 @@ fn leased_runtime_with_an_installed_dependent_is_not_left_pending() {
 
 #[test]
 fn persisted_removal_blocked_by_a_kept_dependent_is_released_on_restart() {
+    let _alone = pending_list_alone();
     let _mutation = component_registry::acquire_mutation_guard().unwrap();
     let runtime = "test-terminal-restart-runtime";
     let worker = "test-terminal-restart-worker";
@@ -82,6 +92,7 @@ fn persisted_removal_blocked_by_a_kept_dependent_is_released_on_restart() {
 
 #[test]
 fn version_folder_that_outlived_its_receipt_is_removed() {
+    let _alone = pending_list_alone();
     let _mutation = component_registry::acquire_mutation_guard().unwrap();
     let id = "test-terminal-receiptless";
     let root = component_registry::ensure_version_root(id, "1.0.0").unwrap();
@@ -161,6 +172,7 @@ fn transient_io_failure_is_retried_by_the_waiting_request() {
     use std::os::windows::fs::OpenOptionsExt as _;
     use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+    let _alone = pending_list_alone();
     let id = "test-terminal-sharing-violation";
     let root = {
         let _mutation = component_registry::acquire_mutation_guard().unwrap();
