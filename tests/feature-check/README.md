@@ -1,30 +1,47 @@
 # Feature Check
 
-Pre-release verification across SGT's shipped features in one command. Each
-feature runs three tiers:
-
-- **normal** — core end-to-end contract and happy path.
-- **hard** — stress geometry, clock/audio boundaries, concurrency, and security limits.
-- **failure** — missing keys, rate limits, device loss, bad archives, and hostile inputs.
-
-Covers Screen Translate, Live Translate, Screen Recorder, Speech & Read Aloud,
-Downloads/Delivery/Updates, Mini Apps (Translation Gummy, Prompt DJ, TTS
-Playground, Image to 3D, Image to SVG), and Presets & Result Windows.
+Pre-release verification across SGT's seven shipped features in one command.
 Computer Control stays out because the owner runs live tests for it directly.
+
+## Modes
+
+- **Quick mode (default)** — fast offline unit and contract gate across the
+  host `screen-goated-toolbox` test binary, the `sgt-recorder-worker` test
+  binary, and the Node DOM/KaTeX security suite. It does **not** talk to live
+  hardware or external providers; it groups the existing unit tests per feature
+  into three tiers:
+  - **normal** — core unit/contract happy path.
+  - **hard** — stress geometry, clock/audio boundaries, concurrency, and security limits.
+  - **failure** — missing keys, rate limits, device loss, bad archives, and hostile inputs.
+- **Live mode (`--live`)** — runs SGT's existing `#[ignore]` hardware, GPU,
+  Media Foundation, audio, delivery, and real-model tests with their inputs
+  prepared automatically (`SGT_PUBLIC_SPEECH_WAV`, `SGT_LIVE_AUDIO_OUTPUT`,
+  `PRESET_DAY_PLAN`). Any live check whose prerequisite is unavailable (missing
+  API key, missing FFmpeg, non-interactive desktop, unset fixture env) is
+  reported explicitly as **SKIPPED**, never as passed.
+
+Covers Screen Translate, Live Translate, Screen Recorder (host + worker),
+Speech & Read Aloud, Downloads/Delivery/Updates, Mini Apps (Translation Gummy,
+Prompt DJ, TTS Playground, Image to 3D, Image to SVG), and Presets & Result
+Windows.
 
 ## Run
 
 ```powershell
+# Quick offline unit/contract gate (host + recorder worker + JS)
 py -3 scripts/feature_check.py target/feature-check/2026-MM-DD
+
+# Quick gate + real hardware/GPU/audio/provider acceptance tests
+py -3 scripts/feature_check.py target/feature-check/2026-MM-DD-live --live
 ```
 
 Useful options:
 
-- `--only screen-translate speech` — run selected features only.
-- `--tier failure` — run only one tier (`normal`, `hard`, or `failure`).
-- `--live` — also run optional live-network release probes declared in `checks.json`.
-- `--against target/feature-check/<earlier>` — show status and timing deltas on `report.html`.
-- `--binary path/to/test.exe` — reuse an already-built `screen-goated-toolbox` test executable.
+- `--only screen-translate recorder` — run selected features only.
+- `--tier failure` — run only one quick tier (`normal`, `hard`, or `failure`).
+- `--live` — also run real `#[ignore]` hardware, GPU, audio, delivery, and provider tests sequentially.
+- `--against target/feature-check/<earlier>` — show status changes (`FAIL -> PASS`, `PASS -> FAIL`, `SKIPPED -> PASS`, `NEW`) and timing deltas on `report.html` and stdout.
+- `--binary path/to/host-test.exe` / `--worker-binary path/to/worker-test.exe` — reuse prebuilt test executables.
 
 Every Rust filter must execute at least one passing test: a filter matching zero
 tests fails the case so renamed or deleted tests never turn silently green.

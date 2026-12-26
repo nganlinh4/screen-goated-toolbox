@@ -1,8 +1,8 @@
-import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -11,7 +11,7 @@ import feature_check as fc  # noqa: E402
 
 
 class FeatureCheckTests(unittest.TestCase):
-    def test_catalog_covers_all_core_features_with_three_tiers_and_excludes_computer_control(self):
+    def test_catalog_covers_all_core_features_with_three_tiers_worker_and_live_and_excludes_computer_control(self):
         catalog = fc.load_catalog()
         ids = [feature["id"] for feature in catalog["features"]]
         self.assertEqual(len(ids), len(set(ids)))
@@ -27,54 +27,123 @@ class FeatureCheckTests(unittest.TestCase):
             self.assertIn(required, ids)
         self.assertNotIn("computer-control", ids)
 
+        recorder = next(f for f in catalog["features"] if f["id"] == "recorder")
+        for tier in fc.TIERS:
+            self.assertTrue(recorder["cases"][tier].get("worker_rust_filters"), f"recorder/{tier} needs worker filters")
+
         for feature in catalog["features"]:
             self.assertEqual(set(feature["cases"].keys()), set(fc.TIERS), feature["id"])
+            self.assertIn("live", feature, feature["id"])
+            self.assertTrue(feature["live"].get("checks"), feature["id"])
             for tier, spec in feature["cases"].items():
                 self.assertTrue(spec["summary"].strip(), (feature["id"], tier))
-                total_targets = len(spec.get("rust_filters", [])) + len(spec.get("commands", []))
+                total_targets = (
+                    len(spec.get("rust_filters", []))
+                    + len(spec.get("worker_rust_filters", []))
+                    + len(spec.get("commands", []))
+                )
                 self.assertGreater(total_targets, 0, (feature["id"], tier))
-                for flt in spec.get("rust_filters", []):
+                for flt in spec.get("rust_filters", []) + spec.get("worker_rust_filters", []):
                     self.assertNotIn("computer_control", flt)
+            for chk in feature["live"]["checks"]:
+                self.assertNotIn("computer_control", chk.get("target", ""))
 
-    def test_rust_summary_parser_extracts_counts_and_rejects_zero_match_silently(self):
+    def test_rust_summary_parser_extracts_counts(self):
         parsed = fc.parse_rust_summary("test result: ok. 12 passed; 0 failed; 1 ignored; 0 measured")
         self.assertEqual(parsed, ("ok", 12, 0, 1))
         self.assertIsNone(fc.parse_rust_summary("no summary here"))
 
-    def test_report_writes_html_and_timing_delta(self):
+    def test_run_rust_filter_rejects_zero_matched_tests(self):
+        zero_match = mock.Mock(
+            returncode=0,
+            stdout="running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 50 filtered out\n",
+        )
+        with mock.patch("feature_check.subprocess.run", return_value=zero_match):
+            result = fc.run_rust_filter("fake-test.exe", "missing::module::")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["failed"], 1)
+        self.assertIn("filter matched 0 tests: missing::module::", result["reason"])
+
+    def test_missing_live_prerequisite_reports_skipped_and_never_passed(self):
+        live_spec = {
+            "summary": "Needs missing fixture",
+            "checks": [
+                {
+                    "kind": "host_ignored",
+                    "target": "overlay::three_d_generator::asset_protocol::tests::generated_viewer_fixture_passes_committed_artifact_validation",
+                    "requires": ["env_file:SGT_DEFINITELY_UNSET_TEST_VAR"],
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            result = fc.run_live_case("mini-apps", live_spec, "host.exe", None, Path(tmp), ROOT)
+        self.assertEqual(result["status"], "skipped")
+        self.assertFalse(result["ok"])
+        self.assertTrue(result["skipped"])
+        self.assertEqual(result["passed"], 0)
+        self.assertEqual(result["failed"], 0)
+        self.assertIn("SGT_DEFINITELY_UNSET_TEST_VAR", result["checks"][0]["reason"])
+
+    def test_report_writes_html_with_status_changes_skipped_and_timing_delta(self):
         payload = {
+            "mode": "quick+live",
             "cases": [
                 {
                     "feature": "speech",
                     "tier": "normal",
                     "summary": "Spoken text and queue",
+                    "status": "pass",
                     "ok": True,
+                    "skipped": False,
                     "passed": 10,
                     "failed": 0,
                     "seconds": 0.4,
-                    "checks": [{"ok": True, "reason": ""}],
+                    "checks": [{"status": "pass", "ok": True, "reason": ""}],
                 },
                 {
                     "feature": "speech",
                     "tier": "failure",
                     "summary": "Bad key and device loss",
+                    "status": "fail",
                     "ok": False,
+                    "skipped": False,
                     "passed": 0,
                     "failed": 1,
                     "seconds": 1.2,
-                    "checks": [{"ok": False, "reason": "filter matched 0 tests: missing::test"}],
+                    "checks": [{"status": "fail", "ok": False, "reason": "filter matched 0 tests: missing::test"}],
                 },
+                {
+                    "feature": "mini-apps",
+                    "tier": "live",
+                    "summary": "Needs local model fixture",
+                    "status": "skipped",
+                    "ok": False,
+                    "skipped": True,
+                    "passed": 0,
+                    "failed": 0,
+                    "seconds": 0.0,
+                    "checks": [{"status": "skipped", "ok": False, "skipped": True, "reason": "skipped: fixture unset"}],
+                },
+            ],
+        }
+        earlier = {
+            "cases": [
+                {"feature": "speech", "tier": "normal", "status": "fail", "ok": False, "seconds": 0.2},
+                {"feature": "speech", "tier": "failure", "status": "pass", "ok": True, "seconds": 1.0},
             ]
         }
-        earlier = {"cases": [{"feature": "speech", "tier": "normal", "seconds": 0.2}]}
         with tempfile.TemporaryDirectory() as tmp:
             report = fc.write_report(Path(tmp), payload, earlier)
             content = report.read_text(encoding="utf-8")
-            self.assertIn("1/2", content)
+            self.assertIn("1/3</b> passed, <b>1</b> skipped, <b>1</b> failed", content)
             self.assertIn("+0.2s vs prev", content)
+            self.assertIn("FAIL → PASS", content)
+            self.assertIn("PASS → FAIL", content)
+            self.assertIn("(NEW)", content)
+            self.assertIn("SKIPPED", content)
             self.assertIn("filter matched 0 tests", content)
-            self.assertIn("PASS", content)
-            self.assertIn("FAIL", content)
 
 
 if __name__ == "__main__":

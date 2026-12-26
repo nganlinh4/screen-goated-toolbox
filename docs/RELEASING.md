@@ -27,10 +27,12 @@ git log <PREVIOUS_TAG>..HEAD --oneline
 - Start from a clean, reviewed tree.
 - Read every commit since the previous tag.
 - Do not infer release notes from filenames alone.
-- For pre-release feature verification (normal, hard, and failure tiers across
-  Screen Translate, Live Translate, Screen Recorder, Speech, Downloads/Delivery,
-  Mini Apps, and Presets & Result Windows — excluding Computer Control), run
-  `py -3 scripts/feature_check.py target/feature-check/<date>` (see
+- For pre-release feature verification across Screen Translate, Live Translate,
+  Screen Recorder (host + worker), Speech, Downloads/Delivery, Mini Apps, and
+  Presets & Result Windows — excluding Computer Control — run
+  `py -3 scripts/feature_check.py target/feature-check/<date>` for the quick
+  offline unit/contract gate, or add `--live` to run the existing `#[ignore]`
+  hardware/GPU/audio/provider tests (see
   [tests/feature-check/README.md](../tests/feature-check/README.md)).
 
 Start the [Help Assistant index build](DEVELOPMENT.md#help-index) in a separate

@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "description": "Pre-release feature check matrix: normal, hard, and failure checks per core feature (Computer Control is excluded because the owner tests it live).",
+  "schema_version": 2,
+  "description": "Pre-release feature check catalog: quick offline unit/contract checks (host + recorder worker + JS) and --live hardware/provider acceptance checks (Computer Control excluded because the owner tests it live).",
   "features": [
     {
       "id": "screen-translate",
@@ -28,6 +28,16 @@
             "overlay::screen_translate::detector::client_slot::tests::"
           ]
         }
+      },
+      "live": {
+        "summary": "Real Windows desktop hardware region capture",
+        "checks": [
+          {
+            "kind": "host_ignored",
+            "target": "overlay::screen_translate::subtitles::tests::native_capture_returns_region_pixels",
+            "requires": ["interactive_desktop"]
+          }
+        ]
       }
     },
     {
@@ -58,6 +68,21 @@
             "api::realtime_audio::engine_failure::"
           ]
         }
+      },
+      "live": {
+        "summary": "Real microphone pause/resume/reopen and live Gemini speech transcription on prepared public WAV",
+        "checks": [
+          {
+            "kind": "host_ignored",
+            "target": "api::audio::pcm_capture::tests::native_capture_pause_resume_and_reopen"
+          },
+          {
+            "kind": "host_ignored",
+            "target": "api::realtime_audio::transcription::live_tests::continuous_transcription_provider_acceptance",
+            "prepare": "public_speech_wav",
+            "requires": ["gemini_key"]
+          }
+        ]
       }
     },
     {
@@ -65,31 +90,81 @@
       "name": "Screen Recorder",
       "cases": {
         "normal": {
-          "summary": "Recorder worker launch, protocol negotiation, credential isolation, and settings sync",
+          "summary": "Host launcher/settings/paths plus recorder worker compatibility capture, close/show, journal, and eligibility",
           "rust_filters": [
             "overlay::screen_record::host_launcher::tests::",
             "overlay::screen_record::host_launcher::settings::tests::",
             "overlay::screen_record::runtime_paths::tests::"
+          ],
+          "worker_rust_filters": [
+            "overlay::screen_record::compatibility_capture::tests::",
+            "overlay::screen_record::close_show::tests::",
+            "overlay::screen_record::recording_journal::tests::",
+            "overlay::screen_record::window_capture_eligibility::tests::"
           ]
         },
         "hard": {
-          "summary": "Loopback progress snapshot ordering, concurrent headless/interactive jobs, and mid-stream MF audio type changes",
+          "summary": "Host progress/jobs/MF audio plus recorder worker loopback timeline, resampling, frame clock, GPU prewarm, and shutdown fencing",
           "rust_filters": [
             "overlay::screen_record::host_launcher::progress::tests::",
             "overlay::screen_record::host_launcher::job_tests::",
             "overlay::screen_record::mf_audio::"
+          ],
+          "worker_rust_filters": [
+            "overlay::screen_record::audio_engine::device_sidecar::timeline::tests::",
+            "overlay::screen_record::audio_engine::loopback_format::tests::",
+            "overlay::screen_record::compatibility_capture::frame_clock::tests::",
+            "overlay::screen_record::gpu_export::setup::prewarm_tests::",
+            "overlay::screen_record::shutdown::tests::"
           ]
         },
         "failure": {
-          "summary": "Hung/crashed worker retirement and relaunch, blocked pipe timeout, and cancelled/pinned background download cleanup",
+          "summary": "Host hung/crashed worker retirement and pinned downloads plus recorder worker supervision, audio endpoint loss, and framing limits",
           "rust_filters": [
             "overlay::screen_record::host_launcher::session_tests::",
             "overlay::screen_record::host_launcher::session_writer::tests::",
             "overlay::screen_record::bg_download::fetch::tests::",
             "overlay::screen_record::bg_download::integrity::tests::",
             "overlay::screen_record::bg_download::security::tests::"
+          ],
+          "worker_rust_filters": [
+            "overlay::screen_record::compatibility_capture::supervisor::tests::",
+            "overlay::screen_record::audio_engine::follow_default::tests::",
+            "overlay::screen_record::failure_cause::tests::",
+            "overlay::screen_record::worker_control::framing_tests::"
           ]
         }
+      },
+      "live": {
+        "summary": "Real DX12 GPU export parity, Media Foundation H.264/AAC encoding, Windows loopback sidecar, and FFmpeg compatibility capture",
+        "checks": [
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::gpu_export::setup::prewarm_tests::prewarm_absorbs_the_pipeline_build_before_export_asks_for_it"
+          },
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::gpu_export::frame_parity_tests::"
+          },
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::gpu_export::background_parity_tests::"
+          },
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::native_export::native_stitch::tests::stitch_reports_progress_and_stops_on_cancel"
+          },
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::audio_engine::device_sidecar::live_tests::live_system_output_sidecar_finalizes",
+            "prepare": "loopback_wav"
+          },
+          {
+            "kind": "worker_ignored",
+            "target": "overlay::screen_record::compatibility_capture::tests::compatibility_process_lifecycle_smoke",
+            "requires": ["interactive_desktop", "ffmpeg"]
+          }
+        ]
       }
     },
     {
@@ -120,6 +195,15 @@
             "api::tts::player::failure_notice::"
           ]
         }
+      },
+      "live": {
+        "summary": "Real Windows audio output playback of a quiet generated tone",
+        "checks": [
+          {
+            "kind": "host_ignored",
+            "target": "api::tts::player::audio_player::tests::native_playback_device_acceptance"
+          }
+        ]
       }
     },
     {
@@ -154,7 +238,15 @@
           ]
         }
       },
-      "live_command": ["py", "-3", "scripts/verify_tracked_delivery.py"]
+      "live": {
+        "summary": "Live GitHub component catalog pagination and signature/manifest verification",
+        "checks": [
+          {
+            "kind": "host_ignored",
+            "target": "component_registry::update_catalog::network::tests::published_catalog_verifies_after_paginated_discovery"
+          }
+        ]
+      }
     },
     {
       "id": "mini-apps",
@@ -189,6 +281,16 @@
             "overlay::image_to_svg::runtime::svg_security::"
           ]
         }
+      },
+      "live": {
+        "summary": "Committed 3D GLB viewer fixture validation (requires SGT_MODEL_VALIDATION_FIXTURE)",
+        "checks": [
+          {
+            "kind": "host_ignored",
+            "target": "overlay::three_d_generator::asset_protocol::tests::generated_viewer_fixture_passes_committed_artifact_validation",
+            "requires": ["env_file:SGT_MODEL_VALIDATION_FIXTURE"]
+          }
+        ]
       }
     },
     {
@@ -199,12 +301,12 @@
           "summary": "All built-in presets wired end-to-end with canned answers, LaTeX math, footnotes, and streaming",
           "rust_filters": [
             "preset_day::wiring_tests::",
-            "overlay::result::markdown_view::math::tests::",
+            "overlay::result::markdown_view::math_spoken::tests::",
             "overlay::result::markdown_view::incremental::tests::"
           ]
         },
         "hard": {
-          "summary": "Full compositor DOM/gesture probe, KaTeX/font export embedding, and raw HTML classification bounds",
+          "summary": "Full compositor DOM/gesture/copy probe, KaTeX/font export embedding, and raw HTML classification bounds",
           "rust_filters": [
             "overlay::result::scene_compositor::card_document::tests::",
             "overlay::result::markdown_view::conversion::tests::",
@@ -212,7 +314,7 @@
           ]
         },
         "failure": {
-          "summary": "Search deadline fallback, out-of-bounds citation guard, and DOM/KaTeX XSS sanitization",
+          "summary": "Search deadline fallback, out-of-bounds citation guard, and DOM/KaTeX XSS/copy/reuse sanitization",
           "rust_filters": [
             "retry_model_chain::tests::deadlines::",
             "api::search_sources::tests::"
@@ -221,6 +323,16 @@
             ["node", "--test", "src/overlay/result/scene_compositor/dom_patch_security.test.cjs"]
           ]
         }
+      },
+      "live": {
+        "summary": "Real-model preset smoke on ask-invoice, ask-ai-price-vi, and select-email-en with prepared inputs",
+        "checks": [
+          {
+            "kind": "preset_smoke",
+            "cases": ["ask-invoice", "ask-ai-price-vi", "select-email-en"],
+            "requires": ["any_provider_key"]
+          }
+        ]
       }
     }
   ]
