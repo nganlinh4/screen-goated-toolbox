@@ -1,320 +1,808 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "functionDeclarations": [
     {
-      "name": "observe",
-      "description": "Read the current accessible surface as @id elements with role, label, value, and flags. Re-run after changes.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
       "name": "act",
-      "description": "Act on a current @id with structural gates and an effect receipt; returns fresh elements.",
-      "parameters": {"type":"object","properties":{"id":{"type":"integer","description":"The @id of the target element from observe()."},"verb":{"type":"string","enum":["click","activate","fill","select","submit","toggle"],"description":"click for one ordinary click (selection/simple control); activate for a default enter/open action; fill a text field; select an option; submit a form; toggle a checkbox."},"value":{"type":"string","description":"The text to fill, or the option to select. Omit for click/submit/toggle."},"confirm":{"type":"boolean","description":"Your claim that the user asked for or approved this exact consequential action; the host verifies it."}},"required":["id","verb"]}
+      "behavior": "BLOCKING",
+      "description": "Ask the Action Core, which sees the screen and operates the device: inspect, read, locate, count, compare, explain visible state, draw marks, open, press, type, scroll, control windows and media, search the web, work with files, or run commands. Call immediately for every request or question that depends on device state. While a task is running, call again with additions, completions, or corrections so they join the running task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "The outcome the user wants, complete and self-contained, in their own words, with all constraints, corrections, target details, or text to enter. Omit which control to use."
+          },
+          "job": {
+            "type": "string",
+            "description": "Two to four words describing the task in the user's language; shown under the orb."
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "act",
+              "gather"
+            ],
+            "description": "Default act. Use gather only when completeness or an exact verified count or list across multiple scrolled views is required."
+          },
+          "count": {
+            "type": "integer",
+            "description": "Only with mode=gather when the user requires an exact number of results."
+          }
+        },
+        "required": [
+          "goal",
+          "job"
+        ]
+      }
     },
     {
-      "name": "do_steps",
-      "description": "Run short ordered current-@id actions on one stable surface; stop on first failure and return fresh state.",
-      "parameters": {"type":"object","properties":{"steps":{"type":"array","description":"The ordered steps, each shaped like an act() call.","items":{"type":"object","properties":{"id":{"type":"integer"},"verb":{"type":"string","enum":["click","activate","fill","select","submit","toggle"]},"value":{"type":"string"},"confirm":{"type":"boolean"}},"required":["id","verb"]}}},"required":["steps"]}
+      "name": "keep_scrolling",
+      "behavior": "BLOCKING",
+      "description": "Start or adjust continuous smooth hands-free scrolling until the user speaks, asks to stop, or takes over input. Call again immediately to change pace or direction. Use only for continuous scrolling; for a single finite scroll, use act.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ]
+          },
+          "amount": {
+            "type": "integer",
+            "description": "Smooth speed from 1 (slowest) to 10 (fastest), default 3."
+          },
+          "job": {
+            "type": "string",
+            "description": "Two to four words describing the scroll in the user's language."
+          }
+        },
+        "required": [
+          "direction"
+        ]
+      }
     },
     {
-      "name": "click_at",
-      "description": "Click the CENTER of a numbered grid cell. Only for UIA-blind canvas/image space; native elements in the cell are blocked. Never use to choose among collection items.",
-      "parameters": {"type":"object","properties":{"cell":{"type":"integer","description":"The grid number printed over the target."}},"required":["cell"]}
+      "name": "watch",
+      "behavior": "BLOCKING",
+      "description": "Monitor the current screen for a future visible condition. Returns immediately and fires an event as soon as the condition holds. Do not poll while waiting.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "until": {
+            "type": "string",
+            "description": "One independently verifiable statement about the visible state, including all necessary qualifiers."
+          },
+          "then": {
+            "type": "string",
+            "description": "What the user wants done or said at that moment."
+          },
+          "stop": {
+            "type": "boolean",
+            "description": "true ends all watching."
+          }
+        }
+      }
     },
     {
-      "name": "zoom",
-      "description": "Magnify the numbered GRID CELL so small targets become large and a fresh finer grid is drawn over it. Pass the cell's printed number.",
-      "parameters": {"type":"object","properties":{"cell":{"type":"integer","description":"The grid number to magnify."}},"required":["cell"]}
+      "name": "recall_history",
+      "behavior": "BLOCKING",
+      "description": "Retrieve earlier timestamped actions, spoken exchanges, and window or URL changes from this session's rolling memory (survives context compression). Filter by keyword, recent minutes, or turn range.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Optional case-insensitive keyword to match against past actions, windows, URLs, or notes."
+          },
+          "last_minutes": {
+            "type": "integer",
+            "description": "Optional lookback window in minutes (1..60)."
+          },
+          "turns": {
+            "type": "string",
+            "description": "Optional turn range or single turn number."
+          }
+        }
+      }
     },
     {
-      "name": "reset_view",
-      "description": "Return the view to the ACTIVE window (the default; undoes zoom and see_whole_screen).",
-      "parameters": {"type":"object","properties":{}}
+      "name": "end_session",
+      "behavior": "BLOCKING",
+      "description": "End this control session and hide its orb when the user directly asks to dismiss the assistant. Never use for stopping a task alone. Other applications stay open.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ],
+  "actionCoreTools": [
+    {
+      "name": "run_program",
+      "description": "Execute a program or command script through the active host shell runtime and return bounded output plus captured evidence. On platforms without a ready shell authority, returns a typed capability_unavailable state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "purpose": {
+            "type": "string",
+            "description": "One short sentence: what this program does and how its output proves it."
+          },
+          "code": {
+            "type": "string",
+            "description": "The script source for the host shell runtime."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "description": "Only when execution may exceed 60 seconds; 600 at most."
+          }
+        },
+        "required": [
+          "purpose",
+          "code"
+        ]
+      }
     },
     {
-      "name": "see_whole_screen",
-      "description": "Show the full display for cross-surface awareness. Return to the active surface before precise input.",
-      "parameters": {"type":"object","properties":{}}
+      "name": "do",
+      "description": "Execute an ordered sequence of UI interaction steps against the current screen, stopping at the first unexpected state and returning a report with a fresh view.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Optional target application for keyboard input."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "select_tab activates an existing tab by title without navigation. close_tab closes an existing tab by title without clicking coordinates. switch_to activates an existing window by title. hover moves the pointer to a target without clicking. middle_click performs a middle pointer click. click invokes a control. Use turn_on or turn_off for binary states. read_text puts the foreground page or target text into the report. scroll_to brings matching document words into view. keep_scrolling performs smooth continuous scrolling (amount 1..10, default 3). move_path sweeps through 2..64 [x,y] waypoints (hold=true drags continuously; duration_ms 80..5000). move_relative sends relative deltas dx, dy (-2000..2000). mouse_down and mouse_up hold and release a button across steps. hold_key holds a key or chord for duration_ms (50..4000). wait_for waits up to amount seconds, waking early on target appearance or settled change.",
+                  "enum": [
+                    "select_tab",
+                    "close_tab",
+                    "click",
+                    "double_click",
+                    "right_click",
+                    "middle_click",
+                    "hover",
+                    "turn_on",
+                    "turn_off",
+                    "type",
+                    "replace_text",
+                    "press",
+                    "hold_key",
+                    "scroll",
+                    "scroll_to",
+                    "keep_scrolling",
+                    "drag",
+                    "move_path",
+                    "move_relative",
+                    "mouse_down",
+                    "mouse_up",
+                    "open",
+                    "switch_to",
+                    "wait_for",
+                    "read_text",
+                    "point_at"
+                  ]
+                },
+                "id": {
+                  "type": "integer",
+                  "description": "Optional control #id from the latest screen notes. Pair with target name; omit when absent."
+                },
+                "target": {
+                  "type": "string",
+                  "description": "Name of the control as shown on screen or in the latest screen notes. Pair with x, y, and id when available."
+                },
+                "x": {
+                  "type": "integer",
+                  "description": "0 to 1000, left to right, in the latest picture."
+                },
+                "y": {
+                  "type": "integer",
+                  "description": "0 to 1000, top to bottom, in the latest picture."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Tab title fragment for select_tab or close_tab, window title for switch_to, literal document words for scroll_to, optional words to read around for read_text, text content for typing, key sequence for press or hold_key, or resource name or path for open."
+                },
+                "window": {
+                  "type": "string",
+                  "description": "Optional owner window title for select_tab or close_tab."
+                },
+                "optional": {
+                  "type": "boolean",
+                  "description": "true continues without this step when its target is absent."
+                },
+                "table": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "description": "Rows of cells for type or replace_text, in place of text."
+                },
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down",
+                    "left",
+                    "right"
+                  ]
+                },
+                "amount": {
+                  "type": "integer",
+                  "description": "Wheel notches for scroll, speed 1..10 for keep_scrolling, or maximum seconds for wait_for."
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Drop target name for drag."
+                },
+                "to_x": {
+                  "type": "integer",
+                  "description": "Drop x coordinate in 0..1000 for drag."
+                },
+                "to_y": {
+                  "type": "integer",
+                  "description": "Drop y coordinate in 0..1000 for drag."
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    }
+                  },
+                  "description": "2..64 [x, y] waypoints in 0..1000 coordinates for move_path."
+                },
+                "hold": {
+                  "type": "boolean",
+                  "description": "For move_path or move_relative: true holds the pointer button across the motion and releases on completion."
+                },
+                "button": {
+                  "type": "string",
+                  "enum": [
+                    "left",
+                    "right",
+                    "middle"
+                  ],
+                  "description": "Optional pointer button for mouse_down, mouse_up, move_path, or move_relative (default left)."
+                },
+                "duration_ms": {
+                  "type": "integer",
+                  "description": "Duration in milliseconds for move_path (80..5000, default 450), move_relative (40..3000, default 200), or hold_key (50..4000, default 400)."
+                },
+                "dx": {
+                  "type": "integer",
+                  "description": "Horizontal relative delta in pixels (-2000..2000) for move_relative."
+                },
+                "dy": {
+                  "type": "integer",
+                  "description": "Vertical relative delta in pixels (-2000..2000) for move_relative."
+                }
+              },
+              "required": [
+                "action"
+              ]
+            }
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      }
     },
     {
-      "name": "look",
-      "description": "Get a precise high-resolution reading of visible content that structured providers cannot expose. Ask one specific spatial or visual question; the result comes from a clean capture of the current view.",
-      "parameters": {"type":"object","properties":{"question":{"type":"string","description":"A precise question about the visible content and its spatial state."}},"required":["question"]}
-    },
-    {
-      "name": "click_target",
-      "description": "Vision-click only when no usable structured element exists; a fresh marked crop verifies the point. Prefer act. button=right opens a context menu.",
-      "parameters": {"type":"object","properties":{"description":{"type":"string","description":"A visible, unambiguous target description."},"button":{"type":"string","enum":["left","right"],"description":"left (default) or right for a context menu."}},"required":["description"]}
-    },
-    {
-      "name": "map_targets",
-      "description": "Map numbered vision anchors for one structured-blind region; mutations invalidate them and click_mark re-verifies before input.",
-      "parameters": {"type":"object","properties":{"description":{"type":"string","description":"The visible target set to map."}},"required":["description"]}
-    },
-    {
-      "name": "click_mark",
-      "description": "Click a numbered anchor shown on the current grounded frame. Stale marks fail closed. Set button='right' for a context menu.",
-      "parameters": {"type":"object","properties":{"mark":{"type":"integer","description":"The anchor number from map_targets."},"button":{"type":"string","enum":["left","right"]}},"required":["mark"]}
-    },
-    {
-      "name": "wait",
-      "description": "Pause for N seconds only when an asynchronous operation is known to be pending. Then re-observe.",
-      "parameters": {"type":"object","properties":{"seconds":{"type":"number","description":"Seconds to wait (max 30)."}},"required":["seconds"]}
-    },
-    {
-      "name": "type_text",
-      "description": "Type literal text into the exact current surface. target must be its observation identity; stale or ambiguous targets fail. press_enter is separate.",
-      "parameters": {"type":"object","properties":{"target":{"type":"string","description":"Complete exact current surface identity returned by list_windows. If absent, call list_windows first; never substitute an app label or title."},"text":{"type":"string"},"press_enter":{"type":"boolean","description":"Press Enter after typing."},"slow":{"type":"boolean","description":"Paced input; default false."}},"required":["target","text"]}
-    },
-    {
-      "name": "scroll",
-      "description": "Scroll the focused surface in a direction. Omit cell for normal scrolling. cell is only for a current numbered visual frame and fails closed when that frame is stale; semantic observe IDs are not grid cells.",
-      "parameters": {"type":"object","properties":{"direction":{"type":"string","enum":["up","down","left","right"]},"amount":{"type":"number"},"cell":{"type":"integer","description":"Optional cell from the latest numbered visual frame only."}},"required":["direction"]}
-    },
-    {
-      "name": "drag",
-      "description": "Press at one current grid cell, move to another, and release. Zoom first when either endpoint needs finer localization.",
-      "parameters": {"type":"object","properties":{"from_cell":{"type":"integer","description":"Grid cell to press at."},"to_cell":{"type":"integer","description":"Grid cell to release at."}},"required":["from_cell","to_cell"]}
-    },
-    {
-      "name": "drag_target",
-      "description": "Drag between described endpoints selected in one frame, crosshair-verify both points, then revalidate their local pixels before input.",
-      "parameters": {"type":"object","properties":{"from":{"type":"string","description":"The visible object or handle to grab."},"to":{"type":"string","description":"The visible destination or final handle position."}},"required":["from","to"]}
-    },
-    {
-      "name": "click_here",
-      "description": "Activate at the current pointer without moving it. Use only for an explicitly pointer-relative target.",
-      "parameters": {"type":"object","properties":{"button":{"type":"string","enum":["left","right","middle"]}}}
-    },
-    {
-      "name": "point_at",
-      "description": "Move the pointer onto a described target without activating it. dwell_seconds optionally holds hover state.",
-      "parameters": {"type":"object","properties":{"description":{"type":"string","description":"A visible, unambiguous target description."},"dwell_seconds":{"type":"number","description":"Optional hover duration, 0-10 seconds."}},"required":["description"]}
-    },
-    {
-      "name": "key_combination",
-      "description": "Press a key/chord in the exact current surface. target must be its observation identity; hold_seconds is only for timed input.",
-      "parameters": {"type":"object","properties":{"target":{"type":"string","description":"Complete exact current surface identity returned by list_windows. If absent, call list_windows first; never substitute an app label or title."},"keys":{"type":"string"},"hold_seconds":{"type":"number","description":"Hold duration, 0-10 seconds."}},"required":["target","keys"]}
+      "name": "batch",
+      "description": "Run one planned pass of steps repeatedly across every matching control or across explicit rows of cells, stopping on the first failure or user takeover.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Optional target application for keyboard input."
+          },
+          "batch": {
+            "type": "object",
+            "description": "Provide either every or rows.",
+            "properties": {
+              "every": {
+                "type": "object",
+                "description": "One pass per matching control from the current position downwards, scrolling automatically.",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Shared control name in screen notes, or * when each matching control has its own name."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "Control kind reported in screen notes."
+                  },
+                  "within": {
+                    "type": "string",
+                    "description": "Optional container name filter."
+                  }
+                },
+                "required": [
+                  "name",
+                  "kind"
+                ]
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "One pass per row of cell values."
+              },
+              "steps": {
+                "type": "array",
+                "description": "Steps of one pass in order. Target {it} selects the current pass control; {1}, {2}, ... substitute row cells.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "action": {
+                      "type": "string",
+                      "enum": [
+                        "select_tab",
+                        "close_tab",
+                        "click",
+                        "double_click",
+                        "right_click",
+                        "middle_click",
+                        "hover",
+                        "turn_on",
+                        "turn_off",
+                        "type",
+                        "replace_text",
+                        "press",
+                        "hold_key",
+                        "scroll",
+                        "scroll_to",
+                        "keep_scrolling",
+                        "drag",
+                        "move_path",
+                        "move_relative",
+                        "mouse_down",
+                        "mouse_up",
+                        "open",
+                        "switch_to",
+                        "wait_for",
+                        "read_text",
+                        "point_at"
+                      ]
+                    },
+                    "id": {
+                      "type": "integer"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "x": {
+                      "type": "integer"
+                    },
+                    "y": {
+                      "type": "integer"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "window": {
+                      "type": "string"
+                    },
+                    "optional": {
+                      "type": "boolean"
+                    },
+                    "table": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "direction": {
+                      "type": "string",
+                      "enum": [
+                        "up",
+                        "down",
+                        "left",
+                        "right"
+                      ]
+                    },
+                    "amount": {
+                      "type": "integer"
+                    },
+                    "to": {
+                      "type": "string"
+                    },
+                    "to_x": {
+                      "type": "integer"
+                    },
+                    "to_y": {
+                      "type": "integer"
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        }
+                      }
+                    },
+                    "hold": {
+                      "type": "boolean"
+                    },
+                    "button": {
+                      "type": "string",
+                      "enum": [
+                        "left",
+                        "right",
+                        "middle"
+                      ]
+                    },
+                    "duration_ms": {
+                      "type": "integer"
+                    },
+                    "dx": {
+                      "type": "integer"
+                    },
+                    "dy": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "action"
+                  ]
+                }
+              },
+              "after_each": {
+                "type": "string",
+                "description": "One statement about the visible postcondition that proves a pass succeeded."
+              },
+              "most": {
+                "type": "integer",
+                "description": "Optional maximum number of passes."
+              }
+            },
+            "required": [
+              "steps",
+              "after_each"
+            ]
+          }
+        },
+        "required": [
+          "batch"
+        ]
+      }
     },
     {
       "name": "open_url",
-      "description": "Open an absolute http(s) URL in a persistent user-visible tab. Use launch_app for a local path or content URI, and research_web for disposable browsing.",
-      "parameters": {"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}
+      "description": "Open an exact http or https URL in a browser tab or view without pointer clicking. Refuses unsafe schemes and direct executable paths.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "Exact http or https URL."
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
     },
     {
-      "name": "launch_app",
-      "description": "Launch or focus an app, or open a file through the platform shell. Put its executable, package, label, or path in name; args stay separate.",
-      "parameters": {"type":"object","properties":{"name":{"type":"string"},"args":{"type":"string","description":"Optional command-line arguments / file to open."}},"required":["name"]}
+      "name": "read",
+      "description": "Read full structured text from the foreground page or document, optionally continuing from a character offset or searching for literal words.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Optional literal words present in the document, never a description of them."
+          },
+          "from": {
+            "type": "integer",
+            "description": "Character offset to continue reading from."
+          }
+        }
+      }
     },
     {
-      "name": "system_query",
-      "description": "Read trusted OS facts without mutation. Exact pairs: capabilities.list, audio.active_sessions, clipboard.text, process.list_basic, storage.volumes, window.list.",
-      "parameters": {"type":"object","properties":{"domain":{"type":"string","enum":["capabilities","audio","clipboard","process","storage","window"]},"query":{"type":"string","enum":["list","active_sessions","text","list_basic","volumes"],"description":"Use the one query paired with the selected domain exactly as listed in the tool description."},"args":{"type":"object","description":"Optional query filters."}},"required":["domain","query"]}
+      "name": "look",
+      "description": "Capture a clean current frame or zoom into a sub-region in full-screen 0..1000 coordinates.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "object",
+            "description": "Optional display index and zoom crop bounds in full-screen 0..1000 coordinates.",
+            "properties": {
+              "screen": {
+                "type": "integer"
+              },
+              "left": {
+                "type": "integer"
+              },
+              "top": {
+                "type": "integer"
+              },
+              "right": {
+                "type": "integer"
+              },
+              "bottom": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
     },
     {
-      "name": "list_files",
-      "description": "List one directory's names/metadata, exact scope, and exclusions. Collection-wide content work must read each in-scope file.",
-      "parameters": {"type":"object","properties":{"path":{"type":"string","description":"Absolute path or standard folder name."},"kind":{"type":"string","enum":["any","file","directory"]},"extensions":{"type":"array","items":{"type":"string"}},"sort_by":{"type":"string","enum":["modified","created","name","size"]},"order":{"type":"string","enum":["descending","ascending"]},"limit":{"type":"integer"}},"required":["path"]}
+      "name": "system",
+      "description": "Execute a structured host OS action or read-only OS fact query routed through the Decision 2 system catalog.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          },
+          "action_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sort_by": {
+            "type": "string"
+          },
+          "descending": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "expected_sha256": {
+            "type": "string"
+          },
+          "replacements": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "old_text",
+                "new_text"
+              ],
+              "properties": {
+                "old_text": {
+                  "type": "string"
+                },
+                "new_text": {
+                  "type": "string"
+                },
+                "expected_count": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "back",
+              "forward"
+            ]
+          },
+          "code": {
+            "type": "string"
+          },
+          "accept": {
+            "type": "boolean"
+          },
+          "prompt_text": {
+            "type": "string"
+          },
+          "selector": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "package": {
+            "type": "string"
+          },
+          "section": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
-      "name": "read_text_file",
-      "description": "Read bounded UTF-8 text at an absolute path with hash and truncation metadata.",
-      "parameters": {"type":"object","properties":{"path":{"type":"string"},"expected_sha256":{"type":"string","description":"Optional exact hash."},"max_chars":{"type":"integer","description":"Content limit, max 64000."}},"required":["path"]}
+      "name": "playback",
+      "description": "Query or change media transport playback state through native platform media session APIs and verify the resulting handle state.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "pause",
+              "resume"
+            ]
+          },
+          "player": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
-      "name": "edit_text_file",
-      "description": "Exact-replace bounded UTF-8 text by current hash/count with an atomic verified result. All requested groups apply verbatim or fail without writing. Ordinary CSV/TSV edits must leave record shape and formula bytes unchanged.",
-      "parameters": {"type":"object","properties":{"path":{"type":"string"},"expected_sha256":{"type":"string","description":"Exact sha256 from a current read_text_file call."},"replacements":{"type":"array","minItems":1,"items":{"type":"object","properties":{"old_text":{"type":"string"},"new_text":{"type":"string"},"expected_count":{"type":"integer"}},"required":["old_text","new_text","expected_count"]}}},"required":["path","expected_sha256","replacements"]}
+      "name": "show",
+      "description": "Place or clear visual marks, highlights, notes, timers, or sketches over the screen and return placed bounds plus any missing targets.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "clear": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "note",
+                    "ring",
+                    "box",
+                    "arrow",
+                    "underline",
+                    "highlight",
+                    "cross",
+                    "dot",
+                    "line",
+                    "pen",
+                    "spotlight",
+                    "sketch",
+                    "timer",
+                    "choices"
+                  ]
+                },
+                "box_2d": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "[top, left, bottom, right] in 0..1000 outer edges for the mark, note, or sketch. Empty only for line, pen, or timer."
+                },
+                "control_id": {
+                  "type": "integer"
+                },
+                "target": {
+                  "type": "string",
+                  "description": "What the mark refers to by name or appearance, never its displayed content."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Words displayed beside the mark or inside the note."
+                },
+                "size": {
+                  "type": "string",
+                  "enum": [
+                    "small",
+                    "normal",
+                    "big",
+                    "huge"
+                  ]
+                },
+                "color": {
+                  "type": "string"
+                },
+                "idea": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "seconds": {
+                  "type": "integer"
+                },
+                "x": {
+                  "type": "integer",
+                  "description": "End x coordinate in 0..1000 for line."
+                },
+                "y": {
+                  "type": "integer",
+                  "description": "End y coordinate in 0..1000 for line."
+                },
+                "from_x": {
+                  "type": "integer",
+                  "description": "Start x coordinate in 0..1000 for line or arrow."
+                },
+                "from_y": {
+                  "type": "integer",
+                  "description": "Start y coordinate in 0..1000 for line or arrow."
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "box_2d"
+              ]
+            }
+          }
+        }
+      }
     },
     {
-      "name": "edit_text_file_structure",
-      "description": "Exact CSV/TSV row, column, or formula edit. First call only preflights and returns a proposal token; an identical retry commits only if an independent check finds that the user requested that structural effect. Never use for ordinary data.",
-      "parameters": {"type":"object","properties":{"path":{"type":"string"},"expected_sha256":{"type":"string","description":"Exact sha256 from a current read_text_file call."},"structural_change_token":{"type":"string","description":"Preflight proposal token; identifies bytes, not permission."},"replacements":{"type":"array","minItems":1,"items":{"type":"object","properties":{"old_text":{"type":"string"},"new_text":{"type":"string"},"expected_count":{"type":"integer"}},"required":["old_text","new_text","expected_count"]}}},"required":["path","expected_sha256","replacements"]}
-    },
-    {
-      "name": "run_command",
-      "description": "Run a non-interactive command. Prefer program with literal args/cwd. command is the platform-shell fallback. Results prove only that invocation; supply exactly one.",
-      "parameters": {"type":"object","properties":{"program":{"type":"string","description":"Exact executable name/path."},"args":{"type":"array","maxItems":16,"items":{"type":"string"},"description":"Literal argv."},"cwd":{"type":"string","description":"Existing absolute working directory; omit for managed scratch."},"command":{"type":"string","description":"Platform-shell fallback; mutually exclusive with program."}}}
-    },
-    {
-      "name": "focus_window",
-      "description": "Focus one exact current surface. Use a list_windows target; exact package/title must have one current match. Success requires a fresh focused-surface postcondition.",
-      "parameters": {"type":"object","properties":{"title":{"type":"string","description":"Current list_windows target, or unique exact package/title."}},"required":["title"]}
-    },
-    {
-      "name": "list_windows",
-      "description": "List current interactive surfaces, including semantic-blind ones, with app, display, and observation identity. Re-list after changes.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "minimize_window",
-      "description": "Minimize the exact current surface and verify it left foreground; unsupported layouts return unsupported_on_surface.",
-      "parameters": {"type":"object","properties":{"title":{"type":"string","description":"Current list_windows target, or unique exact package/title."}},"required":["title"]}
-    },
-    {
-      "name": "resize_window",
-      "description": "Resize an exact window where platform geometry exists; otherwise return unsupported_on_surface.",
-      "parameters": {"type":"object","properties":{"title":{"type":"string"},"width":{"type":"integer"},"height":{"type":"integer"}},"required":["title","width","height"]}
-    },
-    {
-      "name": "move_window",
-      "description": "Move an exact window to screen pixel (x, y) where platform geometry exists; otherwise return unsupported_on_surface.",
-      "parameters": {"type":"object","properties":{"title":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["title","x","y"]}
-    },
-    {
-      "name": "read_clipboard",
-      "description": "Read current system clipboard text without mutation.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "artifact_info",
-      "description": "Inspect local artifact metadata, counts, hash, path, and bounded preview without returning full content.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Artifact id, or an absolute artifact file path."}},"required":["id"]}
-    },
-    {
-      "name": "extract_artifact",
-      "description": "Create an exact subrange artifact before pasting/saving a subset. Anchors are literal; ambiguity fails.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string"},"start_text":{"type":"string","minLength":1,"maxLength":2000},"end_text":{"type":"string","minLength":1,"maxLength":2000},"start_occurrence":{"type":"integer","minimum":1},"end_occurrence":{"type":"integer","minimum":1},"include_start":{"type":"boolean","default":true},"include_end":{"type":"boolean","default":true}},"required":["id"]}
-    },
-    {
-      "name": "save_artifact",
-      "description": "Save or copy a local text artifact without routing its full content through the model.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string","description":"Optional absolute output path."},"overwrite":{"type":"boolean","description":"Default false; true to overwrite an existing file."}},"required":["id"]}
-    },
-    {
-      "name": "paste_artifact",
-      "description": "Paste a local text artifact into the focused destination without routing its full contents through the model. Use for large or exact transfers.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Artifact id returned by browser_extract_page/browser_read_page, or an artifact file path."}},"required":["id"]}
-    },
-    {
-      "name": "done",
-      "description": "After verified state-changing work, speak one brief final result and immediately call done with the same summary. Emit nothing after its response. Read-only turns answer without done.",
-      "parameters": {"type":"object","properties":{"summary":{"type":"string","maxLength":320}},"required":["summary"]}
-    },
-    {
-      "name": "search_memory",
-      "description": "Search saved prior-conversation records when the current request depends on earlier context. Returns matching ids and bounded snippets.",
-      "parameters": {"type":"object","properties":{"query":{"type":"string","description":"The prior context to retrieve."}},"required":["query"]}
-    },
-    {
-      "name": "open_memory",
-      "description": "Read the FULL transcript of one past conversation returned by search_memory. Pass its id.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"The conversation id from a search_memory result."}},"required":["id"]}
-    },
-    {
-      "name": "browser_setup",
-      "description": "Repair disconnected or staged browser control. Follow its bounded setup once, then check browser_status.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_status",
-      "description": "Check browser-bridge connection, negotiated capabilities, compatibility, staged-update state, and pairing state.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_reset",
-      "description": "Reset browser-control pairing state and reopen its pairing window. Use only when the connection state requires repair.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_read_page",
-      "description": "Read the controlled page's title, URL, and whole visible DOM text. Its artifact represents the whole capture; derive a subset with extract_artifact before paste/save when the user requests only part of the page.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "research_web",
-      "description": "Read unique sources. Coverage proves identity, not facts. Restrict owner hosts with domain_restricted; narrow missing facts or pass known source_urls.",
-      "parameters": {"type":"object","properties":{"query":{"type":"string","description":"Concise search query."},"purpose":{"type":"string","description":"Public subjects, fields, units, and qualifiers."},"source_policy":{"type":"string","enum":["best_available","broad","domain_restricted"],"description":"Diversify, preserve order, or restrict hosts."},"allowed_domains":{"type":"array","items":{"type":"string"},"description":"1-5 hosts for domain_restricted."},"source_urls":{"type":"array","items":{"type":"string"},"description":"Known public source URLs."},"max_sources":{"type":"integer","description":"1-5; default 5."}},"required":["query","purpose"]}
-    },
-    {
-      "name": "browser_extract_page",
-      "description": "Extract full visible DOM text into a local artifact and return only metadata, counts, and preview.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_wait_for",
-      "description": "Wait until an element matching a CSS selector appears (or timeout). Use after a click/navigation that loads content.",
-      "parameters": {"type":"object","properties":{"selector":{"type":"string"},"timeout_ms":{"type":"integer"}},"required":["selector"]}
-    },
-    {
-      "name": "browser_eval",
-      "description": "Run nonblocking JavaScript in the page and return a JSON-compatible result. Modal dialogs and blocking or unbounded loops are forbidden.",
-      "parameters": {"type":"object","properties":{"code":{"type":"string","description":"A JS expression; its value is returned. An IIFE containing statements must explicitly return a JSON-compatible value. Must NOT block (no alert/confirm/prompt, no while(true))."}},"required":["code"]}
-    },
-    {
-      "name": "browser_navigate",
-      "description": "Navigate a URL. turn isolates work in an auto-closing tab; persistent replaces and leaves the exact controlled/current tab.",
-      "parameters": {"type":"object","properties":{"url":{"type":"string"},"lifetime":{"type":"string","enum":["turn","persistent"]}},"required":["url","lifetime"]}
-    },
-    {
-      "name": "browser_history",
-      "description": "Verified back/forward navigation in the exact controlled tab.",
-      "parameters": {"type":"object","properties":{"direction":{"type":"string","enum":["back","forward"]}},"required":["direction"]}
-    },
-    {
-      "name": "browser_open_tab",
-      "description": "Open and bind a tab. Defaults to persistent; turn auto-closes it.",
-      "parameters": {"type":"object","properties":{"url":{"type":"string"},"lifetime":{"type":"string","enum":["turn","persistent"],"description":"Default: persistent."}},"required":["url"]}
-    },
-    {
-      "name": "browser_upload",
-      "description": "Set the file for a file <input> matching a CSS selector (real upload via DevTools). Pass an absolute file path.",
-      "parameters": {"type":"object","properties":{"selector":{"type":"string"},"path":{"type":"string"}},"required":["selector","path"]}
-    },
-    {
-      "name": "browser_tabs",
-      "description": "List the open browser tabs (id, title, url, active).",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_switch_tab",
-      "description": "Select a browser tab by id (from browser_tabs). Page tools keep targeting that exact tab for the rest of the current user turn even if focus moves.",
-      "parameters": {"type":"object","properties":{"tab_id":{"type":"integer"}},"required":["tab_id"]}
-    },
-    {
-      "name": "browser_close_tab",
-      "description": "Close exactly one browser tab by its id (from browser_tabs).",
-      "parameters": {"type":"object","properties":{"tab_id":{"type":"integer"}},"required":["tab_id"]}
-    },
-    {
-      "name": "browser_network",
-      "description": "Read bounded recent network events from the controlled page, enabling capture first if needed.",
-      "parameters": {"type":"object","properties":{"filter":{"type":"string","description":"Optional substring of the CDP event name, e.g. 'responseReceived'."}}}
-    },
-    {
-      "name": "browser_console",
-      "description": "Read bounded page console and browser-log events, enabling capture first if needed.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "browser_dialog",
-      "description": "Answer the page JavaScript dialog (alert/confirm/prompt/beforeunload) blocking the controlled tab.",
-      "parameters": {"type":"object","properties":{"accept":{"type":"boolean","description":"true presses OK/Leave; false dismisses."},"prompt_text":{"type":"string","description":"Prompt answer; sent only when accepting."}},"required":["accept"]}
-    },
-    {
-      "name": "list_app_integrations",
-      "description": "List precise-control providers and readiness; use only when relevant.",
-      "parameters": {"type":"object","properties":{}}
-    },
-    {
-      "name": "setup_app_integration",
-      "description": "Install/activate a provider. Third-party execution requires confirmed:true after explicit user approval.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Integration id from list_app_integrations."},"confirmed":{"type":"boolean","description":"Pass true ONLY after the user agreed to install it."}},"required":["id"]}
-    },
-    {
-      "name": "app_integration_status",
-      "description": "Read provider connection, app probe, and tool activation.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Integration id."}},"required":["id"]}
-    },
-    {
-      "name": "read_app_integration_docs",
-      "description": "Read catalog-linked provider setup docs; arbitrary URLs are rejected.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Integration id."}},"required":["id"]}
-    },
-    {
-      "name": "remove_app_integration",
-      "description": "Uninstall and disconnect a provider by id.",
-      "parameters": {"type":"object","properties":{"id":{"type":"string","description":"Integration id."}},"required":["id"]}
+      "name": "search",
+      "description": "Run a cancellable public web search and return grounded findings with source references.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Web search query."
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
     }
   ]
 }

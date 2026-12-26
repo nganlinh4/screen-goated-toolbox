@@ -13,6 +13,8 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use crate::win_raii::lock_unpoisoned;
 
+pub(in crate::overlay::computer_control) use sgt_control_core::types::Stopped;
+
 const CHECK_EVERY: Duration = Duration::from_millis(8);
 /// While the hands move the mouse. A resting hand shakes it by a few pixels.
 const TAKEOVER_PIXELS: i32 = 14;
@@ -21,29 +23,6 @@ const TAKEOVER_PIXELS: i32 = 14;
 const DELIBERATE_PIXELS: i32 = 80;
 /// A voice that goes on this long is a conversation, not a cough.
 const LONGEST_HOLD: Duration = Duration::from_secs(12);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::overlay::computer_control) enum Stopped {
-    EscapePressed,
-    MouseMoved,
-    PressedStop,
-    UserSpoke,
-    /// The model or the session withdrew the request.
-    Withdrawn,
-}
-
-impl Stopped {
-    /// What the model is told.
-    pub(in crate::overlay::computer_control) fn reason(self) -> &'static str {
-        match self {
-            Self::EscapePressed => "the user pressed Escape to stop you",
-            Self::MouseMoved => "the user took the mouse",
-            Self::PressedStop => "the user pressed stop",
-            Self::UserSpoke => "the user started speaking",
-            Self::Withdrawn => "the request was withdrawn",
-        }
-    }
-}
 
 /// Where the pointer is without the user.
 #[derive(Clone, Copy)]

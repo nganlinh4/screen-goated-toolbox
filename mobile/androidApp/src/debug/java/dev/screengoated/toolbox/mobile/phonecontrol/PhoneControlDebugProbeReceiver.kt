@@ -8,21 +8,20 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Base64
-import dev.screengoated.toolbox.mobile.phonecontrol.lifecycle.PhoneControlEffectCertainty
-import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlDispatcherToolExecutor
-import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlToolAdmission
-import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlToolCompletionEvent
-import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlToolController
-import dev.screengoated.toolbox.mobile.phonecontrol.runtime.PhoneControlToolRequest
-import dev.screengoated.toolbox.mobile.phonecontrol.tools.PhoneControlToolDispatcher
-import dev.screengoated.toolbox.mobile.phonecontrol.session.PhoneControlContractAssets
+import dev.screengoated.toolbox.mobile.phonecontrol.core.AndroidEyesPlatform
+import dev.screengoated.toolbox.mobile.phonecontrol.core.AndroidHandsPlatform
+import dev.screengoated.toolbox.mobile.phonecontrol.core.AndroidHostEyes
+import dev.screengoated.toolbox.mobile.phonecontrol.core.AndroidHostHands
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.PhoneControlArtifactStore
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.browser.AndroidChromeCdpProvider
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.grounding.VisualGroundingProvider
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -31,7 +30,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
-/** Debug-only host bridge for exercising the real in-process tool stack over adb. */
+/** Debug-only host bridge for exercising the real in-process Dual-Core hands stack over adb. */
 class PhoneControlDebugProbeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val requestId = intent.getStringExtra(EXTRA_REQUEST_ID).orEmpty()
@@ -78,8 +77,6 @@ class PhoneControlDebugProbeReceiver : BroadcastReceiver() {
     ) {
         var mutating = false
         var dispatchAdmitted = false
-        var scopedDispatcher: PhoneControlToolDispatcher? = null
-        var scopedTurn: Long? = null
         val executionTimeoutMs = boundedDebugProbeExecutionTimeoutMs(
             intent.getLongExtra(
                 EXTRA_EXECUTION_TIMEOUT_MS,
@@ -94,59 +91,41 @@ class PhoneControlDebugProbeReceiver : BroadcastReceiver() {
                 "mutating debug probe requires explicit mutation acknowledgement"
             }
             val arguments = decodeArguments(intent.getStringExtra(EXTRA_ARGUMENTS_BASE64))
-            val completions = Channel<PhoneControlToolCompletionEvent>(capacity = 1)
-            val dispatcher = PROBE_DISPATCHER.getOrCreate {
-                PhoneControlToolDispatcher(
-                    context.applicationContext,
-                    PhoneControlContractAssets.load(context.applicationContext, Json).functionDeclarations,
+            val hands = PROBE_HANDS.getOrCreate {
+                val artifacts = PhoneControlArtifactStore()
+                val cdp = AndroidChromeCdpProvider(context.applicationContext, artifacts)
+                val grounding = VisualGroundingProvider(context.applicationContext)
+                val eyes = AndroidHostEyes(
+                    platform = AndroidEyesPlatform(context.applicationContext, cdp, artifacts, grounding),
                 )
+                val platform = AndroidHandsPlatform(context.applicationContext, cdp, artifacts)
+                AndroidHostHands(eyes = eyes, platform = platform)
             }
-            val turn = PROBE_TURNS.next()
-            scopedDispatcher = dispatcher
-            scopedTurn = turn
-            dispatcher.turnStarted(turn, turn)
-            val executor = PhoneControlDispatcherToolExecutor(
-                boundary = dispatcher,
-                scope = PROBE_SCOPE,
-            )
-            val controller = PhoneControlToolController(executor, PROBE_SCOPE, completions)
-            val request = PhoneControlToolRequest(
-                id = operation.requestId,
-                name = tool,
-                arguments = arguments,
-                turnId = turn,
-                generation = turn,
-            )
-            check(controller.dispatch(request) == PhoneControlToolAdmission.ACCEPTED) {
-                "debug probe production controller rejected an unowned request"
+            val request = buildJsonObject {
+                put("call", operation.requestId)
+                put("tool", tool)
+                put("work", arguments)
             }
             dispatchAdmitted = true
-            operation.attachCancellation {
-                controller.cancel(listOf(operation.requestId))
+            operation.attachCancellation { hands.retire("pressed_stop") }
+            val deferred = PROBE_SCOPE.async(Dispatchers.IO) {
+                hands.handleCall("hands.execute", request)
             }
-            var timedOut = false
-            var event = withTimeoutOrNull(executionTimeoutMs) { completions.receive() }
-            if (event == null) {
-                timedOut = true
+            val completed = withTimeoutOrNull(executionTimeoutMs) { deferred.await() }
+            if (completed == null) {
                 operation.requestCancellation(suppressFutureReceipt = false)
-                event = completions.receive()
-            }
-            val terminalEvent = requireNotNull(event)
-            val completed = requireNotNull(controller.takeCompletion(terminalEvent)) {
-                "debug probe received a stale production completion"
-            }
-            if (timedOut) {
+                hands.retire("pressed_stop")
+                deferred.await()
                 probeFailure(
                     errorName = "ProbeTimeout",
                     message = "debug probe exceeded its bounded execution window",
-                    effectMayHaveOccurred = completed.result.certainty !=
-                        PhoneControlEffectCertainty.PROVEN_NO_EFFECT,
+                    effectMayHaveOccurred = true,
                 )
             } else {
                 buildJsonObject {
-                    put("response", completed.result.response)
+                    put("response", completed)
                     put("mutating", mutating)
-                    put("refresh_screen_frame", completed.result.refreshScreenFrame)
+                    put("refresh_screen_frame", false)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -157,8 +136,6 @@ class PhoneControlDebugProbeReceiver : BroadcastReceiver() {
                 message = error.message.orEmpty().take(MAX_ERROR_CHARS),
                 effectMayHaveOccurred = dispatchAdmitted && mutating,
             )
-        } finally {
-            scopedTurn?.let { scopedDispatcher?.turnInterrupted(it) }
         }
         operation.publishReceiptIfAllowed {
             writeAtomic(context, operation.requestId, response.toString())
@@ -198,8 +175,7 @@ class PhoneControlDebugProbeReceiver : BroadcastReceiver() {
         val JSON = Json { ignoreUnknownKeys = false }
         val PROBE_SCOPE = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val PROBE_ADMISSION = DebugProbeAdmission()
-        val PROBE_DISPATCHER = DebugProbeDispatcherStore<PhoneControlToolDispatcher>()
-        val PROBE_TURNS = DebugProbeTurnSequence()
+        val PROBE_HANDS = DebugProbeDispatcherStore<AndroidHostHands>()
     }
 }
 

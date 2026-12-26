@@ -5,7 +5,7 @@ use super::{Patience, Run, Trouble, input};
 use crate::overlay::computer_control::eyes::front;
 use crate::overlay::computer_control::hands::input::{Button, HeldButton};
 use crate::overlay::computer_control::orb;
-use crate::overlay::computer_control::steps::{Step, Target};
+use sgt_control_core::steps::{Step, Target};
 use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 
 /// While this lives, the assistant's own window lets every click through.
@@ -78,8 +78,9 @@ impl Run<'_> {
         button: Button,
     ) -> Result<Option<String>, Trouble> {
         if target.is_given() {
-            let spot = self.locate(target)?;
-            self.go_to(&spot)?;
+            let resolved = self.locate_resolved(target)?;
+            self.record_resolved(self.target_info(&resolved));
+            self.go_to(&resolved.spot)?;
         }
         if !self.held_buttons.iter().any(|held| held.is(button)) {
             let held = HeldButton::press(button, &self.worker.reins)?;
@@ -94,8 +95,9 @@ impl Run<'_> {
         button: Button,
     ) -> Result<Option<String>, Trouble> {
         if target.is_given() {
-            let spot = self.locate(target)?;
-            self.go_to(&spot)?;
+            let resolved = self.locate_resolved(target)?;
+            self.record_resolved(self.target_info(&resolved));
+            self.go_to(&resolved.spot)?;
         }
         match self.held_buttons.iter().position(|held| held.is(button)) {
             Some(at) => self.held_buttons.remove(at).let_go()?,

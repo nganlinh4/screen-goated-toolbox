@@ -9,8 +9,29 @@ from pathlib import Path
 from typing import Any
 
 
-SCHEMA_VERSION = 1
-STATIC_DECLARATION_COUNT = 63
+SCHEMA_VERSION = 2
+STATIC_DECLARATION_COUNT = 5
+ACTION_CORE_TOOL_COUNT = 10
+EXPECTED_LIVE_TOOLS = (
+    "act",
+    "keep_scrolling",
+    "watch",
+    "recall_history",
+    "end_session",
+)
+EXPECTED_ACTION_CORE_TOOLS = (
+    "run_program",
+    "do",
+    "batch",
+    "open_url",
+    "read",
+    "look",
+    "system",
+    "playback",
+    "show",
+    "search",
+)
+SHARED_CORE_LIBRARY = "sgt_control_core"
 ASSET_PATH = "phone_control/catalog.json"
 PROMPT_ASSET_PATH = "phone_control/prompt_core.txt"
 AUTHORITY_ASSET_PATH = "phone_control/authority-matrix.json"
@@ -19,38 +40,46 @@ ORB_CONTRACT_ASSET_PATH = "phone_control/orb-contract.json"
 PLATFORM_DEVICE_TOKEN = "{{PLATFORM_DEVICE}}"
 
 
-def load_catalog(source: Path) -> dict[str, Any]:
-    catalog = json.loads(source.read_text(encoding="utf-8"))
-    if not isinstance(catalog, dict):
-        raise ValueError("Phone Control catalog must be a JSON object")
-    if set(catalog) != {"schemaVersion", "functionDeclarations"}:
-        raise ValueError("Phone Control catalog has unsupported top-level fields")
-    if catalog["schemaVersion"] != SCHEMA_VERSION:
-        raise ValueError(
-            f"Phone Control catalog schema must be {SCHEMA_VERSION}"
-        )
-
-    declarations = catalog["functionDeclarations"]
+def _validate_tool_declarations(
+    declarations: Any,
+    *,
+    label: str,
+    expected_names: tuple[str, ...],
+    require_blocking: bool,
+) -> None:
     if not isinstance(declarations, list):
-        raise ValueError("functionDeclarations must be an array")
-    if len(declarations) != STATIC_DECLARATION_COUNT:
+        raise ValueError(f"{label} must be an array")
+    if len(declarations) != len(expected_names):
         raise ValueError(
-            f"expected {STATIC_DECLARATION_COUNT} declarations, got {len(declarations)}"
+            f"expected {len(expected_names)} {label}, got {len(declarations)}"
         )
 
+    allowed_fields = (
+        {"name", "description", "parameters", "behavior"}
+        if require_blocking
+        else {"name", "description", "parameters"}
+    )
     names: set[str] = set()
     for index, declaration in enumerate(declarations):
         if not isinstance(declaration, dict):
-            raise ValueError(f"declaration {index} must be an object")
-        if set(declaration) != {"name", "description", "parameters"}:
-            raise ValueError(f"declaration {index} has unsupported fields")
+            raise ValueError(f"{label} entry {index} must be an object")
+        if not set(declaration).issubset(allowed_fields) or not {
+            "name",
+            "description",
+            "parameters",
+        }.issubset(declaration):
+            raise ValueError(f"{label} entry {index} has unsupported fields")
+        if require_blocking and declaration.get("behavior") != "BLOCKING":
+            raise ValueError(
+                f"{label} entry {index} must declare behavior=BLOCKING"
+            )
         name = declaration["name"]
         description = declaration["description"]
         parameters = declaration["parameters"]
         if not isinstance(name, str) or not name:
-            raise ValueError(f"declaration {index} has no name")
+            raise ValueError(f"{label} entry {index} has no name")
         if name in names:
-            raise ValueError(f"duplicate declaration: {name}")
+            raise ValueError(f"duplicate {label} declaration: {name}")
         names.add(name)
         if not isinstance(description, str) or not description.strip():
             raise ValueError(f"{name} has no description")
@@ -66,6 +95,40 @@ def load_catalog(source: Path) -> dict[str, Any]:
             or not set(required).issubset(properties)
         ):
             raise ValueError(f"{name} has invalid required fields")
+
+    if names != set(expected_names):
+        raise ValueError(
+            f"{label} names mismatch: expected {sorted(expected_names)}, got {sorted(names)}"
+        )
+
+
+def load_catalog(source: Path) -> dict[str, Any]:
+    catalog = json.loads(source.read_text(encoding="utf-8"))
+    if not isinstance(catalog, dict):
+        raise ValueError("Phone Control catalog must be a JSON object")
+    if set(catalog) != {
+        "schemaVersion",
+        "functionDeclarations",
+        "actionCoreTools",
+    }:
+        raise ValueError("Phone Control catalog has unsupported top-level fields")
+    if catalog["schemaVersion"] != SCHEMA_VERSION:
+        raise ValueError(
+            f"Phone Control catalog schema must be {SCHEMA_VERSION}"
+        )
+
+    _validate_tool_declarations(
+        catalog["functionDeclarations"],
+        label="functionDeclarations",
+        expected_names=EXPECTED_LIVE_TOOLS,
+        require_blocking=True,
+    )
+    _validate_tool_declarations(
+        catalog["actionCoreTools"],
+        label="actionCoreTools",
+        expected_names=EXPECTED_ACTION_CORE_TOOLS,
+        require_blocking=False,
+    )
     return catalog
 
 
@@ -79,6 +142,8 @@ def load_prompt(source: Path) -> str:
         raise ValueError("prompt core must contain one platform-device token")
     if not prompt.endswith("\n"):
         raise ValueError("prompt core must end with a newline")
+    if "confirm:true" in prompt or "ERR_CONSEQUENTIAL_" in prompt:
+        raise ValueError("prompt core must not reintroduce confirmation gating")
     return prompt
 
 
@@ -123,8 +188,55 @@ def load_authority_matrix(source: Path) -> dict[str, Any]:
         unknown = set(candidates) - set(provider_ids)
         if unknown:
             raise ValueError(f"authority route references unknown providers: {sorted(unknown)}")
+    validate_dual_core_authority(matrix, set(provider_ids))
     validate_surface_semantics(matrix)
     return matrix
+
+
+def validate_dual_core_authority(
+    matrix: dict[str, Any],
+    provider_ids: set[str],
+) -> None:
+    core = matrix.get("sharedThinkingCore")
+    if not isinstance(core, dict):
+        raise ValueError("authority matrix must define sharedThinkingCore")
+    if core.get("library") != SHARED_CORE_LIBRARY:
+        raise ValueError(f"sharedThinkingCore.library must be {SHARED_CORE_LIBRARY}")
+    if core.get("liveFrontendTools") != list(EXPECTED_LIVE_TOOLS):
+        raise ValueError("sharedThinkingCore.liveFrontendTools mismatch")
+    if core.get("actionCoreTools") != list(EXPECTED_ACTION_CORE_TOOLS):
+        raise ValueError("sharedThinkingCore.actionCoreTools mismatch")
+    if core.get("liveFrontendSeesScreen") is not False:
+        raise ValueError("Live front-end must not receive screen images")
+    if core.get("confirmationPrompts") is not False:
+        raise ValueError("confirmation prompts must remain disabled")
+    if core.get("requestContractQuorum") is not False:
+        raise ValueError("request contract quorum must remain disabled")
+
+    mapping = matrix.get("actionCoreToolMapping")
+    if not isinstance(mapping, dict) or set(mapping) != set(EXPECTED_ACTION_CORE_TOOLS):
+        raise ValueError("actionCoreToolMapping must cover all 10 Action Core tools")
+    for tool_name, entry in mapping.items():
+        if not isinstance(entry, dict):
+            raise ValueError(f"actionCoreToolMapping[{tool_name}] must be an object")
+        mapped_providers = entry.get("providers")
+        if not isinstance(mapped_providers, list) or not mapped_providers:
+            raise ValueError(f"actionCoreToolMapping[{tool_name}] must list providers")
+        unknown = set(mapped_providers) - provider_ids
+        if unknown:
+            raise ValueError(
+                f"actionCoreToolMapping[{tool_name}] references unknown providers: {sorted(unknown)}"
+            )
+
+    target_authority = matrix.get("targetEffectAuthority")
+    if (
+        not isinstance(target_authority, dict)
+        or target_authority.get("consequentialRequiresConfirm") is not False
+        or target_authority.get("osOwnedConfirmationIsAlwaysUserStep") is not True
+    ):
+        raise ValueError(
+            "targetEffectAuthority must disable consequential confirmation while keeping OS-owned user steps"
+        )
 
 
 def validate_surface_semantics(matrix: dict[str, Any]) -> None:
@@ -414,6 +526,12 @@ def load_orb_contract(source: Path, renderer_source: Path) -> tuple[dict[str, An
             if not isinstance(tool, str) or not tool or tool in seen_tools:
                 raise ValueError(f"duplicate or invalid orb tool mapping: {tool}")
             seen_tools.add(tool)
+    required_orb_tools = set(EXPECTED_LIVE_TOOLS) | set(EXPECTED_ACTION_CORE_TOOLS)
+    missing_orb_tools = required_orb_tools - seen_tools
+    if missing_orb_tools:
+        raise ValueError(
+            f"orb contract is missing Dual-Core tool mappings: {sorted(missing_orb_tools)}"
+        )
     if contract["defaultToolState"] not in states:
         raise ValueError("default orb tool state is not a canonical renderer state")
 
@@ -463,12 +581,18 @@ def generate(
         f"        {json.dumps(direction)} -> {json.dumps(icon)}"
         for direction, icon in orb_contract["scrollDirectionIcons"].items()
     )
+    live_tools_literal = ", ".join(json.dumps(name) for name in EXPECTED_LIVE_TOOLS)
+    core_tools_literal = ", ".join(json.dumps(name) for name in EXPECTED_ACTION_CORE_TOOLS)
     kotlin = f"""package dev.screengoated.toolbox.mobile.phonecontrol
 
 // Generated from the Windows-owned Phone Control catalog and prompt core. Do not edit.
 internal object GeneratedPhoneControlContract {{
     const val SCHEMA_VERSION = {SCHEMA_VERSION}
     const val STATIC_DECLARATION_COUNT = {STATIC_DECLARATION_COUNT}
+    const val ACTION_CORE_TOOL_COUNT = {ACTION_CORE_TOOL_COUNT}
+    const val SHARED_CORE_LIBRARY = "{SHARED_CORE_LIBRARY}"
+    val LIVE_TOOLS: Set<String> = setOf({live_tools_literal})
+    val ACTION_CORE_TOOLS: Set<String> = setOf({core_tools_literal})
     const val CATALOG_SHA256 = "{digest}"
     const val CATALOG_ASSET_PATH = "{ASSET_PATH}"
     const val PROMPT_CORE_SHA256 = "{prompt_digest}"

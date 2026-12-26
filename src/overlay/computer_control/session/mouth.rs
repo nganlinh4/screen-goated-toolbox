@@ -24,7 +24,7 @@ struct Output {
     _stream: cpal::Stream,
 }
 
-pub(super) struct Mouth {
+pub(in crate::overlay::computer_control) struct Mouth {
     output: Option<Output>,
     tried: Instant,
     told: bool,
@@ -44,7 +44,7 @@ struct Now {
 }
 
 impl Mouth {
-    pub(super) fn new() -> Self {
+    pub(in crate::overlay::computer_control) fn new() -> Self {
         let now = Arc::new(Now::default());
         let mut mouth = Self {
             output: Output::open(&now),
@@ -58,7 +58,7 @@ impl Mouth {
         mouth
     }
 
-    pub(super) fn speak(&mut self, voice: &[u8]) {
+    pub(in crate::overlay::computer_control) fn speak(&mut self, voice: &[u8]) {
         let samples = voice
             .as_chunks::<2>()
             .0
@@ -73,12 +73,12 @@ impl Mouth {
     }
 
     /// The utterance is complete: play even a very short rest.
-    pub(super) fn finish(&mut self) {
+    pub(in crate::overlay::computer_control) fn finish(&mut self) {
         self.play_pending();
         self.talking = false;
     }
 
-    pub(super) fn hush(&mut self) {
+    pub(in crate::overlay::computer_control) fn hush(&mut self) {
         self.pending.clear();
         self.talking = false;
         self.pause(false);
@@ -88,25 +88,25 @@ impl Mouth {
     }
 
     /// Fall silent at once, or go on where it stopped.
-    pub(super) fn pause(&self, paused: bool) {
+    pub(in crate::overlay::computer_control) fn pause(&self, paused: bool) {
         self.now.paused.store(paused, Ordering::SeqCst);
     }
 
     /// Something is being said, or was only paused.
-    pub(super) fn is_speaking(&self) -> bool {
+    pub(in crate::overlay::computer_control) fn is_speaking(&self) -> bool {
         self.output
             .as_ref()
             .is_some_and(|output| !lock_unpoisoned(&output.queue).is_empty())
     }
 
     /// How loud the voice is now, `None` when nothing is being said.
-    pub(super) fn loudness(&self) -> Option<f64> {
+    pub(in crate::overlay::computer_control) fn loudness(&self) -> Option<f64> {
         (self.is_speaking() && !self.now.paused.load(Ordering::SeqCst))
             .then(|| f64::from(self.now.level.load(Ordering::Relaxed)))
     }
 
     /// Reopen a lost device, and look for one while there is none.
-    pub(super) fn maintain(&mut self) {
+    pub(in crate::overlay::computer_control) fn maintain(&mut self) {
         let lost = match &self.output {
             Some(output) => output.failed.load(Ordering::SeqCst),
             None => self.tried.elapsed() >= LOOK_FOR_DEVICE_EVERY,

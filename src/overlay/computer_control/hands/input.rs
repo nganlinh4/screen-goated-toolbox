@@ -16,6 +16,7 @@ use super::reins::{Reins, escape};
 use crate::overlay::shell_policy::virtual_screen_rect;
 
 pub(super) use motion::{HeldButton, hold_chord, lift, move_path, move_relative};
+pub(in crate::overlay::computer_control) use sgt_control_core::key::{Button, Direction};
 
 const GLIDE_STEP: Duration = Duration::from_millis(8);
 const PRESS: Duration = Duration::from_millis(28);
@@ -30,39 +31,11 @@ const AFTER_THE_FIRST: Duration = Duration::from_millis(120);
 const LONGEST_TYPED: usize = 40;
 const NOTCH: i32 = 120;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::overlay::computer_control) enum Button {
-    Left,
-    Right,
-    Middle,
-}
-
-impl Button {
-    fn flags(self) -> (MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS) {
-        match self {
-            Self::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
-            Self::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
-            Self::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::overlay::computer_control) enum Direction {
-    Up,
-    Down,
-    Left,
-    Right,
-}
-
-impl Direction {
-    pub(in crate::overlay::computer_control) fn word(self) -> &'static str {
-        match self {
-            Self::Up => "up",
-            Self::Down => "down",
-            Self::Left => "left",
-            Self::Right => "right",
-        }
+fn button_flags(button: Button) -> (MOUSE_EVENT_FLAGS, MOUSE_EVENT_FLAGS) {
+    match button {
+        Button::Left => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        Button::Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+        Button::Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
     }
 }
 

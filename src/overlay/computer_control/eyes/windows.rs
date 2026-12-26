@@ -15,10 +15,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::capture::Area;
+use super::capture::{Area, area_from_rect};
 use super::rights;
-use crate::overlay::computer_control::trace;
 use crate::overlay::shell_policy::ThreadInputAttachment;
+use sgt_control_core::types::WindowSummary;
 
 /// Anything lower is a hint.
 const LOWEST_MENU: i32 = 40;
@@ -52,7 +52,7 @@ impl Window {
     pub(super) fn drawn_area(&self) -> Area {
         let mut whole = RECT::default();
         match unsafe { GetWindowRect(self.handle(), &mut whole) } {
-            Ok(()) => Area::from_rect(whole),
+            Ok(()) => area_from_rect(whole),
             Err(_) => self.area,
         }
     }
@@ -156,11 +156,24 @@ impl Window {
                 .into_iter()
                 .any(|window| IsHungAppWindow(window).as_bool())
             {
-                trace::event!("event=front_not_taken reason=hung");
+                sgt_control_core::trace_event!("event=front_not_taken reason=hung");
                 return;
             }
             let _shared = ThreadInputAttachment::attach(GetWindowThreadProcessId(front, None));
             let _ = SetForegroundWindow(self.handle());
+        }
+    }
+
+    pub(in crate::overlay::computer_control) fn to_summary(&self) -> WindowSummary {
+        WindowSummary {
+            handle: self.handle as u64,
+            title: self.title.clone(),
+            program: self.program().unwrap_or_default(),
+            area: (!self.area.is_empty()).then_some(self.area),
+            in_front: self.is_in_front(),
+            minimized: self.minimized,
+            maximized: unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(self.handle()) }
+                .as_bool(),
         }
     }
 
@@ -182,7 +195,7 @@ pub(in crate::overlay::computer_control) fn open() -> Vec<Window> {
     unsafe {
         let _ = EnumWindows(Some(collect), LPARAM(&raw mut handles as isize));
     }
-    let monitors = super::capture::Screen::all();
+    let monitors = super::capture::all();
     handles
         .into_iter()
         .filter(|handle| is_shown(*handle))
@@ -231,7 +244,7 @@ pub(super) fn front_group() -> Vec<Window> {
         .cloned()
         .collect();
     let front_area = i64::from(front.area.width.max(0)) * i64::from(front.area.height.max(0));
-    let screen_area = super::capture::Screen::in_use()
+    let screen_area = super::capture::in_use()
         .map(|s| i64::from(s.area.width.max(1)) * i64::from(s.area.height.max(1)))
         .unwrap_or(0);
     let is_small_popup =
@@ -291,7 +304,7 @@ fn seen_edges(window: HWND) -> Option<Area> {
         )
     }
     .ok()?;
-    Some(Area::from_rect(frame))
+    Some(area_from_rect(frame))
 }
 
 pub(super) fn describe(window: HWND) -> Window {

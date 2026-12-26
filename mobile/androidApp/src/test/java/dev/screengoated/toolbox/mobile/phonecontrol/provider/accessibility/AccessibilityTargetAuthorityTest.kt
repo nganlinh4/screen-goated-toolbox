@@ -89,18 +89,6 @@ class AccessibilityTargetAuthorityTest {
         }
     }
 
-    @Test
-    fun platformDismissActionIsConsequentialWithoutReadingLabels() {
-        assertEquals(
-            AccessibilityTargetAuthority.ROUTINE,
-            structuralNodeAuthority(supportsPlatformDismiss = false),
-        )
-        assertEquals(
-            AccessibilityTargetAuthority.CONSEQUENTIAL,
-            structuralNodeAuthority(supportsPlatformDismiss = true),
-        )
-    }
-
     private fun captured(
         packageName: String,
         layer: Int,

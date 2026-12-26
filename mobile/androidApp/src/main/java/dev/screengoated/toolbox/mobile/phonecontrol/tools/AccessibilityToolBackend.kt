@@ -6,7 +6,6 @@ import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.Acces
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityObservation
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilitySurfaceLease
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityMutationKind
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PhoneControlAccessibilityProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.surfaceLease
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.visual.PhoneControlVisualProvider
@@ -99,7 +98,6 @@ internal interface AccessibilityToolBackend {
         targetId: Int,
         verb: AccessibilityActionVerb,
         value: String?,
-        confirmed: Boolean,
     ): AccessibilityProviderResult<AccessibilityActionOutcome>
 
     suspend fun click(
@@ -116,7 +114,6 @@ internal interface AccessibilityToolBackend {
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long?,
     ): AccessibilityProviderResult<AccessibilityGestureOutcome>
 }
@@ -145,9 +142,8 @@ internal object AndroidAccessibilityToolBackend : AccessibilityToolBackend {
         targetId: Int,
         verb: AccessibilityActionVerb,
         value: String?,
-        confirmed: Boolean,
     ): AccessibilityProviderResult<AccessibilityActionOutcome> =
-        PhoneControlAccessibilityProvider.act(targetId, verb, value, confirmed)
+        PhoneControlAccessibilityProvider.act(targetId, verb, value)
 
     override suspend fun click(
         lease: AccessibilitySurfaceLease,
@@ -169,7 +165,6 @@ internal object AndroidAccessibilityToolBackend : AccessibilityToolBackend {
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long?,
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
         PhoneControlAccessibilityProvider.swipe(
@@ -179,7 +174,6 @@ internal object AndroidAccessibilityToolBackend : AccessibilityToolBackend {
             toX,
             toY,
             durationMs,
-            kind,
             expectedVisualRevision = expectedVisualRevision,
         )
 }

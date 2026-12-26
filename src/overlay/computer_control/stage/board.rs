@@ -9,10 +9,11 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use super::frame::script_json;
-use super::inventory::{Entry, Inventory, Picture, TIMER};
 use super::run;
 use crate::win_raii::lock_unpoisoned;
+use sgt_control_core::stage_shared::{
+    Entry, Inventory, SketchPicture as Picture, TIMER, script_json,
+};
 
 struct Board {
     items: Inventory,
@@ -231,7 +232,7 @@ mod tests {
         });
         board.items.record(Entry {
             id: "a".into(),
-            kind: "sketch",
+            kind: "sketch".to_string(),
             spec: json!({ "id": "a", "kind": "sketch" }),
             moved: Some(json!({ "id": "a", "seen": false })),
             picture: Some(Picture {

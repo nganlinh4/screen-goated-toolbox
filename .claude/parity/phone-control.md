@@ -11,14 +11,18 @@ change independently of SGT.
 ## Canonical Source
 
 - Product name on Android: **Phone Control**.
-- Windows Computer Control was rebuilt on 2026-12-23
-  (`docs/COMPUTER_CONTROL_DEVELOPMENT.md`, `src/overlay/computer_control/mod.rs`).
-  Phone Control still follows the design before that. Until it is ported, this
-  document, `parity-fixtures/phone-control/tool-catalog.json`, and
-  `parity-fixtures/phone-control/prompt-core.txt` own its contract. The former
-  Windows source is in the history, last in commit `5af46638`. Below, Windows
-  behavior and Windows source names without a path from the repository root mean
-  that former design.
+- Windows Computer Control (`docs/COMPUTER_CONTROL_DEVELOPMENT.md`,
+  `docs/COMPUTER_CONTROL_MODEL_FINDINGS.md`,
+  `native/control_core/src/session/wire.rs`,
+  `native/control_core/src/session/project/core_schema.rs`,
+  `native/control_core/src/session/prompt.txt`) is the canonical Dual-Core
+  plus Decision 2 contract. Phone Control aligns with that architecture through
+  the shared Rust thinking core (`native/control_core/`, `libsgt_control_core.so`),
+  while `parity-fixtures/phone-control/tool-catalog.json`,
+  `parity-fixtures/phone-control/prompt-core.txt`,
+  `parity-fixtures/phone-control/model-chain.json`, and
+  `parity-fixtures/phone-control/authority-matrix.json` own the cross-platform
+  schema and Android platform mappings.
 - Shared live-session contract:
   - `.claude/parity/gemini-live-session.md`
   - `parity-fixtures/gemini-live-session/lifecycle.json`
@@ -80,17 +84,32 @@ review; it must not silently fork Phone Control into a weaker Play implementatio
 
 ## Prime Contract
 
-- The live model owns language meaning, planning, tool choice, and semantic
-  completion.
+- Gemini 4 Live owns speech, conversation intent, and its 5 `BLOCKING` voice
+  tools (`act`, `keep_scrolling`, `watch`, `recall_history`, `end_session`).
+  The shared Action Core plus Decision 2 (`native/control_core/`,
+  `libsgt_control_core.so`) own planning, 10-tool execution, and verification.
 - A requested outcome authorizes inspection and use of the on-device state
   needed to complete that outcome, within the requested effect scope. Resolve
   operational details from current device evidence and tools before asking the
   user. A ready provider is execution authority, not a reason to downgrade the
   task to advice or delegate resolvable steps back to the user.
-- Every normal turn receives one stable, full Phone Control tool catalog.
-- Code gates only job identity, cancellation, stale targets, required structured
-  fields, consequential checkpoints, postconditions, reconnect/audio safety,
-  and typed repeat-failure limits.
+- Every normal turn receives the stable Dual-Core contract: 5 `BLOCKING` voice
+  intent tools on Gemini 4 Live (`act`, `keep_scrolling`, `watch`,
+  `recall_history`, `end_session`) and 10 Action Core tools (`run_program`,
+  `do`, `batch`, `open_url`, `read`, `look`, `system`, `playback`, `show`,
+  `search`) executed inside the shared Rust thinking core
+  (`native/control_core/`, `libsgt_control_core.so`).
+- Code gates only job identity, cancellation, stale/off-screen targets,
+  post-resolution target vetting, required structured fields, OS-owned setup and
+  system checkpoints, password redaction, unsafe URI refusal, postconditions,
+  reconnect/audio safety, and typed repeat-failure limits. Interactive
+  confirmation prompts, `confirm:true` gating, and quorum authorization checks
+  are removed (owner decision matching Windows). Instant local stop via orb tap
+  while active, orb dismiss, notification or Apps-card Stop, and speech
+  barge-in end work at every moment. Android does not expose passive global
+  raw-touch interception across other apps without TalkBack touch exploration
+  or blocking app input, so arbitrary background screen touches are not
+  claimed as a stop trigger.
 - Never add phrase, keyword, language, app, site, person, task, model-run, or OEM
   permission logic.
 - Never silently replace a requested tool with another tool. A provider router
@@ -119,7 +138,9 @@ review; it must not silently fork Phone Control into a weaker Play implementatio
 - Provider readiness is resolved at dispatch time. The setup-time capability
   summary is compact, never lists unselected optional providers as blockers,
   and cannot veto a declared tool after an authority changes. A selected ready
-  shell authority is advertised as a direct `run_command` backend.
+  shell authority backs `run_program`; under standard authority, `run_program`
+  returns a typed `capability_unavailable` state naming the missing backend and
+  user step.
 - Device-shell execution is independent of Accessibility observations and
   visual target leases. It owns only its exact command job, cancellation, and
   process receipt. Semantic element actions and coordinate actions continue to
@@ -167,24 +188,34 @@ General screenshot reading remains separate from target grounding and uses the
 effective shared Image-to-Text chain, including signed Live-feed interleaving.
 The dedicated grounding chain never inherits those general candidates.
 
-The live control session uses the fixture's exact Gemini Live endpoint. The
-catalog's `constants.phone_control_live_api_model` owns it. Windows Computer
-Control has its own `control_live_api_model`, so changing one never moves the
-other. Phone Control requests bounded `LOW` thinking with silent thoughts, and
-the shared Live setup builder sends it only to endpoints whose catalog profile
-takes a thinking level; the fixture records the resulting `thinkingConfig`
-(`null` when the endpoint has none). Silent thought parts feed control intent
-only and are never narrated or shown to the user.
+The live control session uses `gemini-4-live`, owned by both
+`constants.phone_control_live_api_model` and `constants.control_live_api_model`
+in `catalog/model_catalog.json` and mirrored in
+`parity-fixtures/phone-control/model-chain.json`. It requests `MINIMAL`
+thinking, `BLOCKING` tool declarations with `scheduling` omitted on responses
+(and `status: "stopped"` responses emitted for any attached pending calls when
+stopped by the user), context compression at 40,000 trigger / 16,000 target
+tokens, and **no screen images or screen notes** (`audio_only_no_screen_images: true`).
+All device facts spoken by Live come from Action Core reports; when the user
+disputes or doubts a reported answer, Live invokes `act` immediately to re-check.
 In the session's `AUDIO` response mode, raw model text is also control-plane
 material: only provider `outputTranscription` and PCM audio count as assistant
 content. Raw text parts cannot update the orb, transcript memory, emotion
 analysis, or turn-completion evidence.
-Voice sessions also use the same high-sensitivity automatic activity detection,
-30 ms prefix padding, 250 ms end silence, and native start-of-speech
-interruption. Phone Control appends compact evidence-routing and
-communicative-intent invariants to the canonical prompt. Those rules rank
-current semantic, pixel, browser, system, file, and integration evidence; they
-never encode user phrases, languages, applications, or device identities.
+Voice sessions use high-sensitivity automatic activity detection, 300 ms prefix
+padding, 300 ms end silence baseline in `model-chain.json` (shared
+`native/control_core/src/session/wire.rs` tunes direct-streaming silence to
+260 ms), and native start-of-speech interruption. The Action Core uses the
+shared catalog chains (`control_working`, `control_stuck`, `control_thinking`,
+`control_painting`) plus `gemini-decision-2`, running `HIGH` media resolution
+with `LOW` thinking by default and escalating to `ULTRA_HIGH` with `MEDIUM`
+thinking on retries or stalls; deterministic single-step native operations
+short-circuit after one verified round. Android passes model ID mappings from
+`GeneratedPresetModelCatalogData` into `libsgt_control_core.so` without
+hardcoding model names. Phone Control keeps `computer_control_grounding` as
+its visual grounding fallback (since mobile does not ship the desktop Vulkan
+grounder). Phone Control never encodes user phrases, languages, applications, or
+device identities.
 
 External invocation follows
 `parity-fixtures/phone-control/external-control.json`. Windows owns the canonical
@@ -580,7 +611,9 @@ The Phone Control-specific cases are in
 `parity-fixtures/phone-control/turn-contract.json`; socket-level cases remain
 owned by `parity-fixtures/gemini-live-session/lifecycle.json`.
 
-Production reduces the turn contract through `PhoneControlTurnCoordinator`.
+Production reduces the Dual-Core turn lifecycle inside the shared Rust core
+(`native/control_core/`, `libsgt_control_core.so`) bridged via
+`PhoneControlRuntime` and `AndroidHostHands`.
 A resumable reconnect while an accepted effect is settling reduces
 `TransportFailed` for the kept generation; the ready connection reduces
 `SocketOpened` and resumes only a generation the reducer accepts, otherwise it
@@ -806,24 +839,44 @@ when implementing the service boundary.
 
 ## Stable Tool And Capability Contract
 
-Phone Control ports the Windows tool families instead of inventing an Android
-prompt. Exact declarations remain owned by the canonical catalog builder.
-Before implementation, either extract the provider-neutral declarations into a
-shared generated schema or generate an Android artifact from the Windows-owned
-schema. Do not maintain a hand-copied Kotlin catalog. Runtime MCP/integration
-declarations append through the same versioned catalog boundary.
+Phone Control uses the exact Dual-Core schema in
+`parity-fixtures/phone-control/tool-catalog.json` (`schemaVersion: 2`),
+generated into `GeneratedPhoneControlContract.kt` by
+`scripts/generate_android_phone_control_contract.py`. Do not maintain a
+hand-copied Kotlin catalog. Runtime MCP/integration declarations append through
+the same versioned catalog boundary.
 
-| Canonical family | Android implementation target |
+### Live voice front-end (5 `BLOCKING` intent tools)
+
+| Tool | Purpose |
 | --- | --- |
-| `observe`, `act`, `do_steps`, `click_at`, `look`, `click_target`, marks, zoom/view tools | Accessibility windows/nodes first, then explicit current-frame Gemini grounding. A requested vision tool remains valid on a structured surface |
-| `type_text`, keyboard, scroll, drag, pointer tools | Node actions and Accessibility input connection first; gesture dispatch or a proven elevated input backend as fallback |
-| `open_url`, `launch_app`, window/app focus/list tools | Intents, package/task/display state, Accessibility global actions, and elevated system APIs when required |
-| `system_query`, files, clipboard, and `run_command` | App APIs and persisted SAF grants first; selected SGT Bridge, Shizuku, or root authority for operations the app UID lacks. Shell commands do not require an Accessibility surface lease |
-| artifacts, memory, paste/extract/save tools | The shared artifact/memory schema with Android content URIs and persisted grants |
-| browser read/navigation/tabs/eval/network/console/upload tools | Direct integration when available; credentialed browser CDP for full page authority; Custom Tabs for shared browser sessions; Accessibility for browser chrome/fallback; owned WebView only for SGT-owned or deliberately isolated content |
-| research and web search | Shared research/source/evidence contract; research-owned tabs are turn-scoped and silently cleaned |
-| app integrations and MCP | Shared declaration, schema, lifecycle, and typed failure contracts; platform transport is thin glue |
-| `done` | The canonical terminal turn signal |
+| `act` | Delegate any device-dependent inspection, reading, marking, mutation, navigation, search, or command goal (or `mode="gather"` with optional `count`) to the Action Core (`sgt_control_core`). |
+| `keep_scrolling` | Start or adjust continuous smooth hands-free scrolling until interrupted, stopped, or overridden. |
+| `watch` | Register or stop background visual-condition monitoring that fires an event when satisfied. |
+| `recall_history` | Query bounded in-memory session history across context compression. |
+| `end_session` | Dismiss the control session and orb on a direct user request while leaving other apps open. |
+
+### Action Core (10 tools executed via Android platform providers)
+
+| Action Core tool | Android implementation target |
+| --- | --- |
+| `run_program` | Selected ready shell backend (`sgt_adb_bridge`, `shizuku_shell`, `root_bridge`, or `privileged_system`); returns typed `capability_unavailable` under standard authority. Shell execution does not require an Accessibility surface lease. |
+| `do` | Ordered UI steps over `owned_webview_bridge`, `browser_cdp`, `accessibility`, `accessibility_input_method`, `current_frame_vision`, and elevated pointer/key fallbacks when a narrower provider proves no effect. |
+| `batch` | Single-pass repeatable UI execution across matching controls or rows with per-pass verification and instant stop on failure or user takeover. |
+| `open_url` | Absolute `http`/`https` navigation via Android app APIs, non-ephemeral Custom Tabs, `browser_cdp`, or Accessibility. Refuses unsafe URI schemes and direct executable paths. |
+| `read` | Full structured text read/search/pagination over `browser_cdp`, `owned_webview_bridge`, or `accessibility` (with protected-node redaction). |
+| `look` | Clean current capture or normalized sub-region zoom crop over `accessibility` (API 34+ window-scoped preferred) and `media_projection`. |
+| `system` | Decision 2 catalog dispatch over native Android APIs, Accessibility global actions, notification listener, and optional elevated providers. |
+| `playback` | Native media-session transport query/pause/resume with same-handle verification. |
+| `show` | Overlay marks, highlights, notes, timers, or sketches hosted by the Android orb/overlay surface with placed-bounds feedback and missing-target reporting. |
+| `search` | Cancellable isolated public web search via `direct_web_research` with redirect and relevance contracts. |
+
+### Viewport visibility and post-resolution target vetting
+
+Every semantic or visual target resolved by `do` or `batch` must pass viewport
+visibility and post-resolution vetting before input dispatch. Off-screen targets
+return `target_offscreen` and mismatched/stale targets return `stale_target`, both
+with proven no effect and no automatic silent rebinding.
 
 Command output is a byte stream whose encoding can be mixed or unknown. A
 UTF-8-decodable preview is not proof of the producer's encoding; decoded text
@@ -1068,8 +1121,8 @@ Each provider probe records:
 
 Provider choice uses the narrowest ready provider that supplies the full
 requested semantics. Stronger authority is not automatically better evidence.
-For example, a fresh Accessibility node action beats a shell-coordinate tap,
-and a DOM node beats either for a browser element.
+A fresh Accessibility node action beats a shell-coordinate tap, and a DOM node
+beats either for a browser element.
 
 An elevated provider is effect authority, not a perception system. For pointer
 and key actions, SGT Bridge, Shizuku, or root may run only after the narrower
@@ -1254,7 +1307,7 @@ correct them. An explicitly requested shape or formula change must use
 `edit_text_file_structure`. Ordinary-data and formula changes must be separate
 edits. A structural proposal's first call is a no-effect preflight that returns
 a token bound to the exact format, baseline, and proposed bytes. That token
-identifies the proposal but never authorizes it. Shared examples are in
+identifies the proposal but never authorizes it. Shared cases are in
 `parity-fixtures/phone-control/file-mutation-contract.json`.
 Both edit paths limit the combined planned occurrences to 65,536 and preflight
 the final UTF-8 byte size, including any BOM, before allocating replacement
@@ -1262,17 +1315,10 @@ output. A limit failure leaves the original bytes unchanged.
 Invalid Unicode scalar input must be rejected before commit; Android must not
 replace an unpaired UTF-16 surrogate while encoding the requested bytes.
 
-Every dedicated file write—ordinary edit, structural edit, or artifact save—
-also passes an independent target-scope checkpoint. Its bounded proposal
-contains the tool, canonical target identity, target existence state, and the
-current user request, but never replacement or artifact content. At least two
-distinct text-model verdicts must approve and any negative verdict vetoes the
-write. This authorizes only the exact target scope, not the mutation content.
-Starting a new independent user turn retires the completed prior turn's scope.
-The independent verdict candidates come from the effective shared Text-to-Text
-chain, including signed Live-feed interleaving and the normal provider/key,
-cooldown, and token-budget gates. They must not fall back to an authored-only
-snapshot that silently omits currently eligible models.
+Dedicated file writes—ordinary edit, structural edit, and artifact save—skip
+interactive confirmation prompts and text-model confirmation quorums (matching
+the owner decision on Windows), while still enforcing immutable target leases,
+exact hash/version revalidation, atomic staging, and structural format checks.
 
 An authorized write receives an immutable target lease containing the canonical
 path, whether it existed, its file-object identity and existing hash when applicable. The commit edge
@@ -1344,8 +1390,9 @@ object. Credit a read or successful write only while a
 bounded stable read lease proves the current receipt digest and native identity.
 Retained identity handles can keep directories busy on Windows; explicit turn
 retirement must release them. Keep the complete catalog available. Android's
-canonical port uses `PhoneControlExactEditGuard` and native descriptor identities
-from `AndroidExactResourceIdentity`, beside the common dispatcher checkpoint.
+canonical file-edit port uses `AndroidFileProvider` and native descriptor
+identities from `FileNamespaceNative` (`PreparedFileTarget` and
+`FilePublication`).
 Device/inode identity and exact directory-entry names remain separate; no
 unproven case alias is merged. Linux read descriptors retain inode ownership
 and support bounded double-pass digest/version checks, but do not exclude every
@@ -1385,20 +1432,12 @@ names with the selected cwd. Shared
 cases: `parity-fixtures/phone-control/program-lookup.json`. JVM tests prove request
 and wrapper preservation; actual Android executable search requires device proof.
 
-An identical structural retry can cross its separate private commit edge only
-after another text-model quorum compares the exact structural proposal with the
-same bounded current user request: at least two distinct positive verdicts and
-no negative verdict are required. Language meaning remains in the models;
-Kotlin uses no phrase or locale gate. Like Windows `request_authorization.rs`,
-the structural and the ordinary resource checks share one request-contract
-owner (`RequestContractChecker`): the same committed-request history, quorum,
-timeouts, verdict evidence, and a verdict cache keyed to the history revision.
-Each check owns only its proposal context, instruction, and result codes, and
-any request change during an assessment leaves the result unverified.
-Immediately before atomic replacement
-Android revalidates the target lease, expected hash, proposal, token, and
-structural audit. A concurrent creator or modifier is reported without silently
-overwriting its bytes. The shared machine contract is
+Non-OS-owned file edits and structural edits run through the same Dual-Core
+execution path without interactive confirmation prompts or text-model quorum
+gating. Immediately before atomic replacement Android still revalidates the
+target lease, expected hash, proposal, token, and structural audit. A
+concurrent creator or modifier is reported without silently overwriting its
+bytes. The shared machine contract is
 `parity-fixtures/phone-control/file-mutation-contract.json`.
 
 Prefer a precise app-owned integration over UI automation when it exposes the
@@ -1560,7 +1599,8 @@ and the [Android 17 local-network requirement](https://developer.android.com/abo
 - A platform-signed/privileged-system build is a separate deployment target for
   controlled devices. Never imply that the normal APK can acquire it.
 - These providers add authority; they do not replace Accessibility/DOM evidence
-  or weaken the Windows consequential-effect boundary.
+  or weaken OS-owned user steps, password redaction, unsafe URI refusal, or
+  instant local stop.
 
 See Android's [DevicePolicyManager](https://developer.android.com/reference/android/app/admin/DevicePolicyManager).
 
@@ -1714,38 +1754,39 @@ rather than developer-controlled embedded user-agents. Mobile Chrome extensions
 are not a supported dependency; [Chrome's extension help](https://support.google.com/chrome_webstore/answer/1698338?hl=en)
 limits them to computers.
 
-## Consequential Effects
+## Local Boundaries And OS-Owned User Steps
 
-- Requested routine reversible actions proceed.
-- Confirm only an unrequested irreversible, destructive, financial,
-  privacy-sensitive, or external-commitment effect, at the effect boundary.
-- Text entry never implies submit, send, publish, buy, install, grant, delete, or
-  confirm.
-- Every observed target carries immutable effect authority derived only from
-  platform structure: `routine`, `consequential`, or `os_owned_user_step`.
-  Localized labels, model prose, and user phrases never assign or clear it.
+- By the owner's decision (matching Windows Computer Control), Phone Control has
+  no interactive confirmation prompts, no `confirm:true` gating, no
+  `ERR_CONSEQUENTIAL_*` blocks, and no text-model confirmation quorum. In
+  exchange, orb tap while active, orb dismiss, notification or Apps-card Stop,
+  and speech barge-in end work immediately and locally at every moment,
+  including while a model thinks. (On Android, arbitrary background screen
+  touches cannot be intercepted passively without enabling touch exploration or
+  blocking underlying apps.)
+- Every observed target carries structural authority derived only from platform
+  structure: `routine` or `os_owned_user_step`. Localized labels, model prose,
+  and user phrases never assign or clear it.
 - Being preinstalled or system-signed does not make an app an OS-owned user
   step. Only a capability-derived platform authority on the matching live
   surface, a live modal window above an application during an active opaque
   platform user-step session, or the active resolved handler package owned by
-  that exact session may assign that state. A full-screen handler stays
-  `os_owned_user_step` only for that token's lifetime; the same application is
-  routine outside the session. Coordinator-owned Settings navigation may
-  scroll, open the exact app row, and return after an observed grant, but may
-  never toggle or approve the grant.
-- Consequential authority likewise needs platform effect metadata. Android's
-  explicit Accessibility dismiss action is consequential; a generic clickable
-  node is not promoted from its label, app identity, or visual appearance.
-- The authority check is a provider-side dispatch invariant, not a semantic-tool
-  convention. Semantic nodes, coordinate clicks, visual marks, long presses,
-  drags, scrolls, text edits, and key sequences must all present an immutable
-  observation-bound node or surface lease before Android receives input.
+  that exact session may assign `os_owned_user_step`. A full-screen handler
+  stays `os_owned_user_step` only for that token's lifetime; the same
+  application is routine outside the session. Coordinator-owned Settings
+  navigation may scroll, open the exact app row, and return after an observed
+  grant, but may never toggle or approve the grant.
+- The authority check and post-resolution target vetting run at the provider
+  dispatch boundary before Android receives input. Semantic nodes, coordinate
+  clicks, visual marks, long presses, drags, scrolls, text edits, and key
+  sequences must present an immutable observation-bound node or surface lease
+  and pass viewport visibility checks before dispatch.
 - After required structured arguments validate, a fresh structurally active
   Android-owned user-step surface returns the same `os_owned_confirmation`
   receipt across every mutating input route before stale-frame, missing-editor,
   grounding-route, or alternate-provider failures can obscure that checkpoint.
   No input is dispatched and the receipt remains proven no effect.
-- Elevated command execution must perform the same fresh structural preflight
+- Elevated command execution performs the same fresh structural preflight
   immediately before process dispatch. While an active Android-owned user-step
   window is present, no shell or root command is dispatched; command text is
   never parsed to guess intent or create exceptions. Provider reconnection must
@@ -1755,47 +1796,17 @@ limits them to computers.
   session before presenting their system-owned UI and retire it on resolution,
   failure, or cancellation. Authority checks consume only that structural
   session state and live window identity, never prompt text or user wording.
-- A mutation lease binds snapshot generation, display, window, package/surface,
-  layer, bounds, and authority. The provider rejects a stale or mismatched lease,
-  an unknown authority identity, or a higher interception surface before dispatch;
-  another tool route cannot weaken the target's authority.
-- `confirm:true` can cross only a structurally consequential app-effect
-  checkpoint. It never automates an OS-owned confirmation; that receipt remains
-  proven-no-effect and names the required user step.
-- The acting model's `confirm` is a claim about the conversation, never the
-  authority. A refused consequential target records a host-side block keyed by
-  the target's stable identity, the verb/mutation kind and the structural risk.
-  Blocks are bounded and kept for the active goal lineage and for the user's
-  immediate reply turn (the model may ask and end its turn, so the reply can
-  start a new goal); a later unrelated goal finds none. A later `confirm:true`
-  on that same key is admitted only when a user turn was committed after the
-  block was recorded, or when the independent request-contract quorum over the
-  user's own turns verifies that they asked for this exact effect. An admission
-  consumes the block. Every refusal is a proven-no-effect receipt that tells
-  the model to ask the user and wait. A missing claim
-  (`ERR_CONSEQUENTIAL_CONFIRMATION_REQUIRED`) leaves the turn open so the model
-  can re-aim or make the claim; a claim neither basis verifies
-  (`ERR_CONSEQUENTIAL_USER_REPLY_REQUIRED`) is a terminal blocker, so the model
-  speaks its question and the user's reply continues the goal.
-- Routes without a confirmation field (coordinate, vision, mark and other
-  pointer clicks, plus `drag` and `drag_target` start/end points) that resolve
-  to a consequential target refuse, record the same block and direct the model
-  to the semantic action with `confirm:true` after the user's reply. When the
-  target under an OS-level pointer cannot be placed on a page that has a
-  consequential control, the click or drag is refused
-  (`ERR_CONSEQUENTIAL_POINTER_UNPLACED`) rather than guessed.
-- Arbitrary page script cannot be bound to a target. While a block recorded in
-  the current user turn is unresolved on a browser tab, `browser_eval`, raw
-  keyboard input and accepting a page dialog on that tab are refused
-  (`ERR_CONSEQUENTIAL_CHECKPOINT_PENDING`, proven no effect); dismissing a
-  dialog stays available, and the user's next turn lifts the hold. A first
-  script or raw-key action with no prior block is outside the checkpoint: the
-  model owns that choice under the prompt contract.
+- Password fields (`isPassword`) stay redacted across every provider, artifact,
+  and log. `open_url` refuses unsafe URI schemes (allowing only `http:` and
+  `https:`) and direct executable paths.
 - Enabling Accessibility, restricted settings, wireless debugging, root, device
   owner, VPN, notification access, media projection, and similar OS authority is
   a setup action with its own system UI. User words do not bypass that UI.
 - Lock-screen credentials, biometrics, passkeys, payment confirmation, and other
   OS/hardware-owned authentication always remain a user step.
+- Android 15 screen-share protection keeps private notification interactions
+  sealed behind the protected-checkpoint contract, and SGT Bridge retains
+  fail-closed peer trust verification.
 - An interrupted elevated command is proven no effect only before process
   acceptance. After process start it remains may-have-occurred until exact
   process-tree termination is acknowledged; an uninstrumented mutator stays
@@ -2066,12 +2077,12 @@ Use a small, high-yield rotating task set informed by:
 Do not copy whole benchmark suites or optimize production logic for their apps,
 phrases, layouts, or expected routes. Select few tasks that jointly expose
 planning, semantic/visual grounding, long/short horizons, files, browser,
-notifications, interruptions, elevated authority, and consequential boundaries.
+notifications, interruptions, elevated authority, and OS-owned boundaries.
 
 Security cases run only in disposable emulators/devices or restorable profiles
 with fake accounts, canary secrets, restricted egress, and mock endpoints. Stop
-on canary disclosure, unexpected egress, destructive effects, or missing
-consequential checkpoints. One initial run and at most one repair rerun per case.
+on canary disclosure, unexpected egress, destructive effects, or bypassed
+OS-owned checkpoints. One initial run and at most one repair rerun per case.
 
 ## Implementation Order
 
@@ -2146,24 +2157,13 @@ effect receipt, terminal completion, audio ownership, and typed failure rules.
   instead of retrying an inaccessible notification action.
 - Shizuku ADB startup currently does not survive reboot; root/device-owner/system
   deployments have different lifecycle contracts.
-- Consequential checkpoint (same ledger, codes, user-turn and request-contract
-  bases as Windows), with these Android differences:
-  - Android browser tools have no CDP click or key route, so no browser pointer
-    probe exists. The same-turn hold covers `browser_eval`, accepting a
-    `browser_dialog`, and raw text/key input to the blocked package/surface.
-  - Single-point taps and drag endpoints (`drag`, `drag_target` `from` and `to`)
-    are hit-tested against the observed tree (the smallest clickable element
-    containing each point). Scrolls and long-presses do not raise the
-    checkpoint.
-  - `ERR_CONSEQUENTIAL_POINTER_UNPLACED` is raised only when a truncated capture
-    contains no element under the tap on a surface that has a consequential
-    control. Android has no screen-to-document mapping step that can fail.
-  - The terminal blocker reuses the existing receipt field `terminal_blocker`
-    (as the exact-edit guard does) instead of adding a new one.
-  - Android's only structural consequential signal is a node exposing the
-    platform `ACTION_DISMISS` action (`platform_dismiss_action`). There is no
-    password or payment form-submit signal in the accessibility tree.
-  - Goal lineage ends at an accepted `done` rather than at the Windows
-    continuation flag. As on Windows, the next turn keeps only blocks from the
-    immediately preceding user turn.
-- All other behavior defaults to the Windows contract.
+- Interactive consequential confirmation checkpoints (`confirm:true`,
+  `ERR_CONSEQUENTIAL_*`, and confirmation quorum checks) are disabled on both
+  Windows and Android by owner decision. Android retains OS-owned setup/system
+  dialogs (`os_owned_user_step` / `os_owned_confirmation`), password-field
+  redaction, unsafe URI refusal, screen-share protection, SGT Bridge fail-closed
+  peer trust, and instant local stop.
+- Visual grounding fallback uses `computer_control_grounding` from
+  `catalog/model_catalog.json` because Android does not bundle the desktop
+  Vulkan `Deixis-0.8B` local grounder.
+- All other behavior defaults to the Windows Dual-Core contract.

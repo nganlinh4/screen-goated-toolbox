@@ -15,11 +15,10 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 
 use super::cached;
-use super::capture::Area;
-use super::matching::plain;
+use super::capture::{Area, area_from_rect};
 use super::names::{Reader, mark};
+use super::plain;
 use super::windows as win;
-use crate::overlay::computer_control::trace;
 
 /// One look asks several times. The title is part of the question, so another tab
 /// in front is noticed at once.
@@ -128,7 +127,7 @@ impl Reader {
             true => vec![all],
             false => self.parts_without(&root, &behind)?,
         };
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=pages shown={} behind={} parts={}",
             shown.len(),
             behind.len(),
@@ -293,7 +292,7 @@ impl Page {
         let area = unsafe { element.CachedBoundingRectangle() };
         Self {
             element: element.clone(),
-            area: area.map(Area::from_rect).unwrap_or_default(),
+            area: area_from_rect(area.unwrap_or_default()),
             value: cached::text(element, UIA_ValueValuePropertyId),
             name: cached::text(element, UIA_NamePropertyId).unwrap_or_default(),
         }

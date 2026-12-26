@@ -10,11 +10,12 @@ import android.os.Looper
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog as Log
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
+import dev.screengoated.toolbox.mobile.BuildConfig
 import dev.screengoated.toolbox.mobile.R
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.phonecontrol.authority.PhoneControlProtectedCheckpointToken
-import dev.screengoated.toolbox.mobile.phonecontrol.capability.PhoneControlProviderRegistry
 import dev.screengoated.toolbox.mobile.phonecontrol.authority.PhoneControlProtectedCheckpointRegistry
+import dev.screengoated.toolbox.mobile.ui.i18n.uiLocalized
 import dev.screengoated.toolbox.mobile.phonecontrol.overlay.PhoneControlOverlayController
 import dev.screengoated.toolbox.mobile.phonecontrol.projection.PhoneControlProjectionGrant
 import dev.screengoated.toolbox.mobile.phonecontrol.projection.PhoneControlProjectionProvider
@@ -104,6 +105,7 @@ class PhoneControlService : Service() {
                 stopRequested("orb_dismiss", PhoneControlProjectionDispatches.stopBoundary())
             },
             onPowerChoiceSelected = ::selectPowerChoice,
+            onUserTakeover = { reason -> runtime?.userTakeover(reason) },
         )
         registerPhoneControlServiceClients(overlayController)
         sessionNotification = PhoneControlSessionNotification(service = this)
@@ -229,22 +231,20 @@ class PhoneControlService : Service() {
                 return
             }
             lateinit var candidate: PhoneControlRuntime
-            val checkpoints = PhoneControlSessionCheckpoints(this, assets)
+            PhoneControlSessionCheckpoints(assets)
+            val uiLang = uiLocalized().resources.configuration.locales[0].language.ifBlank { "en" }
             candidate = PhoneControlRuntime(
                 context = this,
                 httpClient = container.httpClient,
                 projectionConsentStore = container.projectionConsentStore,
                 apiKey = apiKey,
+                groqApiKey = container.repository.currentGroqApiKey(),
                 voiceName = container.repository.currentGlobalTtsSettings().voice,
-                contractAssets = assets,
-                capabilityContext = {
-                    PhoneControlProviderRegistry.probe(this).let { evidence ->
-                        Log.i(TAG, evidence.diagnosticEvent())
-                        evidence.modelContext()
-                    }
-                },
+                uiLanguage = uiLang,
+                verboseLogging = BuildConfig.DEBUG,
+                textDiagnosticsEnabled = false,
+                setupNoticeProvider = { authoritySetup.guidance.takeIf(String::isNotBlank) },
                 memoryRepository = container.phoneControlMemoryRepository,
-                dispatchBoundary = checkpoints.dispatcher,
                 observer = PhoneControlRuntimeObserver { snapshot ->
                     mainHandler.post {
                         if (runtime === candidate) publishRuntimeSnapshot(snapshot)
@@ -255,7 +255,6 @@ class PhoneControlService : Service() {
                         authoritySetup.onUserInterfaceGoalFinished(completion)
                     }
                 },
-                additionalTurnRecorders = checkpoints.recorders,
             )
             runtime = candidate
             if (!candidate.start()) {
@@ -438,9 +437,10 @@ class PhoneControlService : Service() {
         if (snapshot.code == PhoneControlRuntimeCode.READY) {
             submitPendingExternalGoal()
         }
-        if (!snapshot.running && snapshot.phase == PhoneControlRuntimePhase.ERROR) {
-            stopReason = "runtime_error:${snapshot.code.name.lowercase()}"
-            preserveFailureOnDestroy = true
+        if (!snapshot.running && snapshot.phase in setOf(PhoneControlRuntimePhase.ERROR, PhoneControlRuntimePhase.STOPPED)) {
+            val isError = snapshot.phase == PhoneControlRuntimePhase.ERROR
+            stopReason = if (isError) "runtime_error:${snapshot.code.name.lowercase()}" else "runtime_ended"
+            preserveFailureOnDestroy = isError
             PhoneControlExternalGoalRegistry.clear()
             runtime = null
             requestServiceTeardown()

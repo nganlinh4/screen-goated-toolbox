@@ -3,11 +3,11 @@
 use std::time::{Duration, Instant};
 
 use super::{Run, Trouble, input, window_title};
-use crate::overlay::computer_control::diary;
-use crate::overlay::computer_control::eyes::{FineLook, Focus, Patience};
+use crate::overlay::computer_control::eyes::{FineLook, Focus, Patience, screen_fine_look};
 use crate::overlay::computer_control::hands::keys::parse_key_sequence;
-use crate::overlay::computer_control::steps::Step;
 use crate::overlay::utils::clipboard::lend_clipboard;
+use sgt_control_core::diary;
+use sgt_control_core::steps::Step;
 
 const MOST_ECHO_CHARS: usize = 120;
 const NOTHING_APPEARED: &str = "the text did not appear anywhere: the keyboard was not in a place that \
@@ -33,11 +33,13 @@ impl Run<'_> {
     ) -> Result<Option<String>, Trouble> {
         let target = &step.target;
         if target.is_given() {
-            let spot = self.locate(target)?;
+            let resolved = self.locate_resolved(target)?;
+            let spot = &resolved.spot;
             if spot.password {
                 return Err(Trouble::Problem("password_field", PASSWORD.to_string()));
             }
-            self.go_to(&spot)?;
+            self.record_resolved(self.target_info(&resolved));
+            self.go_to(spot)?;
             input::click(input::Button::Left, 1, self.reins())?;
             self.rest(Patience::STEP)?;
         }
@@ -145,7 +147,7 @@ impl Run<'_> {
     /// Returns whether the text is there; without the clipboard it is typed.
     fn paste(&self, text: &str) -> Result<bool, Trouble> {
         self.reins().check()?;
-        let before = self.screen.fine_look()?;
+        let before = screen_fine_look(self.screen)?;
         let kept = match lend_clipboard(text) {
             Ok(kept) => kept,
             Err(error) => {
@@ -174,9 +176,9 @@ impl Run<'_> {
                 Some(field) if field.before_cursor.is_some() => ends_up_in(text, field.latest()),
                 Some(field) if !is_page => {
                     ends_up_in(text, field.latest())
-                        || self.screen.fine_look()?.shows_more_than(before)
+                        || screen_fine_look(self.screen)?.shows_more_than(before)
                 }
-                _ => self.screen.fine_look()?.shows_more_than(before),
+                _ => screen_fine_look(self.screen)?.shows_more_than(before),
             };
             let waited = started.elapsed();
             if (there && waited >= TAKES_AT_LEAST) || waited >= TAKES_AT_MOST {

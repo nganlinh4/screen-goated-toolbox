@@ -20,18 +20,6 @@ internal data class AccessibilitySurfaceLease(
     }
 }
 
-internal enum class AccessibilityMutationKind(val canCommitEffect: Boolean) {
-    SEMANTIC_READ(false),
-    SEMANTIC_WRITE(false),
-    SEMANTIC_COMMIT(true),
-    POINTER_ACTIVATE(true),
-    LONG_PRESS(true),
-    NAVIGATION_GESTURE(false),
-    TEXT_EDIT(false),
-    TEXT_SUBMIT(true),
-    KEY_SEQUENCE(true),
-}
-
 internal fun AccessibilityObservation.surfaceLease(
     displayId: Int,
     windowId: Long,
@@ -63,59 +51,28 @@ internal fun accessibilitySurfaceName(window: AccessibilityWindowSnapshot): Stri
         ?: window.title?.takeIf(String::isNotBlank)
         ?: "android-window-${window.id}"
 
-/**
- * [confirmed] is the host's admission, never the acting model's claim: only the
- * consequential checkpoint above the provider turns a claim into `true`.
- */
 internal fun authorityFailure(
     authority: AccessibilityTargetAuthority,
-    kind: AccessibilityMutationKind,
-    confirmed: Boolean,
-    target: AccessibilityConsequentialTarget? = null,
-): AccessibilityProviderResult.Failure? = when {
-    authority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP ->
+): AccessibilityProviderResult.Failure? =
+    if (authority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP) {
         AccessibilityProviderResult.Failure(
             code = "os_owned_confirmation",
             message = "This Android-owned step must be completed by the user.",
             retryable = true,
             requiredUserStep = "complete_os_owned_confirmation",
         )
-    authority == AccessibilityTargetAuthority.CONSEQUENTIAL &&
-        kind.canCommitEffect && !confirmed ->
-        AccessibilityProviderResult.Failure(
-            code = CONSEQUENTIAL_CONFIRMATION_REQUIRED,
-            message = "This structurally consequential action needs the user's confirmation. " +
-                "Ask the user and wait for their reply.",
-            retryable = true,
-            requiredUserStep = "confirm_consequential_action",
-            consequentialTarget = target,
-        )
-    else -> null
-}
+    } else {
+        null
+    }
 
-internal fun AccessibilityActionVerb.mutationKind(): AccessibilityMutationKind = when (this) {
-    AccessibilityActionVerb.FILL -> AccessibilityMutationKind.SEMANTIC_WRITE
-    AccessibilityActionVerb.SELECT -> AccessibilityMutationKind.SEMANTIC_READ
-    AccessibilityActionVerb.CLICK,
-    AccessibilityActionVerb.ACTIVATE,
-    AccessibilityActionVerb.SUBMIT,
-    AccessibilityActionVerb.TOGGLE,
-    -> AccessibilityMutationKind.SEMANTIC_COMMIT
-}
-
-internal fun AccessibilityObservation.activeOsOwnedUserStepFailure(
-    kind: AccessibilityMutationKind,
-): AccessibilityProviderResult.Failure? =
+internal fun AccessibilityObservation.activeOsOwnedUserStepFailure():
+    AccessibilityProviderResult.Failure? =
     if (windows.any { window ->
             (window.active || window.focused) &&
                 window.targetAuthority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP
         }
     ) {
-        authorityFailure(
-            AccessibilityTargetAuthority.OS_OWNED_USER_STEP,
-            kind,
-            confirmed = false,
-        )
+        authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP)
     } else {
         null
     }
@@ -124,10 +81,7 @@ internal fun validateSurfaceMutationLease(
     observation: AccessibilityObservation?,
     currentGeneration: Long,
     lease: AccessibilitySurfaceLease,
-    kind: AccessibilityMutationKind,
-    confirmed: Boolean,
     affectedBounds: TargetBounds?,
-    activations: List<PointerActivation> = emptyList(),
 ): AccessibilityProviderResult.Failure? {
     if (observation == null ||
         observation.generation != lease.observationGeneration ||
@@ -171,11 +125,7 @@ internal fun validateSurfaceMutationLease(
                 candidate.targetAuthority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP
         }
     ) {
-        return authorityFailure(
-            AccessibilityTargetAuthority.OS_OWNED_USER_STEP,
-            kind,
-            confirmed,
-        )
+        return authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP)
     }
     if (higherWindows.any { candidate ->
             (candidate.active || candidate.focused) && candidate.packageName.isNullOrBlank()
@@ -188,10 +138,7 @@ internal fun validateSurfaceMutationLease(
             return staleSurfaceMutation("A higher surface can intercept this input geometry.")
         }
     }
-    for (point in activations) {
-        observation.consequentialPointerFailure(lease, point)?.let { return it }
-    }
-    return authorityFailure(lease.authority, kind, confirmed)
+    return authorityFailure(lease.authority)
 }
 
 private fun staleSurfaceMutation(message: String) = AccessibilityProviderResult.Failure(

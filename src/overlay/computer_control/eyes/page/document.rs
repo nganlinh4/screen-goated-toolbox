@@ -1,16 +1,16 @@
-//! The text of a document that offers it as a whole, and an honest word about
-//! how much of it was read.
+//! The text of a document that offers it as a whole, preserving the boundary
+//! between viewport-visible text and off-screen loaded document text.
 
 use std::time::{Duration, Instant};
 
+use sgt_control_core::eyes_shared::clean_text;
+use sgt_control_core::types::PageText;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
-use super::MAX_TEXT_CHARS;
-use super::text::clean_text;
+use super::whole::visible_ranges;
 
 const MAX_DOC_SCAN_CHARS: i32 = 24_000;
-const MAX_VISIBLE_RANGES: i32 = 64;
 /// Looking for words in a document of any length.
 const MOST_PASSAGES: usize = 24;
 const LONGEST_SEARCH: Duration = Duration::from_millis(1500);
@@ -76,8 +76,7 @@ impl Reading {
 pub(super) fn read(document: &IUIAutomationElement, query: Option<&str>) -> Option<Reading> {
     let pattern: IUIAutomationTextPattern =
         unsafe { document.GetCurrentPatternAs(UIA_TextPatternId) }.ok()?;
-    let visible = unsafe { visible_ranges_text(&pattern) }.map(|raw| clean_text(&raw));
-    let visible = visible.filter(|text| !text.is_empty());
+    let visible = unsafe { visible_ranges(&pattern, MAX_DOC_SCAN_CHARS as usize) };
     let full = unsafe {
         pattern
             .DocumentRange()
@@ -101,15 +100,30 @@ pub(super) fn read(document: &IUIAutomationElement, query: Option<&str>) -> Opti
     combine(visible, full, is_cut)
 }
 
-/// What is on the screen comes first when it lies far down in the document.
-fn combine(visible: Option<String>, full: String, is_cut: bool) -> Option<Reading> {
-    match visible {
-        Some(visible) if full.is_empty() => Some(Reading::visible(visible, "document_visible")),
-        None if full.is_empty() => None,
-        Some(visible) if full.find(&visible).is_none_or(|at| at > MAX_TEXT_CHARS / 2) => {
-            Some(Reading::whole(format!("{visible}\n---\n{full}"), is_cut))
-        }
-        _ => Some(Reading::whole(full, is_cut)),
+/// Never discard the visible/off-screen boundary when visible ranges appear inside `full`.
+fn combine(visible: Vec<String>, full: String, is_cut: bool) -> Option<Reading> {
+    if visible.is_empty() && full.is_empty() {
+        return None;
+    }
+    if full.is_empty() {
+        return Some(Reading::visible(visible.join("\n"), "document_visible"));
+    }
+    if visible.is_empty() {
+        let page = PageText::cut(&full, 0, MAX_DOC_SCAN_CHARS as usize);
+        return Some(Reading::whole(
+            page.told(MAX_DOC_SCAN_CHARS as usize),
+            is_cut,
+        ));
+    }
+    let total = full.chars().count();
+    let page = PageText::from_visible_ranges_and_full(visible, full, total, is_cut);
+    if page.has_offscreen() {
+        Some(Reading::whole(
+            page.told(MAX_DOC_SCAN_CHARS as usize),
+            is_cut,
+        ))
+    } else {
+        Some(Reading::whole(page.full, is_cut))
     }
 }
 
@@ -178,59 +192,47 @@ unsafe fn passage_around(hit: &IUIAutomationTextRange) -> Option<(String, IUIAut
     }
 }
 
-unsafe fn visible_ranges_text(pattern: &IUIAutomationTextPattern) -> Option<String> {
-    unsafe {
-        let ranges = pattern.GetVisibleRanges().ok()?;
-        let count = ranges.Length().ok()?.min(MAX_VISIBLE_RANGES);
-        let mut combined = String::new();
-        for index in 0..count {
-            let Ok(range) = ranges.GetElement(index) else {
-                continue;
-            };
-            let remaining = (MAX_DOC_SCAN_CHARS as usize).saturating_sub(combined.len());
-            if remaining == 0 {
-                break;
-            }
-            if let Ok(chunk) = range.GetText(remaining as i32) {
-                let text = chunk.to_string();
-                if !text.trim().is_empty() {
-                    if !combined.is_empty() {
-                        combined.push('\n');
-                    }
-                    combined.push_str(&text);
-                }
-            }
-        }
-        (!combined.is_empty()).then_some(combined)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_text_that_was_not_read_to_its_end_says_so() {
-        let reading = combine(None, "Start of a long text".to_string(), true).unwrap();
+        let reading = combine(Vec::new(), "Start of a long text".to_string(), true).unwrap();
         assert_eq!(reading.covers, Covers::Beginning);
         assert!(reading.covers.limit().is_some());
-        let reading = combine(None, "All of it".to_string(), false).unwrap();
+        assert!(!reading.text.contains("NOT currently visible"));
+        let reading = combine(Vec::new(), "All of it".to_string(), false).unwrap();
         assert_eq!(reading.covers.limit(), None);
-        assert!(combine(None, String::new(), false).is_none());
+        assert!(combine(Vec::new(), String::new(), false).is_none());
     }
 
     #[test]
-    fn what_is_on_the_screen_leads_when_it_is_far_down() {
-        let far = format!("{}\nHere", "Line\n".repeat(MAX_TEXT_CHARS));
-        let reading = combine(Some("Here".to_string()), far, false).unwrap();
-        assert!(reading.text.starts_with("Here\n---\n"));
+    fn keeps_visible_and_offscreen_separate_even_when_visible_is_at_start_of_full() {
         let reading = combine(
-            Some("Here".to_string()),
-            "Here\nand more".to_string(),
+            vec!["Here".to_string()],
+            "Here\nand more below".to_string(),
             false,
+        )
+        .unwrap();
+        assert!(reading.text.contains("[Visible on screen now]"));
+        assert!(
+            reading
+                .text
+                .contains("[Off-screen — NOT currently visible on screen]")
         );
-        assert_eq!(reading.unwrap().text, "Here\nand more");
-        let reading = combine(Some("Here".to_string()), String::new(), false).unwrap();
-        assert_eq!(reading.covers, Covers::Visible);
+        let off_pos = reading
+            .text
+            .find("[Off-screen — NOT currently visible on screen]")
+            .unwrap();
+        assert!(reading.text[..off_pos].contains("Here"));
+        assert!(!reading.text[..off_pos].contains("and more below"));
+        assert!(reading.text[off_pos..].contains("and more below"));
+
+        let same = combine(vec!["All".to_string()], "All".to_string(), false).unwrap();
+        assert_eq!(same.text, "All");
+
+        let vis_only = combine(vec!["Here".to_string()], String::new(), false).unwrap();
+        assert_eq!(vis_only.covers, Covers::Visible);
     }
 }

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 9,
+  "schemaVersion": 10,
   "feature": "phone-control",
   "canonical_windows_files": [
     "docs/COMPUTER_CONTROL_DEVELOPMENT.md"
@@ -235,6 +235,46 @@
     "ambiguousResult": "stale_target",
     "incompleteResult": "stale_target",
     "crossGenerationRebind": false
+  },
+  "dualCoreDiagnostics": {
+    "events": [
+      "handoff",
+      "core_step",
+      "core_decision",
+      "stall_check",
+      "review_failed",
+      "stopped_calls"
+    ],
+    "handoffReasons": [
+      "action_core",
+      "gather",
+      "joined_running_task",
+      "queued"
+    ],
+    "sharedCoreLibrary": "sgt_control_core",
+    "recordsConsequentialCheckpointEvents": false,
+    "recordsRequestContractQuorumEvents": false,
+    "persistsTranscriptText": false,
+    "persistsScreenshotsInOrdinaryJournal": false,
+    "stallCheckScoreFields": [
+      "undone",
+      "asks_user",
+      "promised_act",
+      "promised_wait"
+    ]
+  },
+  "targetVettingDiagnostics": {
+    "events": [
+      "target_resolved",
+      "target_vetted",
+      "target_offscreen_rejected"
+    ],
+    "viewportVisibilityChecked": true,
+    "offscreenTargetResult": "target_offscreen",
+    "postResolutionVettingRequired": true,
+    "vettingFailureEffect": "proven_no_effect",
+    "persistsTargetLabelsOrText": false,
+    "persistsCoordinatesInOrdinaryJournal": false
   },
   "postconditions": {
     "providerReadFailureCode": "postcondition_unavailable",

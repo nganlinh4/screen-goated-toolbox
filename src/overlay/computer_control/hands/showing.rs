@@ -3,7 +3,9 @@
 use std::time::{Duration, Instant};
 
 use super::reins::{Reins, Stopped};
-use crate::overlay::computer_control::eyes::{Screen, Window, changed, front};
+use crate::overlay::computer_control::eyes::{
+    Window, changed, front, screen_glance, screen_in_use,
+};
 
 const LOOK_EVERY: Duration = Duration::from_millis(60);
 
@@ -48,5 +50,5 @@ impl Before {
 }
 
 fn glance() -> Option<Vec<u8>> {
-    Screen::in_use().ok()?.glance().ok()
+    screen_glance(screen_in_use().ok()?).ok()
 }

@@ -5,10 +5,10 @@ use std::time::{Duration, Instant};
 use super::super::open;
 use super::focus::owned_tab_count;
 use super::{LOOK_AGAIN, Run, Trouble, input, window_title};
-use crate::overlay::computer_control::diary;
 use crate::overlay::computer_control::eyes::{Patience, Window, front, likeness, plain, titled};
 use crate::overlay::computer_control::hands::browser::is_browser;
 use crate::overlay::computer_control::hands::keys::parse_key_sequence;
+use sgt_control_core::diary;
 
 /// Big programs take ten seconds, and what follows is typed into them.
 const OPENS_WITHIN: Duration = Duration::from_secs(20);

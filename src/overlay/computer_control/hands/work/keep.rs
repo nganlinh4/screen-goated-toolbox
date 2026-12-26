@@ -1,28 +1,25 @@
-//! Keystroke visibility checks.
+//! Keystroke visibility checks delegating movement detection to `sgt_control_core::key`.
 
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_CONTROL, VK_LCONTROL, VK_RCONTROL,
-};
-
-use crate::overlay::computer_control::hands::keys::only_moves;
+use sgt_control_core::key::{KeyChord, KeyCode, only_moves};
 
 /// Whether something new must be seen after these keys. Copying, saving and
 /// moving the cursor show little or nothing.
-pub(super) fn shows_itself(chords: &[Vec<VIRTUAL_KEY>]) -> bool {
+pub(super) fn shows_itself(chords: &[KeyChord]) -> bool {
     chords
         .iter()
         .any(|chord| !has_control(chord) && !only_moves(chord))
 }
 
-fn has_control(chord: &[VIRTUAL_KEY]) -> bool {
-    let controls = [VK_CONTROL, VK_LCONTROL, VK_RCONTROL];
-    chord.iter().any(|key| controls.contains(key))
+fn has_control(chord: &[KeyCode]) -> bool {
+    chord
+        .iter()
+        .any(|key| matches!(key, KeyCode::Ctrl | KeyCode::LeftCtrl | KeyCode::RightCtrl))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::computer_control::hands::keys::parse_key_sequence;
+    use sgt_control_core::key::parse_key_sequence;
 
     #[test]
     fn copying_saving_and_moving_show_nothing_new() {
@@ -34,7 +31,7 @@ mod tests {
             ("shift+down", false),
         ] {
             assert_eq!(
-                shows_itself(&[parse_key_sequence(keys).unwrap()].concat()),
+                shows_itself(&parse_key_sequence(keys).unwrap()),
                 shows,
                 "{keys}"
             );

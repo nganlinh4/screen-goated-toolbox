@@ -193,7 +193,7 @@ unsafe fn handle_show(hwnd: HWND) {
         exec_script(&format!(
             "{}{}window.cc&&window.cc.show();",
             super::placement::script(),
-            super::super::lifecycle::current_state_script()
+            super::super::host::lifecycle::current_state_script()
         ));
 
         if GetForegroundWindow() == hwnd

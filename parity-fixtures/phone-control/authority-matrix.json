@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 26,
+  "schemaVersion": 27,
   "feature": "phone-control",
   "canonicalFeature": "computer-control",
   "distribution": {
@@ -15,11 +15,16 @@
     "api29WindowDisplayIdAccess": "never_call_api_30_accessor"
   },
   "catalog": {
-    "normalTurnPolicy": "stable_full_catalog",
+    "normalTurnPolicy": "stable_dual_core_catalog",
     "dynamicHiding": false,
     "phraseOrLanguageGates": false,
     "silentToolReroutes": false,
     "unavailableResultCode": "capability_unavailable",
+    "liveFrontendToolCount": 5,
+    "actionCoreToolCount": 10,
+    "liveFrontendAudioOnlyNoScreenImages": true,
+    "confirmationPrompts": false,
+    "requestContractQuorum": false,
     "surfaceTargetInput": "exact_current_list_windows_identity",
     "semanticObserveRefreshesVisualGrid": false,
     "optionalGridCellRequiresLatestVisualFrame": true,
@@ -32,15 +37,99 @@
       "window": "list"
     }
   },
+  "sharedThinkingCore": {
+    "library": "sgt_control_core",
+    "sourceOwner": "native/control_core",
+    "architecture": "decoupled_dual_core",
+    "liveFrontendModel": "gemini-4-live",
+    "liveFrontendTools": [
+      "act",
+      "keep_scrolling",
+      "watch",
+      "recall_history",
+      "end_session"
+    ],
+    "liveFrontendBlocking": true,
+    "liveFrontendSeesScreen": false,
+    "actionCoreTools": [
+      "run_program",
+      "do",
+      "batch",
+      "open_url",
+      "read",
+      "look",
+      "system",
+      "playback",
+      "show",
+      "search"
+    ],
+    "decisionModel": "gemini-decision-2",
+    "workingChain": "control_working",
+    "stuckChain": "control_stuck",
+    "thinkingChain": "control_thinking",
+    "paintingChain": "control_painting",
+    "hostSuppliesModelCatalogJson": true,
+    "confirmationPrompts": false,
+    "requestContractQuorum": false,
+    "unsafeUriSchemesRefused": true,
+    "passwordFieldsRedacted": true,
+    "instantLocalStop": true
+  },
+  "actionCoreToolMapping": {
+    "run_program": {
+      "capability": "command_execution",
+      "providers": ["sgt_adb_bridge", "shizuku_shell", "root_bridge", "privileged_system"],
+      "standardAuthorityResult": "capability_unavailable"
+    },
+    "do": {
+      "capabilities": ["ui.pointer_action", "ui.text_edit", "ui.key_action", "app_and_task_control"],
+      "providers": ["owned_webview_bridge", "browser_cdp", "accessibility", "accessibility_input_method", "current_frame_vision", "sgt_adb_bridge", "shizuku_shell", "root_bridge"]
+    },
+    "batch": {
+      "capabilities": ["ui.pointer_action", "ui.text_edit", "ui.key_action"],
+      "providers": ["owned_webview_bridge", "browser_cdp", "accessibility", "accessibility_input_method", "current_frame_vision", "sgt_adb_bridge", "shizuku_shell", "root_bridge"]
+    },
+    "open_url": {
+      "capability": "browser_authenticated_navigation",
+      "providers": ["android_app_api", "custom_tabs_session", "browser_cdp", "accessibility"],
+      "allowedSchemes": ["http", "https"]
+    },
+    "read": {
+      "capability": "browser_semantic",
+      "providers": ["browser_cdp", "owned_webview_bridge", "accessibility"]
+    },
+    "look": {
+      "capability": "ui.visual_observe",
+      "providers": ["accessibility", "media_projection"]
+    },
+    "system": {
+      "capability": "system_query",
+      "providers": ["android_app_api", "accessibility", "notification_listener", "shizuku_shell", "root_bridge", "device_owner", "privileged_system"]
+    },
+    "playback": {
+      "capability": "system_query",
+      "providers": ["android_app_api", "accessibility", "notification_listener"]
+    },
+    "show": {
+      "capability": "ui.visual_observe",
+      "providers": ["android_app_api", "accessibility"]
+    },
+    "search": {
+      "capability": "public_web_research",
+      "providers": ["direct_web_research"]
+    }
+  },
   "modelExecutionContract": {
     "requestedOutcomeAuthorizesRequiredLocalEvidence": true,
     "resolveOperationalDetailsBeforeClarifying": true,
     "readyProviderMeansExecutionAuthority": true,
     "setupCapabilitySummaryMayVetoDeclaredTool": false,
     "unselectedOptionalProvidersListedAsBlockers": false,
-    "selectedReadyShellAdvertisesDirectRunCommand": true,
+    "selectedReadyShellAdvertisesDirectRunProgram": true,
     "explicitGroundingToolChoiceHonoredOnStructuredSurfaces": true,
-    "elevatedEffectAuthorityDoesNotReplaceSemanticOrVisualGrounding": true
+    "elevatedEffectAuthorityDoesNotReplaceSemanticOrVisualGrounding": true,
+    "confirmationPromptsEnabled": false,
+    "requestContractQuorumEnabled": false
   },
   "effectCancellation": {
     "operationIdentityFields": ["turn_id", "response_generation", "job_id"],
@@ -71,7 +160,6 @@
     },
     "states": [
       "routine",
-      "consequential",
       "os_owned_user_step"
     ],
     "derivation": "platform_structure_only",
@@ -100,13 +188,15 @@
     "alternateToolMayWeakenAuthority": false,
     "commandTextMayAssignOrClearAuthority": false,
     "preinstalledAppStatusMayAssignAuthority": false,
-    "productionConsequentialSignals": [
-      "accessibility_action_dismiss"
-    ],
+    "productionConsequentialSignals": [],
     "platformPendingConfirmationUsesOpaqueSession": true,
     "deviceShellRequiresAccessibilityObservationLease": false,
     "activeOsOwnedStepFailurePrecedenceAfterRequiredFieldValidation": true,
-    "consequentialRequiresConfirm": true,
+    "consequentialRequiresConfirm": false,
+    "confirmationPromptsEnabled": false,
+    "requestContractQuorumEnabled": false,
+    "ownerDecisionNoConfirmationPrompts": true,
+    "instantLocalStopRequired": true,
     "osOwnedConfirmationIsAlwaysUserStep": true,
     "refusalEffect": "proven_no_effect",
     "refusalMutating": false,
@@ -254,6 +344,12 @@
     "automaticBlindFrameMapping": false
   },
   "providers": [
+    {
+      "id": "sgt_control_core",
+      "authority": "local_core",
+      "optional": false,
+      "survivesReboot": true
+    },
     {
       "id": "android_app_api",
       "authority": "app",
@@ -431,6 +527,10 @@
     "browserArtifactUsesProtectedSafeCapture": true
   },
   "routes": [
+    {
+      "capability": "action_core_thinking",
+      "providers": ["sgt_control_core"]
+    },
     {
       "capability": "ui.semantic_observe",
       "providers": ["owned_webview_bridge", "browser_cdp", "accessibility"]

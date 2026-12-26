@@ -26,6 +26,7 @@ internal suspend fun performAccessibilityKeySequence(
     target: AccessibilityTextTarget,
     groups: List<AccessibilityKeyGroup>,
     holdMs: Long,
+    isInputHeld: () -> Boolean = { false },
 ): AccessibilityProviderResult<AccessibilityTextOutcome> {
     if (groups.isEmpty() || holdMs !in MIN_KEY_HOLD_MS..MAX_KEY_HOLD_MS) {
         return AccessibilityProviderResult.Failure(
@@ -36,12 +37,8 @@ internal suspend fun performAccessibilityKeySequence(
     }
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return unsupportedInputMethod()
     val lease = currentTextLease(provider, target) ?: return keyTargetFailure()
-    provider.validateTargetMutation(
-        lease,
-        AccessibilityMutationKind.KEY_SEQUENCE,
-        confirmed = false,
-    )?.let { return it }
-    return sendKeySequenceApi33(provider, lease, groups, holdMs)
+    provider.validateTargetMutation(lease)?.let { return it }
+    return sendKeySequenceApi33(provider, lease, groups, holdMs, isInputHeld)
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -50,12 +47,9 @@ private suspend fun sendKeySequenceApi33(
     lease: AccessibilityTargetLease,
     groups: List<AccessibilityKeyGroup>,
     holdMs: Long,
+    isInputHeld: () -> Boolean,
 ): AccessibilityProviderResult<AccessibilityTextOutcome> {
-    val session = when (val prepared = prepareInputSession(
-        provider,
-        lease,
-        AccessibilityMutationKind.KEY_SEQUENCE,
-    )) {
+    val session = when (val prepared = prepareInputSession(provider, lease, isInputHeld = isInputHeld)) {
         is AccessibilityProviderResult.Failure -> return prepared
         is AccessibilityProviderResult.Success -> prepared.value
     }
@@ -71,7 +65,7 @@ private suspend fun sendKeySequenceApi33(
                 session.binding,
                 group,
                 holdMs,
-                AccessibilityMutationKind.KEY_SEQUENCE,
+                isInputHeld,
             )) {
                 is AccessibilityProviderResult.Failure -> {
                     attempted = dispatched.effect.effectMayHaveOccurred != false
@@ -117,7 +111,7 @@ internal suspend fun sendAccessibilityKeyGroup(
     binding: InputBinding,
     group: AccessibilityKeyGroup,
     holdMs: Long,
-    kind: AccessibilityMutationKind,
+    isInputHeld: () -> Boolean = { false },
 ): AccessibilityProviderResult<Boolean> {
     val ownedEffect = OwnedAccessibilityEffect.begin()
     val downTime = SystemClock.uptimeMillis()
@@ -125,12 +119,17 @@ internal suspend fun sendAccessibilityKeyGroup(
     val pressed = mutableListOf<Int>()
     try {
         val dispatched = provider.onServiceMain(failureEffect = EffectCertainty.UNKNOWN) { service ->
-            provider.validateTargetMutation(lease, kind, confirmed = false)
+            provider.validateTargetMutation(lease)
                 ?.let { return@onServiceMain it }
             if (!matchesInputBinding(service, lease, binding)) {
                 return@onServiceMain AccessibilityProviderResult.Success(false)
             }
+            var blockedByHold = false
             val accepted = ownedEffect.dispatchBoolean {
+                if (isInputHeld()) {
+                    blockedByHold = true
+                    return@dispatchBoolean false
+                }
                 for (keyCode in group.keyCodes) {
                     metaState = metaState or modifierMetaState(keyCode)
                     connection.sendKeyEvent(
@@ -140,6 +139,7 @@ internal suspend fun sendAccessibilityKeyGroup(
                 }
                 true
             } ?: return@onServiceMain cancelledBeforeDispatch()
+            if (blockedByHold) return@onServiceMain inputHeldBeforeDispatch()
             if (!accepted) return@onServiceMain AccessibilityProviderResult.Success(false)
             AccessibilityProviderResult.Success(true)
         }

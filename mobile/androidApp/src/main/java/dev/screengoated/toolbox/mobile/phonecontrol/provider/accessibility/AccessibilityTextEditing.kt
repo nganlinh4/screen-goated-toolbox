@@ -19,6 +19,7 @@ internal data class AccessibilityTextTarget(
     val id: Int,
     val identity: PhoneControlTargetIdentity,
     val authority: AccessibilityTargetAuthority,
+    val isProtected: Boolean = false,
 )
 
 internal data class AccessibilityTextOutcome(
@@ -42,7 +43,7 @@ internal suspend fun findFocusedAccessibilityTextTarget(
         is AccessibilityProviderResult.Failure -> return result
         is AccessibilityProviderResult.Success -> result.value
     }
-    observed.activeOsOwnedUserStepFailure(AccessibilityMutationKind.TEXT_EDIT)?.let { return it }
+    observed.activeOsOwnedUserStepFailure()?.let { return it }
     if (surface != null) {
         val currentSurface = observed.windows.singleOrNull { window ->
             window.displayId == surface.displayId &&
@@ -73,13 +74,21 @@ internal suspend fun findFocusedAccessibilityTextTarget(
                 ))
     }
     return when (candidates.size) {
-        1 -> AccessibilityProviderResult.Success(
-            AccessibilityTextTarget(
-                candidates.single().id,
-                candidates.single().target,
-                candidates.single().targetAuthority,
-            ),
-        )
+        1 -> {
+            val single = candidates.single()
+            if (single.isProtected) {
+                passwordFieldBlocked()
+            } else {
+                AccessibilityProviderResult.Success(
+                    AccessibilityTextTarget(
+                        single.id,
+                        single.target,
+                        single.targetAuthority,
+                        isProtected = single.isProtected,
+                    ),
+                )
+            }
+        }
         0 -> textFailure(
             "focused_editor_unavailable",
             "No focused editable Accessibility target is available.",
@@ -95,15 +104,23 @@ internal suspend fun findFocusedAccessibilityTextTarget(
     }
 }
 
+internal fun rejectProtectedTextTarget(
+    target: AccessibilityTextTarget,
+): AccessibilityProviderResult.Failure? =
+    if (target.isProtected) passwordFieldBlocked() else null
+
 internal suspend fun performAccessibilityTextEdit(
     provider: PhoneControlAccessibilityProvider,
     target: AccessibilityTextTarget,
     text: String,
     slow: Boolean,
     pressEnter: Boolean,
+    replaceAll: Boolean = false,
+    isInputHeld: () -> Boolean = { false },
 ): AccessibilityProviderResult<AccessibilityTextOutcome> {
+    rejectProtectedTextTarget(target)?.let { return it }
     val lease = currentTextLease(provider, target) ?: return staleTextTarget()
-    if (text.isEmpty() && !pressEnter) {
+    if (text.isEmpty() && !pressEnter && !replaceAll) {
         return AccessibilityProviderResult.Success(
             AccessibilityTextOutcome(
                 code = "ok",
@@ -115,27 +132,57 @@ internal suspend fun performAccessibilityTextEdit(
             ),
         )
     }
-    provider.validateTargetMutation(
-        lease,
-        if (pressEnter) AccessibilityMutationKind.TEXT_SUBMIT else AccessibilityMutationKind.TEXT_EDIT,
-        confirmed = false,
-    )?.let { return it }
+    provider.validateTargetMutation(lease)?.let { return it }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        val kind = if (pressEnter) {
-            AccessibilityMutationKind.TEXT_SUBMIT
-        } else {
-            AccessibilityMutationKind.TEXT_EDIT
-        }
-        when (val session = prepareInputSession(provider, lease, kind)) {
-            is AccessibilityProviderResult.Success -> {
-                return commitViaInputMethod(provider, lease, session.value, text, slow, pressEnter)
+        val ownedEffect = OwnedAccessibilityEffect.begin()
+        var platformSettled = false
+        try {
+            when (val session = prepareInputSession(provider, lease, replaceAll, ownedEffect, isInputHeld)) {
+                is AccessibilityProviderResult.Success -> {
+                    val result = commitViaInputMethod(
+                        provider,
+                        lease,
+                        session.value,
+                        text,
+                        slow,
+                        pressEnter,
+                        replaceAll,
+                        ownedEffect,
+                        isInputHeld,
+                    )
+                    if (result is AccessibilityProviderResult.Success &&
+                        result.value.code != "stale_target" &&
+                        result.value.code != "partial"
+                    ) {
+                        platformSettled = true
+                    }
+                    return result
+                }
+                is AccessibilityProviderResult.Failure -> if (
+                    pressEnter || replaceAll ||
+                        session.code == "operation_cancelled" ||
+                        session.code == INPUT_HELD_CODE
+                ) {
+                    return session
+                }
             }
-            is AccessibilityProviderResult.Failure -> if (pressEnter) return session
+        } finally {
+            try {
+                if (ownedEffect.wasAccepted && !platformSettled) {
+                    withContext(NonCancellable) { delay(CANCELLED_INPUT_SETTLE_DELAY_MS) }
+                }
+            } finally {
+                ownedEffect.close()
+            }
         }
-    } else if (pressEnter) {
-        return unsupportedInputMethod()
+    } else if (pressEnter || replaceAll) {
+        return if (replaceAll) {
+            replaceRejected("Whole-field replacement fallback requires an exact Accessibility input connection.")
+        } else {
+            unsupportedInputMethod()
+        }
     }
-    return setTextOnFreshNode(provider, lease, text)
+    return setTextOnFreshNode(provider, lease, text, replaceAll, isInputHeld)
 }
 
 internal fun currentTextLease(
@@ -155,30 +202,104 @@ internal fun currentTextLease(
 internal suspend fun prepareInputSession(
     provider: PhoneControlAccessibilityProvider,
     lease: AccessibilityTargetLease,
-    kind: AccessibilityMutationKind,
-): AccessibilityProviderResult<InputSession> = provider.onServiceMain { service ->
-    provider.validateTargetMutation(lease, kind, confirmed = false)
-        ?.let { return@onServiceMain it }
-    val node = resolveExactFocusedEditor(service, lease)
-        ?: return@onServiceMain staleTextTarget()
-    val inputMethod = service.inputMethod
-        ?: return@onServiceMain unsupportedInputMethod()
-    val editor = inputMethod.currentInputEditorInfo
-        ?: return@onServiceMain unsupportedInputMethod()
-    val connection = inputMethod.currentInputConnection
-        ?: return@onServiceMain unsupportedInputMethod()
-    if (!inputMethod.currentInputStarted || editor.packageName != lease.identity.packageOrSurface) {
-        return@onServiceMain unsupportedInputMethod()
+    replaceAll: Boolean = false,
+    ownedEffect: OwnedAccessibilityEffect? = null,
+    isInputHeld: () -> Boolean = { false },
+): AccessibilityProviderResult<InputSession> {
+    val localEffect = if (ownedEffect == null) OwnedAccessibilityEffect.begin() else null
+    val activeEffect = ownedEffect ?: checkNotNull(localEffect)
+    try {
+        return provider.onServiceMain { service ->
+            provider.validateTargetMutation(lease)
+                ?.let { return@onServiceMain it }
+            val node = resolveExactFocusedEditor(service, lease)
+                ?: return@onServiceMain staleTextTarget()
+            if (node.isPassword) {
+                return@onServiceMain passwordFieldBlocked()
+            }
+            val inputMethod = service.inputMethod
+                ?: return@onServiceMain unsupportedInputMethod()
+            val editor = inputMethod.currentInputEditorInfo
+                ?: return@onServiceMain unsupportedInputMethod()
+            val connection = inputMethod.currentInputConnection
+                ?: return@onServiceMain unsupportedInputMethod()
+            if (!inputMethod.currentInputStarted || editor.packageName != lease.identity.packageOrSurface) {
+                return@onServiceMain unsupportedInputMethod()
+            }
+            val beforeText = node.text?.toString().takeUnless { node.isPassword }
+            var selectionStart = node.textSelectionStart
+            var selectionEnd = node.textSelectionEnd
+            var selectionChangedByAction = false
+            if (replaceAll) {
+                val status = establishFullSelection(
+                    beforeText = beforeText,
+                    selectionStart = selectionStart,
+                    selectionEnd = selectionEnd,
+                    supportsSetSelection = node.supportsAction(AccessibilityNodeInfo.ACTION_SET_SELECTION),
+                    applySetSelection = { start, end ->
+                        node.performAction(
+                            AccessibilityNodeInfo.ACTION_SET_SELECTION,
+                            Bundle().apply {
+                                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+                                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+                            },
+                        )
+                    },
+                    rereadSelection = {
+                        resolveExactFocusedEditor(service, lease)?.takeUnless { it.isPassword }?.let { refreshed ->
+                            Triple(refreshed.text?.toString(), refreshed.textSelectionStart, refreshed.textSelectionEnd)
+                        }
+                    },
+                    dispatchSelection = activeEffect::dispatchBoolean,
+                    isInputHeld = isInputHeld,
+                )
+                when (status) {
+                    FullSelectionStatus.UNREADABLE_TEXT -> return@onServiceMain replaceRejected(
+                        "Cannot replace the field because its current text is unreadable.",
+                    )
+                    FullSelectionStatus.SELECTION_NOT_ESTABLISHED -> return@onServiceMain replaceRejected(
+                        "Cannot replace the field because full selection could not be established on the editor.",
+                    )
+                    FullSelectionStatus.ACCEPTED_UNVERIFIED -> return@onServiceMain replaceSelectionUnverified(
+                        "Selection change was accepted, but full selection could not be verified on the editor.",
+                    )
+                    FullSelectionStatus.CANCELLED -> return@onServiceMain cancelledBeforeDispatch()
+                    FullSelectionStatus.HELD -> return@onServiceMain inputHeldBeforeDispatch()
+                    FullSelectionStatus.ALREADY_FULL -> if (!beforeText.isNullOrEmpty()) {
+                        selectionStart = 0
+                        selectionEnd = beforeText.length
+                    }
+                    FullSelectionStatus.ESTABLISHED_BY_ACTION -> {
+                        selectionChangedByAction = true
+                        if (!beforeText.isNullOrEmpty()) {
+                            selectionStart = 0
+                            selectionEnd = beforeText.length
+                        }
+                    }
+                }
+            }
+            AccessibilityProviderResult.Success(
+                InputSession(
+                    connection = connection,
+                    binding = InputBinding(editor.packageName, editor.fieldId),
+                    beforeText = beforeText,
+                    selectionStart = selectionStart,
+                    selectionEnd = selectionEnd,
+                    selectionChangedByAction = selectionChangedByAction,
+                ),
+            )
+        }
+    } finally {
+        if (localEffect != null) {
+            try {
+                if (localEffect.wasAccepted) {
+                    withContext(NonCancellable) { delay(CANCELLED_INPUT_SETTLE_DELAY_MS) }
+                }
+            } finally {
+                localEffect.close()
+            }
+        }
     }
-    AccessibilityProviderResult.Success(
-        InputSession(
-            connection = connection,
-            binding = InputBinding(editor.packageName, editor.fieldId),
-            beforeText = node.text?.toString().takeUnless { node.isPassword },
-            selectionStart = node.textSelectionStart,
-            selectionEnd = node.textSelectionEnd,
-        ),
-    )
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -189,39 +310,106 @@ private suspend fun commitViaInputMethod(
     text: String,
     slow: Boolean,
     pressEnter: Boolean,
+    replaceAll: Boolean,
+    ownedEffect: OwnedAccessibilityEffect,
+    isInputHeld: () -> Boolean,
 ): AccessibilityProviderResult<AccessibilityTextOutcome> {
-    val ownedEffect = OwnedAccessibilityEffect.begin()
-    var platformSettled = false
-    try {
-    val chunks = if (slow) text.toCodePointStrings() else listOf(text).filter(String::isNotEmpty)
-    val mutationKind = if (pressEnter) {
-        AccessibilityMutationKind.TEXT_SUBMIT
-    } else {
-        AccessibilityMutationKind.TEXT_EDIT
+    val chunks = when {
+        replaceAll && text.isEmpty() && session.beforeText.isNullOrEmpty() -> emptyList()
+        replaceAll -> listOf(text)
+        slow -> text.toCodePointStrings()
+        else -> listOf(text).filter(String::isNotEmpty)
+    }
+    if (chunks.isEmpty() && !pressEnter && replaceAll && session.beforeText == text) {
+        return AccessibilityProviderResult.Success(
+            AccessibilityTextOutcome(
+                code = "ok",
+                provider = INPUT_METHOD_PROVIDER,
+                generation = provider.observationGeneration,
+                effect = EffectCertainty.VERIFIED,
+                snapshotInvalidated = false,
+                freshObservationRequired = false,
+            ),
+        )
     }
     var inserted = 0
     for (chunk in chunks) {
         currentCoroutineContext().ensureActive()
         val dispatch = provider.onServiceMain(failureEffect = EffectCertainty.UNKNOWN) { service ->
-            provider.validateTargetMutation(lease, mutationKind, confirmed = false)
+            provider.validateTargetMutation(lease)
                 ?.let { return@onServiceMain it }
             if (!matchesInputBinding(service, lease, session.binding)) {
                 return@onServiceMain AccessibilityProviderResult.Success(false)
             }
-            val dispatched = ownedEffect.dispatch {
-                session.connection.commitText(chunk, 1, null)
+            if (replaceAll) {
+                executeVerifiedReplacementCommit(
+                    expectedBeforeText = session.beforeText,
+                    rereadSelection = {
+                        resolveStableFocusedEditor(service, lease)?.takeUnless { it.isPassword }?.let { node ->
+                            Triple(node.text?.toString(), node.textSelectionStart, node.textSelectionEnd)
+                        }
+                    },
+                    commitText = { session.connection.commitText(chunk, 1, null) },
+                    dispatchCommit = ownedEffect::dispatchBoolean,
+                    isInputHeld = isInputHeld,
+                    selectionChangedByAction = session.selectionChangedByAction && inserted == 0,
+                )
+            } else {
+                var blockedByHold = false
+                val dispatched = ownedEffect.dispatchBoolean {
+                    if (isInputHeld()) {
+                        blockedByHold = true
+                        false
+                    } else {
+                        session.connection.commitText(chunk, 1, null)
+                        true
+                    }
+                }
+                when {
+                    dispatched == null -> cancelledBeforeDispatch()
+                    blockedByHold -> inputHeldBeforeDispatch()
+                    else -> AccessibilityProviderResult.Success(dispatched)
+                }
             }
-            if (!dispatched) return@onServiceMain cancelledBeforeDispatch()
-            AccessibilityProviderResult.Success(true)
         }
         when (dispatch) {
             is AccessibilityProviderResult.Failure -> {
-                if (inserted == 0) return dispatch
+                if (inserted == 0) {
+                    if (session.selectionChangedByAction) {
+                        provider.invalidate("input_method_selection_changed_before_abort")
+                        return dispatch.withConfirmedSelectionChange()
+                    }
+                    return dispatch
+                }
                 provider.invalidate("input_method_authority_changed")
                 return dispatch.afterPartialInput("Text entry stopped after $inserted code points.")
             }
             is AccessibilityProviderResult.Success -> if (!dispatch.value) {
-                if (inserted > 0) provider.invalidate("input_method_target_changed")
+                if (inserted > 0) {
+                    provider.invalidate("input_method_target_changed")
+                    return AccessibilityProviderResult.Success(
+                        partialTextOutcome(
+                            provider,
+                            inserted,
+                            "The focused editor changed or rejected text input.",
+                        ),
+                    )
+                }
+                if (session.selectionChangedByAction) {
+                    provider.invalidate("input_method_selection_changed_target_changed")
+                    return AccessibilityProviderResult.Success(
+                        AccessibilityTextOutcome(
+                            code = "stale_target",
+                            provider = INPUT_METHOD_PROVIDER,
+                            generation = provider.observationGeneration,
+                            effect = EffectCertainty.MAY_HAVE_OCCURRED,
+                            snapshotInvalidated = true,
+                            freshObservationRequired = true,
+                            insertedCodePoints = 0,
+                            message = "Selection was changed to cover the field before the focused editor changed or rejected text input.",
+                        ),
+                    )
+                }
                 return AccessibilityProviderResult.Success(
                     partialTextOutcome(
                         provider,
@@ -242,7 +430,7 @@ private suspend fun commitViaInputMethod(
                 session.binding,
                 AccessibilityKeyGroup(listOf(KeyEvent.KEYCODE_ENTER)),
                 ENTER_HOLD_MS,
-                AccessibilityMutationKind.TEXT_SUBMIT,
+                isInputHeld,
             )) {
             is AccessibilityProviderResult.Failure -> {
                 if (inserted == 0) return dispatched
@@ -258,140 +446,41 @@ private suspend fun commitViaInputMethod(
         }
     }
     provider.invalidate("accessibility_input_method_text")
-    withContext(NonCancellable) { delay(POSTCONDITION_DELAY_MS) }
-    platformSettled = true
+    withContext(NonCancellable) { delay(TEXT_POSTCONDITION_DELAY_MS) }
     val verified = if (pressEnter) {
         false
     } else {
-        verifyExpectedNodeText(provider, lease, session.beforeText, session.selectionStart, session.selectionEnd, text)
+        verifyExpectedNodeText(provider, lease, session.beforeText, session.selectionStart, session.selectionEnd, text, replaceAll)
     }
+    val outcomeCode = textEditOutcomeCode(replaceAll = replaceAll, verified = verified)
+    val mutated = text.isNotEmpty() || pressEnter || (replaceAll && chunks.isNotEmpty())
     return AccessibilityProviderResult.Success(
         AccessibilityTextOutcome(
-            code = "ok",
+            code = outcomeCode,
             provider = INPUT_METHOD_PROVIDER,
             generation = provider.observationGeneration,
             effect = if (verified) EffectCertainty.VERIFIED else EffectCertainty.MAY_HAVE_OCCURRED,
-            snapshotInvalidated = text.isNotEmpty() || pressEnter,
-            freshObservationRequired = text.isNotEmpty() || pressEnter,
+            snapshotInvalidated = mutated,
+            freshObservationRequired = mutated,
             insertedCodePoints = inserted,
             submitted = pressEnter,
-        ),
-    )
-    } finally {
-        try {
-            if (ownedEffect.wasAccepted && !platformSettled) {
-                withContext(NonCancellable) { delay(CANCELLED_INPUT_SETTLE_DELAY_MS) }
-            }
-        } finally {
-            ownedEffect.close()
-        }
-    }
-}
-
-private suspend fun setTextOnFreshNode(
-    provider: PhoneControlAccessibilityProvider,
-    lease: AccessibilityTargetLease,
-    text: String,
-): AccessibilityProviderResult<AccessibilityTextOutcome> {
-    val ownedEffect = OwnedAccessibilityEffect.begin()
-    var platformSettled = false
-    try {
-    val dispatch = provider.onServiceMain(failureEffect = EffectCertainty.UNKNOWN) { service ->
-        provider.validateTargetMutation(
-            lease,
-            AccessibilityMutationKind.TEXT_EDIT,
-            confirmed = false,
-        )?.let { return@onServiceMain it }
-        val node = resolveExactFocusedEditor(service, lease)
-            ?: return@onServiceMain staleTextTarget()
-        if (node.isPassword || !node.supportsAction(AccessibilityNodeInfo.ACTION_SET_TEXT)) {
-            return@onServiceMain exactSetTextUnavailable()
-        }
-        val before = node.text?.toString() ?: if (
-            node.textSelectionStart == 0 && node.textSelectionEnd == 0
-        ) {
-            ""
-        } else {
-            return@onServiceMain exactSetTextUnavailable()
-        }
-        val start = node.textSelectionStart
-        val end = node.textSelectionEnd
-        if (start !in 0..before.length || end !in 0..before.length) {
-            return@onServiceMain exactSetTextUnavailable()
-        }
-        val expected = insertAtSelection(before, start, end, text)
-        val accepted = ownedEffect.dispatchBoolean {
-            node.performAction(
-                AccessibilityNodeInfo.ACTION_SET_TEXT,
-                Bundle().apply {
-                    putCharSequence(
-                        AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                        expected,
-                    )
-                },
-            )
-        } ?: return@onServiceMain cancelledBeforeDispatch()
-        AccessibilityProviderResult.Success(NodeTextDispatch(accepted, expected))
-    }
-    val accepted = when (dispatch) {
-        is AccessibilityProviderResult.Failure -> return dispatch
-        is AccessibilityProviderResult.Success -> dispatch.value
-    }
-    if (!accepted.accepted) {
-        return AccessibilityProviderResult.Success(
-            AccessibilityTextOutcome(
-                code = "action_rejected",
-                provider = ACCESSIBILITY_PROVIDER,
-                generation = provider.observationGeneration,
-                effect = EffectCertainty.PROVEN_NO_EFFECT,
-                snapshotInvalidated = false,
-                freshObservationRequired = false,
-            ),
-        )
-    }
-    provider.invalidate("accessibility_set_text")
-    val verified = withContext(NonCancellable) {
-        delay(POSTCONDITION_DELAY_MS)
-        provider.onServiceMain { service ->
-            val node = resolveStableFocusedEditor(service, lease)
-            AccessibilityProviderResult.Success(node?.text?.toString() == accepted.expected)
-        }
-    }
-    platformSettled = true
-    return AccessibilityProviderResult.Success(
-        AccessibilityTextOutcome(
-            code = "ok",
-            provider = ACCESSIBILITY_PROVIDER,
-            generation = provider.observationGeneration,
-            effect = if ((verified as? AccessibilityProviderResult.Success)?.value == true) {
-                EffectCertainty.VERIFIED
+            message = if (outcomeCode == REPLACEMENT_NOT_VERIFIED_CODE) {
+                "Replacement was committed, but the field did not match the requested text."
             } else {
-                EffectCertainty.MAY_HAVE_OCCURRED
+                null
             },
-            snapshotInvalidated = true,
-            freshObservationRequired = true,
-            insertedCodePoints = text.codePointCount(0, text.length),
         ),
     )
-    } finally {
-        try {
-            if (ownedEffect.wasAccepted && !platformSettled) {
-                withContext(NonCancellable) { delay(POSTCONDITION_DELAY_MS) }
-            }
-        } finally {
-            ownedEffect.close()
-        }
-    }
 }
 
-private fun resolveExactFocusedEditor(
+internal fun resolveExactFocusedEditor(
     service: SgtAccessibilityService,
     lease: AccessibilityTargetLease,
 ): AccessibilityNodeInfo? = resolveTextAccessibilityNode(service, lease)?.takeIf { node ->
     node.matches(lease) && node.isFocused && writableEditor(node, service, lease)
 }
 
-private fun resolveStableFocusedEditor(
+internal fun resolveStableFocusedEditor(
     service: SgtAccessibilityService,
     lease: AccessibilityTargetLease,
 ): AccessibilityNodeInfo? = resolveTextAccessibilityNode(service, lease)?.takeIf { node ->
@@ -404,6 +493,7 @@ private fun writableEditor(
     lease: AccessibilityTargetLease,
 ): Boolean = !lease.accessibilityOverlay &&
     lease.identity.packageOrSurface != service.packageName &&
+    !node.isPassword &&
     node.isVisibleToUser &&
     node.isEnabled &&
     (node.isEditable || node.supportsAction(AccessibilityNodeInfo.ACTION_SET_TEXT))
@@ -447,31 +537,16 @@ private suspend fun verifyExpectedNodeText(
     selectionStart: Int,
     selectionEnd: Int,
     inserted: String,
+    replaceAll: Boolean,
 ): Boolean {
-    val before = beforeText ?: return false
-    if (selectionStart !in 0..before.length || selectionEnd !in 0..before.length) return false
-    val expected = insertAtSelection(before, selectionStart, selectionEnd, inserted)
+    val expected = expectedAfterReplacement(beforeText, inserted, selectionStart, selectionEnd, replaceAll)
+        ?: return false
     val result = provider.onServiceMain { service ->
         AccessibilityProviderResult.Success(
             resolveStableFocusedEditor(service, lease)?.text?.toString() == expected,
         )
     }
     return (result as? AccessibilityProviderResult.Success)?.value == true
-}
-
-private fun insertAtSelection(text: String, start: Int, end: Int, inserted: String): String {
-    val low = minOf(start, end)
-    val high = maxOf(start, end)
-    return text.substring(0, low) + inserted + text.substring(high)
-}
-
-private fun String.toCodePointStrings(): List<String> = buildList {
-    var offset = 0
-    while (offset < length) {
-        val codePoint = codePointAt(offset)
-        add(String(Character.toChars(codePoint)))
-        offset += Character.charCount(codePoint)
-    }
 }
 
 private fun partialTextOutcome(
@@ -489,40 +564,6 @@ private fun partialTextOutcome(
     message = message,
 )
 
-private fun AccessibilityProviderResult.Failure.afterPartialInput(
-    partialMessage: String,
-) = copy(
-    message = "$partialMessage $message",
-    freshObservationRequired = true,
-    effect = EffectCertainty.MAY_HAVE_OCCURRED,
-)
-
-private fun staleTextTarget(): AccessibilityProviderResult.Failure = textFailure(
-    "stale_target",
-    "The focused editor target is stale or no longer focused.",
-    retryable = true,
-    freshObservationRequired = true,
-)
-
-internal fun unsupportedInputMethod(): AccessibilityProviderResult.Failure = textFailure(
-    "unsupported_on_surface",
-    "The focused editor has no exact Accessibility input connection.",
-    retryable = false,
-)
-
-private fun exactSetTextUnavailable(): AccessibilityProviderResult.Failure = textFailure(
-    "unsupported_on_surface",
-    "Exact selection-aware ACTION_SET_TEXT is unavailable for this editor.",
-    retryable = false,
-)
-
-private fun textFailure(
-    code: String,
-    message: String,
-    retryable: Boolean,
-    freshObservationRequired: Boolean = false,
-) = AccessibilityProviderResult.Failure(code, message, retryable, freshObservationRequired)
-
 internal data class InputBinding(val packageName: String, val fieldId: Int)
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -532,13 +573,12 @@ internal data class InputSession(
     val beforeText: String?,
     val selectionStart: Int,
     val selectionEnd: Int,
+    val selectionChangedByAction: Boolean = false,
 )
 
-private data class NodeTextDispatch(val accepted: Boolean, val expected: String)
-
-private const val ACCESSIBILITY_PROVIDER = "accessibility"
+internal const val ACCESSIBILITY_PROVIDER = "accessibility"
 internal const val INPUT_METHOD_PROVIDER = "accessibility_input_method"
-private const val POSTCONDITION_DELAY_MS = 120L
+internal const val TEXT_POSTCONDITION_DELAY_MS = 120L
 private const val SLOW_INPUT_DELAY_MS = 12L
 private const val CANCELLED_INPUT_SETTLE_DELAY_MS = 40L
 private const val ENTER_HOLD_MS = 45L

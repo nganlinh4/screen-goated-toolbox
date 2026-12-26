@@ -18,7 +18,7 @@ mod touch;
 mod window;
 mod wnd_proc;
 
-use crate::overlay::computer_control::eyes::Area;
+use sgt_control_core::types::Area;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Mutex, Once};
@@ -196,7 +196,7 @@ fn watch_for_page() {
 fn host_failed(detail: &str) {
     if ORB_SHOW_REQUESTED.load(Ordering::SeqCst) {
         super::notice::orb_unavailable(detail);
-        super::lifecycle::stop_overlay();
+        super::host::lifecycle::stop_overlay();
     }
 }
 
@@ -291,12 +291,6 @@ pub(super) fn is_orb_window(window: HWND) -> bool {
     !window.is_invalid() && ORB_HWND.load(Ordering::SeqCst) == window.0 as isize
 }
 
-/// The page as the window loads it, to look at it in an ordinary browser.
-#[cfg(test)]
-pub(super) fn page() -> String {
-    html::generate_orb_html()
-}
-
 // --- staying out of the way: the orb must not cover what the assistant works on ---
 //
 // Clicks pass through while the assistant acts, so this is only about what the user can
@@ -339,6 +333,11 @@ pub(super) fn page_frame() -> (f64, (i32, i32)) {
     let (left, top, _, _) = virtual_screen();
     let scale = get_dpi_scale(valid_orb_hwnd().unwrap_or_default());
     (scale, (left, top))
+}
+
+#[cfg(test)]
+pub(super) fn page() -> String {
+    html::generate_orb_html()
 }
 
 #[cfg(test)]

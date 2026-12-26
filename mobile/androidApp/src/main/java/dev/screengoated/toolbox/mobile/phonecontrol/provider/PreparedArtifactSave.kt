@@ -1,14 +1,13 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.provider
 
-import dev.screengoated.toolbox.mobile.phonecontrol.authorization.PreparedResourceMutation
 import dev.screengoated.toolbox.mobile.phonecontrol.effect.PhoneControlEffectOwner
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FilePublication
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.PreparedFileTarget
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 internal class PreparedArtifactSave(
     private val artifact: PhoneControlArtifact,
@@ -17,15 +16,15 @@ internal class PreparedArtifactSave(
     private val admitSource: () -> Boolean,
 ) : AutoCloseable {
     private val bytes = artifact.bytes
-    val mutation = PreparedResourceMutation("save_artifact", target, buildJsonObject {
+    val proposal: JsonObject = JsonObject(target.proposal() + buildJsonObject {
         put("source_artifact_id", artifact.id)
         put("source_sha256", artifact.sha256)
         put("source_byte_count", bytes.size)
         put("overwrite_requested", overwrite)
     })
 
-    fun commit(owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean): AndroidProviderResult =
-        when (val result = FilePublication.commit(target, bytes, artifact.sha256, owner, stillAuthorized, admitSource)) {
+    fun commit(owner: PhoneControlEffectOwner, isActive: () -> Boolean = { true }): AndroidProviderResult =
+        when (val result = FilePublication.commit(target, bytes, artifact.sha256, owner, isActive, admitSource)) {
             is AndroidProviderResult.Failure -> when {
                 !target.lease.existedBefore && overwrite && result.code == "path_exists" -> result.copy(code = "ERR_FILE_TARGET_LEASE_CHANGED")
                 !overwrite && result.code == "ERR_FILE_TARGET_LEASE_CHANGED" &&

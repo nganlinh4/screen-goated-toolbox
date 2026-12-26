@@ -285,13 +285,8 @@ private fun traverseAccessibilityTree(
     }
     val packageName = node.packageName?.toString().orEmpty().ifBlank { "unknown" }
     val targetAuthority = strongestAccessibilityAuthority(
-        strongestAccessibilityAuthority(
-            windowAuthority,
-            authorityPolicy.classify(packageName),
-        ),
-        structuralNodeAuthority(
-            node.supportsAction(AccessibilityNodeInfo.ACTION_DISMISS),
-        ),
+        windowAuthority,
+        authorityPolicy.classify(packageName),
     )
     val bounds = Rect().also(node::getBoundsInScreen).toTargetBoundsOrNull()
     val actions = node.actionList.mapNotNull { actionName(it.id) }.toSet()

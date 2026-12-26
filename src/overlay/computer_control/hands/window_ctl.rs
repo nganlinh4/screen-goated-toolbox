@@ -12,8 +12,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::reins::Reins;
 use super::{Trouble, answer};
-use crate::overlay::computer_control::eyes::{Area, Screen, Window, front};
-use crate::overlay::computer_control::trace;
+use crate::overlay::computer_control::eyes::{
+    Area, Window, front, screen_in_use, screen_with, screen_work_area,
+};
 
 const VERIFY_WITHIN: Duration = Duration::from_millis(600);
 const LOOK_AGAIN: Duration = Duration::from_millis(25);
@@ -203,7 +204,7 @@ fn with_front(reins: &Reins, go: impl FnOnce(&Window) -> Result<(), String>) -> 
         return (json!({ "status": "problem", "problem": problem }), false);
     };
     let done = go(&window);
-    trace::event!("event=window_end ok={}", done.is_ok());
+    sgt_control_core::trace_event!("event=window_end ok={}", done.is_ok());
     match done {
         Ok(()) => (json!({ "status": "done", "window": window.title }), true),
         Err(problem) => (json!({ "status": "problem", "problem": problem }), true),
@@ -212,8 +213,8 @@ fn with_front(reins: &Reins, go: impl FnOnce(&Window) -> Result<(), String>) -> 
 
 /// The place of a part of the screen that a window is on, by what people call it.
 pub(super) fn part_of_screen(window: &Window, part: &str) -> Result<Area, String> {
-    let screen = Screen::with(window.area).or_else(|| Screen::in_use().ok());
-    let work = screen.ok_or("no monitor is available")?.work_area();
+    let screen = screen_with(window.area).or_else(|| screen_in_use().ok());
+    let work = screen_work_area(screen.ok_or("no monitor is available")?);
     part_of(work, part).ok_or_else(|| {
         format!(
             "there is no place {part:?}; use left, right, top, bottom, two of them such as \

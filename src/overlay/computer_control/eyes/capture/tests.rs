@@ -67,9 +67,9 @@ fn a_piece_around_a_place_stays_on_its_monitor() {
 
 #[test]
 fn a_close_up_stays_on_its_monitor() {
-    let screen = Screen::in_use().unwrap();
+    let screen = in_use().unwrap();
     let corner = (screen.area.left, screen.area.top);
-    let (area, jpeg) = screen.close_up(corner).unwrap();
+    let (area, jpeg) = close_up(screen, corner).unwrap();
     assert_eq!((area.left, area.top), corner);
     assert!(image::load_from_memory(&jpeg).unwrap().width() as i32 == area.width * 2);
 }
@@ -103,13 +103,13 @@ fn clipping_away_from_an_area_leaves_nothing() {
 
 #[test]
 fn the_real_screen_becomes_a_jpeg_of_the_expected_size() {
-    let screen = Screen::in_use().unwrap();
-    let jpeg = screen.picture().unwrap();
+    let screen = in_use().unwrap();
+    let jpeg = picture(screen).unwrap();
     let decoded = image::load_from_memory(&jpeg).unwrap();
     let (width, height) = picture_size(screen.area.width, screen.area.height);
     assert_eq!(
         (decoded.width() as i32, decoded.height() as i32),
         (width, height)
     );
-    assert_eq!(screen.glance().unwrap().len(), 128 * 72);
+    assert_eq!(glance(screen).unwrap().len(), 128 * 72);
 }

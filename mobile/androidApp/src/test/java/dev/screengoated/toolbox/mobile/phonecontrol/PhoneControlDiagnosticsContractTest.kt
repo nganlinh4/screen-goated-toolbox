@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PhoneControlDiagnosticsContractTest {
@@ -29,9 +30,26 @@ class PhoneControlDiagnosticsContractTest {
         val projectionLifecycle = root.getValue("projectionLifecycleDiagnostics").jsonObject
         val speechActivity = root.getValue("speechActivityDiagnostics").jsonObject
         val recovery = root.getValue("sameGenerationTargetRecovery").jsonObject
+        val dualCore = root.getValue("dualCoreDiagnostics").jsonObject
+        val targetVetting = root.getValue("targetVettingDiagnostics").jsonObject
         val postconditions = root.getValue("postconditions").jsonObject
 
-        assertEquals(9L, root.getValue("schemaVersion").jsonPrimitive.long)
+        assertEquals(10L, root.getValue("schemaVersion").jsonPrimitive.long)
+        assertEquals("sgt_control_core", dualCore.getValue("sharedCoreLibrary").jsonPrimitive.content)
+        assertFalse(dualCore.getValue("recordsConsequentialCheckpointEvents").jsonPrimitive.boolean)
+        assertFalse(dualCore.getValue("recordsRequestContractQuorumEvents").jsonPrimitive.boolean)
+        assertFalse(dualCore.getValue("persistsTranscriptText").jsonPrimitive.boolean)
+        assertFalse(dualCore.getValue("persistsScreenshotsInOrdinaryJournal").jsonPrimitive.boolean)
+        assertEquals(
+            listOf("undone", "asks_user", "promised_act", "promised_wait"),
+            dualCore.getValue("stallCheckScoreFields").jsonArray.map { it.jsonPrimitive.content },
+        )
+        assertTrue(targetVetting.getValue("viewportVisibilityChecked").jsonPrimitive.boolean)
+        assertEquals("target_offscreen", targetVetting.getValue("offscreenTargetResult").jsonPrimitive.content)
+        assertTrue(targetVetting.getValue("postResolutionVettingRequired").jsonPrimitive.boolean)
+        assertEquals("proven_no_effect", targetVetting.getValue("vettingFailureEffect").jsonPrimitive.content)
+        assertFalse(targetVetting.getValue("persistsTargetLabelsOrText").jsonPrimitive.boolean)
+        assertFalse(targetVetting.getValue("persistsCoordinatesInOrdinaryJournal").jsonPrimitive.boolean)
         assertEquals(
             PhoneControlLog.RECORD_SCHEMA_VERSION.toLong(),
             journal.getValue("recordSchemaVersion").jsonPrimitive.long,

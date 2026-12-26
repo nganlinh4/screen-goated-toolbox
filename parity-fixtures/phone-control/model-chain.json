@@ -1,32 +1,48 @@
 {
-  "version": 9,
-  "request_contract": {
-    "candidate_chain": "effective_text_to_text",
-    "signed_live_feed_interleaving": true,
-    "shared_provider_and_runtime_gates": true
-  },
+  "version": 10,
   "general_vision": {
     "candidate_chain": "effective_image_to_text",
     "signed_live_feed_interleaving": true,
     "grounding_chain_isolated": true
   },
   "live_session": {
-    "api_model": "gemini-3.8-live",
-    "thinking_config": null,
+    "api_model": "gemini-4-live",
+    "thinking_config": {
+      "thinkingLevel": "MINIMAL"
+    },
     "realtime_input_config": {
       "automaticActivityDetection": {
         "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
         "endOfSpeechSensitivity": "END_SENSITIVITY_HIGH",
-        "prefixPaddingMs": 30,
-        "silenceDurationMs": 250
+        "prefixPaddingMs": 300,
+        "silenceDurationMs": 300
       },
       "activityHandling": "START_OF_ACTIVITY_INTERRUPTS"
+    },
+    "audio_only_no_screen_images": true,
+    "context_window_compression": {
+      "triggerTokens": "40000",
+      "targetTokens": "16000"
     },
     "controller_contract": {
       "evidenceRoutingAddendum": true,
       "communicativeIntentRule": true,
       "languageSpecificRouting": false
     }
+  },
+  "action_core": {
+    "working_chain": "control_working",
+    "stuck_chain": "control_stuck",
+    "thinking_chain": "control_thinking",
+    "painting_chain": "control_painting",
+    "decision_model": "gemini-decision-2",
+    "shared_core_library": "sgt_control_core",
+    "default_media_resolution": "HIGH",
+    "default_thinking_level": "LOW",
+    "escalated_media_resolution": "ULTRA_HIGH",
+    "escalated_thinking_level": "MEDIUM",
+    "single_round_short_circuit_deterministic_ops": true,
+    "structured_response_schema": "strict_json_schema"
   },
   "grounding": {
     "catalog_chain": "computer_control_grounding",

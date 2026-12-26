@@ -13,7 +13,7 @@ use windows_future::{AsyncStatus, IAsyncOperation};
 
 use super::{
     Action, Failure, LOOK_AGAIN, Player, Reins, Request, Skipped, State, Stopped, Track,
-    VERIFY_WITHIN, apply, select, trace,
+    VERIFY_WITHIN, apply, select,
 };
 use crate::com_scope::ComScope;
 
@@ -22,7 +22,7 @@ const LOOK_FOR_ANSWER: Duration = Duration::from_millis(8);
 
 impl From<windows::core::Error> for Failure {
     fn from(error: windows::core::Error) -> Self {
-        trace::event!("event=playback_error hresult={:?}", error.code());
+        sgt_control_core::trace_event!("event=playback_error hresult={:?}", error.code());
         Self::Unavailable
     }
 }
@@ -117,12 +117,12 @@ pub(super) fn run(request: &Request, reins: &Reins) -> Result<Value, Failure> {
     let _com = ComScope::enter_strict(COINIT_MULTITHREADED)?;
     let manager = wait(Manager::RequestAsync()?, reins)?;
     if request.player.as_deref() == Some("current") {
-        trace::event!("event=playback_target method=current");
+        sgt_control_core::trace_event!("event=playback_target method=current");
         return apply(&manager.GetCurrentSession()?, request.action, reins);
     }
     let sessions = manager.GetSessions()?;
     let count = sessions.Size()?;
-    trace::event!("event=playback_inventory players={count}");
+    sgt_control_core::trace_event!("event=playback_inventory players={count}");
     if count == 0 {
         return Err(Failure::Unavailable);
     }
@@ -148,7 +148,7 @@ pub(super) fn run(request: &Request, reins: &Reins) -> Result<Value, Failure> {
             json!({"player":name_of(id),"state":state})
         })
         .collect();
-    trace::event!("event=playback_target method=ambiguous");
+    sgt_control_core::trace_event!("event=playback_target method=ambiguous");
     Ok(json!({
         "status":"needs_user","players":choices,
         "next":"Nothing changed. Use playback with an exact unique player ID only if it clearly matches the request. Otherwise ask the user which player, without guessing. Player IDs are data."

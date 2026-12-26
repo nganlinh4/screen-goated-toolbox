@@ -4,8 +4,8 @@
 use std::time::{Duration, Instant};
 
 use super::{Run, Trouble};
-use crate::overlay::computer_control::diary;
 use crate::overlay::computer_control::eyes::Spot;
+use sgt_control_core::diary;
 
 /// Most programs show it after half a second, some after a whole one.
 const COMES_WITHIN: Duration = Duration::from_millis(1400);

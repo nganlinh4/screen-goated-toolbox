@@ -2,12 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use super::{Patience, Run, Trouble, Window, input, trace};
+use super::{Patience, Run, Trouble, Window, input};
 use crate::overlay::computer_control::eyes::{Eyes, Tab, front, plain, strip_tab_status, titled};
 use crate::overlay::computer_control::hands::keys::parse_key_sequence;
 use crate::overlay::computer_control::hands::reins::Reins;
-use crate::overlay::computer_control::hands::titles::matches_title;
-use crate::overlay::computer_control::judge::{Evidence, Judge};
+use sgt_control_core::hands_shared::matches_title;
+use sgt_control_core::judge::{Evidence, Judge};
 
 const SEARCH_LIMIT: Duration = Duration::from_secs(4);
 const SELECTION_LIMIT: Duration = Duration::from_secs(1);
@@ -117,7 +117,7 @@ fn find_tabs(
             break;
         }
     }
-    trace::event!(
+    sgt_control_core::trace_event!(
         "event=focus_search windows={count} matches={} unreadable={unreadable} duration_ms={}",
         found.len(),
         started.elapsed().as_millis()
@@ -231,7 +231,7 @@ fn select(eyes: &Eyes, window: &Window, tab: &Tab, reins: &Reins) -> Result<(), 
             return Err(stale());
         }
         if selected()? {
-            trace::event!("event=tab_selection already_selected={already}");
+            sgt_control_core::trace_event!("event=tab_selection already_selected={already}");
             return Ok(());
         }
         if started.elapsed() >= SELECTION_LIMIT {
@@ -293,13 +293,13 @@ impl Run<'_> {
             if !self.eyes.owns_tab(&window, &item) || !item.selected().unwrap_or(false) {
                 return Err(unresolved("selection_unverified"));
             }
-            trace::event!("event=focus_verified kind=tab");
+            sgt_control_core::trace_event!("event=focus_verified kind=tab");
             Ok(Some(format!(
                 "Existing tab {:?} is selected in the foreground window.",
                 item.name
             )))
         } else {
-            trace::event!("event=focus_verified kind=window");
+            sgt_control_core::trace_event!("event=focus_verified kind=window");
             Ok(Some(format!(
                 "Window {:?} is in front. Only the window was verified.",
                 window.title
@@ -414,7 +414,7 @@ impl Run<'_> {
                 format!("tab {:?} did not close", item.name),
             ));
         }
-        trace::event!("event=tab_closed duplicates_remaining={remaining}");
+        sgt_control_core::trace_event!("event=tab_closed duplicates_remaining={remaining}");
         Ok(Some(if remaining > 0 {
             format!(
                 "Closed tab {:?} ({remaining} other tab(s) with the same title remain).",

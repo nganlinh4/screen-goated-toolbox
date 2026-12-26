@@ -15,14 +15,14 @@ import kotlinx.serialization.json.put
 /** Complete staging, one atomic namespace operation, then an audit of both versions. */
 internal object FilePublication {
     fun commit(target: PreparedFileTarget, bytes: ByteArray, expectedSha256: String,
-               owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean,
+               owner: PhoneControlEffectOwner, isActive: () -> Boolean = { true },
                admitSource: () -> Boolean = { true }): AndroidProviderResult =
         AndroidFileMutationCoordinator.withExclusivePath(java.io.File(target.canonicalPath)) {
-            commitLocked(target, bytes, expectedSha256, owner, stillAuthorized, admitSource)
+            commitLocked(target, bytes, expectedSha256, owner, isActive, admitSource)
         }
 
     private fun commitLocked(target: PreparedFileTarget, bytes: ByteArray, expectedSha256: String,
-                             owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean,
+                             owner: PhoneControlEffectOwner, isActive: () -> Boolean,
                              admitSource: () -> Boolean): AndroidProviderResult {
         if (!target.consume()) return rejected("ERR_FILE_TARGET_LEASE_CHANGED", "Prepared target is no longer available")
         if (!admitSource()) return rejected("artifact_store_closed", "The source session has retired")
@@ -38,11 +38,10 @@ internal object FilePublication {
         var result: AndroidProviderResult
         try {
             try {
-                if (owner.isCancellationRequested) throw FileWriteCancelled()
-                if (!stillAuthorized()) throw FileAuthorizationExpired()
+                if (owner.isCancellationRequested || !isActive()) throw FileWriteCancelled()
                 require(bytes.size <= target.maximumBytes && bytes.sha256() == expectedSha256) { "Prepared source changed or exceeded its limit" }
                 target.revalidate()
-                target.materializeParents(effect, stillAuthorized)
+                target.materializeParents(effect, isActive)
                 repeat(32) {
                     if (staged != null) return@repeat
                     if (owner.isCancellationRequested) throw FileWriteCancelled()
@@ -63,23 +62,21 @@ internal object FilePublication {
                 val stage = staged ?: error("No unique staging entry is available")
                 stage.writeSynced(bytes) { owner.isCancellationRequested }
                 check(stage.readBounded(target.maximumBytes).sha256() == expectedSha256) { "Staged bytes failed verification" }
-                if (owner.isCancellationRequested) throw FileWriteCancelled()
-                if (!stillAuthorized()) throw FileAuthorizationExpired()
+                if (owner.isCancellationRequested || !isActive()) throw FileWriteCancelled()
                 target.revalidate()
                 val namedStage = snapshot(target, checkNotNull(stageName))
                 check(namedStage?.id == stage.identity && namedStage.sha256 == expectedSha256) {
                     "The staging entry changed before publication"
                 }
                 val admitted = effect.dispatchBooleanIfActive {
-                    if (!stillAuthorized()) false else {
+                    if (!isActive()) false else {
                         namespaceAttempted = true
                         target.publish(checkNotNull(stageName), exchange = target.lease.existedBefore)
                         published = true
                         true
                     }
                 }
-                if (admitted == null) throw FileWriteCancelled()
-                if (!namespaceAttempted) throw FileAuthorizationExpired()
+                if (admitted == null || !namespaceAttempted) throw FileWriteCancelled()
                 targetMayHaveChanged = true
                 val current = snapshot(target, target.name)
                 val recovery = if (target.lease.existedBefore) snapshot(target, checkNotNull(stageName)) else null
@@ -113,7 +110,6 @@ internal object FilePublication {
                 val code = when {
                     published || targetMayHaveChanged -> "ERR_FILE_TRANSACTION_UNVERIFIED"
                     error is FileWriteCancelled -> "ERR_CANCELLED"
-                    error is FileAuthorizationExpired -> "ERR_FILE_TARGET_REQUEST_CONTRACT_UNVERIFIED"
                     error is AtomicPublicationUnavailable -> "ERR_FILE_ATOMIC_PUBLICATION_UNAVAILABLE"
                     error is FileEntryAlreadyExists -> "path_exists"
                     error is FileTargetVersionChanged -> "ERR_FILE_TARGET_LEASE_CHANGED"

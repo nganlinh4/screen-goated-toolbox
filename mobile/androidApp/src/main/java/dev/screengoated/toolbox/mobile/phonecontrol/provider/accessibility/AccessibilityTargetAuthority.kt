@@ -12,7 +12,6 @@ import dev.screengoated.toolbox.mobile.phonecontrol.authority.PlatformUserStepSe
 
 internal enum class AccessibilityTargetAuthority(val wireName: String) {
     ROUTINE("routine"),
-    CONSEQUENTIAL("consequential"),
     OS_OWNED_USER_STEP("os_owned_user_step"),
 }
 
@@ -20,14 +19,6 @@ internal fun strongestAccessibilityAuthority(
     first: AccessibilityTargetAuthority,
     second: AccessibilityTargetAuthority,
 ): AccessibilityTargetAuthority = if (first.ordinal >= second.ordinal) first else second
-
-internal fun structuralNodeAuthority(
-    supportsPlatformDismiss: Boolean,
-): AccessibilityTargetAuthority = if (supportsPlatformDismiss) {
-    AccessibilityTargetAuthority.CONSEQUENTIAL
-} else {
-    AccessibilityTargetAuthority.ROUTINE
-}
 
 internal data class AccessibilityTargetAuthorityPolicy(
     val osOwnedUserStepPackages: Set<String>,

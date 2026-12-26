@@ -8,8 +8,8 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface};
 
-use super::capture::Area;
-use super::matching::plain;
+use super::capture::{Area, area_from_rect};
+use super::plain;
 use super::windows::Window;
 use super::{Eyes, cached};
 
@@ -295,7 +295,7 @@ impl Eyes {
 fn read(element: IUIAutomationElement, window: &Window) -> Option<Element> {
     let kind_id = unsafe { element.CachedControlType() }.ok()?;
     let kind = KINDS.iter().find(|(id, _)| *id == kind_id)?.1;
-    let area = Area::from_rect(unsafe { element.CachedBoundingRectangle() }.ok()?);
+    let area = area_from_rect(unsafe { element.CachedBoundingRectangle() }.ok()?);
     let is_secret = cached::flag(&element, UIA_IsPasswordPropertyId) == Some(true);
     let value = match is_secret {
         true => String::new(),
@@ -332,7 +332,7 @@ impl Hold {
     /// Where it is now, and whether that can be seen. `None` once it is gone.
     pub(in crate::overlay::computer_control) fn place(&self) -> Option<(Area, bool)> {
         unsafe {
-            let area = Area::from_rect(self.element.CurrentBoundingRectangle().ok()?);
+            let area = area_from_rect(self.element.CurrentBoundingRectangle().ok()?);
             let is_hidden = self.element.CurrentIsOffscreen().ok()?.as_bool();
             Some((area, !is_hidden && !area.is_empty()))
         }

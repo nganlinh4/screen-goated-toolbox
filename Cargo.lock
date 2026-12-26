@@ -3520,6 +3520,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
+ "sgt-control-core",
  "sgt-language-catalog",
  "sgt-recorder-protocol",
  "sgt-screen-text-detector-protocol",
@@ -3658,6 +3659,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "170fb83ab34de17dc69aa7c67482b22218ddb85da56546f9bd6b929e32a05930"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "sgt-control-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

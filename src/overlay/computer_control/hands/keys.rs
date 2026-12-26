@@ -2,14 +2,84 @@
 //! `+` joins the keys of one chord, and each key is a name or one character.
 
 use anyhow::{Result, anyhow};
+use sgt_control_core::key::{KeyChord, KeyCode};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    VIRTUAL_KEY, VK_APPS, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1,
-    VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MEDIA_NEXT_TRACK,
-    VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5,
-    VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PAUSE, VK_PRIOR,
-    VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SNAPSHOT,
-    VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
+    VIRTUAL_KEY, VK_APPS, VK_BACK, VK_BROWSER_BACK, VK_BROWSER_HOME, VK_CONTROL, VK_DELETE,
+    VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU,
+    VK_LSHIFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_MENU, VK_NEXT, VK_OEM_1,
+    VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS,
+    VK_OEM_PERIOD, VK_OEM_PLUS, VK_PAUSE, VK_PRIOR, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU,
+    VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_TAB, VK_UP, VkKeyScanW,
 };
+
+/// Map a portable [`KeyCode`] from `sgt_control_core` to a Win32 [`VIRTUAL_KEY`].
+pub(in crate::overlay::computer_control) fn key_code_to_vk(key: KeyCode) -> Result<VIRTUAL_KEY> {
+    let vk = match key {
+        KeyCode::Ctrl => VK_CONTROL,
+        KeyCode::Alt => VK_MENU,
+        KeyCode::Shift => VK_SHIFT,
+        KeyCode::LeftCtrl => VK_LCONTROL,
+        KeyCode::RightCtrl => VK_RCONTROL,
+        KeyCode::LeftAlt => VK_LMENU,
+        KeyCode::RightAlt => VK_RMENU,
+        KeyCode::LeftShift => VK_LSHIFT,
+        KeyCode::RightShift => VK_RSHIFT,
+        KeyCode::LeftMeta => VK_LWIN,
+        KeyCode::RightMeta => VK_RWIN,
+        KeyCode::Apps => VK_APPS,
+        KeyCode::Enter => VK_RETURN,
+        KeyCode::Tab => VK_TAB,
+        KeyCode::Escape => VK_ESCAPE,
+        KeyCode::Space => VK_SPACE,
+        KeyCode::Backspace => VK_BACK,
+        KeyCode::Delete => VK_DELETE,
+        KeyCode::Insert => VK_INSERT,
+        KeyCode::Up => VK_UP,
+        KeyCode::Down => VK_DOWN,
+        KeyCode::Left => VK_LEFT,
+        KeyCode::Right => VK_RIGHT,
+        KeyCode::Home => VK_HOME,
+        KeyCode::End => VK_END,
+        KeyCode::PageUp => VK_PRIOR,
+        KeyCode::PageDown => VK_NEXT,
+        KeyCode::PrintScreen => VK_SNAPSHOT,
+        KeyCode::Pause => VK_PAUSE,
+        KeyCode::Minus => VK_OEM_MINUS,
+        KeyCode::Equal => VK_OEM_PLUS,
+        KeyCode::Comma => VK_OEM_COMMA,
+        KeyCode::Period => VK_OEM_PERIOD,
+        KeyCode::Slash => VK_OEM_2,
+        KeyCode::Semicolon => VK_OEM_1,
+        KeyCode::Quote => VK_OEM_7,
+        KeyCode::Backquote => VK_OEM_3,
+        KeyCode::BracketLeft => VK_OEM_4,
+        KeyCode::BracketRight => VK_OEM_6,
+        KeyCode::Backslash => VK_OEM_5,
+        KeyCode::NavBack => VK_BROWSER_BACK,
+        KeyCode::NavHome => VK_BROWSER_HOME,
+        KeyCode::Recents | KeyCode::Notifications | KeyCode::QuickSettings => {
+            return Err(anyhow!(
+                "navigation key {key:?} is not supported on Windows"
+            ));
+        }
+        KeyCode::F(n) => VIRTUAL_KEY(VK_F1.0 + u16::from(n.saturating_sub(1))),
+        KeyCode::Letter(c) => VIRTUAL_KEY(c.to_ascii_uppercase() as u16),
+        KeyCode::Digit(c) => VIRTUAL_KEY(c as u16),
+    };
+    Ok(vk)
+}
+
+pub(in crate::overlay::computer_control) fn chord_to_vks(
+    chord: &KeyChord,
+) -> Result<Vec<VIRTUAL_KEY>> {
+    chord.iter().copied().map(key_code_to_vk).collect()
+}
+
+pub(in crate::overlay::computer_control) fn chords_to_vks(
+    chords: &[KeyChord],
+) -> Result<Vec<Vec<VIRTUAL_KEY>>> {
+    chords.iter().map(chord_to_vks).collect()
+}
 
 pub(in crate::overlay::computer_control) fn parse_key_sequence(
     combo: &str,
@@ -144,22 +214,6 @@ pub(super) fn is_extended_key(vk: VIRTUAL_KEY) -> bool {
             | VK_MEDIA_NEXT_TRACK
             | VK_MEDIA_PREV_TRACK
     )
-}
-
-/// Chords that go to Windows itself, whichever app is in front.
-pub(in crate::overlay::computer_control) fn is_for_windows(chord: &[VIRTUAL_KEY]) -> bool {
-    chord.contains(&VK_LWIN) || (chord.contains(&VK_MENU) && chord.contains(&VK_TAB))
-}
-
-/// Chords that only move the cursor or the focus.
-pub(in crate::overlay::computer_control) fn only_moves(chord: &[VIRTUAL_KEY]) -> bool {
-    match chord {
-        [VK_TAB | VK_PRIOR | VK_NEXT] => true,
-        [VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_HOME | VK_END] => true,
-        [VK_CONTROL, VK_LEFT | VK_RIGHT | VK_HOME | VK_END] => true,
-        [VK_SHIFT, key] => only_moves(&[*key]),
-        _ => false,
-    }
 }
 
 #[cfg(test)]

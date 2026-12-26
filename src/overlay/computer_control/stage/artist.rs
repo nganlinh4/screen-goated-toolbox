@@ -9,14 +9,18 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use super::frame::{Frame, calm_map};
-use super::inventory::{Entry, moment_after};
-use super::items::Request;
-use super::placing::{Placer, reported, without_doubles};
-use super::ties::{About, HAND, Ties};
+use sgt_control_core::stage_shared::{
+    Entry, Frame, Request, calm_map_from_glance, moment_after, reported, without_doubles,
+};
+use sgt_control_core::trace;
+
+use super::windows_place::Placer;
+use super::windows_ties::{About, HAND, Ties};
 use super::{board, painter};
-use crate::overlay::computer_control::eyes::{Area, Eyes, Screen};
-use crate::overlay::computer_control::{session, trace};
+use crate::overlay::computer_control::eyes::{
+    Area, Eyes, screen_all, screen_glance, screen_in_use,
+};
+use crate::overlay::computer_control::{orb, session};
 use crate::win_raii::lock_unpoisoned;
 
 /// How often drawings look where their target went.
@@ -135,7 +139,7 @@ impl Artist {
     }
 
     fn show(&mut self, request: Request, claim: Option<&Claim>) -> Result<Value> {
-        let screen = session::shown_screen().map_or_else(Screen::in_use, Ok)?;
+        let screen = session::shown_screen().map_or_else(screen_in_use, Ok)?;
         let placer = Placer {
             eyes: &self.eyes,
             screen,
@@ -148,7 +152,7 @@ impl Artist {
             .collect();
         let places = without_doubles(&request.items, places);
         if claim.is_some_and(|claim| !claim.take()) {
-            trace::event!("event=drawing_withdrawn items={}", places.len());
+            sgt_control_core::trace_event!("event=drawing_withdrawn items={}", places.len());
             return Ok(Value::Null);
         }
 
@@ -157,7 +161,8 @@ impl Artist {
             self.ties.remove(id);
         }
         let now = Instant::now();
-        let frame = Frame::now();
+        let (scale, origin) = orb::page_frame();
+        let frame = Frame::new(scale, origin);
         let screen_in_page = frame.rect(screen.area);
         let (mut entries, mut sketches) = (Vec::new(), Vec::new());
         let (mut bounds_of, mut missing) = (Vec::new(), Vec::new());
@@ -204,7 +209,7 @@ impl Artist {
             entries.push(Entry {
                 text: text.map(str::to_string),
                 id: item.id,
-                kind: item.kind,
+                kind: item.kind.to_string(),
                 bounds,
                 point,
                 expires,
@@ -216,8 +221,8 @@ impl Artist {
             });
         }
         let report = report(entries.len(), bounds_of, missing);
-        // Without the map a drawing is still right, just not as well placed.
-        let map = calm_map(screen, &frame)
+        let map = trace::timed("calm_map", || screen_glance(screen))
+            .map(|glance| calm_map_from_glance(screen, &frame, &glance))
             .inspect_err(|error| crate::log_info!("[Control] no calm map: {error:#}"))
             .ok();
         board::show(entries, &request.clear, &screen_in_page, map);
@@ -226,12 +231,12 @@ impl Artist {
     }
 
     fn mark(&mut self, area: Area, seconds: f64) -> Result<()> {
-        let screen = match Screen::all()
+        let screen = match screen_all()
             .into_iter()
             .find(|screen| screen.area.contains(area.center()))
         {
             Some(screen) => screen,
-            None => Screen::in_use()?,
+            None => screen_in_use()?,
         };
         let about = About {
             area,
@@ -240,7 +245,8 @@ impl Artist {
             until: moment_after(Instant::now(), Some(seconds)),
         };
         self.ties.add(&self.eyes, HAND, about);
-        let frame = Frame::now();
+        let (scale, origin) = orb::page_frame();
+        let frame = Frame::new(scale, origin);
         let mut look = json!({
             "id": HAND, "kind": "ring", "stay": seconds, "size": "small", "quick": true
         });

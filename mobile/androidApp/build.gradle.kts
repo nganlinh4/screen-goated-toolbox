@@ -1,4 +1,59 @@
 import groovy.json.JsonSlurper
+import javax.inject.Inject
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
+
+abstract class BuildControlCoreNativeLibsTask : DefaultTask() {
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val cargoManifest: RegularFileProperty
+    @get:InputFile @get:PathSensitive(PathSensitivity.RELATIVE) abstract val cargoLock: RegularFileProperty
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val rustSources: ConfigurableFileCollection
+    @get:Input abstract val targetAbi: Property<String>
+    @get:Input abstract val ndkDirPath: Property<String>
+    @get:Input abstract val cargoTargetDirPath: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val abi = targetAbi.get()
+        val triple = when (abi) {
+            "arm64-v8a" -> "aarch64-linux-android"
+            "x86_64" -> "x86_64-linux-android"
+            else -> error("Unsupported control core native ABI: $abi")
+        }
+        val osName = System.getProperty("os.name").lowercase()
+        val prebuiltHost = if (osName.contains("win")) "windows-x86_64" else if (osName.contains("mac")) "darwin-x86_64" else "linux-x86_64"
+        val ndkBin = File(ndkDirPath.get()).resolve("toolchains/llvm/prebuilt/$prebuiltHost/bin")
+        val clang = ndkBin.resolve("${triple}29-clang${if (osName.contains("win")) ".cmd" else ""}")
+        val llvmAr = ndkBin.resolve("llvm-ar${if (osName.contains("win")) ".exe" else ""}")
+        require(clang.isFile && llvmAr.isFile) { "Missing NDK toolchain binaries under ${ndkBin.absolutePath}" }
+        val targetDir = File(cargoTargetDirPath.get()).apply { mkdirs() }
+        val upper = triple.uppercase().replace('-', '_')
+        val lower = triple.replace('-', '_')
+        execOperations.exec {
+            commandLine("cargo", "build", "--release", "--locked", "--features", "jni", "--target", triple, "--manifest-path", cargoManifest.get().asFile.absolutePath)
+            environment("CARGO_TARGET_DIR", targetDir.absolutePath)
+            environment("CARGO_TARGET_${upper}_LINKER", clang.absolutePath)
+            environment("CC_$lower", clang.absolutePath)
+            environment("AR_$lower", llvmAr.absolutePath)
+            environment("CARGO_TARGET_${upper}_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+        }
+        val builtLib = targetDir.resolve("$triple/release/libsgt_control_core.so")
+        require(builtLib.isFile) { "Expected Rust control core library missing: ${builtLib.absolutePath}" }
+        builtLib.copyTo(outputDir.get().asFile.resolve(abi).apply { mkdirs() }.resolve("libsgt_control_core.so"), overwrite = true)
+    }
+}
 
 plugins {
     alias(libs.plugins.android.application)
@@ -96,6 +151,10 @@ val generatedFullDownloaderRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullDownloaderRuntimeDeliveryAssets")
 val generatedFullDownloaderLauncherJniLibs =
     layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs")
+val generatedControlCoreJniLibs =
+    layout.buildDirectory.dir("generated/controlCoreJniLibs")
+val controlCoreCargoTargetDir =
+    layout.buildDirectory.dir("rust-target")
 val sharedCreationModelViewerAssets = rootProject.projectDir.parentFile
     .resolve("3d-generator-ui/viewer-dist")
 
@@ -390,6 +449,7 @@ android {
         kotlin.directories.add(generatedPhoneControlContract.get().dir("kotlin").asFile.absolutePath)
         assets.directories.add(generatedModelFeedTrustAssets.get().asFile.absolutePath)
         assets.directories.add(generatedHelpIndexDeliveryAssets.get().asFile.absolutePath)
+        jniLibs.directories.add(generatedControlCoreJniLibs.get().asFile.absolutePath)
     }
     sourceSets.named("full") {
         assets.directories.add(generatedFullCreationRuntimeDeliveryAssets.get().asFile.absolutePath)
@@ -433,6 +493,26 @@ tasks.matching {
             it.name.contains("Assets") || it.name.contains("lint", ignoreCase = true))
 }.configureEach {
     dependsOn(generatePhoneControlContract)
+}
+
+val buildControlCoreNativeLibs by tasks.registering(BuildControlCoreNativeLibsTask::class) {
+    val crateRoot = rootProject.projectDir.parentFile.resolve("native/control_core")
+    cargoManifest.set(crateRoot.resolve("Cargo.toml"))
+    cargoLock.set(crateRoot.resolve("Cargo.lock"))
+    rustSources.from(fileTree(crateRoot.resolve("src")))
+    targetAbi.set(creationAcceptanceNativeAbi)
+    ndkDirPath.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath })
+    cargoTargetDirPath.set(controlCoreCargoTargetDir.map { it.asFile.absolutePath })
+    outputDir.set(generatedControlCoreJniLibs)
+}
+
+tasks.matching {
+    it.name.startsWith("merge") &&
+        (it.name.endsWith("NativeLibs") || it.name.endsWith("JniLibFolders")) &&
+        !it.name.contains("UnitTest") &&
+        !it.name.contains("AndroidTest")
+}.configureEach {
+    dependsOn(buildControlCoreNativeLibs)
 }
 
 tasks.matching {

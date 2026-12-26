@@ -42,10 +42,45 @@ internal class OwnedAccessibilityEffect private constructor(
     }
 }
 
+internal const val INPUT_HELD_CODE = "input_held"
+
+internal sealed interface GuardedDispatchResult {
+    data class Dispatched(val accepted: Boolean) : GuardedDispatchResult
+    data object Cancelled : GuardedDispatchResult
+    data object Held : GuardedDispatchResult
+}
+
+internal fun dispatchAccessibilityActionGuarded(
+    ownedEffect: OwnedAccessibilityEffect,
+    isInputHeld: () -> Boolean,
+    performAction: () -> Boolean,
+): GuardedDispatchResult {
+    var blockedByHold = false
+    val accepted = ownedEffect.dispatchBoolean {
+        if (isInputHeld()) {
+            blockedByHold = true
+            false
+        } else {
+            performAction()
+        }
+    } ?: return GuardedDispatchResult.Cancelled
+    if (blockedByHold) return GuardedDispatchResult.Held
+    return GuardedDispatchResult.Dispatched(accepted)
+}
+
 internal fun <T> cancelledBeforeDispatch(): AccessibilityProviderResult<T> =
     AccessibilityProviderResult.Failure(
         code = "operation_cancelled",
         message = "The owned operation was cancelled before Android accepted an effect.",
         retryable = false,
+        effect = EffectCertainty.PROVEN_NO_EFFECT,
+    )
+
+internal fun <T> inputHeldBeforeDispatch(): AccessibilityProviderResult<T> =
+    AccessibilityProviderResult.Failure(
+        code = INPUT_HELD_CODE,
+        message = "Input is currently held.",
+        retryable = true,
+        freshObservationRequired = false,
         effect = EffectCertainty.PROVEN_NO_EFFECT,
     )

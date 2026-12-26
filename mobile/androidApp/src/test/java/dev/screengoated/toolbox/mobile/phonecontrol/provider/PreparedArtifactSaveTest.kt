@@ -22,7 +22,7 @@ class PreparedArtifactSaveTest {
         provider.prepareArtifactSave(artifact.id, destination.path, true).use { prepared ->
             input.fill(0)
             artifact.bytes.fill(0)
-            val proposal = prepared.mutation.proposal
+            val proposal = prepared.proposal
             assertEquals(artifact.sha256, proposal.getValue("source_sha256").jsonPrimitive.content)
             assertFalse(proposal.toString().contains("private source payload"))
             assertFalse(requireNotNull(destination.parentFile).exists())

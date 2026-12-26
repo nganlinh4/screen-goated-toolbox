@@ -1,20 +1,24 @@
-//! Runs a whole session against the real model, screen and orb.
-//!
-//! `CONTROL_SCRIPT` may also be `follow:<file>`: lines added to that file are
-//! carried out as they come, until one says `quit`.
+//! Ignored manual rehearsal and diagnostic probes for Windows Computer Control.
 //!
 //! ```text
-//! # Set CONTROL_ONLY and CONTROL_SCRIPT for an isolated test before running.
-//! cargo test --bin screen-goated-toolbox control_rehearsal -- --ignored --nocapture
+//! cargo test --bin screen-goated-toolbox control_speed -- --ignored --nocapture
 //! ```
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::ear::Microphone;
-use super::{run_with, submit_typed};
-use crate::overlay::computer_control::diary::note;
+use sgt_control_core::diary::note;
+use sgt_control_core::ear::{Ear, Hearing, RATE, loudness};
+use sgt_control_core::host::Cancel;
+use sgt_control_core::session::{SessionHandle, SessionInputs};
+
+use super::mouth::Mouth;
+use crate::overlay::computer_control::eyes::{
+    Eyes, Wanted, front, screen_glance, screen_in_use, screen_picture, titled,
+};
+use crate::overlay::computer_control::host;
+use crate::overlay::computer_control::host::orb_audio::Microphone;
 use crate::overlay::computer_control::orb;
 use crate::win_raii::lock_unpoisoned;
 
@@ -23,9 +27,10 @@ use crate::win_raii::lock_unpoisoned;
 #[ignore = "writes files for experiments"]
 fn control_dump() {
     let folder = std::path::PathBuf::from(std::env::var("CONTROL_DUMP").unwrap());
-    let setup = super::wire::setup("Aoede", None);
+    let runtime = host::runtime::WindowsHostRuntime::new();
+    let setup = sgt_control_core::session::wire::setup(&runtime, "Aoede", None);
     std::fs::write(folder.join("setup.json"), setup.to_string()).unwrap();
-    let schema = super::project::core_schema();
+    let schema = sgt_control_core::session::project::core_schema();
     std::fs::write(folder.join("core-schema.json"), schema.to_string()).unwrap();
     std::fs::write(folder.join("page.html"), orb::page()).unwrap();
 }
@@ -34,7 +39,6 @@ fn control_dump() {
 #[test]
 #[ignore = "needs CONTROL_VOICES, recordings separated by ;"]
 fn control_ear() {
-    use super::ear::{Ear, Hearing, RATE, loudness};
     for path in std::env::var("CONTROL_VOICES").unwrap().split(';') {
         let mut file = hound::WavReader::open(path).unwrap();
         let voice: Vec<i16> = file.samples::<i16>().map(Result::unwrap).collect();
@@ -43,7 +47,6 @@ fn control_ear() {
             let mut first = [None; 2];
             let mut quiet_inside = 0;
             let mut noise = 7_u32;
-            // A second of a quiet room first, as in life.
             let room = std::iter::repeat_n(0_i16, RATE as usize);
             let sound: Vec<i16> = room
                 .chain(voice.iter().copied())
@@ -79,7 +82,6 @@ fn control_ear() {
 #[test]
 #[ignore = "needs CONTROL_OWN and CONTROL_VOICES, recordings separated by ;"]
 fn control_echo() {
-    use super::ear::{Ear, Hearing, RATE, loudness};
     let read = |path: &str| -> Vec<f64> {
         let mut file = hound::WavReader::open(path).unwrap();
         let samples = file.samples::<i16>();
@@ -122,35 +124,6 @@ fn control_echo() {
     }
 }
 
-fn carry_out(line: &str) {
-    let (what, with) = line.split_once(':').unwrap_or((line, ""));
-    note("script", || line.to_string());
-    match what {
-        "type" => submit_typed(with),
-        "say" => super::ear::rehearsed::say(with),
-        "wait" => std::thread::sleep(Duration::from_secs_f64(with.parse().unwrap())),
-        _ => println!("unknown line: {line}"),
-    }
-}
-
-fn follow(file: &std::path::Path) {
-    let mut done = 0;
-    loop {
-        let text = std::fs::read_to_string(file).unwrap_or_default();
-        // The last piece has no line end yet and may still be growing.
-        let lines: Vec<&str> = text.split('\n').collect();
-        let whole = &lines[..lines.len() - 1];
-        for line in &whole[done.min(whole.len())..] {
-            match line.trim() {
-                "quit" => return,
-                line => carry_out(line),
-            }
-        }
-        done = whole.len();
-        std::thread::sleep(Duration::from_millis(60));
-    }
-}
-
 #[test]
 #[ignore = "talks to the real model and uses the real mouse"]
 fn control_rehearsal() {
@@ -164,34 +137,34 @@ fn control_rehearsal() {
     crate::initialization::set_process_dpi_awareness();
     let stop = Arc::new(AtomicBool::new(false));
     orb::show_orb();
-    let session = {
-        let stop = Arc::clone(&stop);
-        std::thread::spawn(move || run_with(&key, &stop, &Microphone::rehearsed()))
-    };
+    let built = host::build_host(Arc::clone(&stop), true, true);
+    let handle = SessionHandle::start(built.host, SessionInputs::default());
     std::thread::sleep(Duration::from_secs(4));
-    match script.strip_prefix("follow:") {
-        Some(file) => follow(std::path::Path::new(file)),
-        None => script.split('|').for_each(carry_out),
+    for line in script.split('|') {
+        let (what, with) = line.split_once(':').unwrap_or((line, ""));
+        note("script", || line.to_string());
+        match what {
+            "type" => handle.submit_text(with.to_string()),
+            "wait" => std::thread::sleep(Duration::from_secs_f64(with.parse().unwrap())),
+            _ => println!("unknown line: {line}"),
+        }
     }
     stop.store(true, Ordering::SeqCst);
-    session.join().unwrap().unwrap();
+    handle.stop();
+    handle.join();
     orb::hide_orb();
     std::thread::sleep(Duration::from_secs(1));
 }
 
-/// How much of our own voice the microphone lets through, with
-/// `CONTROL_PLAIN` without Windows' help. Prints loudness only; nothing that
-/// was heard is kept.
 #[test]
 #[ignore = "speaks aloud; needs CONTROL_OWN, a 24 kHz recording"]
 fn control_microphone() {
-    use super::ear::{RATE, loudness};
     use cpal::traits::DeviceTrait;
     let stop = Arc::new(AtomicBool::new(false));
     let output = crate::api::realtime_audio::concrete_default_output_device().unwrap();
     println!("speaking on: {}", output.description().unwrap().name());
     let microphone = Microphone::start(Arc::clone(&stop));
-    let mut mouth = super::mouth::Mouth::new();
+    let mut mouth = Mouth::new();
     let mut voice = Vec::new();
     let mut file = hound::WavReader::open(std::env::var("CONTROL_OWN").unwrap()).unwrap();
     for sample in file.samples::<i16>() {
@@ -214,14 +187,12 @@ fn control_microphone() {
     stop.store(true, Ordering::SeqCst);
 }
 
-/// How long each way of looking at the screen takes. Only looks.
 #[test]
 #[ignore = "measures the screen as it is now"]
 fn control_speed() {
-    use crate::overlay::computer_control::eyes::{Eyes, Screen};
     crate::initialization::set_process_dpi_awareness();
     let eyes = Eyes::new().unwrap();
-    let screen = Screen::in_use().unwrap();
+    let screen = screen_in_use().unwrap();
     let measure = |what: &str, action: &dyn Fn()| {
         let mut times: Vec<f64> = (0..15)
             .map(|_| {
@@ -236,8 +207,8 @@ fn control_speed() {
             times[7], times[14]
         );
     };
-    measure("glance", &|| drop(screen.glance()));
-    measure("picture", &|| drop(screen.picture()));
+    measure("glance", &|| drop(screen_glance(screen)));
+    measure("picture", &|| drop(screen_picture(screen)));
     measure("whole look", &|| drop(eyes.look(screen)));
     for _ in 0..4 {
         println!("{:.0?}", eyes.sources(screen));
@@ -255,11 +226,9 @@ fn control_speed() {
     measure("what has the focus", &|| drop(eyes.focused()));
 }
 
-/// What the window in front calls its controls. Only looks.
 #[test]
 #[ignore = "lists the window that is in front now"]
 fn control_names() {
-    use crate::overlay::computer_control::eyes::{Eyes, front};
     crate::initialization::set_process_dpi_awareness();
     println!("{:?}", front().map(|window| (window.title, window.area)));
     for line in Eyes::new().unwrap().everything_in_front() {
@@ -272,7 +241,6 @@ fn control_names() {
 #[test]
 #[ignore = "measures the windows that are open now"]
 fn control_pages() {
-    use crate::overlay::computer_control::eyes::{Eyes, titled};
     crate::initialization::set_process_dpi_awareness();
     let eyes = Eyes::new().unwrap();
     for window in titled() {
@@ -292,10 +260,10 @@ fn control_pages() {
 #[test]
 #[ignore = "measures the windows that are open now"]
 fn control_elements() {
-    use crate::overlay::computer_control::eyes::{Eyes, Wanted, titled};
     crate::initialization::set_process_dpi_awareness();
     let eyes = Eyes::new().unwrap();
     let all = Wanted::new("", "", false).unwrap();
+    let _cancel = Cancel::new();
     for window in titled() {
         let program = window.program().unwrap_or_default();
         let program = program.rsplit('\\').next().unwrap_or_default();
@@ -328,21 +296,26 @@ fn control_elements() {
     }
 }
 
-/// Tries a single way of working in a real program, without the voice model.
 #[test]
 #[ignore = "needs CONTROL_STEPS, a request as the model would send it; uses the real mouse"]
 fn control_steps() {
-    use crate::overlay::computer_control::hands::{Hands, Job, Work};
-    use crate::overlay::computer_control::{judge::Judge, steps};
+    use crate::overlay::computer_control::hands::{Hands, Job};
+    use sgt_control_core::steps;
+    use sgt_control_core::types::Work;
     std::env::var("CONTROL_ONLY").expect("CONTROL_ONLY, the programs it may touch");
-    let judge = Judge::new(std::env::var("GEMINI_API_KEY").expect("GEMINI_API_KEY"));
+    let (_, judge) = host::runtime::transport_and_judge().unwrap();
     let request = serde_json::from_str(&std::env::var("CONTROL_STEPS").unwrap()).unwrap();
     crate::initialization::set_process_dpi_awareness();
     let hands = Hands::new(judge, Arc::default());
     hands.submit(Job {
         call: "1".to_string(),
         tool: "do".to_string(),
+        goal: String::new(),
         work: Work::Steps(steps::parse(&request).unwrap()),
+        rejected_targets: Vec::new(),
+        pre_vet_answered: false,
+        changes_state: true,
+        resolved_doubted: false,
     });
     let report = std::iter::repeat_with(|| {
         std::thread::sleep(Duration::from_millis(20));

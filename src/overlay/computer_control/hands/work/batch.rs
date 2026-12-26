@@ -8,27 +8,23 @@
 //!        └──────────── scroll on, next ◄────────────┘ (the first one waits)
 //! ```
 
-mod check;
-mod ledger;
-
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sgt_control_core::eyes_shared::{One, Which};
+use sgt_control_core::hands_shared::{Ledger, PassChecks, PassObservation, Turn};
+use sgt_control_core::steps::batch::{Batch, Pass, Passes, called};
+use sgt_control_core::steps::described;
+use sgt_control_core::types::Outcome;
 
 use super::super::input::Direction;
 use super::super::is_doubtful;
 use super::motion::AtWork;
 use super::parting::AtStart;
-use super::{
-    Outcome, Patience, Run, Step, Trouble, Worker, answer, front, stage, trace, wait_for_rest,
-};
-use crate::overlay::computer_control::eyes::{Eyes, One, Which};
-use crate::overlay::computer_control::steps::batch::{Batch, Pass, Passes, called};
-use crate::overlay::computer_control::steps::described;
+use super::{Patience, Run, RunMeta, Step, Trouble, Worker, answer, front, stage, wait_for_rest};
+use crate::overlay::computer_control::eyes::{Eyes, screen_fine_look, screen_picture};
 use crate::win_raii::lock_unpoisoned;
-use check::Checks;
-use ledger::{Ledger, Turn};
 
 const LONGEST: Duration = Duration::from_secs(15 * 60);
 /// Passes in a row that only did things which changed nothing.
@@ -60,7 +56,7 @@ struct Tally {
     done: Vec<String>,
     notes: Vec<String>,
     idle: usize,
-    checks: Checks,
+    checks: PassChecks,
 }
 
 impl Tally {
@@ -88,10 +84,10 @@ impl Tally {
 }
 
 impl Worker {
-    pub(super) fn carry_out_batch(&self, eyes: &Eyes, batch: &Batch) -> Outcome {
-        let mut run = match self.start_run(eyes) {
+    pub(super) fn carry_out_batch(&self, eyes: &Eyes, batch: &Batch, job: &super::Job) -> RunMeta {
+        let mut run = match self.start_run(eyes, job) {
             Ok(run) => run,
-            Err(error) => return Outcome::failed(0, &Trouble::from(error)),
+            Err(error) => return RunMeta::failed(0, &Trouble::from(error)),
         };
         run.app = batch.app.as_deref();
         let _at_work = AtWork::begin();
@@ -106,24 +102,27 @@ impl Worker {
             }
         };
         if ended.is_ok()
-            && let Err(trouble) = tally.checks.finish(&run)
+            && let Err(trouble) = tally.checks.finish(|| Ok(run.reins().check()?))
         {
             ended = Err(trouble);
         }
         *lock_unpoisoned(&PROGRESS) = None;
         stage::job_count(None);
         run.held_buttons.clear();
-        let _ = wait_for_rest(run.screen, Patience::PICTURE, &self.reins);
-        trace::event!(
+        let _ = wait_for_rest(run.screen, Patience::PICTURE, |d| self.reins.pause(d));
+        sgt_control_core::trace_event!(
             "event=batch_passes done={} planned={:?} ok={}",
             tally.done.len(),
             tally.planned,
             ended.is_ok()
         );
-        Outcome {
-            body: tally.told(ended),
-            pointer_mark: run.last_pointer.get(),
-            motion_frames: std::mem::take(&mut run.motion_frames),
+        RunMeta {
+            outcome: Outcome {
+                body: tally.told(ended),
+                pointer_mark: run.last_pointer.get(),
+                motion_frames: std::mem::take(&mut run.motion_frames),
+            },
+            resolved_targets: run.resolved_targets.into_inner(),
         }
     }
 }
@@ -169,13 +168,13 @@ impl Run<'_> {
         };
         *lock_unpoisoned(&PROGRESS) = Some(format!("pass {number}{planned}, for {label:?}"));
         stage::job_count(Some(&count));
-        trace::event!("event=pass number={number}");
+        sgt_control_core::trace_event!("event=pass number={number}");
         self.begin_pass(number, matches!(batch.passes, Passes::Every { .. }));
-        let before = self.screen.fine_look()?;
+        let before = screen_fine_look(self.screen)?;
         let mut notes = Vec::new();
         let ended = self.all(steps, &mut notes);
         let is_idle = is_doubtful(&json!({ "notes": notes }))
-            && !self.screen.fine_look()?.shows_more_than(&before);
+            && !screen_fine_look(self.screen)?.shows_more_than(&before);
         let report = notes.join("; ");
         let place = |note: String| format!("pass {number} ({label}), {note}");
         tally.notes.extend(notes.into_iter().map(place));
@@ -192,9 +191,18 @@ impl Run<'_> {
         let ran = format!("{} => {report}", described(&self.with_names(steps)));
         let ran: String = ran.chars().take(JUDGED_CHARS).collect();
         tally.done.push(label.to_string());
-        tally
-            .checks
-            .begin(self, number, label, &ran, &batch.after_each)
+        let picture = screen_picture(self.screen)?;
+        tally.checks.begin(
+            &self.worker.judge,
+            picture,
+            PassObservation {
+                number,
+                label,
+                ran: &ran,
+                expected: &batch.after_each,
+            },
+            || Ok(self.reins().check()?),
+        )
     }
 
     /// Every pass begins like a request of its own, only that the screen may
@@ -305,12 +313,10 @@ impl Run<'_> {
         }
     }
 
-    /// Whether the list goes on. The wheel changes the value of some controls,
-    /// so it never turns on one of those.
     fn scroll_on(&self, latest: Option<&One>) -> Result<bool, Trouble> {
         let is_safe = |one: &&One| {
             !matches!(
-                one.spot.kind,
+                one.spot.kind.as_str(),
                 "dropdown" | "slider" | "number field" | "text field"
             )
         };
@@ -322,10 +328,10 @@ impl Run<'_> {
         if let Some(place) = place {
             super::input::glide_to(place, self.reins())?;
         }
-        let before = self.screen.fine_look()?;
+        let before = screen_fine_look(self.screen)?;
         self.scroll(Direction::Down, NOTCHES_ON)?;
         let started = Instant::now();
-        while !self.screen.fine_look()?.shows_more_than(&before) {
+        while !screen_fine_look(self.screen)?.shows_more_than(&before) {
             if started.elapsed() >= MORE_COMES_WITHIN {
                 return Ok(false);
             }
@@ -345,7 +351,7 @@ fn within(trouble: Trouble, place: &str) -> Trouble {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::computer_control::hands::reins::Stopped;
+    use sgt_control_core::types::Stopped;
 
     fn tally(done: &[&str]) -> Tally {
         Tally {

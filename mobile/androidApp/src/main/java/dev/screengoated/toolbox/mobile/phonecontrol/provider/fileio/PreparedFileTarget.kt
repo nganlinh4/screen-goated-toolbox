@@ -88,20 +88,22 @@ internal class PreparedFileTarget private constructor(
         }
     }
 
-    fun materializeParents(effect: PhoneControlEffectOwner.EffectLease, stillAuthorized: () -> Boolean) {
+    fun materializeParents(
+        effect: PhoneControlEffectOwner.EffectLease,
+        isActive: () -> Boolean = { true },
+    ) {
         revalidate()
         for (component in missingParents) {
             val path = File(directories.last().path, component).path
-            var authorized = false
+            var proceeded = false
             val active = effect.dispatchBooleanIfActive {
-                if (!stillAuthorized()) false else {
-                    authorized = true
+                if (!isActive()) false else {
+                    proceeded = true
                     attemptedParents += path
                     io.makeDirectory(parent, component).also { if (it) createdParents += path }
                 }
             }
-            if (active == null) throw FileWriteCancelled()
-            if (!authorized) throw FileAuthorizationExpired()
+            if (active == null || !proceeded) throw FileWriteCancelled()
             val child = io.directory(parent, component) ?: error("Created parent is unavailable")
             directories += DirectoryObservation(path, child)
         }

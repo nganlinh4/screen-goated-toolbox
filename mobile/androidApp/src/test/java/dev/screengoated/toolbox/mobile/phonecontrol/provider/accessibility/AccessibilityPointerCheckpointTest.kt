@@ -8,40 +8,25 @@ import org.junit.Test
 
 class AccessibilityPointerCheckpointTest {
     @Test
-    fun tapOnInertContentReachesTheClickableConsequentialRowAndRefuses() {
+    fun tapOnDismissCapableRowAndInertContentProceedWithoutConfirmation() {
         val captured = observation(listOf(ROW, TITLE, REPLY))
         val lease = requireNotNull(captured.surfaceLease(DISPLAY, WINDOW_ID))
 
-        val failure = tap(captured, lease, x = 30f, y = 20f)
-
-        assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, failure?.code)
-        assertEquals("4:0.1:fixture:id/row", failure?.consequentialTarget?.nodeIdentity)
-        assertEquals(PLATFORM_DISMISS_RISK, failure?.consequentialTarget?.risk)
-        assertEquals("Order #12", failure?.consequentialTarget?.label)
-    }
-
-    @Test
-    fun tapOnARoutineClickableChildIsAllowedAndPointersNeverConfirm() {
-        val captured = observation(listOf(ROW, TITLE, REPLY))
-        val lease = requireNotNull(captured.surfaceLease(DISPLAY, WINDOW_ID))
-
+        assertNull(tap(captured, lease, x = 30f, y = 20f))
         assertNull(tap(captured, lease, x = 170f, y = 20f))
-        assertEquals(
-            CONSEQUENTIAL_CONFIRMATION_REQUIRED,
-            validateSurfaceMutationLease(
-                captured,
-                GENERATION,
-                lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                confirmed = true,
-                affectedBounds = TargetBounds(30, 20, 31, 21),
-                activations = listOf(PointerActivation(30f, 20f)),
-            )?.code,
-        )
     }
 
     @Test
-    fun semanticRoutesAreNotHitTested() {
+    fun truncatedCaptureAllowsUnplacedTapWithinLeasedRoutineSurface() {
+        val truncated = observation(listOf(ROW), truncated = true)
+        val routineOnly = observation(listOf(REPLY), truncated = true)
+
+        assertNull(tap(truncated, requireNotNull(truncated.surfaceLease(DISPLAY, WINDOW_ID)), 100f, 300f))
+        assertNull(tap(routineOnly, requireNotNull(routineOnly.surfaceLease(DISPLAY, WINDOW_ID)), 100f, 300f))
+    }
+
+    @Test
+    fun dragAcrossDismissCapableRowProceedsWhileControllerOverlayAndOsStepStayBlocked() {
         val captured = observation(listOf(ROW, TITLE, REPLY))
         val lease = requireNotNull(captured.surfaceLease(DISPLAY, WINDOW_ID))
 
@@ -50,71 +35,29 @@ class AccessibilityPointerCheckpointTest {
                 captured,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                confirmed = false,
-                affectedBounds = TargetBounds(30, 20, 31, 21),
+                affectedBounds = TargetBounds(30, 20, 170, 20),
             ),
         )
-    }
 
-    @Test
-    fun truncatedCaptureRefusesAnUnplacedTapOnlyBesideAConsequentialControl() {
-        val truncated = observation(listOf(ROW), truncated = true)
-        val routineOnly = observation(listOf(REPLY), truncated = true)
-
+        val overlayObservation = observation(
+            listOf(ROW),
+            controllerOwned = true,
+        )
+        val overlayLease = requireNotNull(overlayObservation.surfaceLease(DISPLAY, WINDOW_ID))
         assertEquals(
-            CONSEQUENTIAL_POINTER_UNPLACED,
-            tap(truncated, requireNotNull(truncated.surfaceLease(DISPLAY, WINDOW_ID)), 100f, 300f)?.code,
-        )
-        assertNull(tap(routineOnly, requireNotNull(routineOnly.surfaceLease(DISPLAY, WINDOW_ID)), 100f, 300f))
-    }
-
-    @Test
-    fun dragRefusesWhenEitherEndpointHitsAConsequentialControlButScrollDoesNot() {
-        val captured = observation(listOf(ROW, TITLE, REPLY))
-        val lease = requireNotNull(captured.surfaceLease(DISPLAY, WINDOW_ID))
-
-        val fromRisky = validateSurfaceMutationLease(
-            captured,
-            GENERATION,
-            lease,
-            AccessibilityMutationKind.POINTER_ACTIVATE,
-            confirmed = false,
-            affectedBounds = TargetBounds(30, 20, 170, 20),
-            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 30f, 20f, 170f, 20f),
-        )
-        val toRisky = validateSurfaceMutationLease(
-            captured,
-            GENERATION,
-            lease,
-            AccessibilityMutationKind.POINTER_ACTIVATE,
-            confirmed = false,
-            affectedBounds = TargetBounds(30, 20, 170, 20),
-            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 170f, 20f, 30f, 20f),
-        )
-        val bothRoutine = validateSurfaceMutationLease(
-            captured,
-            GENERATION,
-            lease,
-            AccessibilityMutationKind.POINTER_ACTIVATE,
-            confirmed = false,
-            affectedBounds = TargetBounds(160, 20, 180, 30),
-            activations = dragPointerActivations(AccessibilityMutationKind.POINTER_ACTIVATE, 160f, 20f, 180f, 30f),
-        )
-        val scrollOverRisky = validateSurfaceMutationLease(
-            captured,
-            GENERATION,
-            lease,
-            AccessibilityMutationKind.NAVIGATION_GESTURE,
-            confirmed = false,
-            affectedBounds = TargetBounds(30, 20, 170, 20),
-            activations = dragPointerActivations(AccessibilityMutationKind.NAVIGATION_GESTURE, 30f, 20f, 170f, 20f),
+            "controller_surface_blocked",
+            tap(overlayObservation, overlayLease, 30f, 20f)?.code,
         )
 
-        assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, fromRisky?.code)
-        assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, toRisky?.code)
-        assertNull(bothRoutine)
-        assertNull(scrollOverRisky)
+        val osStepObservation = observation(
+            listOf(ROW),
+            targetAuthority = AccessibilityTargetAuthority.OS_OWNED_USER_STEP,
+        )
+        val osStepLease = requireNotNull(osStepObservation.surfaceLease(DISPLAY, WINDOW_ID))
+        assertEquals(
+            "os_owned_confirmation",
+            tap(osStepObservation, osStepLease, 30f, 20f)?.code,
+        )
     }
 
     private fun tap(
@@ -126,15 +69,14 @@ class AccessibilityPointerCheckpointTest {
         captured,
         GENERATION,
         lease,
-        AccessibilityMutationKind.POINTER_ACTIVATE,
-        confirmed = false,
         affectedBounds = TargetBounds(x.toInt(), y.toInt(), x.toInt() + 1, y.toInt() + 1),
-        activations = listOf(PointerActivation(x, y)),
     )
 
     private fun observation(
         elements: List<AccessibilityElement>,
         truncated: Boolean = false,
+        controllerOwned: Boolean = false,
+        targetAuthority: AccessibilityTargetAuthority = AccessibilityTargetAuthority.ROUTINE,
     ) = AccessibilityObservation(
         generation = GENERATION,
         observedAtMs = 1,
@@ -151,7 +93,8 @@ class AccessibilityPointerCheckpointTest {
                 active = true,
                 focused = true,
                 bounds = SURFACE_BOUNDS,
-                controllerOwned = false,
+                controllerOwned = controllerOwned,
+                targetAuthority = targetAuthority,
             ),
         ),
         elements = elements,
@@ -170,7 +113,6 @@ class AccessibilityPointerCheckpointTest {
             node: String,
             bounds: TargetBounds,
             actions: Set<String>,
-            authority: AccessibilityTargetAuthority,
             label: String,
         ) = AccessibilityElement(
             id = id,
@@ -199,7 +141,7 @@ class AccessibilityPointerCheckpointTest {
                 bounds = bounds,
                 observationTimestampMs = 1,
             ),
-            targetAuthority = authority,
+            targetAuthority = AccessibilityTargetAuthority.ROUTINE,
         )
 
         val ROW = element(
@@ -207,7 +149,6 @@ class AccessibilityPointerCheckpointTest {
             "4:0.1:fixture:id/row",
             TargetBounds(0, 0, 200, 60),
             setOf("click", "dismiss"),
-            AccessibilityTargetAuthority.CONSEQUENTIAL,
             "Order #12",
         )
         val TITLE = element(
@@ -215,7 +156,6 @@ class AccessibilityPointerCheckpointTest {
             "4:0.1.0",
             TargetBounds(10, 10, 120, 40),
             emptySet(),
-            AccessibilityTargetAuthority.ROUTINE,
             "Order #12 shipped",
         )
         val REPLY = element(
@@ -223,7 +163,6 @@ class AccessibilityPointerCheckpointTest {
             "4:0.1.1:fixture:id/reply",
             TargetBounds(150, 10, 195, 40),
             setOf("click"),
-            AccessibilityTargetAuthority.ROUTINE,
             "Reply",
         )
     }

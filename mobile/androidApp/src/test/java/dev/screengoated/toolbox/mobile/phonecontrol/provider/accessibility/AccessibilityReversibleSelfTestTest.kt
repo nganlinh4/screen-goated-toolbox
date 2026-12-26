@@ -114,8 +114,6 @@ class AccessibilityReversibleSelfTestTest {
                 observation(listOf(controller)),
                 GENERATION,
                 requireNotNull(controller.surfaceLease(GENERATION)),
-                AccessibilityMutationKind.SEMANTIC_READ,
-                confirmed = false,
                 affectedBounds = TARGET_BOUNDS,
             ),
         )
@@ -130,8 +128,6 @@ class AccessibilityReversibleSelfTestTest {
                 observation(listOf(overlay)),
                 GENERATION,
                 requireNotNull(overlay.surfaceLease(GENERATION)),
-                AccessibilityMutationKind.SEMANTIC_READ,
-                confirmed = false,
                 affectedBounds = TARGET_BOUNDS,
             )?.code,
         )

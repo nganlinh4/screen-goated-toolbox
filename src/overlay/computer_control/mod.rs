@@ -1,34 +1,30 @@
-//! Computer Control: an assistant that sees the screen, talks, uses the mouse
-//! and keyboard, and draws on the screen. `docs/COMPUTER_CONTROL_DEVELOPMENT.md`
-//! has the design and the measurements behind it.
+//! Computer Control: a Windows host connected to the shared `sgt_control_core`
+//! Dual-Core + Decision 2 engine.
 //!
 //! ```text
-//!            ┌───────────── session (Decision 2 + Live) ──────────┐
-//!  eyes ────►│ picture + names of controls                        │
-//!  voice ───►│                              do / read ──► hands   │──► the PC
-//!            │                              show ──────► stage    │──► the orb's window
-//!            └────────────────────────────────────────────────────┘
+//!  sgt_control_core (session, Live, Action Core, Decision 2, race, steps, vet)
+//!            ▲
+//!            │ host/* adapters
+//!            ├── eyes     (UIA, WIC capture, WinRT OCR, page text w/ viewport split)
+//!            ├── hands    (SendInput, PowerShell 5.1, WASAPI, native, open, reins)
+//!            ├── stage    (DirectComposition/WebView2 overlays, SVG sketches)
+//!            ├── orb      (WebView2 assistant orb & IPC)
+//!            └── grounder (optional local Deixis-0.8B)
 //! ```
 
-mod closeup;
-mod diary;
 mod eyes;
 mod grounder;
 mod hands;
-mod judge;
+mod host;
 mod leftovers;
-mod lifecycle;
 mod notice;
 mod orb;
-mod race;
 mod session;
 mod stage;
-mod steps;
-mod trace;
 
 pub(crate) fn shutdown_grounder() {
     grounder::shutdown();
 }
 
+pub use host::lifecycle::{is_active, show_overlay, stop_overlay};
 pub(crate) use leftovers::clear_retained_history;
-pub use lifecycle::{is_active, show_overlay, stop_overlay};

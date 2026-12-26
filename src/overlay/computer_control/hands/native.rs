@@ -21,8 +21,10 @@ use super::keys::parse_key_sequence;
 use super::reins::Reins;
 use super::work::motion::{AtWork, within_reach};
 use super::{Picture, Trouble};
-use crate::overlay::computer_control::eyes::{Area, Eyes, Screen, Use, Wanted, front};
-use crate::overlay::computer_control::{stage, trace};
+use crate::overlay::computer_control::eyes::{
+    Eyes, Use, Wanted, front, screen_all, screen_in_use, screen_work_area,
+};
+use crate::overlay::computer_control::stage;
 use crate::overlay::utils::clipboard::lend_clipboard;
 pub(super) use things::Things;
 use things::{Thing, area_json};
@@ -35,20 +37,8 @@ const MOST_PAGE_CHARS: usize = 400_000;
 /// One function with what it is given.
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::overlay::computer_control) struct Call {
-    pub name: &'static str,
+    pub name: String,
     pub with: Value,
-}
-
-/// Something in view by its place, for the things of a call.
-pub(in crate::overlay::computer_control) fn place(
-    area: Area,
-    name: &str,
-    window: Option<isize>,
-) -> Value {
-    let mut place = area_json(area);
-    place["Name"] = name.into();
-    place["In"] = window.into();
-    place
 }
 
 /// The functions, for as long as one program runs.
@@ -65,7 +55,7 @@ impl Native<'_> {
     pub(super) fn call(&mut self, name: &str, with: &Value) -> Result<Value, String> {
         let started = Instant::now();
         let reply = self.carry_out(name, with);
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=native_call name={} ok={} duration_ms={}",
             known(name),
             reply.is_ok(),
@@ -251,7 +241,7 @@ impl Native<'_> {
     fn pointer(&self, with: &Value) -> Result<Value> {
         let side = |name: &str| with[name].as_i64().unwrap_or_default() as i32;
         let point = (side("x"), side("y"));
-        if !Screen::all().iter().any(|it| it.area.contains(point)) {
+        if !screen_all().iter().any(|it| it.area.contains(point)) {
             bail!("{},{} is on no screen", point.0, point.1);
         }
         let press = match text(with, "action") {
@@ -283,16 +273,16 @@ impl Native<'_> {
 }
 
 fn screens(with: &Value) -> Result<Value> {
-    let in_use = Screen::in_use()?;
+    let in_use = screen_in_use()?;
     let screen = match with["number"].as_u64().unwrap_or(0) {
         0 => in_use,
-        number => Screen::all()
+        number => screen_all()
             .into_iter()
             .find(|screen| screen.number as u64 == number)
             .with_context(|| format!("there is no screen {number}"))?,
     };
     let mut told = area_json(screen.area);
-    let work = screen.work_area();
+    let work = screen_work_area(screen);
     for (name, side) in [
         ("WorkLeft", work.left),
         ("WorkTop", work.top),

@@ -9,20 +9,16 @@
 //!  requested target  ──► find ──► names first ──► picture position last
 //! ```
 
-mod alike;
-mod annotate;
 mod cached;
 mod capture;
 mod drawn;
 mod elements;
 mod find;
 mod focus;
-mod matching;
 mod names;
 mod page;
 mod pictures;
 mod rights;
-mod settle;
 mod shots;
 mod shown;
 mod tabs;
@@ -34,27 +30,40 @@ mod written;
 use ::windows::Win32::Foundation::HWND;
 use anyhow::Result;
 
-pub(super) use alike::{Again, One, Which};
-pub(super) use capture::{Area, FineLook, Screen};
-pub(super) use elements::{Hold, Use, Wanted, Words};
-pub(super) use find::{Finding, Spot};
-pub(super) use focus::Focus;
-pub(super) use matching::{is_titled_prefix, likeness, plain};
-pub(super) use names::Control;
-pub(super) use page::{ControlSummary, PageText, Passage, Snapshot, is_same_name, text_in_front};
-pub(super) use pictures::Pixels;
-pub(super) use settle::{
-    Patience, attended, changed, changed_around, changed_share, wait_for_rest,
+pub(super) use capture::{
+    FineLook, all as screen_all, close_up as screen_close_up, crop_picture as screen_crop_picture,
+    cursor_pixels, fine_look as screen_fine_look, glance as screen_glance, in_use as screen_in_use,
+    picture as screen_picture, picture_marked as screen_picture_marked,
+    picture_within as screen_picture_within, with as screen_with, work_area as screen_work_area,
 };
+pub(super) use elements::{Hold, Use, Wanted, Words};
+pub(super) use find::click_point;
+pub(super) use focus::Focus;
+pub(super) use page::text_in_front;
+pub(super) use pictures::Pixels;
+pub(super) use sgt_control_core::eyes_shared::{
+    Finding, One, Patience, Place, Spot, attended, changed, is_same_name, likeness, plain,
+    strip_tab_status,
+};
+pub(super) use sgt_control_core::types::{Area, Control, ControlSummary, Screen, Snapshot, View};
 pub(super) use shots::Portrait;
-pub(super) use tabs::{Tab, strip_tab_status};
+pub(super) use tabs::Tab;
 pub(super) use tick::{Tick, scale_at};
-pub(super) use tie::{Place, Tie};
+pub(super) use tie::Tie;
 pub(super) use windows::{Window, at as window_at, front, open as open_windows, titled};
 
 use super::hands::playback;
-use super::trace;
 use page::{drop_occluded_duplicate_fields, notes};
+use sgt_control_core::eyes_shared::wait_for_rest_with;
+use sgt_control_core::trace;
+
+pub(super) fn wait_for_rest<E>(
+    screen: Screen,
+    patience: Patience,
+    pause: impl Fn(std::time::Duration) -> Result<(), E>,
+) -> Result<(), E> {
+    wait_for_rest_with(patience, || capture::glance(screen), pause)
+}
 
 /// Every window has a title, a menu and buttons to close it.
 const WINDOW_BUTTONS: usize = 6;
@@ -66,21 +75,6 @@ const MOST_MESSAGE_CHARS: usize = 300;
 /// Owns one thread's access to the names on the screen.
 pub(super) struct Eyes {
     reader: names::Reader,
-}
-
-/// One look at the screen, ready to be sent.
-#[derive(Clone, Debug)]
-pub(super) struct View {
-    /// The monitor its coordinates belong to.
-    pub screen: Screen,
-    /// The window in front when it was taken.
-    pub front: Option<Window>,
-    pub jpeg: Vec<u8>,
-    pub notes: String,
-    /// Tiny copy of the picture, to skip sending the same screen twice.
-    pub glance: Vec<u8>,
-    /// Untruncated structured desktop inventory for Decision 2 direct routing.
-    pub snapshot: Snapshot,
 }
 
 /// A message box.
@@ -114,7 +108,7 @@ fn said_in(controls: &[Control]) -> Option<String> {
 fn alert_in(controls: &[Control]) -> Option<Alert> {
     let is_plain = |control: &Control| {
         matches!(
-            control.kind,
+            control.kind.as_str(),
             "" | "text" | "button" | "checkbox" | "link" | "item"
         )
     };
@@ -138,6 +132,7 @@ impl Eyes {
     }
 
     /// Look at `screen`: clean picture, indexed control names, windows.
+    #[cfg(test)]
     pub(super) fn look(&self, screen: Screen) -> Result<View> {
         self.look_marked(screen, None)
     }
@@ -149,11 +144,11 @@ impl Eyes {
         screen: Screen,
         pointer_px: Option<(i32, i32)>,
     ) -> Result<View> {
-        let front = front();
+        let front_win = front();
         // The names need this thread, the pixels do not.
         let (controls, jpeg, glance, media) = std::thread::scope(|scope| {
-            let jpeg = scope.spawn(move || screen.picture_marked(pointer_px));
-            let glance = scope.spawn(|| screen.glance());
+            let jpeg = scope.spawn(move || capture::picture_marked(screen, pointer_px));
+            let glance = scope.spawn(|| capture::glance(screen));
             let media = scope.spawn(playback::summary);
             let drawn = scope.spawn(trace::carried(move || drawn::words(screen)));
             let mut controls = self.reported(screen, names::Reader::grouped_controls);
@@ -164,10 +159,19 @@ impl Eyes {
         let failed = |_| anyhow::anyhow!("copying the screen failed");
         let url = self.front_url();
         let open = titled();
-        let mut snapshot = page::snapshot(screen, &controls, &open, url.clone());
-        snapshot.cursor = screen.cursor_model();
+        let summaries: Vec<_> = open.iter().map(Window::to_summary).collect();
+        let mut snapshot = page::snapshot(screen, &controls, &summaries, url.clone());
+        snapshot.cursor = capture::cursor_model(screen);
         snapshot.media = media.unwrap_or_default();
-        let mut text = notes(screen, &controls, &open, url.as_deref(), &snapshot);
+        snapshot.overlays = super::stage::active_summary();
+        let mut text = notes(
+            screen,
+            &controls,
+            &summaries,
+            url.as_deref(),
+            &snapshot,
+            "Windows",
+        );
         if let Some(px) = pointer_px
             && screen.area.contains(px)
         {
@@ -178,12 +182,17 @@ impl Eyes {
         }
         Ok(View {
             screen,
-            front,
+            front_id: front_win.as_ref().map_or(0, |w| w.handle_raw() as u64),
+            front_title: front_win.map_or_else(String::new, |w| w.title),
             jpeg: jpeg.map_err(failed)??,
             glance: glance.map_err(failed)??,
             notes: text,
             snapshot,
         })
+    }
+
+    pub(in crate::overlay::computer_control) fn controls_on(&self, screen: Screen) -> Vec<Control> {
+        self.controls(screen)
     }
 
     /// Controls of the app in front that lie on `screen`. Games and 3D programs
@@ -376,10 +385,10 @@ mod tests {
         assert_eq!(names, ["OK", "", "Scripting"]);
     }
 
-    fn control(name: &str, kind: &'static str, rank: usize, x: i32) -> Control {
+    fn control(name: &str, kind: &str, rank: usize, x: i32) -> Control {
         Control {
             name: name.to_string(),
-            kind,
+            kind: kind.to_string(),
             rank,
             area: Area {
                 left: x,
@@ -395,7 +404,7 @@ mod tests {
     #[test]
     fn notes_group_controls_and_say_what_is_on_or_off() {
         let mut wifi = control("Wi-Fi", "checkbox", 4, 100);
-        wifi.state = "on";
+        wifi.state = "on".to_string();
         let mut save = control("Save", "button", 2, 200);
         save.enabled = false;
         let controls = [wifi, save, control("Open", "button", 2, 300)];
@@ -412,6 +421,7 @@ mod tests {
             &[],
             Some("https://example.com/app"),
             &snap,
+            "Windows",
         );
         assert_eq!(
             text,
@@ -425,7 +435,7 @@ mod tests {
             .map(|index| control(&format!("Link {index}"), "link", 15, index))
             .collect();
         let snap = page::snapshot(SCREEN, &links, &[], None);
-        let text = notes(SCREEN, &links, &[], None, &snap);
+        let text = notes(SCREEN, &links, &[], None, &snap, "Windows");
         assert_eq!(text.matches("\"Link ").count(), 40);
         assert!(text.contains("More controls"));
     }

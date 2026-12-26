@@ -59,6 +59,8 @@ internal class AudioTrackPlayer(
     private var writtenFrames: Long = 0
     private var hasAudioFocus = false
     private var active = false
+    @Volatile
+    private var paused = false
     private var playbackGeneration = 0L
     private var lastPlayStartedAtMs: Long = 0L
     private var lastWriteCompletedAtMs: Long = 0L
@@ -152,7 +154,7 @@ internal class AudioTrackPlayer(
         val owned = { isCurrent() && synchronized(this) { playbackGeneration == ownedGeneration } }
         val result = writeInterruptibly(output.size, owned, dispatch, { offset, count ->
             synchronized(this) {
-                if (playbackGeneration != ownedGeneration) return@synchronized 0
+                if (playbackGeneration != ownedGeneration || paused) return@synchronized 0
                 val written = audioTrack.write(output, offset, count, AudioTrack.WRITE_NON_BLOCKING)
                 if (written > 0) {
                     writtenFrames += written / 2L
@@ -272,7 +274,7 @@ internal class AudioTrackPlayer(
         var played = audioTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
         var pending = (writtenFrames - played).coerceAtLeast(0L)
         val writerOwnsPlayback = writerGeneration == playbackGeneration
-        if (active && !writerOwnsPlayback && pending == 0L && ageMs(lastWriteCompletedAtMs, nowMs) >= PLAYBACK_IDLE_STOP_MS) {
+        if (active && !paused && !writerOwnsPlayback && pending == 0L && ageMs(lastWriteCompletedAtMs, nowMs) >= PLAYBACK_IDLE_STOP_MS) {
             Log.d(
                 TAG,
                 "AudioTrack playback auto-stopped after drain playState=${audioTrack.playState} trackState=${audioTrack.state} audioSessionId=${audioTrack.audioSessionId} mode=${audioManager?.mode?.debugAudioMode()} device=${audioManager?.currentCommunicationDeviceLabel()}",
@@ -332,8 +334,25 @@ internal class AudioTrackPlayer(
             } },
             wait = { Thread.sleep(20) },
         )
-        synchronized(this) { if (playbackGeneration == generation) stopInternal() }
+        synchronized(this) { if (playbackGeneration == generation && !paused) stopInternal() }
         return if (isCurrent()) completed else PlaybackDrainResult.INTERRUPTED
+    }
+
+    @Synchronized
+    fun pausePlayback() {
+        paused = true
+        if (active) {
+            runCatching { audioTrack.pause() }
+        }
+    }
+
+    @Synchronized
+    fun resumePlayback() {
+        paused = false
+        if (active) {
+            requestAudioFocus()
+            runCatching { audioTrack.play() }
+        }
     }
 
     @Synchronized
@@ -400,6 +419,7 @@ internal class AudioTrackPlayer(
             )
         }
         active = false
+        paused = false
         writtenFrames = 0
         nativePlaybackChunks = 0
         lastNativePlaybackLogAtMs = 0L

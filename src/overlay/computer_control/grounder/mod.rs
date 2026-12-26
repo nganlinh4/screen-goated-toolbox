@@ -14,7 +14,7 @@
 mod hardware;
 mod keeper;
 mod parse;
-mod setup;
+pub(in crate::overlay::computer_control) mod setup;
 mod worker;
 
 use std::cell::OnceCell;
@@ -24,9 +24,10 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
-use crate::overlay::computer_control::eyes::{Area, Screen, attended};
-use crate::overlay::computer_control::{diary, orb, trace};
-pub(super) use setup::{Setup, now as setup_now};
+use sgt_control_core::{diary, trace};
+
+use crate::overlay::computer_control::eyes::{Area, Screen, attended, screen_picture_within};
+use crate::overlay::computer_control::orb;
 use worker::{Unanswered, Worker};
 
 /// The piece of the screen around a rough place, shown pixel by pixel. At least
@@ -172,7 +173,7 @@ impl Answer {
             backend,
             elapsed_ms,
         } = self;
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=local_grounder mode={mode} ms={elapsed_ms} hit={}",
             place.is_some()
         );
@@ -210,7 +211,7 @@ fn ask<E>(
     let until = until(&worker);
     let backend = worker.backend().label();
     let raw = attended(until, check, move || {
-        let picture = screen.picture_within(part.area, worker.backend().longest_side());
+        let picture = screen_picture_within(screen, part.area, worker.backend().longest_side());
         let picture = picture
             .inspect_err(|error| crate::log_info!("[Control] nothing to ground on: {error:#}"))
             .ok()?;

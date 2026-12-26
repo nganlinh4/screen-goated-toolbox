@@ -2,7 +2,7 @@
 
 use windows::Win32::UI::Accessibility::*;
 
-use super::names::Control;
+use super::Control;
 
 /// Enough to recognize a text and to tell an empty document from a used one.
 const MOST_CHARS: i32 = 400;
@@ -16,7 +16,7 @@ impl Focus {
     /// Keys pressed on a button or a list entry do something else than write.
     /// Unknown kinds may take text: many programs draw their fields themselves.
     pub(in crate::overlay::computer_control) fn takes_text(&self) -> bool {
-        match self.control.kind {
+        match self.control.kind.as_str() {
             "button" | "checkbox" | "option" | "slider" | "menu item" | "tab" | "link"
             | "column header" => false,
             "list item" | "tree item" => self.text.is_some(),
@@ -118,9 +118,9 @@ mod tests {
 
     #[test]
     fn a_list_entry_takes_text_only_while_it_is_edited() {
-        let focus = |kind: &'static str, text: Option<&str>| Focus {
+        let focus = |kind: &str, text: Option<&str>| Focus {
             control: Control {
-                kind,
+                kind: kind.to_string(),
                 ..Control::default()
             },
             text: text.map(|start| Text {

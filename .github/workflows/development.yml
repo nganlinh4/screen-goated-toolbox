@@ -90,6 +90,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: rustfmt, clippy
+          targets: aarch64-linux-android
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
@@ -101,6 +102,8 @@ jobs:
             ~/AppData/Local/SGT-Development/cache/cargo/dev
           key: windows-native-rust-${{ hashFiles('native/**/Cargo.lock', '.cargo/**', 'scripts/*egui*') }}
       - run: python -m scripts.check_native
+      - name: Control core Android target check
+        run: cargo check --manifest-path native/control_core/Cargo.toml --features jni --target aarch64-linux-android --locked
 
   javascript:
     needs: scope

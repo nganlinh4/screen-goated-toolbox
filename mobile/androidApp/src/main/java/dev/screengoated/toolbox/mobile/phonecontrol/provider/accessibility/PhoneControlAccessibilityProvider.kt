@@ -173,9 +173,9 @@ internal object PhoneControlAccessibilityProvider {
         targetId: Int,
         verb: AccessibilityActionVerb,
         value: String? = null,
-        confirmed: Boolean = false,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityActionOutcome> =
-        performAccessibilityAction(this, targetId, verb, value, confirmed)
+        performAccessibilityAction(this, targetId, verb, value, isInputHeld)
 
     suspend fun runReversibleLocalControlSelfTest(
         observationGeneration: Long,
@@ -192,26 +192,55 @@ internal object PhoneControlAccessibilityProvider {
         text: String,
         slow: Boolean,
         pressEnter: Boolean,
+        replaceAll: Boolean = false,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityTextOutcome> =
-        performAccessibilityTextEdit(this, target, text, slow, pressEnter)
+        performAccessibilityTextEdit(this, target, text, slow, pressEnter, replaceAll, isInputHeld)
 
     suspend fun sendKeys(
         target: AccessibilityTextTarget,
         groups: List<AccessibilityKeyGroup>,
         holdMs: Long,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityTextOutcome> =
-        performAccessibilityKeySequence(this, target, groups, holdMs)
+        performAccessibilityKeySequence(this, target, groups, holdMs, isInputHeld)
 
-    /** Pointer input never carries a confirmation; a tap on a consequential control refuses. */
     suspend fun click(
         lease: AccessibilitySurfaceLease,
         x: Float,
         y: Float,
         expectedVisualRevision: Long? = null,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
         PhoneControlOverlayExclusion.forPoint(x, y) {
-            dispatchAccessibilityClick(this, lease, x, y, expectedVisualRevision)
+            dispatchAccessibilityClick(this, lease, x, y, expectedVisualRevision, isInputHeld)
         }
+
+    suspend fun doubleClick(
+        lease: AccessibilitySurfaceLease,
+        x: Float,
+        y: Float,
+        gapMs: Long = 80L,
+        expectedVisualRevision: Long? = null,
+        isInputHeld: () -> Boolean = { false },
+    ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
+        PhoneControlOverlayExclusion.forPoint(x, y) {
+            dispatchAccessibilityDoubleClick(this, lease, x, y, gapMs, expectedVisualRevision, isInputHeld)
+        }
+
+    suspend fun movePath(
+        lease: AccessibilitySurfaceLease,
+        points: List<Pair<Float, Float>>,
+        durationMs: Long,
+        expectedVisualRevision: Long? = null,
+        isInputHeld: () -> Boolean = { false },
+    ): AccessibilityProviderResult<AccessibilityGestureOutcome> {
+        val first = points.firstOrNull() ?: return dispatchAccessibilityPath(this, lease, points, durationMs, expectedVisualRevision, isInputHeld)
+        val last = points.last()
+        return PhoneControlOverlayExclusion.forSegment(first.first, first.second, last.first, last.second) {
+            dispatchAccessibilityPath(this, lease, points, durationMs, expectedVisualRevision, isInputHeld)
+        }
+    }
 
     suspend fun swipe(
         lease: AccessibilitySurfaceLease,
@@ -220,8 +249,8 @@ internal object PhoneControlAccessibilityProvider {
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long? = null,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
         PhoneControlOverlayExclusion.forSegment(fromX, fromY, toX, toY) {
             dispatchAccessibilitySwipe(
@@ -232,16 +261,17 @@ internal object PhoneControlAccessibilityProvider {
                 toX,
                 toY,
                 durationMs,
-                kind,
                 expectedVisualRevision,
+                isInputHeld,
             )
         }
 
     suspend fun globalAction(
         lease: AccessibilitySurfaceLease,
         action: Int,
+        isInputHeld: () -> Boolean = { false },
     ): AccessibilityProviderResult<AccessibilityGestureOutcome> =
-        performAccessibilityGlobalAction(this, lease, action)
+        performAccessibilityGlobalAction(this, lease, action, isInputHeld)
 
     suspend fun screenshot(
         windowId: Long? = null,
@@ -371,13 +401,12 @@ internal object PhoneControlAccessibilityProvider {
         latestCapture?.observation
     }
 
-    internal fun currentActiveOsOwnedStepFailure(
-        kind: AccessibilityMutationKind,
-    ): AccessibilityProviderResult.Failure? = synchronized(lock) {
-        latestCapture?.observation?.takeIf { observation ->
-            observation.generation == generation.get()
-        }
-    }?.activeOsOwnedUserStepFailure(kind)
+    internal fun currentActiveOsOwnedStepFailure(): AccessibilityProviderResult.Failure? =
+        synchronized(lock) {
+            latestCapture?.observation?.takeIf { observation ->
+                observation.generation == generation.get()
+            }
+        }?.activeOsOwnedUserStepFailure()
 
     internal fun currentCaptureGeneration(): Long? = synchronized(lock) {
         latestCapture?.observation?.generation
@@ -394,14 +423,8 @@ internal object PhoneControlAccessibilityProvider {
 
     internal fun validateTargetMutation(
         lease: AccessibilityTargetLease,
-        kind: AccessibilityMutationKind,
-        confirmed: Boolean,
     ): AccessibilityProviderResult.Failure? {
-        val (current, element) = synchronized(lock) {
-            latestCapture?.let { capture ->
-                capture.leases[lease.id] to capture.observation.elements.firstOrNull { it.id == lease.id }
-            } ?: (null to null)
-        }
+        val current = synchronized(lock) { latestCapture?.leases?.get(lease.id) }
         if (current != lease || observationGeneration != lease.identity.snapshotGeneration) {
             return staleMutation("The target does not belong to the current observation.")
         }
@@ -411,28 +434,16 @@ internal object PhoneControlAccessibilityProvider {
         ) {
             return staleMutation("The target and surface identities do not match.")
         }
-        val target = element?.consequentialTarget()
         validateSurfaceMutation(
             lease.surfaceLease,
-            kind,
-            confirmed,
             lease.identity.bounds,
-        )?.let { failure ->
-            return if (failure.code == CONSEQUENTIAL_CONFIRMATION_REQUIRED) {
-                failure.copy(consequentialTarget = failure.consequentialTarget ?: target)
-            } else {
-                failure
-            }
-        }
-        return authorityFailure(lease.authority, kind, confirmed, target)
+        )?.let { return it }
+        return authorityFailure(lease.authority)
     }
 
     internal fun validateSurfaceMutation(
         lease: AccessibilitySurfaceLease,
-        kind: AccessibilityMutationKind,
-        confirmed: Boolean,
         affectedBounds: TargetBounds?,
-        activations: List<PointerActivation> = emptyList(),
     ): AccessibilityProviderResult.Failure? {
         val observation = synchronized(lock) {
             latestCapture?.observation?.takeIf { current ->
@@ -443,10 +454,7 @@ internal object PhoneControlAccessibilityProvider {
             observation,
             observationGeneration,
             lease,
-            kind,
-            confirmed,
             affectedBounds,
-            activations,
         )
     }
 

@@ -1,48 +1,27 @@
 //! Looking for one thing: by its name, by words that are only drawn, and by
 //! the list the model was shown.
 
-use super::capture::{Area, Screen};
-use super::matching::{self, Match, plain};
-use super::names::Control;
-use super::page::{ControlSummary, is_same_name, listed};
-use super::{Eyes, on_screen, scale_at, tick, windows, written, written_in};
+use std::collections::HashSet;
+
+use sgt_control_core::eyes_shared::{
+    Again, Finding, One, Spot, Which, fitting, marked, matching, matching::Match, plain,
+};
+use sgt_control_core::types::{Area, Control, ControlSummary, Screen};
+
+use super::names::Reader;
+use super::page::listed;
+use super::{Eyes, capture, on_screen, scale_at, tick, windows, written, written_in};
 
 /// So many options can be judged at once.
 const MOST_CHOICES: usize = 200;
 /// How far off the model's places are at most, in thousandths of the screen.
 const NEAR: f64 = 220.0;
 
-/// Where a target is and what it is called on the screen.
-#[derive(Clone, Debug, PartialEq)]
-pub(in crate::overlay::computer_control) struct Spot {
-    pub area: Area,
-    pub name: String,
-    pub kind: &'static str,
-    /// Read from the picture, so it may be any text and not a control.
-    pub is_written: bool,
-    pub password: bool,
-}
-
-#[derive(Debug, PartialEq)]
-pub(in crate::overlay::computer_control) enum Finding {
-    Found(Spot),
-    /// The same name in several places: one of them, and the list of all for
-    /// the model.
-    Several(Spot, String),
-    Missing,
-}
-
-impl Spot {
-    /// Where to click it.
-    pub(in crate::overlay::computer_control) fn place(&self) -> (i32, i32) {
-        match self.is_box() {
-            true => tick::place_of_box(self.area, scale_at((self.area.left, self.area.top))),
-            false => self.area.center(),
-        }
-    }
-
-    pub(in crate::overlay::computer_control) fn is_box(&self) -> bool {
-        self.kind == "checkbox"
+pub(in crate::overlay::computer_control) fn click_point(spot: &Spot) -> (i32, i32) {
+    if spot.is_box() {
+        tick::place_of_box(spot.area, scale_at((spot.area.left, spot.area.top)))
+    } else {
+        spot.area.center()
     }
 }
 
@@ -141,7 +120,7 @@ impl Eyes {
         screen: Screen,
         known: &ControlSummary,
     ) -> Option<Spot> {
-        let there = match known.kind {
+        let there = match known.kind.as_str() {
             written::KIND => windows::front_group().iter().flat_map(written_in).collect(),
             _ => self.reader.around(known.area.center()),
         };
@@ -149,7 +128,88 @@ impl Eyes {
             .into_iter()
             .filter_map(|control| on_screen(control, screen))
             .find(|control| is_still(known, control))
-            .map(|control| spot(&control))
+            .map(|control| Spot::from_control(&control))
+    }
+
+    /// Re-find a previously shown namesake control even after it moved.
+    pub(in crate::overlay::computer_control) fn again(
+        &self,
+        screen: Screen,
+        known: &ControlSummary,
+    ) -> Again {
+        if known.mark.is_none() || !known.has_namesake {
+            return Again::Unknown;
+        }
+        match marked(&self.controls(screen), known) {
+            Again::Gone if !self.keeps_marks(screen, &Which::of_kind(&known.kind)) => {
+                Again::Unknown
+            }
+            found => found,
+        }
+    }
+
+    /// Whether a program keeps the same runtime mark across successive reads.
+    pub(in crate::overlay::computer_control) fn keeps_marks(
+        &self,
+        screen: Screen,
+        which: &Which,
+    ) -> bool {
+        let marks = || -> HashSet<String> {
+            self.every(screen, which)
+                .into_iter()
+                .filter_map(|one| one.mark)
+                .collect()
+        };
+        let (before, now) = (marks(), marks());
+        before.intersection(&now).next().is_some()
+    }
+
+    /// All visible controls matching `which`, in reading order.
+    pub(in crate::overlay::computer_control) fn every(
+        &self,
+        screen: Screen,
+        which: &Which,
+    ) -> Vec<One> {
+        fitting(
+            &self.controls_read_by(screen, Reader::grouped_controls),
+            which,
+        )
+    }
+
+    /// Where `one` is now (following its mark across moves or updates).
+    pub(in crate::overlay::computer_control) fn still(
+        &self,
+        screen: Screen,
+        one: &One,
+    ) -> Option<Spot> {
+        let layers = self.reader.around(click_point(&one.spot));
+        if let Some(mark) = one.mark.as_deref()
+            && layers
+                .iter()
+                .any(|layer| layer.mark.as_deref() == Some(mark))
+        {
+            return Some(one.spot.clone());
+        }
+        let is_it = |now: &One| match one.mark.as_deref() {
+            None => now.is(one),
+            Some(mark) => now.mark.as_deref() == Some(mark) && now.is_owned_like(one),
+        };
+        self.every(screen, &Which::of_kind(&one.spot.kind))
+            .into_iter()
+            .find(is_it)
+            .map(|now| now.spot)
+    }
+
+    /// Whether a click at `one`'s center reaches it without a sticky bar covering it.
+    pub(in crate::overlay::computer_control) fn is_exposed(&self, one: &One) -> bool {
+        let layers = self.reader.around(click_point(&one.spot));
+        one.mark.is_none()
+            || layers
+                .iter()
+                .any(|layer| layer.mark.as_deref() == one.mark.as_deref())
+            || layers
+                .first()
+                .is_some_and(|hit| one.spot.area.clipped_to(hit.area) == one.spot.area)
     }
 
     /// Everything that can be read in the window in front.
@@ -180,7 +240,7 @@ impl Eyes {
         hint: Option<(i32, i32)>,
     ) -> Option<Spot> {
         let name = plain(name);
-        let screen = Screen::in_use().ok()?;
+        let screen = capture::in_use().ok()?;
         let mut found = self.written();
         found.retain(|label| {
             plain(&label.name) == name
@@ -213,13 +273,7 @@ fn is_near(screen: Screen, one: (i32, i32), other: (i32, i32)) -> bool {
 }
 
 pub(super) fn spot(control: &Control) -> Spot {
-    Spot {
-        area: control.area,
-        name: control.name.clone(),
-        kind: control.kind,
-        is_written: control.kind == written::KIND,
-        password: control.password,
-    }
+    Spot::from_control(control)
 }
 
 fn settle_match(
@@ -251,10 +305,10 @@ fn settle_match(
 
 /// Whether what is there now is the control that was listed.
 fn is_still(known: &ControlSummary, now: &Control) -> bool {
-    let is_another = known.mark != 0 && now.mark != 0 && known.mark != now.mark;
+    let is_another = known.mark.is_some() && now.mark.is_some() && known.mark != now.mark;
     !is_another
         && now.kind == known.kind
-        && is_same_name(&known.name, &now.name)
+        && super::is_same_name(&known.name, &now.name)
         && now.area.contains(known.area.center())
         && known.area.contains(now.area.center())
 }
@@ -262,6 +316,8 @@ fn is_still(known: &ControlSummary, now: &Control) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use super::super::Area;
 
     const SCREEN: Screen = Screen {
         area: Area {
@@ -274,10 +330,10 @@ mod tests {
         count: 1,
     };
 
-    fn control(name: &str, kind: &'static str, rank: usize, x: i32) -> Control {
+    fn control(name: &str, kind: &str, rank: usize, x: i32) -> Control {
         Control {
             name: name.to_string(),
-            kind,
+            kind: kind.to_string(),
             rank,
             area: Area {
                 left: x,
@@ -315,22 +371,23 @@ mod tests {
         let known = ControlSummary {
             id: 5,
             name: "Entry 12".to_string(),
-            kind: "row",
-            state: "",
+            kind: "row".to_string(),
+            state: String::new(),
             focused: false,
             actionable: true,
             area: control("", "", 0, 100).area,
             x: 110,
             y: 30,
-            mark: 3,
+            mark: Some("3".to_string()),
             has_namesake: false,
             owner: None,
+            ..ControlSummary::default()
         };
-        let marked = |mark| Control {
-            mark,
+        let marked = |mark: &str| Control {
+            mark: Some(mark.to_string()),
             ..control("Entry 12", "row", 1, 100)
         };
-        assert!(is_still(&known, &marked(3)) && !is_still(&known, &marked(4)));
+        assert!(is_still(&known, &marked("3")) && !is_still(&known, &marked("4")));
         assert!(is_still(&known, &control("Entry 12", "row", 1, 100)));
         // It grew, and is still around the same place.
         assert!(is_still(&known, &control("Entry 12", "row", 1, 104)));

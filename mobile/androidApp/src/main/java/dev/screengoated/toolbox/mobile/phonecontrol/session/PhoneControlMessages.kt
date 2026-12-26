@@ -4,19 +4,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import dev.screengoated.toolbox.mobile.phonecontrol.GeneratedPhoneControlContract
 import dev.screengoated.toolbox.mobile.phonecontrol.tools.PhoneControlToolRegistry
-import kotlinx.serialization.json.contentOrNull
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveMediaResolution
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReasoningOverride
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveSetupSpec
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveTranscriptionMode
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
-import dev.screengoated.toolbox.mobile.shared.live.buildGeminiLiveSetup
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
 import java.util.Base64
@@ -26,6 +21,7 @@ import kotlin.math.sqrt
 internal data class PhoneControlContractAssets(
     val functionDeclarations: JsonArray,
     val canonicalPrompt: String,
+    val actionCoreTools: JsonArray = JsonArray(emptyList()),
 ) {
     companion object {
         fun load(context: Context, json: Json): PhoneControlContractAssets {
@@ -37,16 +33,32 @@ internal data class PhoneControlContractAssets(
             check(declarations.size == GeneratedPhoneControlContract.STATIC_DECLARATION_COUNT) {
                 "Phone Control catalog declaration count mismatch"
             }
-            validatedPhoneControlDeclarations(declarations)
+            validatedLiveDeclarations(declarations)
+            val actionCore = (catalog["actionCoreTools"] as? JsonArray) ?: JsonArray(emptyList())
             val prompt = context.assets.open(GeneratedPhoneControlContract.PROMPT_CORE_ASSET_PATH)
                 .bufferedReader()
                 .use { it.readText() }
             check(GeneratedPhoneControlContract.PLATFORM_DEVICE_TOKEN in prompt) {
                 "Canonical Phone Control prompt lost platform token"
             }
-            return PhoneControlContractAssets(declarations, prompt)
+            return PhoneControlContractAssets(declarations, prompt, actionCore)
         }
     }
+}
+
+internal fun validatedLiveDeclarations(declarations: JsonArray): Map<String, JsonObject> {
+    val selected = declarations.map { value ->
+        val declaration = value as? JsonObject ?: error("Tool declaration is not an object")
+        val name = (declaration["name"] as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+            ?: error("Tool declaration has no name")
+        check(declaration["parameters"] is JsonObject) { "Tool declaration has no parameter schema" }
+        name to declaration
+    }
+    check(selected.map { it.first }.toSet().size == selected.size) { "Tool declaration names are duplicated" }
+    check(selected.map { it.first }.toSet() == GeneratedPhoneControlContract.LIVE_TOOLS) {
+        "Live declarations do not match the canonical Dual-Core contract"
+    }
+    return selected.toMap()
 }
 
 internal fun validatedPhoneControlDeclarations(declarations: JsonArray): Map<String, JsonObject> {
@@ -81,38 +93,74 @@ internal fun buildPhoneControlSetupPayload(
         append(CONTROLLER_RULES)
         append('\n')
         append(SESSION_RULES)
-        append("\n\nANDROID PROVIDER CONTRACT\n")
-        append("Use the declared tool directly. Live receipts, not this setup snapshot, report ")
-        append("the provider, readiness, effect certainty, and current observation. A selected ")
-        append("ready shell authority is direct execution power. Try the requested capability ")
-        append("instead of asking the user to perform a resolvable step. Never invent success ")
-        append("or silently substitute a different requested effect. Only a receipt that names ")
-        append("an unavoidable Android-owned confirmation requires the user.\n")
-        append("For Android type_text and key_combination, pass the current observation-bound ")
-        append("surface token returned by list_windows; a snapshot-local node @id is not a ")
-        append("surface target. type_text and editor key chords resolve the one focused editable ")
-        append("node inside that exact live surface. key_combination also supports the exact ")
-        append("single system keys back, home, recents, notifications, and quick_settings without ")
-        append("requiring an editor. paste_artifact resolves the current unique focused editor ")
-        append("without exposing artifact text to the model.\n")
-        append(capabilityContext)
+        if (capabilityContext.isNotBlank()) {
+            append('\n')
+            append(capabilityContext)
+        }
+    }
+    val blockingDeclarations = buildJsonArray {
+        assets.functionDeclarations.forEach { element ->
+            val obj = element as? JsonObject ?: return@forEach
+            add(
+                buildJsonObject {
+                    obj.forEach { (k, v) -> put(k, v) }
+                    put("behavior", "BLOCKING")
+                },
+            )
+        }
     }
     val tools = buildJsonArray {
-        add(buildJsonObject { put("functionDeclarations", assets.functionDeclarations) })
+        add(buildJsonObject { put("functionDeclarations", blockingDeclarations) })
     }
-    return buildGeminiLiveSetup(
-        GeminiLiveSetupSpec(
-            apiModel = GeneratedLiveModelCatalog.PHONE_CONTROL_LIVE_API_MODEL,
-            mediaResolution = GeminiLiveMediaResolution.HIGH,
-            voiceName = voiceName.ifBlank { "Aoede" },
-            systemInstruction = instruction,
-            transcriptionMode = GeminiLiveTranscriptionMode.BOTH,
-            contextWindowCompression = true,
-            reasoningOverride = GeminiLiveReasoningOverride(
-                thinkingLevel = "LOW",
-                includeThoughts = true,
-            ),
-            setupExtensions = buildJsonObject {
+    val model = GeneratedLiveModelCatalog.PHONE_CONTROL_LIVE_API_MODEL
+    val modelPath = if (model.startsWith("models/")) model else "models/$model"
+    return buildJsonObject {
+        put(
+            "setup",
+            buildJsonObject {
+                put("model", modelPath)
+                put(
+                    "generationConfig",
+                    buildJsonObject {
+                        put(
+                            "responseModalities",
+                            buildJsonArray { add(JsonPrimitive("AUDIO")) },
+                        )
+                        put(
+                            "thinkingConfig",
+                            buildJsonObject { put("thinkingLevel", "MINIMAL") },
+                        )
+                        put(
+                            "speechConfig",
+                            buildJsonObject {
+                                put(
+                                    "voiceConfig",
+                                    buildJsonObject {
+                                        put(
+                                            "prebuiltVoiceConfig",
+                                            buildJsonObject {
+                                                put("voiceName", voiceName.ifBlank { "Aoede" })
+                                            },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+                put(
+                    "systemInstruction",
+                    buildJsonObject {
+                        put(
+                            "parts",
+                            buildJsonArray {
+                                add(buildJsonObject { put("text", instruction) })
+                            },
+                        )
+                    },
+                )
+                put("inputAudioTranscription", JsonObject(emptyMap()))
+                put("outputAudioTranscription", JsonObject(emptyMap()))
                 put("tools", tools)
                 put(
                     "sessionResumption",
@@ -123,29 +171,33 @@ internal fun buildPhoneControlSetupPayload(
                     },
                 )
                 put(
+                    "contextWindowCompression",
+                    buildJsonObject {
+                        put("triggerTokens", "40000")
+                        put(
+                            "slidingWindow",
+                            buildJsonObject { put("targetTokens", "16000") },
+                        )
+                    },
+                )
+                put(
                     "realtimeInputConfig",
                     buildJsonObject {
                         put(
                             "automaticActivityDetection",
                             buildJsonObject {
-                                put(
-                                    "startOfSpeechSensitivity",
-                                    "START_SENSITIVITY_HIGH",
-                                )
-                                put(
-                                    "endOfSpeechSensitivity",
-                                    "END_SENSITIVITY_HIGH",
-                                )
-                                put("prefixPaddingMs", 30)
-                                put("silenceDurationMs", 250)
+                                put("startOfSpeechSensitivity", "START_SENSITIVITY_HIGH")
+                                put("endOfSpeechSensitivity", "END_SENSITIVITY_HIGH")
+                                put("prefixPaddingMs", 300)
+                                put("silenceDurationMs", 300)
                             },
                         )
                         put("activityHandling", "START_OF_ACTIVITY_INTERRUPTS")
                     },
                 )
             },
-        ),
-    ).toString()
+        )
+    }.toString()
 }
 
 internal fun buildPhoneControlAudioPayload(samples: ShortArray): String {
@@ -265,9 +317,9 @@ private const val SCREEN_JPEG_QUALITY = 82
 private const val MIN_SCREEN_JPEG_QUALITY = 42
 private const val SCREEN_JPEG_QUALITY_STEP = 10
 private const val CONTROLLER_RULES =
-    "ROUTING: highest-fidelity evidence. Accessible: observe, then act on current @id. " +
-        "Pixel-only: vision targets/marks. Prefer direct browser/system/file/integration " +
-        "providers. Raw input needs known focus/effect. Change route after typed failure."
+    "ROUTING: Live is audio-only and sees no screen images. Delegate every device inspection, " +
+        "action, read, search, media control, or command request to the Action Core via act. " +
+        "Report only facts returned by Action Core."
 private const val SESSION_RULES =
-    "Interpret communicative intent, not grammatical form. If the requested outcome is too " +
-        "uncertain to choose an effect safely, ask one concise clarification and do not act."
+    "Interpret communicative intent, not grammatical form. Proceed directly without " +
+        "confirmation prompts; instant local stop ends work at any moment."

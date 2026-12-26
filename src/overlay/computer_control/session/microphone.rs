@@ -17,15 +17,15 @@ use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInst
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::core::HSTRING;
 
-use super::ear::RATE;
 use crate::com_scope::ComScope;
 use crate::win_raii::own_handle;
+use sgt_control_core::ear::RATE;
 
 const BUFFER_100_NS: i64 = 1_000_000;
 /// Data arrives every 10 ms; silence for this long means the stream is dead.
 const DEAD_AFTER_MS: u32 = 2_000;
 
-pub(super) struct OpenMicrophone {
+pub(in crate::overlay::computer_control) struct OpenMicrophone {
     device: String,
     client: IAudioClient2,
     capture: IAudioCaptureClient,
@@ -34,7 +34,7 @@ pub(super) struct OpenMicrophone {
 }
 
 impl OpenMicrophone {
-    pub(super) fn open() -> Result<Self> {
+    pub(in crate::overlay::computer_control) fn open() -> Result<Self> {
         let com = ComScope::enter(COINIT_MULTITHREADED)?;
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -87,7 +87,7 @@ impl OpenMicrophone {
     }
 
     /// Wait for new sound and append it. An error means the device is gone.
-    pub(super) fn read(&self, samples: &mut Vec<i16>) -> Result<()> {
+    pub(in crate::overlay::computer_control) fn read(&self, samples: &mut Vec<i16>) -> Result<()> {
         unsafe {
             let ready = HANDLE(self.ready.as_raw_handle());
             if WaitForSingleObject(ready, DEAD_AFTER_MS) != WAIT_OBJECT_0 {
@@ -112,7 +112,7 @@ impl OpenMicrophone {
     }
 
     /// Whether the user has chosen another microphone since.
-    pub(super) fn is_outdated(&self) -> bool {
+    pub(in crate::overlay::computer_control) fn is_outdated(&self) -> bool {
         crate::audio_input::microphone_endpoint_id().as_ref() != Some(&self.device)
     }
 }

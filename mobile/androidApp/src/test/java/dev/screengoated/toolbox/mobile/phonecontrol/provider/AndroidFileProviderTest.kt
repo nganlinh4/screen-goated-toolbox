@@ -398,7 +398,7 @@ class AndroidFileProviderTest {
             token,
         ) as AndroidProviderResult.Success
 
-        assertTrue(ready.data.getValue("ready_for_request_contract_check").jsonPrimitive.boolean)
+        assertTrue(ready.data.getValue("structural_change_validated").jsonPrimitive.boolean)
         assertTrue(ready.data.getValue("original_unchanged").jsonPrimitive.boolean)
         assertFalse(ready.effectMayHaveOccurred)
         assertEquals(original, destination.readText())
@@ -428,7 +428,7 @@ class AndroidFileProviderTest {
         val token = first.data.getValue("structural_change_token").jsonPrimitive.content
         destination.writeText("external,bytes\nremain,here\n")
 
-        val committed = provider.prepareTarget(destination.absolutePath).use { target -> provider.commitStructuralAfterAuthorization(
+        val committed = provider.prepareTarget(destination.absolutePath).use { target -> provider.editStructure(
             target,
             expectedSha256,
             replacements,
@@ -470,7 +470,7 @@ class AndroidFileProviderTest {
         ) as AndroidProviderResult.Failure
         val firstToken = first.data.getValue("structural_change_token").jsonPrimitive.content
 
-        val result = provider.prepareTarget(destination.absolutePath).use { target -> provider.commitStructuralAfterAuthorization(
+        val result = provider.prepareTarget(destination.absolutePath).use { target -> provider.editStructure(
             target,
             expectedSha256,
             secondProposal,

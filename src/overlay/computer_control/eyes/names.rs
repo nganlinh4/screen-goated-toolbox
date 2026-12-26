@@ -16,9 +16,12 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::{BSTR, Interface};
 
+use sgt_control_core::eyes_shared::looks_like_url;
+pub(in crate::overlay::computer_control) use sgt_control_core::types::Control;
+
 use super::Spot;
 use super::cached;
-use super::capture::Area;
+use super::capture::{Area, area_from_rect};
 use super::focus::{Focus, text_of};
 use super::shown::Known;
 use super::tick::Tick;
@@ -62,7 +65,7 @@ const KINDS: [(UIA_CONTROLTYPE_ID, &str); 19] = [
     (UIA_TextControlTypeId, "text"),
 ];
 
-const READ: [UIA_PROPERTY_ID; 14] = [
+const READ: [UIA_PROPERTY_ID; 15] = [
     UIA_NamePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId,
     UIA_HelpTextPropertyId,
@@ -77,27 +80,8 @@ const READ: [UIA_PROPERTY_ID; 14] = [
     UIA_IsValuePatternAvailablePropertyId,
     UIA_IsInvokePatternAvailablePropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId,
+    UIA_ValueValuePropertyId,
 ];
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::overlay::computer_control) struct Control {
-    pub name: String,
-    /// A plain word for the model; empty for containers.
-    pub kind: &'static str,
-    /// Position of the kind in the list shown to the model.
-    pub rank: usize,
-    pub area: Area,
-    pub enabled: bool,
-    pub password: bool,
-    pub focused: bool,
-    pub state: &'static str,
-    /// Whether Windows accessibility exposes this control as directly actionable
-    /// (excludes static non-selectable, non-invokable table cells/rows).
-    pub actionable: bool,
-    /// Which one it is among others with the same name, as long as it exists.
-    /// 0 when its program does not tell.
-    pub mark: u64,
-}
 
 /// The accessibility client of one thread, with bounded waits.
 pub(super) struct Reader {
@@ -260,7 +244,7 @@ impl Reader {
                 .into_iter()
                 .take(MOST_TEXTS)
                 .filter_map(|element| element.CachedBoundingRectangle().ok())
-                .map(Area::from_rect)
+                .map(area_from_rect)
                 .filter(|area| !area.is_empty())
                 .collect())
         }
@@ -295,7 +279,7 @@ impl Reader {
                 .into_iter()
                 .take(MOST_CONTROLS)
                 .filter_map(|element| {
-                    let place = Area::from_rect(element.CurrentBoundingRectangle().ok()?);
+                    let place = area_from_rect(element.CurrentBoundingRectangle().ok()?);
                     is_there(place).then_some((place, element))
                 })
                 .min_by_key(|(place, _)| i64::from(place.width) * i64::from(place.height))
@@ -389,11 +373,16 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             }
             _ => true,
         };
+        let m = mark(element);
+        let href = (kind == "link")
+            .then(|| cached::text(element, UIA_ValueValuePropertyId))
+            .flatten()
+            .filter(|value| looks_like_url(value));
         Some(Control {
             name: cached::name(element),
-            kind,
+            kind: kind.to_string(),
             rank: rank.unwrap_or(KINDS.len()),
-            area: Area::from_rect(element.CachedBoundingRectangle().ok()?),
+            area: area_from_rect(element.CachedBoundingRectangle().ok()?),
             enabled: element
                 .CachedIsEnabled()
                 .is_ok_and(|enabled| enabled.as_bool()),
@@ -403,9 +392,15 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             focused: element
                 .CachedHasKeyboardFocus()
                 .is_ok_and(|focused| focused.as_bool()),
-            state,
+            state: state.to_string(),
             actionable,
-            mark: mark(element),
+            editable: matches!(kind, "text field" | "number field")
+                || has_pattern(UIA_IsValuePatternAvailablePropertyId),
+            selected: state == "selected",
+            is_offscreen: false,
+            mark: (m != 0).then(|| m.to_string()),
+            href,
+            owner: None,
         })
     }
 }
@@ -413,10 +408,6 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
 /// Too small to be what anyone calls a picture. What it is on has the name.
 fn is_icon(area: Area) -> bool {
     area.width.min(area.height) < SMALLEST_PICTURE
-}
-
-pub(super) fn is_kind(word: &str) -> bool {
-    KINDS.iter().any(|(_, kind)| *kind == word)
 }
 
 /// Windows numbers every control, and delivers that number with the cached copy.
@@ -452,18 +443,18 @@ mod tests {
             return;
         };
         let reader = Reader::new().unwrap();
-        let marks = || -> Vec<u64> {
+        let marks = || -> Vec<Option<String>> {
             let controls = reader.controls(taskbar).unwrap();
-            controls.iter().map(|control| control.mark).collect()
+            controls.into_iter().map(|control| control.mark).collect()
         };
         let (first, again) = (marks(), marks());
         if first.is_empty() {
             return;
         }
         let known = first.iter().filter(|mark| again.contains(mark)).count();
-        assert!(first.iter().all(|mark| *mark != 0));
+        assert!(first.iter().all(Option::is_some));
         assert!(known * 10 >= first.len() * 8, "{known} of {}", first.len());
-        let different: HashSet<&u64> = first.iter().collect();
+        let different: HashSet<&Option<String>> = first.iter().collect();
         assert_eq!(different.len(), first.len());
     }
 

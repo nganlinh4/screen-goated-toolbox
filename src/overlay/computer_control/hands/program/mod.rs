@@ -21,12 +21,9 @@ use super::native::{Call, Native, Things};
 use super::reins::Reins;
 use super::{Picture, Trouble, answer};
 use crate::overlay::computer_control::eyes::Eyes;
-use crate::overlay::computer_control::trace;
 use session::{End, Session};
+use sgt_control_core::trace;
 
-const TAKES_AT_MOST: u64 = 60;
-const LONGEST_SECONDS: u64 = 600;
-const MOST_CODE_CHARS: usize = 60_000;
 const SHELL_IS_GONE: &str = "the variables and functions of all programs are gone";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,24 +31,7 @@ pub(in crate::overlay::computer_control) struct Request {
     /// What it is for, in one sentence.
     pub purpose: String,
     pub code: String,
-    timeout: Duration,
-}
-
-pub(in crate::overlay::computer_control) fn parse(args: &Value) -> Result<Request, String> {
-    let text = |field: &str| args[field].as_str().map(str::trim).unwrap_or_default();
-    let code = text("code");
-    if code.is_empty() {
-        return Err("code is missing".to_string());
-    }
-    if code.chars().count() > MOST_CODE_CHARS {
-        return Err(format!("code is longer than {MOST_CODE_CHARS} characters"));
-    }
-    let seconds = args["timeout_seconds"].as_u64().unwrap_or(TAKES_AT_MOST);
-    Ok(Request {
-        purpose: text("purpose").to_string(),
-        code: code.to_string(),
-        timeout: Duration::from_secs(seconds.clamp(1, LONGEST_SECONDS)),
-    })
+    pub(super) timeout: Duration,
 }
 
 /// What came of a program, or of native calls.
@@ -113,7 +93,7 @@ impl Bench {
             }),
             End::Stopped(why) => answer(0, 1, &[], Some(&Trouble::Stopped(why))),
         };
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=program_end status={} faults={} output_chars={} pictures={} duration_ms={}",
             trace::status(&body),
             ended.faults,
@@ -143,7 +123,7 @@ impl Bench {
         };
         let mut results = Vec::new();
         for call in calls {
-            match native.call(call.name, &call.with) {
+            match native.call(&call.name, &call.with) {
                 Ok(reply) => {
                     results.push(reply["value"].clone());
                     if let Some(warning) = reply["warning"].as_str() {

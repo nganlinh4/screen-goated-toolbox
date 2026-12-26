@@ -59,7 +59,6 @@ internal open class FileNamespaceException(val errorNumber: Int) : IOException("
 internal class AtomicPublicationUnavailable(errorNumber: Int) : FileNamespaceException(errorNumber)
 internal class FileEntryAlreadyExists : IOException("The destination entry already exists")
 internal class FileWriteCancelled : IOException("File staging was cancelled")
-internal class FileAuthorizationExpired : IOException("The committed request changed before file publication")
 internal class FileLinkOwnershipChanged(val links: Long) : IOException("File object has $links namespace links; exactly one is required")
 internal class FileSnapshotLimitExceeded(val actualBytes: Long, val maximumBytes: Int) : IOException("File snapshot exceeds its byte budget")
 internal class FileTargetVersionChanged(val actualSha256: String? = null, val appeared: Boolean = false) : IOException("The authorized target identity or version changed")

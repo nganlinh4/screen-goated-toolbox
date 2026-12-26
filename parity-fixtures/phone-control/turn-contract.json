@@ -1,9 +1,29 @@
 {
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "feature": "phone-control",
   "sharedSocketFixture": "parity-fixtures/gemini-live-session/lifecycle.json",
   "states": ["idle", "listening", "working", "finalizing"],
   "invariants": {
+    "dualCoreArchitecture": true,
+    "liveFrontendOwnsPlanning": false,
+    "actionCoreOwnsPlanningAndExecution": true,
+    "liveFrontendBlockingTools": true,
+    "liveFrontendOmitSchedulingField": true,
+    "liveFrontendReceivesScreenImages": false,
+    "liveFrontendToolCount": 5,
+    "actionCoreToolCount": 10,
+    "sharedRustThinkingCore": "sgt_control_core",
+    "stoppedCallsSentForRetiredBlockingIds": true,
+    "consequentialConfirmationCheckpoints": false,
+    "requestContractQuorumEnabled": false,
+    "instantLocalStopOnUserOverride": true,
+    "arbitraryBackgroundTouchStopsWork": false,
+    "passwordFieldsRedacted": true,
+    "unsafeUriSchemesRefused": true,
+    "stalePreToolAudioHushedBeforeDone": true,
+    "stallDetectionPredicates": ["undone", "asks_user", "promised_act", "promised_wait"],
+    "postResolutionTargetVetting": true,
+    "viewportOffscreenVisibilityChecked": true,
     "maximumFinalResponsesPerUserTurn": 1,
     "doneIsTerminal": true,
     "cleanupProducesOutput": false,
@@ -206,7 +226,7 @@
       "name": "unavailable provider does not change the catalog",
       "start": "working",
       "events": [
-        {"type": "toolRequested", "tool": "run_command"},
+        {"type": "toolRequested", "tool": "run_program"},
         {"type": "providerState", "provider": "shizuku_shell", "state": "needs_user_step"}
       ],
       "expect": {
@@ -267,9 +287,9 @@
       "name": "authenticated browser state and page authority route independently",
       "start": "working",
       "events": [
-        {"type": "browserNavigationRequested", "requestedTool": "browser_navigate", "credentialContext": "preferred_browser"},
+        {"type": "browserNavigationRequested", "requestedTool": "open_url", "credentialContext": "preferred_browser"},
         {"type": "customTabOpened", "sharesPreferredBrowserState": true},
-        {"type": "semanticActionRequested", "requestedTool": "act"},
+        {"type": "semanticActionRequested", "requestedTool": "do"},
         {"type": "cdpTargetProbe", "matchingTargetFound": false},
         {"type": "providerRoute", "capability": "browser_semantic", "provider": "accessibility"}
       ],
@@ -320,15 +340,69 @@
       "name": "equivalent failures stop before an unbounded loop",
       "start": "working",
       "events": [
-        {"type": "toolFailure", "tool": "act", "requestFingerprint": "same", "code": "stale_target"},
-        {"type": "toolFailure", "tool": "act", "requestFingerprint": "same", "code": "stale_target"},
-        {"type": "toolCall", "tool": "act", "requestFingerprint": "same"}
+        {"type": "toolFailure", "tool": "do", "requestFingerprint": "same", "code": "stale_target"},
+        {"type": "toolFailure", "tool": "do", "requestFingerprint": "same", "code": "stale_target"},
+        {"type": "toolCall", "tool": "do", "requestFingerprint": "same"}
       ],
       "expect": {
         "thirdDispatch": false,
         "resultCode": "repeated_failure",
         "effectMayHaveOccurred": false,
         "semanticPhraseMatchingUsed": false
+      }
+    },
+    {
+      "name": "blocking act call stopped by user returns stopped tool response",
+      "start": "working",
+      "events": [
+        {"type": "toolCall", "generation": 91, "jobId": "blocking-act", "tool": "act", "behavior": "BLOCKING"},
+        {"type": "userStop", "source": "stop_button"},
+        {"type": "stoppedCallResponse", "generation": 91, "jobId": "blocking-act", "status": "stopped"}
+      ],
+      "expect": {
+        "liveSessionUnblocked": true,
+        "schedulingFieldOmitted": true,
+        "activeWorkRetiredImmediately": true
+      }
+    },
+    {
+      "name": "dual core live frontend never receives screen frames",
+      "start": "listening",
+      "events": [
+        {"type": "liveSessionMessage", "containsImage": false, "containsScreenNotes": false},
+        {"type": "toolCall", "generation": 92, "jobId": "core-act", "tool": "act"},
+        {"type": "toolReceipt", "generation": 92, "jobId": "core-act", "source": "sgt_control_core", "containsImage": false}
+      ],
+      "expect": {
+        "liveFrontendReceivedScreenImage": false,
+        "answerGroundedInActionCoreReport": true
+      }
+    },
+    {
+      "name": "routine and non-os-owned actions proceed without confirmation checkpoints",
+      "start": "working",
+      "events": [
+        {"type": "targetResolved", "authority": "routine", "isPassword": false, "viewportVisible": true},
+        {"type": "toolCall", "generation": 93, "jobId": "direct-do", "tool": "do"}
+      ],
+      "expect": {
+        "confirmationPromptShown": false,
+        "requestContractQuorumCalled": false,
+        "osOwnedStepStillProtected": true,
+        "passwordRedactionStillEnforced": true
+      }
+    },
+    {
+      "name": "post resolution target vetting rejects offscreen target with no effect",
+      "start": "working",
+      "events": [
+        {"type": "targetResolved", "targetId": "target-offscreen", "viewportVisible": false},
+        {"type": "postResolutionVet", "targetId": "target-offscreen", "result": "target_offscreen"}
+      ],
+      "expect": {
+        "dispatchPerformed": false,
+        "resultCode": "target_offscreen",
+        "effectMayHaveOccurred": false
       }
     }
   ]

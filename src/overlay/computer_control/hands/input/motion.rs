@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result as Done;
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, MOUSEEVENTF_MOVE, VIRTUAL_KEY};
 
-use super::{Button, Reins, Trouble, glide_to, key, mouse, place_pointer, pointer, send};
+use super::{
+    Button, Reins, Trouble, button_flags, glide_to, key, mouse, place_pointer, pointer, send,
+};
 use crate::overlay::computer_control::hands::reins::Pressing;
 
 const MOTION_TICK: Duration = Duration::from_millis(8);
@@ -28,7 +30,7 @@ impl<'a> HeldButton<'a> {
         reins: &'a Reins,
     ) -> Result<Self, Trouble> {
         reins.check()?;
-        send(&[mouse(button.flags().0, 0, 0, 0)])?;
+        send(&[mouse(button_flags(button).0, 0, 0, 0)])?;
         Ok(Self {
             button,
             is_down: true,
@@ -56,7 +58,7 @@ impl Drop for HeldButton<'_> {
 
 /// A button must never stay down, so releasing is retried.
 pub(in crate::overlay::computer_control::hands) fn lift(button: Button) -> Done<()> {
-    let up = [mouse(button.flags().1, 0, 0, 0)];
+    let up = [mouse(button_flags(button).1, 0, 0, 0)];
     send(&up).or_else(|_| send(&up)).or_else(|_| send(&up))
 }
 

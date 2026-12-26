@@ -6,11 +6,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -19,20 +22,29 @@ import java.nio.file.Paths
 
 class PhoneControlMessagesTest {
     @Test
-    fun `android text tools require a surface token rather than a node id`() {
+    fun `dual core live setup delegates device work to action core with no screen images or confirmation prompts`() {
+        val declarations = JsonArray(
+            GeneratedPhoneControlContract.LIVE_TOOLS.sorted().map { name ->
+                buildJsonObject {
+                    put("name", name)
+                    put("parameters", JsonObject(emptyMap()))
+                }
+            },
+        )
         val payload = buildPhoneControlSetupPayload(
             assets = PhoneControlContractAssets(
-                functionDeclarations = JsonArray(emptyList()),
+                functionDeclarations = declarations,
                 canonicalPrompt = "Control ${GeneratedPhoneControlContract.PLATFORM_DEVICE_TOKEN}.",
             ),
-            capabilityContext = "capabilities",
+            capabilityContext = "",
             voiceName = "Aoede",
         )
 
-        val instruction = Json.parseToJsonElement(payload)
+        val setup = Json.parseToJsonElement(payload)
             .jsonObject
             .getValue("setup")
             .jsonObject
+        val instruction = setup
             .getValue("systemInstruction")
             .jsonObject
             .getValue("parts")
@@ -41,37 +53,45 @@ class PhoneControlMessagesTest {
             .getValue("text")
             .jsonPrimitive
             .content
+        val liveDeclarations = setup
+            .getValue("tools")
+            .jsonArray[0]
+            .jsonObject
+            .getValue("functionDeclarations")
+            .jsonArray
 
-        assertTrue(instruction.contains("surface token returned by list_windows"))
-        assertTrue(instruction.contains("Try the requested capability"))
-        assertTrue(instruction.contains("direct execution power"))
-        assertTrue(instruction.contains("a snapshot-local node @id is not a surface target"))
-        assertTrue(instruction.contains("ROUTING: highest-fidelity evidence."))
-        assertTrue(instruction.contains("Interpret communicative intent, not grammatical form."))
-        assertFalse(instruction.contains("element exactly as its observed @id"))
+        assertEquals(5, liveDeclarations.size)
+        assertTrue(liveDeclarations.all { it.jsonObject["behavior"]?.jsonPrimitive?.content == "BLOCKING" })
+        assertEquals(
+            GeneratedPhoneControlContract.LIVE_TOOLS,
+            liveDeclarations.map { it.jsonObject.getValue("name").jsonPrimitive.content }.toSet(),
+        )
+        assertTrue(instruction.contains("audio-only"))
+        assertTrue(instruction.contains("Action Core"))
+        assertTrue(instruction.contains("without confirmation prompts"))
+        assertNull(setup.getValue("generationConfig").jsonObject["mediaResolution"])
+        assertFalse(instruction.contains("surface token returned by list_windows"))
+        assertFalse(instruction.contains("ask one concise clarification"))
     }
 
     @Test
-    fun `canonical contract acts before asking for resolvable device details`() {
+    fun `canonical contract documents dual core audio only live session without confirmation prompts`() {
         val prompt = Files.readAllBytes(canonicalPromptPath()).decodeToString()
 
-        assertTrue(prompt.contains("Act first when action is requested."))
-        assertTrue(prompt.contains("Recover silently."))
-        assertTrue(prompt.contains("Ask only for necessary user action."))
-        assertTrue(prompt.contains("Resolve operational details from current evidence and tools"))
-        assertTrue(prompt.contains("Routine requested actions proceed."))
+        assertTrue(prompt.contains("{{PLATFORM_DEVICE}}"))
         assertFalse(prompt.contains("protect your privacy", ignoreCase = true))
+        assertFalse(prompt.contains("confirm:true", ignoreCase = true))
     }
 
     @Test
-    fun `live endpoint and thinking match shared control fixture`() {
+    fun `live endpoint thinking compression and vad match shared control fixture`() {
         val setup = Json.parseToJsonElement(
             buildPhoneControlSetupPayload(
                 assets = PhoneControlContractAssets(
                     functionDeclarations = JsonArray(emptyList()),
                     canonicalPrompt = "Control ${GeneratedPhoneControlContract.PLATFORM_DEVICE_TOKEN}.",
                 ),
-                capabilityContext = "capabilities",
+                capabilityContext = "",
                 voiceName = "Aoede",
             ),
         ).jsonObject.getValue("setup").jsonObject
@@ -90,6 +110,17 @@ class PhoneControlMessagesTest {
             fixture.getValue("realtime_input_config"),
             setup.getValue("realtimeInputConfig"),
         )
+        val fixtureCompression = fixture.getValue("context_window_compression").jsonObject
+        val wireCompression = setup.getValue("contextWindowCompression").jsonObject
+        assertEquals(
+            fixtureCompression.getValue("triggerTokens"),
+            wireCompression.getValue("triggerTokens"),
+        )
+        assertEquals(
+            fixtureCompression.getValue("targetTokens"),
+            wireCompression.getValue("slidingWindow").jsonObject.getValue("targetTokens"),
+        )
+        assertTrue(fixture.getValue("audio_only_no_screen_images").jsonPrimitive.content.toBoolean())
     }
 
     @Test
@@ -100,7 +131,7 @@ class PhoneControlMessagesTest {
                     functionDeclarations = JsonArray(emptyList()),
                     canonicalPrompt = "Control ${GeneratedPhoneControlContract.PLATFORM_DEVICE_TOKEN}.",
                 ),
-                capabilityContext = "capabilities",
+                capabilityContext = "",
                 voiceName = "Aoede",
             ),
         ).jsonObject.getValue("setup").jsonObject

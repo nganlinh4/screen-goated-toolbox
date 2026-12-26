@@ -7,8 +7,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GetAncestor, GetWindowRect, IsIconic, IsWindow, WindowFromPoint,
 };
 
-use super::capture::Area;
+use super::capture::{Area, area_from_rect};
 use crate::overlay::computer_control::orb;
+use sgt_control_core::eyes_shared::Place;
 
 /// A bigger element is a page or a canvas: its frame says nothing about the
 /// place inside it, so the window is followed instead.
@@ -19,15 +20,6 @@ pub(in crate::overlay::computer_control) struct Tie {
     window_start: Area,
     element: Option<(IUIAutomationElement, Area)>,
     point: (i32, i32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::overlay::computer_control) enum Place {
-    /// Moved by this much since the tie was made.
-    Seen(i32, i32),
-    /// Covered, scrolled out, or minimized; it may come back.
-    Hidden,
-    Gone,
 }
 
 impl Tie {
@@ -98,10 +90,10 @@ fn window_at((x, y): (i32, i32)) -> Option<HWND> {
 fn window_area(window: HWND) -> Option<Area> {
     let mut rect = RECT::default();
     unsafe { GetWindowRect(window, &mut rect) }.ok()?;
-    Some(Area::from_rect(rect))
+    Some(area_from_rect(rect))
 }
 
 fn element_area(element: &IUIAutomationElement) -> Option<Area> {
     let rect = unsafe { element.CurrentBoundingRectangle() }.ok()?;
-    Some(Area::from_rect(rect))
+    Some(area_from_rect(rect))
 }

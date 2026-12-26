@@ -11,8 +11,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
-use super::Work;
 use crate::overlay::computer_control::eyes::{Window, front, open_windows};
+use sgt_control_core::types::Work;
 
 /// Draws the orb. Its window lies on top of all and lets everything through.
 const OWN_LAYER: &str = "msedgewebview2.exe";

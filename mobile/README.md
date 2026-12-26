@@ -43,6 +43,7 @@ the previous installation usable.
 - Python 3 with the Windows `py` launcher for Gradle's source/contract generators.
 - Android SDK and platform tools.
 - Android platform/build tools required by `androidApp/build.gradle.kts`.
+- Rust toolchain with Android target `aarch64-linux-android` (plus `x86_64-linux-android` for x86_64 emulator builds) and NDK `28.2.13676358`, because APK/AAB builds compile `native/control_core/` into `libsgt_control_core.so` via Gradle task `buildControlCoreNativeLibs`.
 
 Set `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_SDK_ROOT` for the local installation. Keep machine paths in untracked local configuration, not this README.
 

@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import dev.screengoated.toolbox.mobile.phonecontrol.effect.PhoneControlEffectOwner
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PhoneControlAccessibilityProvider
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonArray
@@ -22,7 +23,7 @@ import kotlin.coroutines.resume
 internal class AndroidAppProvider(
     private val context: Context,
 ) {
-    fun openUrl(url: String): AndroidProviderResult {
+    fun openUrl(url: String, owner: PhoneControlEffectOwner? = null): AndroidProviderResult {
         val parsed = runCatching { Uri.parse(url.trim()) }.getOrNull()
             ?: return AndroidProviderResult.Failure("invalid_url", "The URL is invalid.")
         if (parsed.scheme !in setOf("http", "https")) {
@@ -34,21 +35,36 @@ internal class AndroidAppProvider(
         val intent = Intent(Intent.ACTION_VIEW, parsed)
             .addCategory(Intent.CATEGORY_BROWSABLE)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return runCatching {
-            context.startActivity(intent)
-            AndroidProviderResult.Success(
-                buildJsonObject {
-                    put("opened_url", parsed.toString())
-                    put("credential_context", "preferred_browser")
-                },
-                effectMayHaveOccurred = true,
-            )
-        }.getOrElse { error ->
-            AndroidProviderResult.Failure("open_failed", error.message ?: "No browser accepted the URL.")
+        val lease = if (owner != null) {
+            owner.beginEffect() ?: return cancelledBeforeActivityDispatch()
+        } else {
+            null
+        }
+        return try {
+            runCatching {
+                var started = true
+                if (lease != null) {
+                    started = lease.dispatchIfActive { context.startActivity(intent) }
+                } else {
+                    context.startActivity(intent)
+                }
+                if (!started) return@runCatching cancelledBeforeActivityDispatch()
+                AndroidProviderResult.Success(
+                    buildJsonObject {
+                        put("opened_url", parsed.toString())
+                        put("credential_context", "preferred_browser")
+                    },
+                    effectMayHaveOccurred = true,
+                )
+            }.getOrElse { error ->
+                AndroidProviderResult.Failure("open_failed", error.message ?: "No browser accepted the URL.")
+            }
+        } finally {
+            lease?.close()
         }
     }
 
-    fun launchApp(name: String): AndroidProviderResult {
+    fun launchApp(name: String, owner: PhoneControlEffectOwner? = null): AndroidProviderResult {
         return when (val resolved = resolveExactLaunchablePackage(name)) {
             is AndroidAppPackageResolution.Failure -> AndroidProviderResult.Failure(
                 resolved.code,
@@ -60,7 +76,7 @@ internal class AndroidAppProvider(
                         "app_not_launchable",
                         "The matched app has no launch intent.",
                     )
-                launchIntent(intent, resolved.packageName)
+                launchIntent(intent, resolved.packageName, owner)
             }
         }
     }
@@ -147,15 +163,44 @@ internal class AndroidAppProvider(
         else -> AndroidProviderResult.Failure("unsupported_query", "Unknown system-query domain.")
     }
 
-    private fun launchIntent(intent: Intent, packageName: String): AndroidProviderResult = runCatching {
-        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        AndroidProviderResult.Success(
-            buildJsonObject { put("package", packageName) },
-            effectMayHaveOccurred = true,
-        )
-    }.getOrElse { error ->
-        AndroidProviderResult.Failure("launch_failed", error.message ?: "The app could not be launched.")
+    private fun launchIntent(
+        intent: Intent,
+        packageName: String,
+        owner: PhoneControlEffectOwner? = null,
+    ): AndroidProviderResult {
+        val lease = if (owner != null) {
+            owner.beginEffect() ?: return cancelledBeforeActivityDispatch()
+        } else {
+            null
+        }
+        return try {
+            runCatching {
+                val targetIntent = intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val started = if (lease != null) {
+                    lease.dispatchIfActive { context.startActivity(targetIntent) }
+                } else {
+                    context.startActivity(targetIntent)
+                    true
+                }
+                if (!started) return@runCatching cancelledBeforeActivityDispatch()
+                AndroidProviderResult.Success(
+                    buildJsonObject { put("package", packageName) },
+                    effectMayHaveOccurred = true,
+                )
+            }.getOrElse { error ->
+                AndroidProviderResult.Failure("launch_failed", error.message ?: "The app could not be launched.")
+            }
+        } finally {
+            lease?.close()
+        }
     }
+
+    private fun cancelledBeforeActivityDispatch(): AndroidProviderResult.Failure =
+        AndroidProviderResult.Failure(
+            code = "operation_cancelled",
+            message = "The owned operation was cancelled before Android accepted an effect.",
+            effect = dev.screengoated.toolbox.mobile.phonecontrol.result.EffectCertainty.PROVEN_NO_EFFECT,
+        )
 
     private fun capabilityQuery(query: String): AndroidProviderResult {
         if (query != "list") {

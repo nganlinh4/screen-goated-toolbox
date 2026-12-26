@@ -7,7 +7,11 @@ use super::*;
 use crate::overlay::computer_control::hands::reins::Stopped;
 
 fn request(code: &str, seconds: u64) -> Request {
-    parse(&json!({ "purpose": "a test", "code": code, "timeout_seconds": seconds })).unwrap()
+    Request {
+        purpose: "a test".to_string(),
+        code: code.to_string(),
+        timeout: Duration::from_secs(seconds),
+    }
 }
 
 fn run(bench: &mut Bench, code: &str) -> Value {
@@ -18,18 +22,6 @@ fn folder(name: &str) -> std::path::PathBuf {
     let folder = std::env::temp_dir().join(format!("sgt-program-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
-}
-
-#[test]
-fn a_program_needs_code_and_ends_in_time() {
-    assert!(parse(&json!({ "purpose": "nothing" })).is_err());
-    assert!(parse(&json!({ "code": "x".repeat(MOST_CODE_CHARS + 1) })).is_err());
-    let longest = Duration::from_secs(LONGEST_SECONDS);
-    assert_eq!(request("1", 99_999).timeout, longest);
-    assert_eq!(
-        parse(&json!({ "code": "1" })).unwrap().timeout.as_secs(),
-        60
-    );
 }
 
 #[test]

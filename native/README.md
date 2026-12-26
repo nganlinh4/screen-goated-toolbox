@@ -4,6 +4,10 @@ SGT-owned Windows runtime crates, sidecars, packaging scripts, and manifests liv
 
 ## Active or Packaged Paths
 
+- `control_core/` — platform-independent Dual-Core + Decision 2 thinking core
+  shared by Windows Computer Control (as a Rust `rlib` dependency) and Android
+  Phone Control (as `libsgt_control_core.so` built with `--features jni` via
+  Android NDK with 16 KiB ELF alignment).
 - `language_catalog/` — complete compact ISO 639 lookup crate shared by the
   signed host and recorder worker; exhaustive tests preserve upstream mappings.
 

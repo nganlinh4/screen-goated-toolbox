@@ -140,13 +140,13 @@ internal class AndroidFileProvider(
     }
 
     fun exactReplace(target: PreparedFileTarget, expectedSha256: String, replacements: List<ExactReplacement>,
-                     owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean): AndroidProviderResult =
+                     owner: PhoneControlEffectOwner, isActive: () -> Boolean = { true }): AndroidProviderResult =
         AndroidFileMutationCoordinator.withExclusivePath(File(target.canonicalPath)) {
             when (val prepared = prepareFileEditLocked(target, expectedSha256) { original, bodyLimit ->
                 ExactTextEditPlanner.planOrdinary(File(target.canonicalPath), original, replacements, bodyLimit)
             }) {
                 is PreparedFileEditResult.Failure -> prepared.result
-                is PreparedFileEditResult.Ready -> commitPreparedEdit(prepared.edit, "content", owner, stillAuthorized)
+                is PreparedFileEditResult.Ready -> commitPreparedEdit(prepared.edit, "content", owner, isActive)
             }
         }
 
@@ -160,22 +160,22 @@ internal class AndroidFileProvider(
                 is PreparedFileEditResult.Failure -> prepared.result
                 is PreparedFileEditResult.Ready -> AndroidProviderResult.Success(buildJsonObject {
                     editEvidence(prepared.edit, "structure").forEach { (key, value) -> put(key, value) }
-                    put("ready_for_request_contract_check", true)
+                    put("structural_change_validated", true)
                     put("original_unchanged", true)
                 })
             }
         }
     }
 
-    fun commitStructuralAfterAuthorization(target: PreparedFileTarget, expectedSha256: String,
-        replacements: List<ExactReplacement>, suppliedToken: String,
-        owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean): AndroidProviderResult =
+    fun editStructure(target: PreparedFileTarget, expectedSha256: String,
+        replacements: List<ExactReplacement>, suppliedToken: String?,
+        owner: PhoneControlEffectOwner, isActive: () -> Boolean = { true }): AndroidProviderResult =
         AndroidFileMutationCoordinator.withExclusivePath(File(target.canonicalPath)) {
             when (val prepared = prepareFileEditLocked(target, expectedSha256) { original, bodyLimit ->
                 ExactTextEditPlanner.planStructural(File(target.canonicalPath), original, replacements, suppliedToken, bodyLimit)
             }) {
                 is PreparedFileEditResult.Failure -> prepared.result
-                is PreparedFileEditResult.Ready -> commitPreparedEdit(prepared.edit, "structure", owner, stillAuthorized)
+                is PreparedFileEditResult.Ready -> commitPreparedEdit(prepared.edit, "structure", owner, isActive)
             }
         }
 
@@ -247,8 +247,8 @@ internal class AndroidFileProvider(
     }
 
     private fun commitPreparedEdit(prepared: PreparedFileEdit, editScope: String,
-                                   owner: PhoneControlEffectOwner, stillAuthorized: () -> Boolean): AndroidProviderResult =
-        when (val result = FilePublication.commit(prepared.target, prepared.updated, prepared.updated.sha256(), owner, stillAuthorized)) {
+                                   owner: PhoneControlEffectOwner, isActive: () -> Boolean = { true }): AndroidProviderResult =
+        when (val result = FilePublication.commit(prepared.target, prepared.updated, prepared.updated.sha256(), owner, isActive)) {
             is AndroidProviderResult.Failure -> {
                 val actual = (result.data["actual_sha256"] as? JsonPrimitive)?.contentOrNull
                 if (result.code == "ERR_FILE_TARGET_LEASE_CHANGED" && actual != null && !actual.equals(prepared.beforeSha256, true)) {

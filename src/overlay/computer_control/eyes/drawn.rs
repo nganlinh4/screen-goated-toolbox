@@ -6,10 +6,8 @@
 use std::time::Instant;
 
 use super::capture::{Area, Screen};
-use super::matching::plain;
-use super::names::Control;
-use super::{Eyes, windows, written};
-use crate::overlay::computer_control::trace;
+use super::plain;
+use super::{Control, Eyes, windows, written};
 
 /// With fewer reported words than this for each one that can be read, the
 /// program keeps its text in one piece, which has to be asked for.
@@ -25,7 +23,7 @@ pub(super) fn words(screen: Screen) -> Vec<Control> {
         crate::log_info!("[Control] could not compare picture and names: {error:#}");
         Vec::new()
     });
-    trace::event!(
+    sgt_control_core::trace_event!(
         "event=drawn_words count={} duration_ms={}",
         found.len(),
         started.elapsed().as_millis()
@@ -74,7 +72,8 @@ pub(super) fn unexplained(mut labels: Vec<Control>, controls: &[Control]) -> Vec
     labels.retain(|label| {
         !controls.iter().any(|control| {
             control.area.contains(label.area.center())
-                && (!holds_others(control.kind) || says(&plain(&control.name), &plain(&label.name)))
+                && (!holds_others(&control.kind)
+                    || says(&plain(&control.name), &plain(&label.name)))
         })
     });
     labels
@@ -107,10 +106,10 @@ fn is_a_word(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    fn at(name: &str, kind: &'static str, [left, top, width, height]: [i32; 4]) -> Control {
+    fn at(name: &str, kind: &str, [left, top, width, height]: [i32; 4]) -> Control {
         Control {
             name: name.to_string(),
-            kind,
+            kind: kind.to_string(),
             area: Area {
                 left,
                 top,

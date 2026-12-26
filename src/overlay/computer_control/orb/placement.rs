@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use windows::Win32::Foundation::POINT;
 
 use super::{get_dpi_scale, post_orb_script, valid_orb_hwnd, virtual_screen};
-use crate::overlay::computer_control::eyes::{Area, Screen};
+use crate::overlay::computer_control::eyes::{Area, screen_all};
 use crate::overlay::display_placement::work_area_at_point;
 use crate::win_raii::lock_unpoisoned;
 
@@ -55,7 +55,7 @@ struct Desk {
 impl Desk {
     fn now() -> Self {
         let (left, top, width, height) = virtual_screen();
-        let mut monitors: Vec<Monitor> = Screen::all()
+        let mut monitors: Vec<Monitor> = screen_all()
             .into_iter()
             .map(|screen| {
                 let (x, y) = screen.area.center();

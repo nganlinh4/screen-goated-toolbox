@@ -78,18 +78,18 @@ class FilePublicationTest {
         assertArrayEquals(output, retained(failure.data, "retained_staging_path").readBytes())
     }
 
-    @Test fun `expired request during staging prevents target publication`() {
+    @Test fun `cancellation flag during staging prevents target publication`() {
         destination.writeText("original")
-        var current = true
-        io.beforeWrite = { current = false }
-        val failure = failure(commit(authorized = { current }), "ERR_FILE_TARGET_REQUEST_CONTRACT_UNVERIFIED")
+        var active = true
+        io.beforeWrite = { active = false }
+        val failure = failure(commit(isActive = { active }), "ERR_CANCELLED")
         assertEquals("original", destination.readText())
         assertFalse(failure.data.flag("target_effect_may_have_occurred"))
         assertTrue(retained(failure.data, "retained_staging_path").isFile)
     }
 
-    @Test fun `expired request before commit creates no output`() {
-        val failure = failure(commit(authorized = { false }), "ERR_FILE_TARGET_REQUEST_CONTRACT_UNVERIFIED")
+    @Test fun `cancellation flag before commit creates no output`() {
+        val failure = failure(commit(isActive = { false }), "ERR_CANCELLED")
         assertEquals(EffectCertainty.PROVEN_NO_EFFECT, failure.effect)
         assertTrue(temporary.root.listFiles()!!.isEmpty())
     }
@@ -225,10 +225,10 @@ class FilePublicationTest {
     }
 
     private fun prepare(path: File = destination) = PreparedFileTarget.prepare(path.absolutePath, 1024, io)
-    private fun commit(owner: PhoneControlEffectOwner = testFileOwner(), authorized: () -> Boolean = { true }): AndroidProviderResult =
-        prepare().use { commit(it, owner, authorized) }
-    private fun commit(target: PreparedFileTarget, owner: PhoneControlEffectOwner = testFileOwner(), authorized: () -> Boolean = { true }) =
-        FilePublication.commit(target, output, output.sha256(), owner, authorized)
+    private fun commit(owner: PhoneControlEffectOwner = testFileOwner(), isActive: () -> Boolean = { true }): AndroidProviderResult =
+        prepare().use { commit(it, owner, isActive) }
+    private fun commit(target: PreparedFileTarget, owner: PhoneControlEffectOwner = testFileOwner(), isActive: () -> Boolean = { true }) =
+        FilePublication.commit(target, output, output.sha256(), owner, isActive)
     private fun failure(result: AndroidProviderResult, code: String): AndroidProviderResult.Failure {
         assertTrue("Expected failure $code, got $result", result is AndroidProviderResult.Failure)
         return (result as AndroidProviderResult.Failure).also { assertEquals(code, it.code) }

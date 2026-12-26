@@ -158,3 +158,83 @@ internal class PhoneControlMemoryTurnRecorder(
         const val TAG = "SGTPhoneControlMemory"
     }
 }
+
+/**
+ * Adapts Dual-Core `stage.show_heard`, `stage.show_say`, and
+ * `runtime.task_finished` callbacks into complete turns for
+ * [PhoneControlMemoryTurnRecorder].
+ */
+internal class PhoneControlMemoryTurnTracker(
+    private val recorder: PhoneControlMemoryTurnRecorder,
+) {
+    private var nextTurnId = 1L
+    private var activeTurnId = 0L
+    private var userText = ""
+    private var assistantText = ""
+    private var taskFallbackSummary = ""
+    private var finalized = false
+
+    @Synchronized
+    fun onUserHeard(text: String) {
+        if (finalized || text.isBlank()) return
+        val hasAssistant = assistantText.isNotBlank() || taskFallbackSummary.isNotBlank()
+        if (activeTurnId != 0L && hasAssistant && text != userText && !text.startsWith(userText)) {
+            flushPendingLocked()
+        }
+        if (activeTurnId == 0L) {
+            activeTurnId = nextTurnId++
+            recorder.turnStarted(activeTurnId, 1L)
+        }
+        userText = text
+        recorder.userTranscriptUpdated(activeTurnId, text)
+    }
+
+    @Synchronized
+    fun onAssistantSaid(text: String) {
+        if (finalized || text.isBlank()) return
+        if (activeTurnId == 0L) {
+            activeTurnId = nextTurnId++
+            recorder.turnStarted(activeTurnId, 1L)
+        }
+        assistantText = text
+        recorder.assistantTranscriptUpdated(activeTurnId, text)
+    }
+
+    @Synchronized
+    fun onTaskFinished(summary: String) {
+        if (finalized || summary.isBlank()) return
+        if (activeTurnId == 0L) {
+            activeTurnId = nextTurnId++
+            recorder.turnStarted(activeTurnId, 1L)
+        }
+        if (taskFallbackSummary.isBlank() || assistantText.isBlank()) {
+            taskFallbackSummary = summary
+        }
+    }
+
+    @Synchronized
+    fun flushPending() {
+        if (!finalized) flushPendingLocked()
+    }
+
+    @Synchronized
+    fun finalizeSession() {
+        if (finalized) return
+        flushPendingLocked()
+        finalized = true
+        recorder.finalizeSession()
+    }
+
+    private fun flushPendingLocked() {
+        val turnId = activeTurnId
+        if (turnId == 0L) return
+        val reply = assistantText.ifBlank { taskFallbackSummary }
+        if (userText.isNotBlank() || reply.isNotBlank()) {
+            recorder.turnCompleted(turnId, userText, reply)
+        }
+        activeTurnId = 0L
+        userText = ""
+        assistantText = ""
+        taskFallbackSummary = ""
+    }
+}

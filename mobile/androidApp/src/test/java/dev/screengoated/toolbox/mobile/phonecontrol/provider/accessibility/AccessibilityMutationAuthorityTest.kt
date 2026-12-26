@@ -9,28 +9,16 @@ import org.junit.Test
 
 class AccessibilityMutationAuthorityTest {
     @Test
-    fun authorityMatrixUsesOnlyStructuralAuthorityAndOperationKind() {
-        AccessibilityMutationKind.entries.forEach { kind ->
-            assertNull(authorityFailure(AccessibilityTargetAuthority.ROUTINE, kind, false))
-            assertEquals(
-                "os_owned_confirmation",
-                authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP, kind, false)?.code,
-            )
-            assertEquals(
-                "os_owned_confirmation",
-                authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP, kind, true)?.code,
-            )
-        }
-
-        AccessibilityMutationKind.entries.filter { it.canCommitEffect }.forEach { kind ->
-            val blocked = authorityFailure(AccessibilityTargetAuthority.CONSEQUENTIAL, kind, false)
-            assertEquals(CONSEQUENTIAL_CONFIRMATION_REQUIRED, blocked?.code)
-            assertEquals("confirm_consequential_action", blocked?.requiredUserStep)
-            assertNull(authorityFailure(AccessibilityTargetAuthority.CONSEQUENTIAL, kind, true))
-        }
-        AccessibilityMutationKind.entries.filterNot { it.canCommitEffect }.forEach { kind ->
-            assertNull(authorityFailure(AccessibilityTargetAuthority.CONSEQUENTIAL, kind, false))
-        }
+    fun authorityMatrixAllowsRoutineAndBlocksOsOwnedUserStep() {
+        assertNull(authorityFailure(AccessibilityTargetAuthority.ROUTINE))
+        assertEquals(
+            "os_owned_confirmation",
+            authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP)?.code,
+        )
+        assertEquals(
+            "complete_os_owned_confirmation",
+            authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP)?.requiredUserStep,
+        )
     }
 
     @Test
@@ -50,8 +38,6 @@ class AccessibilityMutationAuthorityTest {
                 observation,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                confirmed = false,
                 affectedBounds = TargetBounds(10, 10, 11, 11),
             ),
         )
@@ -68,8 +54,6 @@ class AccessibilityMutationAuthorityTest {
                 observation,
                 GENERATION + 1,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                false,
                 TargetBounds(10, 10, 11, 11),
             )?.code,
         )
@@ -79,8 +63,6 @@ class AccessibilityMutationAuthorityTest {
                 observation,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                false,
                 TargetBounds(250, 10, 251, 11),
             )?.code,
         )
@@ -104,8 +86,6 @@ class AccessibilityMutationAuthorityTest {
                 observation,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                false,
                 TargetBounds(50, 50, 51, 51),
             )?.code,
         )
@@ -130,8 +110,6 @@ class AccessibilityMutationAuthorityTest {
                 observation,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.NAVIGATION_GESTURE,
-                confirmed = false,
                 affectedBounds = null,
             ),
         )
@@ -155,8 +133,6 @@ class AccessibilityMutationAuthorityTest {
                 captured,
                 GENERATION,
                 lease,
-                AccessibilityMutationKind.POINTER_ACTIVATE,
-                false,
                 TargetBounds(5, 5, 6, 6),
             )?.code,
         )
@@ -178,8 +154,6 @@ class AccessibilityMutationAuthorityTest {
             observation,
             GENERATION,
             lease,
-            AccessibilityMutationKind.NAVIGATION_GESTURE,
-            confirmed = true,
             affectedBounds = TargetBounds(5, 5, 6, 6),
         )
 
@@ -188,7 +162,7 @@ class AccessibilityMutationAuthorityTest {
     }
 
     @Test
-    fun activeOsOwnedStepHasUniformPrecedenceForEveryInputKind() {
+    fun activeOsOwnedStepHasUniformPrecedence() {
         val activeConfirmation = window(
             id = 8,
             layer = 2,
@@ -197,18 +171,10 @@ class AccessibilityMutationAuthorityTest {
         )
         val captured = observation(listOf(window(active = false), activeConfirmation))
 
-        AccessibilityMutationKind.entries
-            .filterNot { it == AccessibilityMutationKind.SEMANTIC_READ }
-            .forEach { kind ->
-                val failure = captured.activeOsOwnedUserStepFailure(kind)
-                assertEquals(kind.name, "os_owned_confirmation", failure?.code)
-                assertEquals(
-                    kind.name,
-                    "complete_os_owned_confirmation",
-                    failure?.requiredUserStep,
-                )
-                assertEquals(kind.name, EffectCertainty.PROVEN_NO_EFFECT, failure?.effect)
-            }
+        val failure = captured.activeOsOwnedUserStepFailure()
+        assertEquals("os_owned_confirmation", failure?.code)
+        assertEquals("complete_os_owned_confirmation", failure?.requiredUserStep)
+        assertEquals(EffectCertainty.PROVEN_NO_EFFECT, failure?.effect)
     }
 
     @Test

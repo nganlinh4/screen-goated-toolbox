@@ -23,7 +23,6 @@ use serde_json::{Value, json};
 use super::pipe::{Direction, Pipe};
 use super::tree::Tree;
 use crate::overlay::computer_control::hands::reins::{Reins, Stopped};
-use crate::overlay::computer_control::trace;
 use crate::system_command::{background_command, system_relative_executable};
 
 const KIT: &str = include_str!("kit.ps1");
@@ -84,7 +83,10 @@ impl Session {
             .context("start PowerShell")?;
         let tree = Tree::of(&child)
             .inspect_err(|error| {
-                trace::event!("event=program_tree_unknown hresult={:?}", error.code());
+                sgt_control_core::trace_event!(
+                    "event=program_tree_unknown hresult={:?}",
+                    error.code()
+                );
             })
             .ok();
         let until = started + STARTS_WITHIN;
@@ -109,7 +111,7 @@ impl Session {
             first.contains("ready"),
             "PowerShell did not take the native functions: {first}"
         );
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=program_shell_ready duration_ms={}",
             started.elapsed().as_millis()
         );

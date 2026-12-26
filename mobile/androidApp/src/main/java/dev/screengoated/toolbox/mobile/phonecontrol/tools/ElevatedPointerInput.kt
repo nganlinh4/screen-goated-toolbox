@@ -4,14 +4,10 @@ import android.content.Context
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.CapabilityState
 import dev.screengoated.toolbox.mobile.phonecontrol.capability.PhoneControlProviderRegistry
 import dev.screengoated.toolbox.mobile.phonecontrol.overlay.PhoneControlOverlayExclusion
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityConsequentialTarget
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityGestureOutcome
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityMutationKind
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilityProviderResult
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.AccessibilitySurfaceLease
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PhoneControlAccessibilityProvider
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.PointerActivation
-import dev.screengoated.toolbox.mobile.phonecontrol.provider.accessibility.dragPointerActivations
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandProvider
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandProviderRegistry
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.privileged.PrivilegedCommandResult
@@ -39,7 +35,6 @@ internal data class PointerInputOutcome(
     val requiredUserStep: String? = null,
     val freshObservationRequired: Boolean = snapshotInvalidated,
     val message: String? = null,
-    val consequentialTarget: AccessibilityConsequentialTarget? = null,
 )
 
 internal interface ElevatedPointerInput {
@@ -60,7 +55,6 @@ internal interface ElevatedPointerInput {
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long?,
     ): PointerInputOutcome?
 }
@@ -83,7 +77,6 @@ internal object NoElevatedPointerInput : ElevatedPointerInput {
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long?,
     ): PointerInputOutcome? = null
 }
@@ -99,11 +92,6 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
         expectedVisualRevision: Long?,
         holdMs: Long?,
     ): PointerInputOutcome? {
-        val kind = if (holdMs == null) {
-            AccessibilityMutationKind.POINTER_ACTIVATE
-        } else {
-            AccessibilityMutationKind.LONG_PRESS
-        }
         val bounds = pointBounds(x, y)
         val args = if (holdMs == null) {
             listOf("tap", x.roundToInt().toString(), y.roundToInt().toString())
@@ -118,8 +106,7 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
             )
         }
         return PhoneControlOverlayExclusion.forPoint(x, y) {
-            val activations = listOfNotNull(PointerActivation(x, y).takeIf { holdMs == null })
-            execute(job, lease, kind, bounds, expectedVisualRevision, args, activations)
+            execute(job, lease, bounds, expectedVisualRevision, args)
         }
     }
 
@@ -131,7 +118,6 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
         toX: Float,
         toY: Float,
         durationMs: Long,
-        kind: AccessibilityMutationKind,
         expectedVisualRevision: Long?,
     ): PointerInputOutcome? = PhoneControlOverlayExclusion.forSegment(
         fromX,
@@ -142,7 +128,6 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
         execute(
             job = job,
             lease = lease,
-            kind = kind,
             affectedBounds = gestureBounds(fromX, fromY, toX, toY),
             expectedVisualRevision = expectedVisualRevision,
             args = listOf(
@@ -153,18 +138,15 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
                 toY.roundToInt().toString(),
                 durationMs.toString(),
             ),
-            activations = dragPointerActivations(kind, fromX, fromY, toX, toY),
         )
     }
 
     private suspend fun execute(
         job: PhoneControlToolJobContext,
         lease: AccessibilitySurfaceLease,
-        kind: AccessibilityMutationKind,
         affectedBounds: TargetBounds,
         expectedVisualRevision: Long?,
         args: List<String>,
-        activations: List<PointerActivation>,
     ): PointerInputOutcome? {
         val provider = selectedProvider() ?: return null
         val availability = provider.awaitReady(context)
@@ -174,10 +156,7 @@ internal class AndroidElevatedPointerInput(context: Context) : ElevatedPointerIn
             ?.let { return it }
         PhoneControlAccessibilityProvider.validateSurfaceMutation(
             lease,
-            kind,
-            confirmed = false,
             affectedBounds = affectedBounds,
-            activations = activations,
         )?.let(::accessibilityGuardOutcome)?.let { return it }
         val result = provider.executeAuthorized(
             context = context,
@@ -309,7 +288,6 @@ private fun AccessibilityProviderResult<AccessibilityGestureOutcome>.toPointerIn
         freshObservationRequired = freshObservationRequired ||
             effect != EffectCertainty.PROVEN_NO_EFFECT,
         message = message,
-        consequentialTarget = consequentialTarget,
     )
 }
 
@@ -326,7 +304,6 @@ private fun accessibilityGuardOutcome(
     requiredUserStep = failure.requiredUserStep,
     freshObservationRequired = failure.freshObservationRequired,
     message = failure.message,
-    consequentialTarget = failure.consequentialTarget,
 )
 
 private fun pointBounds(x: Float, y: Float): TargetBounds {

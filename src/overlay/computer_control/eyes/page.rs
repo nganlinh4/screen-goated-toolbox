@@ -2,33 +2,31 @@
 //! URLs and visible links via Windows UI Automation.
 
 mod document;
-mod listing;
-mod selection;
-mod text;
 mod whole;
 
 use std::collections::HashSet;
 use std::time::Instant;
 
 use serde_json::{Value, json};
+use sgt_control_core::eyes_shared::{
+    clean_text, collapse_inline, filter_by_query, looks_like_browser_address, looks_like_url,
+    truncate_chars,
+};
+pub(super) use sgt_control_core::eyes_shared::{
+    drop_occluded_duplicate_fields, listed, notes, snapshot,
+};
+pub(in crate::overlay::computer_control) use sgt_control_core::types::{PageText, Passage};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
-pub(in crate::overlay::computer_control) use listing::{ControlSummary, Snapshot, is_same_name};
-pub(super) use listing::{drop_occluded_duplicate_fields, listed, notes, short_to, snapshot};
-pub(super) use selection::{can_own, owns};
-pub(in crate::overlay::computer_control) use whole::{PageText, text_in_front};
+pub(in crate::overlay::computer_control) use whole::text_in_front;
 
+use super::capture::area_from_rect;
 use super::names::Reader;
-use super::{Area, Eyes, Screen, plain, windows as win};
-use crate::overlay::computer_control::trace;
+use super::{Area, Eyes, Screen, capture, plain, windows as win};
 use document::{Covers, Reading};
-use text::{
-    clean_text, collapse_inline, filter_by_query, looks_like_browser_address, looks_like_url,
-    truncate_chars,
-};
 
 const MAX_TEXT_CHARS: usize = 8_000;
 /// One part of a long text. The record keeps the latest answer up to a bit more.
@@ -41,15 +39,6 @@ const MAX_URL_NOTE_CHARS: usize = 160;
 const MAX_URL_READ_CHARS: usize = 512;
 const MAX_HREF_CHARS: usize = 160;
 const MAX_LINK_TEXT_CHARS: usize = 120;
-
-/// What to read of the page in front.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(in crate::overlay::computer_control) struct Passage {
-    /// Only what stands around these words.
-    pub query: Option<String>,
-    /// The character to go on from in a long text.
-    pub from: usize,
-}
 
 struct DocMatch {
     element: IUIAutomationElement,
@@ -67,7 +56,7 @@ struct LinkItem {
 impl Eyes {
     /// Current document URL of the foreground window (or its owning main window
     /// behind a small foreground popup), when exposed by UIA.
-    pub(super) fn front_url(&self) -> Option<String> {
+    pub(in crate::overlay::computer_control) fn front_url(&self) -> Option<String> {
         for window in win::front_group() {
             if let Some(doc) = primary_document(&self.reader, window.handle())
                 && let Some(url) = doc
@@ -93,7 +82,7 @@ impl Eyes {
                 "problem": "no foreground window is available to read"
             });
         };
-        let screen = Screen::in_use().ok();
+        let screen = capture::in_use().ok();
         let reader = &self.reader;
         let (window, doc) = group
             .iter()
@@ -126,7 +115,7 @@ impl Eyes {
             .map(|s| visible_links(reader, window.handle(), s, query))
             .unwrap_or_default();
 
-        trace::event!(
+        sgt_control_core::trace_event!(
             "event=page_read source={source} chars={} links={} has_url={} query={} truncated={} duration_ms={}",
             text.chars().count(),
             links.len(),
@@ -247,7 +236,7 @@ fn address_bar_url(reader: &Reader, hwnd: HWND, win_area: Area) -> Option<String
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
-            let area = Area::from_rect(rect);
+            let area = area_from_rect(rect);
             if area.is_empty() || area.top > max_top {
                 continue;
             }
@@ -297,7 +286,7 @@ fn extract_text(
     })
 }
 
-fn text_from_tree(reader: &Reader, hwnd: HWND) -> String {
+pub(super) fn text_from_tree(reader: &Reader, hwnd: HWND) -> String {
     let automation = &reader.automation;
     let kinds = [
         UIA_TextControlTypeId,
@@ -342,7 +331,7 @@ fn text_from_tree(reader: &Reader, hwnd: HWND) -> String {
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
-            let area = Area::from_rect(rect);
+            let area = area_from_rect(rect);
             if area.is_empty() {
                 continue;
             }
@@ -398,7 +387,7 @@ fn visible_links(
             let Ok(rect) = element.CachedBoundingRectangle() else {
                 continue;
             };
-            let area = Area::from_rect(rect).clipped_to(screen.area);
+            let area = area_from_rect(rect).clipped_to(screen.area);
             if area.is_empty() {
                 continue;
             }

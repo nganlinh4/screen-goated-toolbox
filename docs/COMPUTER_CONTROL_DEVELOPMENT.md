@@ -1,6 +1,9 @@
 # Computer Control Development Contract
 
-Normative for `src/overlay/computer_control`.
+Normative for `native/control_core` (shared Dual-Core + Decision 2 thinking core
+used by Windows Computer Control and Android Phone Control via
+`libsgt_control_core.so`) and `src/overlay/computer_control` (Windows platform
+host).
 
 Read [Gemini Live and Decision findings](COMPUTER_CONTROL_MODEL_FINDINGS.md)
 before changing model selection, tool use, speech, grounding or verification.
@@ -119,11 +122,11 @@ pictures and sound. It answers in 0.3 to 1 second.
 | `session/watch.rs` | Is what the user waits for visible now? | try again, then say so |
 | `session/project/quick.rs` + `session/reflex.rs` | First round: is all of the wish one step with a certain effect, and which one? After such a step: is everything the user wants fulfilled? | the Action Core, which thinks at the same time, decides |
 | `session/project/direct.rs` | First round, at the same time: does the wish come down to marking, showing, copying, saving or pressing something in view, or to arranging windows? Then: which of these things, how, and is anything left over? | the Action Core decides |
-| `session/project/vet/steps.rs` | Before clicks, keys and batches, and before a step that is to end the task: is it what the user wants now, could they lose something by it, is anything left after it? | ask once more, then the step is not done and the report says why. A step that only looks is done, and the task goes on after it |
+| `session/project/vet/steps.rs` | Before clicks, keys and batches, before a step that is to end the task, and right after resolving a click target (`check_resolved_target`, over the resolved label, kind, owner, href and rejected targets): is it what the user wants now, could they lose something by it, is anything left after it? | ask once more, then the step is not done and the report says why. A step that only looks is done, and the task goes on after it |
 | `session/project/vet/programs.rs` | Before a program runs: does it delete, overwrite, end, change or send out something the user did not ask for, or could they lose something? | ask once more, then the program does not run, and the report says why |
 | `session/project/quick.rs` | After a program: does what it printed fulfil all of the wish? | the Action Core reads the output |
-| `session/project/detour.rs` | Did the latest link open another page than it was meant to? Then the app goes back in the same tab, at most three times per task. | stay on the page |
-| `session/review.rs` | After steps on the screen, do the picture, the page text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | let the claim stand and log `review_failed` |
+| `session/project/detour.rs` | Did the latest link open another page than it was meant to? Then the app records the resolved target as rejected, increments failures across the back navigation to force escalation, and goes back in the same tab, at most three times per task. | stay on the page |
+| `session/review.rs` | After steps on the screen, or after an actionless completion when off-screen page text is present, do the picture, the viewport-visible text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | let the claim stand and log `review_failed` |
 
 - Each threshold stands beside its question in the code, with the measurement
   behind it. Change a question only together with a new measurement.
@@ -144,12 +147,15 @@ pictures and sound. It answers in 0.3 to 1 second.
   a changed picture, the output of a program, or only a look. A proven step may end the task at once. One
   that changed nothing never does. Keys cannot miss, so when the core expects
   nothing to look at, a changed picture lets the judge decide whether it is over.
-- **Every decision gets the whole text of the page or document in front**
-  (`eyes/page/whole.rs`), also what is out of view, up to 40,000 characters. It is
-  read beside the judge's quick answer, for at most 1.5 seconds, and the review
-  gets the beginning of it. A question about a page is therefore one decision.
-  Nobody scrolls to read, except where a page loads more by scrolling. Give a
-  model what it needs to know before adding a rule about how to look for it.
+- **Every decision gets the page or document text split by visibility**
+  (`eyes/page/whole.rs` and `PageText` in `native/control_core`), separating
+  text currently inside the viewport from loaded off-screen text up to 40,000
+  characters. It is read beside the judge's quick answer, for at most 1.5
+  seconds, and `review.rs` sees only viewport-visible text so off-screen text
+  never validates a visibility claim. Factual questions about document content
+  can be answered directly; requests to view off-screen content scroll it into
+  view first. Give a model what it needs to know before adding a rule about how
+  to look for it.
 - **One view from three sources.** The page text has all words but no looks, the
   notes have places, the picture has what is only drawn. `eyes/drawn.rs` reads
   the picture of the window in front beside every look and adds the words that
@@ -169,9 +175,11 @@ pictures and sound. It answers in 0.3 to 1 second.
 - Normal idle voice streams directly to `BLOCKING` Live with zero pre-buffering
   delay.
 - When Live finishes a non-suppressed turn with zero tool calls and
-  `session/stall.rs` finds that a wish on the computer is still undone and that
-  the reply asked the user nothing, the host sends at most one continuation
-  nudge per user turn. The wish may be a complaint about an earlier result.
+  `session/stall.rs` (given the prior assistant claim and latest `act` summary)
+  finds that a wish on the computer is still undone or a prior claim was
+  disputed without re-checking (`DISPUTED_UNCHECKED`), and that the reply asked
+  the user nothing, the host sends at most one continuation nudge per user turn.
+  The wish may be a complaint about an earlier result.
 - The goal states the outcome in the user's words, never a control to use. The
   voice model does not see the screen, so the Action Core may choose a better way.
 - When a step opens another page, the record says from where, to where and whether

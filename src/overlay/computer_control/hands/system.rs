@@ -33,10 +33,10 @@ use super::reins::Reins;
 use super::showing::Before;
 use super::window_ctl::{Change, change_front, snap_front};
 use super::{Trouble, answer};
-use crate::overlay::computer_control::eyes::{Screen, front};
-use crate::overlay::computer_control::judge::{Evidence, Judge};
-use crate::overlay::computer_control::trace;
+use crate::overlay::computer_control::eyes::{front, screen_all, screen_in_use};
 use catalog::{ACTIONS, SystemAction, find_by_id};
+use sgt_control_core::judge::{Evidence, Judge};
+use sgt_control_core::trace;
 
 const CHOOSE_WITHIN: Duration = Duration::from_secs(3);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(8);
@@ -91,11 +91,11 @@ pub(super) fn execute(
     let (action, conf) = match select_action(request, judge) {
         Ok(selected) => selected,
         Err(problem) => {
-            trace::event!("event=system_action matched=none");
+            sgt_control_core::trace_event!("event=system_action matched=none");
             return (json!({ "status": "problem", "problem": problem }), false);
         }
     };
-    trace::event!(
+    sgt_control_core::trace_event!(
         "event=system_action id={} conf={conf:.2} visual={}",
         action.id,
         action.visual
@@ -132,6 +132,21 @@ fn select_action(request: &Request, judge: &Judge) -> Result<(&'static SystemAct
         _ => Err(
             "no built-in system catalog action matched; write a program or use do instead"
                 .to_string(),
+        ),
+    }
+}
+
+pub(super) fn run_by_id(
+    action_id: &str,
+    value: Option<i64>,
+    bench: &mut Bench,
+    reins: &Reins,
+) -> (Value, bool) {
+    match find_by_id(action_id) {
+        Some(action) => run_action(action, value, bench, reins),
+        None => (
+            json!({ "status": "problem", "problem": format!("unknown system action {action_id:?}") }),
+            false,
         ),
     }
 }
@@ -320,8 +335,8 @@ fn set_dark_mode(dark: bool) -> Result<Value, String> {
 fn query_cursor_and_screen() -> Value {
     let mut pt = POINT::default();
     let _ = unsafe { GetCursorPos(&mut pt) };
-    let screens = Screen::all();
-    let active = Screen::in_use().ok();
+    let screens = screen_all();
+    let active = screen_in_use().ok();
     let model = active
         .filter(|s| s.area.contains((pt.x, pt.y)))
         .map(|s| s.to_model((pt.x, pt.y)));
@@ -357,7 +372,7 @@ fn query_system_info() -> Value {
     let cpus = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(1);
-    let monitors: Vec<String> = Screen::all()
+    let monitors: Vec<String> = screen_all()
         .into_iter()
         .map(|s| format!("{}x{}", s.area.width, s.area.height))
         .collect();

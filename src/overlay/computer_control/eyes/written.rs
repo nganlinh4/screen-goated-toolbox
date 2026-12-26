@@ -12,12 +12,12 @@ use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::{OcrEngine, OcrResult, OcrWord};
 use windows::Security::Cryptography::CryptographicBuffer;
 
+use super::Control;
 use super::capture::{Area, copy_bgra};
-use super::names::Control;
 use super::windows::Window;
 use crate::overlay::screen_record::print_window;
 
-pub(super) const KIND: &str = "written";
+pub(super) const KIND: &str = sgt_control_core::eyes_shared::WRITTEN_KIND;
 /// After every kind of real control.
 const RANK: usize = 100;
 /// Above this many pixels letters are large enough already.
@@ -225,7 +225,7 @@ fn control(label: &[Word], window: Area, zoom: f32) -> Control {
     let words: Vec<&str> = label.iter().map(|word| word.text.as_str()).collect();
     Control {
         name: words.join(" "),
-        kind: KIND,
+        kind: KIND.to_string(),
         rank: RANK,
         area: Area {
             left: window.left + left,

@@ -4,14 +4,6 @@ import dev.screengoated.toolbox.mobile.phonecontrol.memory.PhoneControlMemoryRec
 import dev.screengoated.toolbox.mobile.phonecontrol.memory.PhoneControlMemoryRepository
 import dev.screengoated.toolbox.mobile.phonecontrol.memory.PhoneControlMemoryRole
 import dev.screengoated.toolbox.mobile.phonecontrol.memory.PhoneControlMemoryTurnInput
-import dev.screengoated.toolbox.mobile.phonecontrol.lifecycle.PhoneControlEffectCertainty
-import dev.screengoated.toolbox.mobile.phonecontrol.lifecycle.PhoneControlTurnPhase
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveLifecycleEffect
-import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveServerFrame
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -109,47 +101,32 @@ class PhoneControlMemoryRuntimeTest {
     }
 
     @Test
-    fun `coordinator completion and late revision persist as one finalized pair`() {
+    fun `tracker records Dual-Core heard, said, task fallback, and finalizes turns`() {
         val repository = repository()
         val recorder = PhoneControlMemoryTurnRecorder(
             repository = repository,
             clock = { 400L },
-            sessionId = "coordinator-session",
+            sessionId = "dual-core-session",
         )
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val executor = PhoneControlToolExecutor { _, _ ->
-            PhoneControlToolJob { PhoneControlEffectCertainty.PROVEN_NO_EFFECT }
-        }
-        val coordinator = PhoneControlTurnCoordinator(executor, scope, NoOpTurnSink, recorder)
-        try {
-            coordinator.handleFrame(
-                GeminiLiveServerFrame(inputTranscript = "partial request"),
-                listOf(GeminiLiveLifecycleEffect.DeliverContent(1)),
-            )
-            coordinator.handleFrame(
-                GeminiLiveServerFrame(outputTranscript = "complete response"),
-                listOf(GeminiLiveLifecycleEffect.DeliverContent(1)),
-            )
-            coordinator.handleFrame(
-                GeminiLiveServerFrame(generationComplete = true),
-                listOf(GeminiLiveLifecycleEffect.FinalizeGeneration),
-            )
-            coordinator.handleFrame(
-                GeminiLiveServerFrame(inputTranscript = "partial request completed"),
-                listOf(GeminiLiveLifecycleEffect.DeliverContent(1)),
-            )
+        val tracker = PhoneControlMemoryTurnTracker(recorder)
 
-            assertEquals(PhoneControlTurnPhase.IDLE, coordinator.phase)
-            recorder.finalizeSession()
-            val stored = requireNotNull(repository.get("coordinator-session"))
-            assertEquals(
-                listOf("partial request completed", "complete response"),
-                stored.records.map { it.text },
-            )
-        } finally {
-            coordinator.stop()
-            scope.cancel()
-        }
+        tracker.onUserHeard("Open Settings")
+        tracker.onTaskFinished("done; opened Settings")
+        tracker.onAssistantSaid("Opening Settings now.")
+        tracker.onUserHeard("What is my battery?")
+        tracker.onTaskFinished("done; 80 percent")
+        tracker.finalizeSession()
+
+        val stored = requireNotNull(repository.get("dual-core-session"))
+        assertEquals(
+            listOf(
+                "Open Settings",
+                "Opening Settings now.",
+                "What is my battery?",
+                "done; 80 percent",
+            ),
+            stored.records.map { it.text },
+        )
     }
 
     private fun repository(): PhoneControlMemoryRepository = PhoneControlMemoryRepository(
@@ -186,15 +163,4 @@ class PhoneControlMemoryRuntimeTest {
         text = text,
         createdAtEpochMs = createdAt,
     )
-
-    private object NoOpTurnSink : PhoneControlTurnSink {
-        override fun sendPayload(payload: String): Boolean = true
-        override fun playAudio(bytes: ByteArray) = Unit
-        override fun interruptPlayback() = Unit
-        override fun discardQueuedPlayback() = Unit
-        override fun updateInputCaption(text: String) = Unit
-        override fun updateOutputCaption(text: String) = Unit
-        override fun updateTurnPhase(phase: PhoneControlTurnPhase) = Unit
-        override fun requestScreenRefresh() = Unit
-    }
 }

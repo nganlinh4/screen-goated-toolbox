@@ -13,7 +13,7 @@ use windows::Win32::Foundation::HWND;
 
 use super::things::{Thing, window_with};
 use super::{Native, text, value};
-use crate::overlay::computer_control::eyes::{Area, Pixels, Portrait, Screen, Use, Window};
+use crate::overlay::computer_control::eyes::{Area, Pixels, Portrait, Use, Window};
 use crate::overlay::computer_control::hands::Picture;
 use crate::overlay::computer_control::stage;
 use crate::overlay::utils::clipboard::copy_image_with_sequence;
@@ -34,7 +34,7 @@ impl Native<'_> {
     pub(super) fn capture(&mut self, with: &Value) -> Result<Value> {
         let mut things = self.things_in(with)?;
         if things.is_empty() {
-            let area = Screen::in_use()?.area;
+            let area = crate::overlay::computer_control::eyes::screen_in_use()?.area;
             let name = "screen".to_string();
             things.push(Thing::Place {
                 area,
@@ -161,7 +161,7 @@ impl Native<'_> {
         let mut pictures = Vec::new();
         for (at, path) in paths.iter().enumerate() {
             let pixels = Pixels::read(path, longest)?;
-            pictures.push(stage::Framed {
+            pictures.push(sgt_control_core::stage_shared::Framed {
                 jpeg: pixels.jpeg(SHOWN_QUALITY)?,
                 size: (pixels.width, pixels.height),
                 caption: captions

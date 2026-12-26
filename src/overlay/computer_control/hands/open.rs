@@ -24,7 +24,6 @@ use super::showing::Before;
 use super::{Trouble, answer};
 use crate::com_scope::ComScope;
 use crate::overlay::computer_control::eyes::{likeness, plain};
-use crate::overlay::computer_control::trace;
 use crate::win_raii::{CoTaskMemGuard, lock_unpoisoned};
 
 /// Names further from an installed app than this are not guessed.
@@ -116,21 +115,6 @@ pub(super) fn open(found: &Found) -> Result<()> {
     in_shell(move || run(&target))
 }
 
-pub(in crate::overlay::computer_control) fn parse_url(
-    args: &serde_json::Value,
-) -> Result<String, String> {
-    let raw = args
-        .get("url")
-        .and_then(serde_json::Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| "url is missing".to_string())?;
-    match understand(raw).map_err(|e| e.to_string())? {
-        Wanted::Link(url) if url.starts_with("http://") || url.starts_with("https://") => Ok(url),
-        _ => Err(format!("{raw:?} is not a valid http or https URL")),
-    }
-}
-
 pub(super) fn execute_url(url: &str, reins: &Reins) -> serde_json::Value {
     if let Err(why) = reins.check() {
         return answer(0, 1, &[], Some(&Trouble::Stopped(why)));
@@ -143,7 +127,7 @@ pub(super) fn execute_url(url: &str, reins: &Reins) -> serde_json::Value {
     match open(&found) {
         Ok(()) => match before.wait_for_more(PAGE_SHOWS_WITHIN, reins) {
             Ok(is_shown) => {
-                trace::event!("event=open_url status=done shown={is_shown}");
+                sgt_control_core::trace_event!("event=open_url status=done shown={is_shown}");
                 let mut report = serde_json::json!({ "status": "done", "url": url });
                 if !is_shown {
                     report["note"] = "Windows took the address, but nothing new came to the \
@@ -155,7 +139,7 @@ pub(super) fn execute_url(url: &str, reins: &Reins) -> serde_json::Value {
             Err(why) => answer(0, 1, &[], Some(&Trouble::Stopped(why))),
         },
         Err(error) => {
-            trace::event!("event=open_url status=problem");
+            sgt_control_core::trace_event!("event=open_url status=problem");
             serde_json::json!({
                 "status": "problem",
                 "problem": format!("could not open URL: {error:#}"),

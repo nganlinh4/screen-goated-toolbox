@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{VK_MEDIA_NEXT_TRACK, VK_MEDIA_
 
 use super::reins::{Reins, Stopped};
 use super::{Trouble, answer, input};
-use crate::overlay::computer_control::trace;
+use sgt_control_core::trace;
 
 const VERIFY_WITHIN: Duration = Duration::from_millis(1500);
 const LOOK_AGAIN: Duration = Duration::from_millis(35);
@@ -38,32 +38,17 @@ pub(in crate::overlay::computer_control) struct Request {
     player: Option<String>,
 }
 
-pub(in crate::overlay::computer_control) fn direct(action: &str) -> Option<Request> {
+pub(in crate::overlay::computer_control) fn for_player(
+    action: &str,
+    player: Option<String>,
+) -> Option<Request> {
     let action = match action {
         "pause" => Action::Pause,
         "resume" => Action::Resume,
         "status" => Action::Status,
         _ => return None,
     };
-    Some(Request {
-        action,
-        player: Some("current".to_string()),
-    })
-}
-
-pub(in crate::overlay::computer_control) fn parse(args: &Value) -> Result<Request, String> {
-    let action = match args["action"].as_str() {
-        Some("pause") => Action::Pause,
-        Some("resume") => Action::Resume,
-        Some("status") => Action::Status,
-        _ => return Err("playback needs action pause, resume or status".into()),
-    };
-    let player = match args.get("player") {
-        None => None,
-        Some(Value::String(id)) if !id.trim().is_empty() => Some(id.trim().to_string()),
-        _ => return Err("omit player or supply a valid player ID".into()),
-    };
-    Ok(Request { action, player })
+    Some(Request { action, player })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +90,7 @@ impl Failure {
     fn report(self) -> Value {
         let (reason, message) = match self {
             Self::Cancelled(why) => {
-                trace::event!("event=playback_cancelled reason={why:?}");
+                sgt_control_core::trace_event!("event=playback_cancelled reason={why:?}");
                 return answer(0, 1, &[], Some(&Trouble::Stopped(why)));
             }
             Self::Unavailable => (
@@ -126,7 +111,7 @@ impl Failure {
                 "Windows did not confirm the requested playback state.",
             ),
         };
-        trace::event!("event=playback_failed reason={reason}");
+        sgt_control_core::trace_event!("event=playback_failed reason={reason}");
         json!({"status":"problem","problem":message,"next":"Report the limitation. Do not toggle playback or claim success."})
     }
 }
@@ -183,7 +168,7 @@ fn select(ids: &[String], wanted: Option<&str>) -> Option<usize> {
 fn apply(player: &impl Player, action: Action, reins: &Reins) -> Result<Value, Failure> {
     reins.pause(Duration::ZERO)?;
     let before = player.state()?;
-    trace::event!(
+    sgt_control_core::trace_event!(
         "event=playback_state action={action:?} before={}",
         before.label()
     );
@@ -214,7 +199,7 @@ fn apply(player: &impl Player, action: Action, reins: &Reins) -> Result<Value, F
         }
     }
     let state = desired.label();
-    trace::event!("event=playback_verified state={state} changed={changed}");
+    sgt_control_core::trace_event!("event=playback_verified state={state} changed={changed}");
     let note = format!("Windows reports playback is {state}.");
     let mut result = answer(1, 1, &[note], None);
     result["state"] = state.into();
@@ -227,7 +212,7 @@ fn apply(player: &impl Player, action: Action, reins: &Reins) -> Result<Value, F
 pub(super) fn execute(request: &Request, reins: &Reins) -> Value {
     let started = Instant::now();
     let report = native::run(request, reins).unwrap_or_else(Failure::report);
-    trace::event!(
+    sgt_control_core::trace_event!(
         "event=playback_end action={:?} status={} duration_ms={}",
         request.action,
         trace::status(&report),
@@ -243,7 +228,7 @@ pub(super) fn skip(track: Track, reins: &Reins) -> Value {
         Ok(skipped) => skipped,
         Err(failure) => return failure.report(),
     };
-    trace::event!("event=playback_skip track={track:?} outcome={skipped:?}");
+    sgt_control_core::trace_event!("event=playback_skip track={track:?} outcome={skipped:?}");
     let note = match skipped {
         Skipped::NoPlayer => return press_media_key(track, reins),
         Skipped::ToAnother => "The player plays another track now.",

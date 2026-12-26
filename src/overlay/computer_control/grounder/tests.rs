@@ -64,10 +64,13 @@ fn real_installed_grounder_starts_and_localizes() {
         vc_runtime: canonical_regular_dir(vc_runtime, "smoke VC runtime").unwrap(),
     };
     let worker = Worker::launch(&files, &Arc::new(()), &AtomicBool::new(false)).unwrap();
-    let screen = Screen::in_use().unwrap();
-    let picture = screen
-        .picture_within(screen.area, worker.backend().longest_side())
-        .unwrap();
+    let screen = crate::overlay::computer_control::eyes::screen_in_use().unwrap();
+    let picture = crate::overlay::computer_control::eyes::screen_picture_within(
+        screen,
+        screen.area,
+        worker.backend().longest_side(),
+    )
+    .unwrap();
     let ask = |prompt: String| {
         let started = Instant::now();
         let raw = worker.ask(&picture, &prompt, started + Duration::from_secs(60));

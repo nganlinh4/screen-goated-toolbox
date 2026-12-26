@@ -1,14 +1,6 @@
 //! Runs requested steps in order on one thread, and reports each request.
-//!
-//! ```text
-//!  session ──► submit ──► queue ──► step: find ─► check ─► show ─► act ─► rest
-//!     ▲                                │ problem, stop, or a needed yes
-//!     │                                ▼
-//!     └── report + fresh picture ◄── end of request (later ones are skipped)
-//! ```
 
 mod browser;
-mod diagnostics;
 #[cfg(test)]
 pub(super) mod fence;
 pub(super) mod files;
@@ -22,7 +14,6 @@ pub(super) mod program;
 pub(super) mod reins;
 mod showing;
 pub(super) mod system;
-mod titles;
 mod window_ctl;
 mod work;
 
@@ -30,83 +21,18 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
-use serde_json::{Value, json};
+pub(in crate::overlay::computer_control) use sgt_control_core::hands_shared::{
+    CHANGED_NOTHING, PLACE_WAS_USED, answer, is_doubtful,
+};
+use sgt_control_core::judge::Judge;
+use sgt_control_core::trace;
+pub(in crate::overlay::computer_control) use sgt_control_core::types::{
+    Job, Picture, Report, Stopped, Trouble,
+};
 
-use super::eyes::{ControlSummary, Passage, Screen, View, Window};
-use super::judge::Judge;
-use super::steps::Plan;
-use super::steps::batch::Batch;
-use super::trace;
-use reins::{Reins, Stopped, escape};
-
+use super::eyes::{ControlSummary, Screen, View};
+use reins::{Reins, escape};
 pub(super) use work::batch_progress;
-
-/// Why a step did not finish.
-#[derive(Debug)]
-pub(super) enum Trouble {
-    Stopped(Stopped),
-    /// Stable diagnostic code and a private explanation for the model.
-    Problem(&'static str, String),
-}
-
-impl Trouble {
-    /// Nothing was done, because what it was meant for is not there.
-    fn is_absence(&self) -> bool {
-        matches!(
-            self,
-            Self::Problem("target_missing" | "target_timeout" | "words_not_found", _)
-        )
-    }
-}
-
-impl From<Stopped> for Trouble {
-    fn from(why: Stopped) -> Self {
-        Self::Stopped(why)
-    }
-}
-
-impl From<anyhow::Error> for Trouble {
-    fn from(error: anyhow::Error) -> Self {
-        Self::Problem("operation_error", format!("{error:#}"))
-    }
-}
-
-pub(super) enum Work {
-    Steps(Plan),
-    /// The same steps for many things.
-    Batch(Batch),
-    Look(look::Request),
-    Read(Passage),
-    Playback(playback::Request),
-    /// Code of the brain, with all that Windows offers.
-    Program(program::Request),
-    /// Calls of the app's own functions that the judge was sure of.
-    Native(Vec<native::Call>),
-    OpenUrl(String),
-    System(system::Request),
-}
-
-pub(super) struct Job {
-    /// The provider's id for this call and the tool's name, echoed back.
-    pub call: String,
-    pub tool: String,
-    pub work: Work,
-}
-
-pub(super) struct Report {
-    pub call: String,
-    pub tool: String,
-    pub answer: Value,
-    pub view: Option<View>,
-    pub pictures: Vec<Picture>,
-}
-
-/// A picture beside the one of the screen, and what it shows.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Picture {
-    pub label: String,
-    pub jpeg: Vec<u8>,
-}
 
 /// What the model decided on: the picture it saw last. Its coordinates and
 /// `#id`s mean nothing without it.
@@ -124,8 +50,8 @@ impl From<&View> for Shown {
         Self {
             screen: view.screen,
             glance: view.glance.clone(),
-            front_hwnd: view.front.as_ref().map(Window::handle_raw),
-            front_title: view.front.as_ref().map(|window| window.title.clone()),
+            front_hwnd: (view.front_id != 0).then_some(view.front_id as isize),
+            front_title: (!view.front_title.is_empty()).then(|| view.front_title.clone()),
             controls: view.snapshot.controls.clone(),
         }
     }
@@ -134,7 +60,7 @@ impl From<&View> for Shown {
 pub(super) type LastShown = Arc<Mutex<Option<Shown>>>;
 
 enum Order {
-    Call(Job),
+    Call(Box<Job>),
     /// Fence cancelled work in the same serial queue, including late reports.
     Next(Arc<Reins>, Sender<Report>, Arc<AtomicUsize>),
 }
@@ -165,15 +91,13 @@ impl Hands {
         }
     }
 
-    /// Queue a request. Requests are taken one after another, and all of them
-    /// share the reins, so one stop ends everything asked for so far.
     pub(super) fn submit(&self, job: Job) {
         if self.open_jobs.fetch_add(1, Ordering::SeqCst) == 0 {
             self.reins.next_request();
         }
         if self
             .queue
-            .send((trace::batch(&job.tool), Order::Call(job)))
+            .send((trace::batch(&job.tool), Order::Call(Box::new(job))))
             .is_err()
         {
             self.open_jobs.fetch_sub(1, Ordering::SeqCst);
@@ -215,83 +139,15 @@ impl Drop for Hands {
     }
 }
 
-/// What the model is told about a request that ended.
-pub(super) fn answer(
-    finished: usize,
-    asked: usize,
-    notes: &[String],
-    trouble: Option<&Trouble>,
-) -> Value {
-    let mut answer = json!({ "finished_steps": finished, "of": asked });
-    if !notes.is_empty() {
-        answer["notes"] = json!(notes);
-    }
-    match trouble {
-        None => answer["status"] = "done".into(),
-        Some(Trouble::Problem(_, what)) => {
-            answer["status"] = "problem".into();
-            answer["problem"] = what.as_str().into();
-        }
-        Some(Trouble::Stopped(why)) => {
-            answer["status"] = "stopped".into();
-            answer["because"] = why.reason().into();
-            answer["next"] = "Do not continue on your own. Follow what the user says next. If \
-                they only added something, finish the rest too."
-                .into();
-        }
-    }
-    answer
-}
-
-/// Notes about steps that may well have missed what they were meant for.
-const CHANGED_NOTHING: &str = "changed nothing on the screen";
-const PLACE_WAS_USED: &str = "so the place you gave was used";
-
-/// Whether every step ran, but perhaps not as it was meant.
-pub(super) fn is_doubtful(answer: &Value) -> bool {
-    let notes = answer["notes"].as_array().into_iter().flatten();
-    notes.filter_map(Value::as_str).any(|note| {
-        [CHANGED_NOTHING, PLACE_WAS_USED]
-            .iter()
-            .any(|doubt| note.contains(doubt))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_step_that_may_have_missed_is_doubtful() {
-        let answer = |note: &str| json!({ "status": "done", "notes": [note] });
-        assert!(is_doubtful(&answer(&format!(
-            "the click {CHANGED_NOTHING}"
-        ))));
-        assert!(!is_doubtful(&answer("\"Wrap\" is on now")));
-        assert!(!is_doubtful(&json!({ "status": "done" })));
-    }
-
-    #[test]
-    fn each_ending_tells_the_model_what_to_do_next() {
-        let done = answer(2, 2, &[], None);
-        assert_eq!(done["status"], "done");
-        assert!(done.get("notes").is_none());
-
-        let problem = Trouble::Problem("target_missing", "not found".to_string());
-        let problem = answer(1, 2, &["typed".to_string()], Some(&problem));
-        assert_eq!(
-            (&problem["status"], &problem["problem"]),
-            (&json!("problem"), &json!("not found"))
-        );
-
-        let stopped = Trouble::Stopped(Stopped::UserSpoke);
-        let stopped = answer(0, 3, &[], Some(&stopped));
-        assert_eq!(stopped["because"], "the user started speaking");
-    }
+    use crate::overlay::computer_control::host::transport::WindowsHostTransport;
 
     #[test]
     fn a_stop_with_nothing_running_does_not_touch_the_next_request() {
-        let hands = Hands::new(Judge::new(String::new()), LastShown::default());
+        let judge = Judge::new(String::new(), Arc::new(WindowsHostTransport));
+        let hands = Hands::new(judge, LastShown::default());
         hands.stop(Stopped::UserSpoke);
         assert_eq!(hands.reins().check(), Ok(()));
     }

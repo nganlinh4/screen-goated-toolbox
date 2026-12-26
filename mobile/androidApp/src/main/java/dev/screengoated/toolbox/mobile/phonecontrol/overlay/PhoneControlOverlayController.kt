@@ -36,6 +36,7 @@ internal class PhoneControlOverlayController(
     private val context: Context,
     private val onDismiss: () -> Unit,
     private val onPowerChoiceSelected: (PhoneControlPowerChoice) -> Unit = {},
+    private val onUserTakeover: (String) -> Unit = {},
 ) : PhoneControlOverlayStateSink, PhoneControlOverlayExclusionParticipant {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val preferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -561,6 +562,10 @@ internal class PhoneControlOverlayController(
                     when (gesture.release(hit)) {
                         PhoneControlOrbDragRelease.TAP -> {
                             view.performClick()
+                            if (visual.stateLabel != GeneratedPhoneControlContract.ORB_STATE_IDLE &&
+                                visual.stateLabel != GeneratedPhoneControlContract.ORB_STATE_DONE &&
+                                visual.stateLabel != GeneratedPhoneControlContract.ORB_STATE_ERROR
+                            ) onUserTakeover("pressed_stop")
                             togglePowerPrompt()
                         }
                         PhoneControlOrbDragRelease.MOVED -> {

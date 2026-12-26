@@ -54,7 +54,7 @@ class PhoneControlExternalGoalSubmissionTest {
     @Test
     fun runtimeErrorTeardownDropsTheHeldGoal() {
         val runtimeError = source("PhoneControlService.kt")
-            .substringAfter("if (!snapshot.running && snapshot.phase == PhoneControlRuntimePhase.ERROR) {")
+            .substringAfter("if (!snapshot.running && snapshot.phase in setOf(PhoneControlRuntimePhase.ERROR, PhoneControlRuntimePhase.STOPPED)) {")
             .substringBefore("\n        }\n")
         assertTrue(runtimeError.contains("PhoneControlExternalGoalRegistry.clear()"))
         assertTrue(

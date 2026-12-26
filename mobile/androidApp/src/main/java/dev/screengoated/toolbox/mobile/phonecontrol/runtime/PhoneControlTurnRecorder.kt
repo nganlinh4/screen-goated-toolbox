@@ -6,10 +6,7 @@ internal interface PhoneControlTurnRecorder {
 
     fun userTranscriptUpdated(turnId: Long, text: String)
 
-    /**
-     * A user-authored text goal sent for [turnId]. It has no input transcript,
-     * yet it is the turn's committed request for authorization scope.
-     */
+    /** A user-authored text goal sent for [turnId] without an input transcript. */
     fun userRequestSubmitted(turnId: Long, text: String) = Unit
 
     fun assistantTranscriptUpdated(turnId: Long, text: String)

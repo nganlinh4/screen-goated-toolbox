@@ -2,16 +2,17 @@
 //! shape the moment it is written, so painting is something to watch.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
+use sgt_control_core::host::{Cancel, HostTransport};
+use sgt_control_core::race::{self, Ask, Patience, Question, compete};
+use sgt_control_core::trace;
 
 use super::board;
-use crate::model_config::CONTROL_PAINTING_MODEL_CHAIN_IDS as MODELS;
-use crate::overlay::computer_control::race::{self, Ask, Cancel, Patience, Question, compete};
-use crate::overlay::computer_control::{session, trace};
+use crate::model_config::{CONTROL_PAINTING_MODEL_CHAIN_IDS as MODELS, get_model_by_id};
+use crate::overlay::computer_control::{host, session};
 use crate::win_raii::lock_unpoisoned;
 
 const BRIEF: &str = include_str!("painter.txt");
@@ -32,23 +33,31 @@ pub(super) struct Order {
 
 /// Paint `order`, or repaint the picture that has the same id.
 pub(super) fn paint(order: Order) {
-    let cancel = Cancel::default();
-    let earlier = lock_unpoisoned(&EASELS).insert(order.id.clone(), Arc::clone(&cancel));
+    let cancel = Cancel::new();
+    let earlier = lock_unpoisoned(&EASELS).insert(order.id.clone(), cancel.clone());
     if let Some(earlier) = earlier {
-        earlier.store(true, Ordering::SeqCst);
+        earlier.set();
     }
     let picture = board::picture(&order.id);
     trace::spawn(move || {
         let id = &order.id;
         let brief = brief(&order, picture.as_deref().unwrap_or_default());
-        let done = compete(MODELS, PATIENCE, &cancel, ask(brief), |run_id, shapes| {
-            if !cancel.load(Ordering::SeqCst) {
-                board::paint(id, run_id, shapes);
-            }
-        });
+        let runtime = Arc::new(host::runtime::WindowsHostRuntime::new());
+        let done = compete(
+            runtime.as_ref(),
+            MODELS,
+            PATIENCE,
+            &cancel,
+            ask(brief, Arc::clone(&runtime)),
+            |run_id, shapes| {
+                if !cancel.is_set() {
+                    board::paint(id, run_id, shapes);
+                }
+            },
+        );
         {
             let mut easels = lock_unpoisoned(&EASELS);
-            if cancel.load(Ordering::SeqCst) {
+            if cancel.is_set() {
                 return;
             }
             easels.remove(id);
@@ -71,7 +80,7 @@ pub(super) fn put_away(id: &str) {
     lock_unpoisoned(&EASELS).retain(|name, cancel| {
         let stays = id != "*" && name != id;
         if !stays {
-            cancel.store(true, Ordering::SeqCst);
+            cancel.set();
         }
         stays
     });
@@ -91,27 +100,41 @@ fn brief(order: &Order, earlier: &str) -> String {
     brief
 }
 
-fn ask(brief: String) -> Arc<Ask> {
+fn ask(brief: String, runtime: Arc<host::runtime::WindowsHostRuntime>) -> Arc<Ask> {
     let parts = json!([{ "text": brief }]);
+    let transport: Arc<dyn HostTransport> = Arc::new(host::transport::WindowsHostTransport);
+    let api_key = session::api_key().unwrap_or_default();
     Arc::new(move |model_id, cancel, on_shapes| {
+        let api_model = get_model_by_id(model_id)
+            .map(|m| m.full_name)
+            .unwrap_or_else(|| model_id.to_string());
         let mut shapes = Shapes::default();
         let question = Question {
             parts: &parts,
             thinking_level: None,
             schema: None,
+            media_resolution: None,
+            enable_google_search: false,
             longest: PATIENCE.longest,
             label: "painting",
         };
-        race::ask_model(model_id, &question, cancel, &mut |words| {
-            if let Some(whole) = shapes.take(words) {
-                on_shapes(&whole);
-            }
-        })
+        race::ask_model(
+            &transport,
+            runtime.as_ref(),
+            &api_key,
+            (model_id, &api_model),
+            &question,
+            cancel,
+            &mut |words| {
+                if let Some(whole) = shapes.take(words) {
+                    on_shapes(&whole);
+                }
+            },
+        )
         .map(|_| ())
     })
 }
 
-/// Cuts a stream of words into whole tags, without anything around the picture.
 #[derive(Default)]
 struct Shapes {
     begun: bool,

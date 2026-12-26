@@ -8,9 +8,11 @@ use super::{
     CHANGED_NOTHING, END_OF_PAGE, LONGEST_READING, LOOK_AGAIN, PLACE_WAS_USED, Run,
     SMOOTH_CHECK_EVERY, SMOOTH_SCROLL_TICK, Trouble, input,
 };
-use crate::overlay::computer_control::eyes::{Finding, changed, front};
+use crate::overlay::computer_control::eyes::{
+    Finding, changed, front, screen_glance, screen_picture,
+};
 use crate::overlay::computer_control::hands::input::Direction;
-use crate::overlay::computer_control::steps::Target;
+use sgt_control_core::steps::Target;
 
 const WAIT_POLL: Duration = Duration::from_millis(120);
 const MOTION_SAMPLE_GAP: Duration = Duration::from_millis(350);
@@ -75,7 +77,7 @@ impl Run<'_> {
     ) -> Result<Option<String>, Trouble> {
         let started = Instant::now();
         let delta = (speed.clamp(1, 10) as i32 * 5).clamp(6, 54);
-        let mut last = self.screen.glance()?;
+        let mut last = screen_glance(self.screen)?;
         let mut last_check = Instant::now();
         let mut moved = Instant::now();
         let mut has_moved = false;
@@ -84,7 +86,7 @@ impl Run<'_> {
             self.reins().pause(SMOOTH_SCROLL_TICK)?;
             if last_check.elapsed() >= SMOOTH_CHECK_EVERY {
                 last_check = Instant::now();
-                let now = self.screen.glance()?;
+                let now = screen_glance(self.screen)?;
                 if changed(&last, &now) {
                     moved = Instant::now();
                     has_moved = true;
@@ -161,16 +163,20 @@ impl Run<'_> {
         if waited < NAMELESS_FROM {
             return Ok(false);
         }
-        let glance = self.screen.glance()?;
+        let glance = screen_glance(self.screen)?;
         if looked
             .as_ref()
             .is_some_and(|(before, when)| !is_due(when.elapsed(), changed(before, &glance)))
         {
             return Ok(false);
         }
-        let (screen, name) = (self.screen, name.to_string());
+        let picture = screen_picture(self.screen).ok();
+        let name = name.to_string();
         let is_seen = self.judged(SEEN_WITHIN, move |judge| {
-            judge.is_on_screen(screen, &name, SEEN_WITHIN)
+            let Some(jpeg) = picture else {
+                return Ok(false);
+            };
+            judge.is_true_of_screen(&jpeg, &format!("{name} is on the screen"), SEEN_WITHIN)
         })?;
         *looked = Some((glance, Instant::now()));
         Ok(is_seen == Some(true))
@@ -182,7 +188,7 @@ impl Run<'_> {
         seconds: u32,
     ) -> Result<Option<String>, Trouble> {
         let started = Instant::now();
-        let mut prev = self.screen.glance()?;
+        let mut prev = screen_glance(self.screen)?;
         let mut first_change: Option<Instant> = None;
         let mut last_change: Option<Instant> = None;
         let mut last_sample: Option<Instant> = None;
@@ -190,7 +196,7 @@ impl Run<'_> {
 
         while started.elapsed() < limit {
             self.reins().pause(WAIT_POLL)?;
-            let now = self.screen.glance()?;
+            let now = screen_glance(self.screen)?;
             if changed(&prev, &now) {
                 prev = now;
                 let moment = Instant::now();
@@ -199,7 +205,7 @@ impl Run<'_> {
                 let due = last_sample.is_none_or(|at| at.elapsed() >= MOTION_SAMPLE_GAP);
                 if due
                     && captured < MAX_MOTION_FRAMES
-                    && let Ok(jpeg) = self.screen.picture()
+                    && let Ok(jpeg) = screen_picture(self.screen)
                 {
                     self.push_motion_frame(jpeg);
                     captured += 1;

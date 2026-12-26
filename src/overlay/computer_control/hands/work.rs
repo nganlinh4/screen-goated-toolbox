@@ -10,33 +10,39 @@ mod parting;
 mod reading;
 mod reveal;
 mod start;
-mod surprise;
 mod tools;
 mod tooltip;
 mod wait;
 mod write;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use serde_json::json;
+use sgt_control_core::hands_shared::{
+    belongs_to_app, check_unexpected_dialog, goes_to_the_front, trace_step,
+};
+use sgt_control_core::judge::Judge;
+use sgt_control_core::steps::{Action, Plan, Step};
+use sgt_control_core::trace;
+use sgt_control_core::types::{Outcome, RejectedTarget, ResolvedTargetInfo};
 
 use super::input::{self, HeldButton};
+use super::keys::chords_to_vks;
 use super::program::Bench;
 use super::reins::Reins;
 use super::{
     CHANGED_NOTHING, Job, LastShown, Order, PLACE_WAS_USED, Picture, Report, Trouble, answer,
 };
 use crate::overlay::computer_control::eyes::{
-    Eyes, One, Patience, Screen, View, Window, front, wait_for_rest,
+    Eyes, One, Patience, Screen, Window, click_point, front, screen_fine_look, screen_in_use,
+    wait_for_rest,
 };
-use crate::overlay::computer_control::judge::Judge;
-use crate::overlay::computer_control::steps::{Action, Plan, Step};
-use crate::overlay::computer_control::{lifecycle, orb, stage, trace};
+use crate::overlay::computer_control::{host, orb, stage};
 use crate::win_raii::lock_unpoisoned;
 use aim::renamed;
 pub(in crate::overlay::computer_control) use batch::progress as batch_progress;
@@ -57,6 +63,7 @@ const KEYS_LAND: Duration = Duration::from_millis(40);
 /// How long a ring marks what is being touched, and what is being pointed at.
 const MARK_SECONDS: f64 = 1.1;
 const POINT_SECONDS: f64 = 6.0;
+const COMES_WITHIN: Duration = Duration::from_millis(1500);
 
 pub(super) struct Worker {
     reports: Sender<Report>,
@@ -66,20 +73,23 @@ pub(super) struct Worker {
 }
 
 /// What came of all steps of a request.
-struct Outcome {
-    body: serde_json::Value,
-    pointer_mark: Option<(i32, i32)>,
-    motion_frames: Vec<Picture>,
+#[derive(Default)]
+struct RunMeta {
+    outcome: Outcome,
+    resolved_targets: Vec<ResolvedTargetInfo>,
 }
 
-impl Outcome {
+impl RunMeta {
     /// None of the `asked` steps could begin.
     fn failed(asked: usize, trouble: &Trouble) -> Self {
-        trace::event!("event=batch_failed reason=screen_setup");
+        sgt_control_core::trace_event!("event=batch_failed reason=screen_setup");
         Self {
-            body: answer(0, asked, &[], Some(trouble)),
-            pointer_mark: None,
-            motion_frames: Vec::new(),
+            outcome: Outcome {
+                body: answer(0, asked, &[], Some(trouble)),
+                pointer_mark: None,
+                motion_frames: Vec::new(),
+            },
+            resolved_targets: Vec::new(),
         }
     }
 }
@@ -89,6 +99,13 @@ struct Run<'a> {
     worker: &'a Worker,
     eyes: &'a Eyes,
     screen: Screen,
+    goal: String,
+    rejected_targets: Vec<RejectedTarget>,
+    pre_vet_answered: bool,
+    changes_state: bool,
+    resolved_doubted: bool,
+    resolved_targets: RefCell<Vec<ResolvedTargetInfo>>,
+    current_url: Option<String>,
     /// Something was opened, so places from the old picture are void.
     moved_on: bool,
     /// An earlier step in this batch already ran, so new controls may still be appearing.
@@ -157,57 +174,58 @@ impl Worker {
                     continue;
                 }
                 previous if failed || self.reins.is_stopped() => {
-                    trace::event!("event=skipped reason=previous_problem");
+                    sgt_control_core::trace_event!("event=skipped reason=previous_problem");
                     if let Order::Call(job) = previous {
                         let skipped =
                             json!({"status":"skipped","because":"an earlier step had a problem"});
-                        self.report(job, skipped, None, Vec::new(), open_jobs);
+                        let empty = tools::ReportMeta {
+                            answer: skipped,
+                            ..Default::default()
+                        };
+                        self.report(*job, empty, open_jobs);
                     }
                     failed = open_jobs.load(Ordering::SeqCst) != 0;
                     continue;
                 }
-                Order::Call(job) => job,
+                Order::Call(job) => *job,
             };
-            trace::event!("event=batch_start");
+            sgt_control_core::trace_event!("event=batch_start");
             let clean = self.serve(eyes.as_ref(), &mut bench, job, open_jobs);
             failed = !clean && open_jobs.load(Ordering::SeqCst) != 0;
         }
     }
 
-    fn report(
-        &self,
-        job: Job,
-        answer: serde_json::Value,
-        view: Option<View>,
-        pictures: Vec<Picture>,
-        open_jobs: &AtomicUsize,
-    ) {
-        trace::event!(
+    fn report(&self, job: Job, meta: tools::ReportMeta, open_jobs: &AtomicUsize) {
+        sgt_control_core::trace_event!(
             "event=batch_end tool={} status={} finished={} planned={} doubtful={} picture={}",
             trace::tool_name(&job.tool),
-            trace::status(&answer),
-            answer["finished_steps"].as_u64().unwrap_or(0),
-            answer["of"].as_u64().unwrap_or(0),
-            super::is_doubtful(&answer),
-            view.is_some()
+            trace::status(&meta.answer),
+            meta.answer["finished_steps"].as_u64().unwrap_or(0),
+            meta.answer["of"].as_u64().unwrap_or(0),
+            super::is_doubtful(&meta.answer),
+            meta.view.is_some()
         );
         // Before the session hears of it, as it watches the mouse from then on.
         self.reins.end_request();
         let _ = self.reports.send(Report {
             call: job.call,
             tool: job.tool,
-            answer,
-            view,
-            pictures,
+            answer: meta.answer,
+            view: meta.view,
+            pictures: meta.pictures,
+            resolved_targets: meta.resolved_targets,
+            from_url: meta.from_url,
+            to_url: meta.to_url,
+            new_tab: meta.new_tab,
         });
         open_jobs.fetch_sub(1, Ordering::SeqCst);
     }
 
-    fn carry_out(&self, eyes: &Eyes, plan: &Plan) -> Outcome {
+    fn carry_out(&self, eyes: &Eyes, plan: &Plan, job: &Job) -> RunMeta {
         let count = plan.steps.len();
-        let mut run = match self.start_run(eyes) {
+        let mut run = match self.start_run(eyes, job) {
             Ok(run) => run,
-            Err(error) => return Outcome::failed(count, &Trouble::from(error)),
+            Err(error) => return RunMeta::failed(count, &Trouble::from(error)),
         };
         run.app = plan.app.as_deref();
         let _at_work = AtWork::begin();
@@ -216,32 +234,41 @@ impl Worker {
             Err((finished, trouble)) => (finished, Some(trouble)),
             Ok(()) => {
                 run.held_buttons.clear();
-                // At rest before the picture; a stop now is about what comes next.
-                let _ = wait_for_rest(run.screen, Patience::PICTURE, &self.reins);
+                let _ = wait_for_rest(run.screen, Patience::PICTURE, |d| self.reins.pause(d));
                 let trouble = run.no_surprise(None).err();
                 if let Some(Trouble::Problem(reason, _)) = &trouble {
-                    trace::event!("event=after_steps reason={reason}");
+                    sgt_control_core::trace_event!("event=after_steps reason={reason}");
                 }
                 (count, trouble)
             }
         };
         run.held_buttons.clear();
-        Outcome {
-            body: answer(finished, count, &notes, trouble.as_ref()),
-            pointer_mark: run.last_pointer.get(),
-            motion_frames: std::mem::take(&mut run.motion_frames),
+        RunMeta {
+            outcome: Outcome {
+                body: answer(finished, count, &notes, trouble.as_ref()),
+                pointer_mark: run.last_pointer.get(),
+                motion_frames: std::mem::take(&mut run.motion_frames),
+            },
+            resolved_targets: run.resolved_targets.into_inner(),
         }
     }
 
-    fn start_run<'a>(&'a self, eyes: &'a Eyes) -> Result<Run<'a>> {
+    fn start_run<'a>(&'a self, eyes: &'a Eyes, job: &Job) -> Result<Run<'a>> {
         let screen = match lock_unpoisoned(&self.shown).as_ref() {
             Some(shown) => shown.screen,
-            None => Screen::in_use()?,
+            None => screen_in_use()?,
         };
         Ok(Run {
             worker: self,
             eyes,
             screen,
+            goal: job.goal.clone(),
+            rejected_targets: job.rejected_targets.clone(),
+            pre_vet_answered: job.pre_vet_answered,
+            changes_state: job.changes_state,
+            resolved_doubted: job.resolved_doubted,
+            resolved_targets: RefCell::new(Vec::new()),
+            current_url: eyes.front_url(),
             moved_on: false,
             after_prior_step: false,
             types_on: false,
@@ -276,7 +303,65 @@ impl Run<'_> {
         &self.worker.reins
     }
 
-    /// Every step in order. A problem comes with the number of steps before it.
+    fn record_resolved(&self, info: ResolvedTargetInfo) {
+        self.resolved_targets.borrow_mut().push(info);
+    }
+
+    fn no_surprise(&mut self, next: Option<&Step>) -> Result<(), Trouble> {
+        let now = front();
+        let is_new = match (&now, &self.in_front) {
+            (Some(now), Some(before)) => !now.is_same(before),
+            (now, _) => now.is_some(),
+        };
+        self.in_front = now;
+        let Some(alert) = is_new.then(|| self.eyes.alert(self.screen)).flatten() else {
+            return Ok(());
+        };
+        check_unexpected_dialog(&alert.text, &[], next).or_else(|err| {
+            if next
+                .and_then(|step| step.target.name.as_deref())
+                .is_some_and(|name| alert.has(name))
+            {
+                Ok(())
+            } else {
+                Err(err)
+            }
+        })
+    }
+
+    fn is_right_app(&mut self, step: &Step) -> Result<(), Trouble> {
+        let Some(app) = self.app.filter(|_| goes_to_the_front(step)) else {
+            return Ok(());
+        };
+        let started = Instant::now();
+        loop {
+            let Some(window) = front() else {
+                return Ok(());
+            };
+            let is_known = self
+                .right_window
+                .as_ref()
+                .is_some_and(|known| known.is_same(&window));
+            if is_known || belongs_to_app(&self.worker.judge, &window.to_summary(), app) {
+                self.right_window = Some(window);
+                return Ok(());
+            }
+            while front().is_some_and(|now| now.is_same(&window)) {
+                if started.elapsed() >= COMES_WITHIN {
+                    return Err(Trouble::Problem(
+                        "wrong_app",
+                        format!(
+                            "no key was pressed: {:?} is in front, not {app}. Bring {app} to the \
+                             front first",
+                            window.title
+                        ),
+                    ));
+                }
+                self.reins().pause(LOOK_AGAIN)?;
+            }
+        }
+    }
+
     fn all(&mut self, steps: &[Step], notes: &mut Vec<String>) -> Result<(), (usize, Trouble)> {
         self.remember_text(steps);
         for (index, step) in steps.iter().enumerate() {
@@ -285,7 +370,7 @@ impl Run<'_> {
             self.types_on = index > 0 && steps[index - 1].types_on_in(step);
             self.keys_go_on = next.is_some_and(|next| step.keys_go_on_in(next));
             self.is_optional = step.is_optional;
-            let done = super::diagnostics::step(index + 1, step, || {
+            let done = trace_step(index + 1, step, || {
                 self.is_right_app(step)?;
                 let note = self.step(step)?;
                 self.no_surprise(next)?;
@@ -308,30 +393,33 @@ impl Run<'_> {
         if step.action.uses_input() {
             within_reach()?;
         }
-        lifecycle::show_action(&step.action);
+        host::lifecycle::show_action(&step.action);
         match &step.action {
             Action::Click { button, times } => self.click(step, *button, *times),
             Action::Hover => {
-                let spot = self.locate(&step.target)?;
-                let place = spot.place();
+                let resolved = self.locate_resolved(&step.target)?;
+                self.record_resolved(self.target_info(&resolved));
+                let place = click_point(&resolved.spot);
                 input::glide_to(place, self.reins())?;
                 self.last_pointer.set(Some(place));
                 self.reins().pause(HOVER_SETTLE)?;
-                Ok(renamed(&step.target, &spot))
+                Ok(renamed(&step.target, &resolved.spot))
             }
             Action::Switch { on } => self.switch(step, *on),
             Action::Type { text, replace } => self.type_into(step, text, *replace),
             Action::Press { chords, keys } => {
+                let vks = chords_to_vks(chords)?;
                 if step.target.id.is_some() || step.target.name.is_some() {
-                    let spot = self.locate(&step.target)?;
-                    self.go_to(&spot)?;
+                    let resolved = self.locate_resolved(&step.target)?;
+                    self.record_resolved(self.target_info(&resolved));
+                    self.go_to(&resolved.spot)?;
                     input::click(input::Button::Left, 1, self.reins())?;
                 }
-                self.keys_keep_other_windows(chords)?;
+                self.keys_keep_other_windows(&vks)?;
                 let before = (!self.keys_go_on && keep::shows_itself(chords))
-                    .then(|| self.screen.fine_look())
+                    .then(|| screen_fine_look(self.screen))
                     .transpose()?;
-                input::press_chords(chords, self.reins())?;
+                input::press_chords(&vks, self.reins())?;
                 self.rest_after_keys()?;
                 Ok(match before {
                     Some(before) if !self.shows_more_than(&before)? => {
@@ -342,7 +430,10 @@ impl Run<'_> {
             }
             Action::HoldKey {
                 chord, duration_ms, ..
-            } => self.hold_key(step, chord, *duration_ms),
+            } => {
+                let vk_chord = super::keys::chord_to_vks(chord)?;
+                self.hold_key(step, &vk_chord, *duration_ms)
+            }
             Action::Scroll { direction, notches } => {
                 let elsewhere = self.aim_wheel(&step.target)?;
                 Ok(joined([elsewhere, self.scroll(*direction, *notches)?]))
@@ -356,11 +447,13 @@ impl Run<'_> {
                 ]))
             }
             Action::Drag { to } => {
-                let from = self.locate(&step.target)?;
-                let to = self.locate(to)?;
-                self.go_to(&from)?;
-                stage::mark(to.area, MARK_SECONDS);
-                let end = to.area.center();
+                let from = self.locate_resolved(&step.target)?;
+                let to_res = self.locate_resolved(to)?;
+                self.record_resolved(self.target_info(&from));
+                self.record_resolved(self.target_info(&to_res));
+                self.go_to(&from.spot)?;
+                stage::mark(to_res.spot.area, MARK_SECONDS);
+                let end = to_res.spot.area.center();
                 input::drag_to(end, self.reins())?;
                 self.last_pointer.set(Some(end));
                 self.rest(Patience::STEP)?;
@@ -386,15 +479,16 @@ impl Run<'_> {
             Action::WaitFor { seconds } => self.wait_for(&step.target, *seconds),
             Action::ReadText { words } => self.read_text(&step.target, words.as_deref()),
             Action::PointAt => {
-                let spot = self.locate(&step.target)?;
-                stage::mark(spot.area, POINT_SECONDS);
-                Ok(renamed(&step.target, &spot))
+                let resolved = self.locate_resolved(&step.target)?;
+                self.record_resolved(self.target_info(&resolved));
+                stage::mark(resolved.spot.area, POINT_SECONDS);
+                Ok(renamed(&step.target, &resolved.spot))
             }
         }
     }
 
     fn scroll(&self, direction: input::Direction, notches: u32) -> Result<Option<String>, Trouble> {
-        let before = self.screen.fine_look()?;
+        let before = screen_fine_look(self.screen)?;
         for _ in 0..notches {
             input::wheel(direction)?;
             self.reins().pause(BETWEEN_NOTCHES)?;
@@ -407,10 +501,11 @@ impl Run<'_> {
     }
 
     fn rest(&self, patience: Patience) -> Result<(), Trouble> {
-        Ok(wait_for_rest(self.screen, patience, self.reins())?)
+        Ok(wait_for_rest(self.screen, patience, |d| {
+            self.reins().pause(d)
+        })?)
     }
 
-    /// Nobody waits for the screen between two words of the same typing.
     fn rest_after_keys(&self) -> Result<(), Trouble> {
         if self.keys_go_on {
             return Ok(self.reins().pause(KEYS_LAND)?);
@@ -426,9 +521,9 @@ impl Run<'_> {
         }
     }
 
-    /// Another window is in front: follow it to its monitor.
     fn arrive(&mut self, patience: Patience) -> Result<(), Trouble> {
-        self.screen = Screen::in_use()?;
+        self.screen = screen_in_use()?;
+        self.current_url = self.eyes.front_url();
         self.moved_on = true;
         self.rest(patience)
     }

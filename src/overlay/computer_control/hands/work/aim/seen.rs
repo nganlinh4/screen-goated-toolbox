@@ -2,16 +2,20 @@
 //! but names a place for everything; accessibility, the words around it or the
 //! judge say whether that is it.
 
+use sgt_control_core::closeup::{self, Closeup};
+use sgt_control_core::diary;
+use sgt_control_core::hands_shared::SEEN;
+use sgt_control_core::steps::Target;
+
 use super::super::{Run, Trouble, window_title};
-use super::check::SEEN;
-use crate::overlay::computer_control::closeup::{self, Closeup};
+use super::ResolvedSpot;
 use crate::overlay::computer_control::eyes::{
     Area, Control, Spot, front, likeness, plain, window_at,
 };
 use crate::overlay::computer_control::grounder::Search;
 use crate::overlay::computer_control::hands::browser::is_browser;
-use crate::overlay::computer_control::steps::Target;
-use crate::overlay::computer_control::{diary, orb, trace};
+use crate::overlay::computer_control::host::eyes::WindowsHostEyes;
+use crate::overlay::computer_control::orb;
 
 /// What can be learned about a place without touching it.
 enum There {
@@ -52,9 +56,10 @@ impl Run<'_> {
         Ok(Some(Spot {
             area: Area::around(point),
             name: name.clone(),
-            kind: "menu item",
+            kind: "menu item".to_string(),
             is_written: false,
             password: false,
+            ..Spot::default()
         }))
     }
 
@@ -80,7 +85,7 @@ impl Run<'_> {
         {
             return Ok(None);
         }
-        trace::event!("event=target method=local_grounder");
+        sgt_control_core::trace_event!("event=target method=local_grounder");
         Ok(Some(self.seen_only(target, point, SEEN)))
     }
 
@@ -90,34 +95,46 @@ impl Run<'_> {
         target: &Target,
         search: Option<&Search>,
         place: (i32, i32),
-    ) -> Result<Spot, Trouble> {
+    ) -> Result<ResolvedSpot, Trouble> {
+        let model_pt = target.point.map(|(x, y)| (x as f32, y as f32));
         // The local model knows only how things look. It moved a place in the
         // middle of the right text onto a picture beside it.
         if let (Some(name), There::Called(there)) = (&target.name, self.there(place))
             && self.is_meant(name, &there)?
         {
-            trace::event!("event=target method=given_place");
-            return Ok(self.seen_only(target, place, SEEN));
+            let spot = self.seen_only(target, place, SEEN);
+            if !self.is_spot_rejected(&spot, model_pt) {
+                sgt_control_core::trace_event!("event=target method=given_place");
+                return Ok(ResolvedSpot::new(spot, "point", model_pt));
+            }
         }
         if let Some(search) = search
             && let Some(point) = search.near(place, || self.go_on())?
             && is_in_same_program(place, point)
         {
-            match self.make_sure_of(target, point) {
-                Ok(()) => {
-                    trace::event!("event=target method=local_grounder");
-                    return Ok(self.seen_only(target, point, SEEN));
+            let spot = self.seen_only(target, point, SEEN);
+            if !self.is_spot_rejected(&spot, model_pt) {
+                match self.make_sure_of(target, point) {
+                    Ok(()) => {
+                        sgt_control_core::trace_event!("event=target method=local_grounder");
+                        return Ok(ResolvedSpot::new(spot, "grounder", model_pt));
+                    }
+                    // It found something else. The given place may still be right.
+                    Err(Trouble::Problem(..)) => {}
+                    Err(stopped) => return Err(stopped),
                 }
-                // It found something else. The given place may still be right.
-                Err(Trouble::Problem(..)) => {}
-                Err(stopped) => return Err(stopped),
             }
         }
         let seen = self.look_closely(target, place)?;
         let point = seen.unwrap_or(place);
         self.make_sure_of(target, point)?;
-        trace::event!("event=target method=point");
-        Ok(self.seen_only(target, point, if seen.is_some() { SEEN } else { "" }))
+        let method = if seen.is_some() { "closeup" } else { "point" };
+        sgt_control_core::trace_event!("event=target method={method}");
+        Ok(ResolvedSpot::new(
+            self.seen_only(target, point, if seen.is_some() { SEEN } else { "" }),
+            method,
+            model_pt,
+        ))
     }
 
     /// Where near a rough place the judge sees the target, when nothing at the
@@ -149,8 +166,17 @@ impl Run<'_> {
     /// not be asked.
     fn close_look(&self, name: &str, place: (i32, i32)) -> Result<Option<Closeup>, Trouble> {
         let judge = &self.worker.judge;
+        let host_eyes = WindowsHostEyes;
         let check = || self.go_on();
-        match closeup::find(judge, name, &window_title(), self.screen, place, check) {
+        match closeup::find(
+            judge,
+            &host_eyes,
+            name,
+            &window_title(),
+            self.screen,
+            place,
+            check,
+        ) {
             // Our own words name the thing, but are not the thing.
             Ok(Closeup::At(point)) if orb::covered().iter().any(|own| own.contains(point)) => {
                 Ok(Some(Closeup::NotThere))
@@ -176,7 +202,7 @@ impl Run<'_> {
             There::Unknown => match self.tooltip_at(&self.seen_only(target, point, ""))? {
                 Some(hint) => Control {
                     name: hint,
-                    kind: "button",
+                    kind: "button".to_string(),
                     ..Control::default()
                 },
                 None => return Ok(()),
@@ -189,7 +215,7 @@ impl Run<'_> {
             "wrong_target",
             format!(
                 "nothing is called {name:?}, and at that place is the {} {:?}. Look again for the \
-             right name or place",
+                 right name or place",
                 there.kind, there.name
             ),
         ))
@@ -198,7 +224,7 @@ impl Run<'_> {
     fn there(&self, point: (i32, i32)) -> There {
         let under = self.eyes.at(point);
         if let Some(control) = under.as_ref().filter(|control| tells_something(control)) {
-            return match control.kind {
+            return match control.kind.as_str() {
                 "page" => There::Page,
                 _ => There::Called(control.clone()),
             };
@@ -206,7 +232,7 @@ impl Run<'_> {
         if let Some(written) = self.eyes.written_at(point) {
             return There::Called(Control {
                 name: written,
-                kind: "text",
+                kind: "text".to_string(),
                 ..Control::default()
             });
         }
@@ -217,7 +243,8 @@ impl Run<'_> {
     }
 
     fn is_meant(&self, name: &str, there: &Control) -> Result<bool, Trouble> {
-        Ok(likeness(&plain(name), &plain(&there.name)) > 0.0 || self.could_be(name, there)?)
+        Ok(likeness(&plain(name), &plain(&there.name)) > 0.0
+            || self.could_be_target(name, there)?)
     }
 
     /// A target visible only in the image. `kind` is [`SEEN`] when more than the
@@ -236,9 +263,12 @@ impl Run<'_> {
                 Some(control) => format!("{label} ({})", control.name),
                 None => label,
             },
-            kind,
+            kind: kind.to_string(),
             is_written: false,
-            password: under.is_some_and(|control| control.password),
+            password: under.as_ref().is_some_and(|control| control.password),
+            mark: under.as_ref().and_then(|control| control.mark.clone()),
+            href: under.as_ref().and_then(|control| control.href.clone()),
+            owner: under.and_then(|control| control.owner),
         }
     }
 

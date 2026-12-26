@@ -9,8 +9,10 @@
 !/native/recorder_protocol/Cargo.lock
 !/native/screen_text_detector_protocol/Cargo.lock
 !/native/screen_translate_worker/Cargo.lock
+!/native/control_core/Cargo.lock
 /native/screen_text_detector_protocol/target/
 /native/language_catalog/target/
+/native/control_core/target/
 .env
 .DS_Store
 *.swp

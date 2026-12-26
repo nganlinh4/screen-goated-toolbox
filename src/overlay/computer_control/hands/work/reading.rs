@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::time::{Duration, Instant};
 
 use super::{Run, Trouble};
-use crate::overlay::computer_control::steps::{Action, Step, Target};
+use sgt_control_core::steps::{Action, Step, Target};
 
 /// Of one page, in one report.
 const MOST_TEXT_CHARS: usize = 5_000;
@@ -87,7 +87,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::overlay::computer_control::steps::parse;
+    use sgt_control_core::steps::parse;
 
     #[test]
     fn only_a_text_that_steps_lead_to_is_compared_with_the_one_before() {

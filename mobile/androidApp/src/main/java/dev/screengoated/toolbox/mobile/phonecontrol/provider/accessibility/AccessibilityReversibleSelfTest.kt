@@ -157,8 +157,6 @@ internal fun validateReversibleSelfTestLease(
     }
     authorityFailure(
         strongestAccessibilityAuthority(lease.surfaceLease.authority, lease.authority),
-        AccessibilityMutationKind.SEMANTIC_READ,
-        confirmed = false,
     )?.let { return it }
     if (lease.authority != AccessibilityTargetAuthority.ROUTINE ||
         lease.surfaceLease.authority != AccessibilityTargetAuthority.ROUTINE
@@ -175,11 +173,7 @@ internal fun validateReversibleSelfTestLease(
                 candidate.targetAuthority == AccessibilityTargetAuthority.OS_OWNED_USER_STEP
         }
     ) {
-        return authorityFailure(
-            AccessibilityTargetAuthority.OS_OWNED_USER_STEP,
-            AccessibilityMutationKind.SEMANTIC_READ,
-            confirmed = false,
-        )
+        return authorityFailure(AccessibilityTargetAuthority.OS_OWNED_USER_STEP)
     }
     if (higherWindows.any { candidate ->
             (candidate.active || candidate.focused) && candidate.packageName.isNullOrBlank()
