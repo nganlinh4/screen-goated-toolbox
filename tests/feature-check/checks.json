@@ -1,0 +1,227 @@
+{
+  "schema_version": 1,
+  "description": "Pre-release feature check matrix: normal, hard, and failure checks per core feature (Computer Control is excluded because the owner tests it live).",
+  "features": [
+    {
+      "id": "screen-translate",
+      "name": "Screen Translate",
+      "cases": {
+        "normal": {
+          "summary": "Unit ownership, prompt/response mapping, and single-request scene coordination",
+          "rust_filters": [
+            "overlay::screen_translate::contract::",
+            "overlay::screen_translate::incremental::coordinator::tests::modest_complete_scene_is_one_request_without_splitting_ownership"
+          ]
+        },
+        "hard": {
+          "summary": "Wide geometry without quantization, resized quads, and seamless background reconstruction",
+          "rust_filters": [
+            "overlay::screen_translate::source_bounds::",
+            "overlay::screen_translate::image_payload::tests::",
+            "overlay::screen_translate::backdrop::tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Plain-worded errors, partial-result counts, busy selection, and cancellation/stop fencing",
+          "rust_filters": [
+            "overlay::screen_translate::failure::tests::",
+            "overlay::screen_translate::detector::client_slot::tests::"
+          ]
+        }
+      }
+    },
+    {
+      "id": "live-translate",
+      "name": "Live Translate",
+      "cases": {
+        "normal": {
+          "summary": "Committed read cursor, incremental UTF-16 diffs, and dual-card WebView bridge",
+          "rust_filters": [
+            "overlay::realtime_webview::controller::read_state_tests::",
+            "overlay::realtime_webview::text_edit::tests::"
+          ]
+        },
+        "hard": {
+          "summary": "Live target-language switch retrying only untranslated tail and session replacement fencing",
+          "rust_filters": [
+            "overlay::realtime_webview::target_change::",
+            "overlay::realtime_webview::state::publication_tests::",
+            "api::realtime_audio::cancel_tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Missing API key skip, 429 provider cooldown, actionable dual-route error, and lost audio device",
+          "rust_filters": [
+            "api::realtime_audio::translation::provider_cooldown::",
+            "api::realtime_audio::translation::providers::",
+            "api::realtime_audio::translation::unrecovered::",
+            "api::realtime_audio::engine_failure::"
+          ]
+        }
+      }
+    },
+    {
+      "id": "recorder",
+      "name": "Screen Recorder",
+      "cases": {
+        "normal": {
+          "summary": "Recorder worker launch, protocol negotiation, credential isolation, and settings sync",
+          "rust_filters": [
+            "overlay::screen_record::host_launcher::tests::",
+            "overlay::screen_record::host_launcher::settings::tests::",
+            "overlay::screen_record::runtime_paths::tests::"
+          ]
+        },
+        "hard": {
+          "summary": "Loopback progress snapshot ordering, concurrent headless/interactive jobs, and mid-stream MF audio type changes",
+          "rust_filters": [
+            "overlay::screen_record::host_launcher::progress::tests::",
+            "overlay::screen_record::host_launcher::job_tests::",
+            "overlay::screen_record::mf_audio::"
+          ]
+        },
+        "failure": {
+          "summary": "Hung/crashed worker retirement and relaunch, blocked pipe timeout, and cancelled/pinned background download cleanup",
+          "rust_filters": [
+            "overlay::screen_record::host_launcher::session_tests::",
+            "overlay::screen_record::host_launcher::session_writer::tests::",
+            "overlay::screen_record::bg_download::fetch::tests::",
+            "overlay::screen_record::bg_download::integrity::tests::",
+            "overlay::screen_record::bg_download::security::tests::"
+          ]
+        }
+      }
+    },
+    {
+      "id": "speech",
+      "name": "Speech & Read Aloud",
+      "cases": {
+        "normal": {
+          "summary": "Markdown/footnote/LaTeX spoken-text cleanup and TTS queue fixture replay",
+          "rust_filters": [
+            "overlay::result::spoken_text::tests::",
+            "api::tts::manager::queue_fixture_tests::"
+          ]
+        },
+        "hard": {
+          "summary": "Realtime epoch fencing, queued playback progress, and stop serialization with time-stretch",
+          "rust_filters": [
+            "api::tts::manager::direct_realtime_tests::",
+            "api::tts::manager::progress::",
+            "api::tts::player::audio_player::tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Provider/key error classification, Edge transport timeout/cancellation, and output device failure",
+          "rust_filters": [
+            "api::tts::failure::",
+            "api::tts::worker::worker_edge::edge_transport::tests::",
+            "api::tts::player::device_failure::",
+            "api::tts::player::failure_notice::"
+          ]
+        }
+      }
+    },
+    {
+      "id": "downloads",
+      "name": "Downloads, Delivery & Updates",
+      "cases": {
+        "normal": {
+          "summary": "Video downloader args/quality contract, acyclic component catalog, and verified updater copies",
+          "rust_filters": [
+            "gui::settings_ui::download_manager::download_args::tests::",
+            "gui::settings_ui::download_manager::quality::",
+            "component_registry::catalog::",
+            "updater::tests::"
+          ]
+        },
+        "hard": {
+          "summary": "Component lease exclusion, interrupted install cleanup, yt-dlp cancellation, and pinned SHA-256 enforcement",
+          "rust_filters": [
+            "component_registry::lease::",
+            "component_registry::interrupted_installs::",
+            "gui::settings_ui::download_manager::ytdlp_process::",
+            "gui::settings_ui::pointer_gallery::backend::sources::pinned_download::tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Network/disk/yt-dlp wording, blocked removal notices, zip traversal rejection, and manifest authority fallback",
+          "rust_filters": [
+            "gui::settings_ui::download_manager::failure::",
+            "component_registry::install_notice::",
+            "component_registry::external_tools::tests::zip_traversal_is_rejected_before_writing_outside_stage",
+            "updater::manifest::authority_tests::"
+          ]
+        }
+      },
+      "live_command": ["py", "-3", "scripts/verify_tracked_delivery.py"]
+    },
+    {
+      "id": "mini-apps",
+      "name": "Mini Apps",
+      "cases": {
+        "normal": {
+          "summary": "Translation Gummy, Prompt DJ, TTS Playground, Image to 3D, and Image to SVG core contracts",
+          "rust_filters": [
+            "overlay::translation_gummy::contract_tests::",
+            "overlay::prompt_dj::scripts::",
+            "overlay::tts_playground::library::",
+            "overlay::three_d_generator::asset_protocol::tests::",
+            "overlay::image_to_svg::input_policy::"
+          ]
+        },
+        "hard": {
+          "summary": "Cross-process creation delivery, parallel 3D scheduling, bounded SVG expansion, and burst draft persistence",
+          "rust_filters": [
+            "overlay::creation_delivery::cross_process::",
+            "overlay::three_d_generator::runtime::scheduling::tests::",
+            "overlay::image_to_svg::runtime::svg_expansion::",
+            "overlay::tts_playground::draft_persistence::tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Missing API key/quota/mic errors, WebView init retry, unreadable 3D inputs, and hostile SVG cycles",
+          "rust_filters": [
+            "overlay::translation_gummy::runtime::retry_tests::",
+            "overlay::translation_gummy::startup::",
+            "overlay::prompt_dj::lifecycle::",
+            "overlay::three_d_generator::ipc::input_validation_tests::",
+            "overlay::image_to_svg::runtime::svg_security::"
+          ]
+        }
+      }
+    },
+    {
+      "id": "presets-and-results",
+      "name": "Presets & Result Windows",
+      "cases": {
+        "normal": {
+          "summary": "All built-in presets wired end-to-end with canned answers, LaTeX math, footnotes, and streaming",
+          "rust_filters": [
+            "preset_day::wiring_tests::",
+            "overlay::result::markdown_view::math::tests::",
+            "overlay::result::markdown_view::incremental::tests::"
+          ]
+        },
+        "hard": {
+          "summary": "Full compositor DOM/gesture probe, KaTeX/font export embedding, and raw HTML classification bounds",
+          "rust_filters": [
+            "overlay::result::scene_compositor::card_document::tests::",
+            "overlay::result::markdown_view::conversion::tests::",
+            "overlay::result::scene_compositor::isolated_server::tests::"
+          ]
+        },
+        "failure": {
+          "summary": "Search deadline fallback, out-of-bounds citation guard, and DOM/KaTeX XSS sanitization",
+          "rust_filters": [
+            "retry_model_chain::tests::deadlines::",
+            "api::search_sources::tests::"
+          ],
+          "commands": [
+            ["node", "--test", "src/overlay/result/scene_compositor/dom_patch_security.test.cjs"]
+          ]
+        }
+      }
+    }
+  ]
+}

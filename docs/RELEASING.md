@@ -27,6 +27,11 @@ git log <PREVIOUS_TAG>..HEAD --oneline
 - Start from a clean, reviewed tree.
 - Read every commit since the previous tag.
 - Do not infer release notes from filenames alone.
+- For pre-release feature verification (normal, hard, and failure tiers across
+  Screen Translate, Live Translate, Screen Recorder, Speech, Downloads/Delivery,
+  Mini Apps, and Presets & Result Windows — excluding Computer Control), run
+  `py -3 scripts/feature_check.py target/feature-check/<date>` (see
+  [tests/feature-check/README.md](../tests/feature-check/README.md)).
 
 Start the [Help Assistant index build](DEVELOPMENT.md#help-index) in a separate
 shell as soon as you have a source commit for the release. Continue with version
