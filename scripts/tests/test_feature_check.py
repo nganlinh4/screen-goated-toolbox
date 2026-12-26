@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import feature_check as fc  # noqa: E402
+import feature_check_live as fcl  # noqa: E402
 
 
 class FeatureCheckTests(unittest.TestCase):
@@ -85,6 +86,38 @@ class FeatureCheckTests(unittest.TestCase):
         self.assertEqual(result["passed"], 0)
         self.assertEqual(result["failed"], 0)
         self.assertIn("SGT_DEFINITELY_UNSET_TEST_VAR", result["checks"][0]["reason"])
+
+    def test_preset_smoke_rejects_wrong_and_empty_answers_via_case_rules(self):
+        import json
+
+        for label, output_text, expected_needle in [
+            ("wrong_answer", "This is in English and drops the figures.", "lost"),
+            ("empty_answer", "   ", "no answer"),
+        ]:
+            with tempfile.TemporaryDirectory() as tmp:
+                live_dir = Path(tmp)
+
+                def fake_run(cmd, cwd, env, **kwargs):
+                    plan = json.loads(Path(env["PRESET_DAY_PLAN"]).read_text(encoding="utf-8"))
+                    Path(plan["results"]).write_text(
+                        json.dumps(
+                            {
+                                "case": "ask-ai-price-vi",
+                                "steps": [{"step": 0, "kind": "text", "output": output_text, "attempts": []}],
+                            }
+                        )
+                        + "\n",
+                        encoding="utf-8",
+                    )
+                    return mock.Mock(returncode=0, stdout="test result: ok. 1 passed; 0 failed\n")
+
+                with mock.patch("feature_check_live.subprocess.run", side_effect=fake_run):
+                    res = fcl.run_preset_smoke(["ask-ai-price-vi"], "fake-host.exe", live_dir, ROOT)
+                self.assertEqual(res["status"], "fail", label)
+                self.assertFalse(res["ok"], label)
+                self.assertEqual(res["passed"], 0, label)
+                self.assertEqual(res["failed"], 1, label)
+                self.assertIn(expected_needle, res["reason"], label)
 
     def test_report_writes_html_with_status_changes_skipped_and_timing_delta(self):
         payload = {

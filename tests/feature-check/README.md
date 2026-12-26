@@ -16,9 +16,18 @@ Computer Control stays out because the owner runs live tests for it directly.
 - **Live mode (`--live`)** — runs SGT's existing `#[ignore]` hardware, GPU,
   Media Foundation, audio, delivery, and real-model tests with their inputs
   prepared automatically (`SGT_PUBLIC_SPEECH_WAV`, `SGT_LIVE_AUDIO_OUTPUT`,
-  `PRESET_DAY_PLAN`). Any live check whose prerequisite is unavailable (missing
-  API key, missing FFmpeg, non-interactive desktop, unset fixture env) is
-  reported explicitly as **SKIPPED**, never as passed.
+  `SGT_FFMPEG_PATH`, `PRESET_DAY_PLAN`). Live preset smoke validates every
+  answer against the `preset_day_report` case rules and fails on empty answers.
+  Any live check whose prerequisite is unavailable (missing API key, missing
+  FFmpeg, non-interactive desktop, unset fixture env) is reported explicitly as
+  **SKIPPED**, never as passed.
+  - Current `--live` scope boundary: it exercises native screen-region capture,
+    microphone capture + Gemini Live transcription, DX12 GPU parity, Media
+    Foundation H.264/AAC encoding, Windows loopback capture, FFmpeg
+    compatibility capture, native speaker tone playback, live GitHub catalog
+    verification, and real-model preset smoke. It does **not** yet translate a
+    live captured screen end-to-end, run live speech-to-translation end-to-end,
+    or synthesize and read a spoken Read-Aloud sentence aloud end-to-end.
 
 Covers Screen Translate, Live Translate, Screen Recorder (host + worker),
 Speech & Read Aloud, Downloads/Delivery/Updates, Mini Apps (Translation Gummy,

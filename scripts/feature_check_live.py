@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import preset_day as pday  # noqa: E402
+import preset_day_report as pday_report  # noqa: E402
 
 
 def _read_dotenv(root: Path = ROOT) -> dict[str, str]:
@@ -216,16 +217,42 @@ def run_preset_smoke(
     rows = []
     if results_path.is_file():
         rows = [json.loads(line) for line in results_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-    errors = [f"{r['case']}: {r['error']}" for r in rows if r.get("error")]
-    passed_count = sum(1 for r in rows if not r.get("error") and r.get("steps"))
-    ok = proc.returncode == 0 and passed_count == len(chosen) and not errors
+    results_map = {r["case"]: r for r in rows if "case" in r}
+    failures: list[str] = []
+    passed_count = 0
+    for case in chosen:
+        cid = case["id"]
+        result = results_map.get(cid)
+        if result is None:
+            failures.append(f"{cid}: missing result")
+            continue
+        if "error" in result:
+            failures.append(f"{cid}: {result['error']}")
+            continue
+        steps = result.get("steps") or []
+        if not steps:
+            failures.append(f"{cid}: no steps returned")
+            continue
+        case_problems: list[str] = []
+        for step in steps:
+            if step.get("kind") != "input_adapter" and not (step.get("output") or "").strip():
+                case_problems.append(f"step {step.get('step', 0)}: no answer")
+                continue
+            for problem in pday_report.check_step(case, step, live_dir, pday.screenshot, cases=cases_doc):
+                case_problems.append(f"step {step['step']}: {problem}")
+        if case_problems:
+            failures.append(f"{cid}: {'; '.join(case_problems)}")
+        else:
+            passed_count += 1
+
+    ok = proc.returncode == 0 and passed_count == len(chosen) and not failures
     reason = ""
     if not ok:
-        if errors:
-            reason = "\n".join(errors)
+        if failures:
+            reason = "\n".join(failures)
         else:
             tail = [line for line in proc.stdout.splitlines() if line.strip()][-12:]
-            reason = "\n".join(tail) or f"expected {len(chosen)} results, got {passed_count}"
+            reason = "\n".join(tail) or f"expected {len(chosen)} passing results, got {passed_count}"
     return {
         "kind": "preset_smoke",
         "target": f"preset_day({', '.join(case_ids)})",
