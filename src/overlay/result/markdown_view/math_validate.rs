@@ -105,13 +105,11 @@ struct TexSummary {
     has_any_math_op: bool,
     has_func_call: bool,
     has_long_bare_word: bool,
-    has_two_letter_bare_word: bool,
     has_snake_ident: bool,
     has_adjacent_word_pair: bool,
     has_prose_punct: bool,
-    has_top_level_comma_space: bool,
-    starts_with_digit: bool,
-    ends_with_digit: bool,
+    has_top_level_comma: bool,
+    has_slash_word: bool,
     has_alnum_or_command: bool,
 }
 
@@ -169,10 +167,8 @@ fn analyze_tex(tex: &str) -> TexSummary {
     let mut combined_ever_negative = false;
     let mut has_interval_sep = false;
     let mut s = TexSummary::default();
-    let trimmed = tex.trim();
-    s.starts_with_digit = trimmed.as_bytes().first().is_some_and(u8::is_ascii_digit);
-    s.ends_with_digit = trimmed.as_bytes().last().is_some_and(u8::is_ascii_digit);
     let mut prev_token = PrevToken::None;
+    let mut prev_was_slash_after_number = false;
     let mut seen_space = false;
     let mut valid = true;
 
@@ -187,6 +183,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
             s.has_strong_math = true;
             s.has_any_math_op = true;
             prev_token = PrevToken::Other;
+            prev_was_slash_after_number = false;
             seen_space = false;
             if i + 1 >= len {
                 break;
@@ -251,6 +248,9 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 s.has_func_call = true;
                 prev_token = PrevToken::Other;
             } else if word_len >= 2 {
+                if prev_was_slash_after_number {
+                    s.has_slash_word = true;
+                }
                 if seen_space
                     && matches!(
                         prev_token,
@@ -261,13 +261,12 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 }
                 if word_len >= 3 {
                     s.has_long_bare_word = true;
-                } else {
-                    s.has_two_letter_bare_word = true;
                 }
                 prev_token = PrevToken::Word;
             } else {
                 prev_token = PrevToken::SingleLetter;
             }
+            prev_was_slash_after_number = false;
             seen_space = false;
             continue;
         }
@@ -281,6 +280,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 s.has_adjacent_word_pair = true;
             }
             prev_token = PrevToken::Number;
+            prev_was_slash_after_number = false;
             seen_space = false;
             continue;
         }
@@ -293,6 +293,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 s.has_non_ascii_prose = true;
                 prev_token = PrevToken::Word;
             }
+            prev_was_slash_after_number = false;
             seen_space = false;
             i += ch.len_utf8();
             continue;
@@ -311,6 +312,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
         if is_right_arrow || is_left_arrow {
             s.has_ascii_arrow = true;
             prev_token = PrevToken::Other;
+            prev_was_slash_after_number = false;
             seen_space = false;
             i += 2;
             continue;
@@ -329,6 +331,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 s.has_prose_punct = true;
                 prev_token = PrevToken::Other;
             }
+            prev_was_slash_after_number = false;
             seen_space = false;
             i += 1;
             continue;
@@ -347,6 +350,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 s.has_snake_ident = true;
             }
             prev_token = PrevToken::Other;
+            prev_was_slash_after_number = false;
             seen_space = false;
             i += 1;
             continue;
@@ -378,15 +382,11 @@ fn analyze_tex(tex: &str) -> TexSummary {
         }
         if matches!(ch, ',' | ';') {
             has_interval_sep = true;
-            if ch == ','
-                && brace_depth == 0
-                && paren_depth == 0
-                && bracket_depth == 0
-                && bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace)
-            {
-                s.has_top_level_comma_space = true;
+            if ch == ',' && brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 {
+                s.has_top_level_comma = true;
             }
         }
+        let slash_after_number = ch == '/' && prev_token == PrevToken::Number;
         let mut closed_delim = false;
         match ch {
             '{' => brace_depth += 1,
@@ -439,6 +439,7 @@ fn analyze_tex(tex: &str) -> TexSummary {
         } else {
             PrevToken::Other
         };
+        prev_was_slash_after_number = slash_after_number;
         seen_space = false;
         i += ch.len_utf8();
     }
@@ -492,8 +493,7 @@ fn is_valid_inline_dollar_summary(tex: &str, s: &TexSummary) -> bool {
     if s.has_prose_blocker() {
         return false;
     }
-    !(s.has_top_level_comma_space
-        && (s.has_two_letter_bare_word || (s.starts_with_digit && s.ends_with_digit)))
+    !(s.has_slash_word && s.has_top_level_comma)
 }
 
 pub(super) fn is_valid_inline_dollar_tex(tex: &str) -> bool {

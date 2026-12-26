@@ -486,6 +486,71 @@
       "must_contain_text": ["See 3 × 4 and https://example.org/2\\times3."],
       "must_contain_html": ["href=\"https://example.org/a"],
       "must_not_contain_html": ["×b", "×3"]
+    },
+    {
+      "name": "unclosed_display_dollar_before_nested_list_tilde_fence_preserves_list_code_and_math",
+      "markdown": "$$\nx = 2\n\n- ~~~\n  $$\n  ~~~\n\nAfter $y=1$.",
+      "spans": [
+        { "display": false, "tex": "y=1" }
+      ],
+      "must_contain_html": ["<ul>", "<code>$$\n</code>"],
+      "expected_order": ["<ul>", "<code>$$\n</code>", "</ul>", "<span class=\"sgt-math sgt-math-inline\">y=1</span>"]
+    },
+    {
+      "name": "unclosed_display_dollar_before_ordered_list_backtick_and_quoted_fences",
+      "markdown": "$$\nx = 2\n\n1. ```\n   $$\n   ```\n\n> ~~~\n> $$\n> ~~~\n\nAfter $y=1$.",
+      "spans": [
+        { "display": false, "tex": "y=1" }
+      ],
+      "must_contain_html": ["<ol>", "<blockquote>", "<code>$$\n</code>"],
+      "expected_order": ["<ol>", "<code>$$\n</code>", "</ol>", "<blockquote>", "<code>$$\n</code>", "</blockquote>", "<span class=\"sgt-math sgt-math-inline\">y=1</span>"]
+    },
+    {
+      "name": "unclosed_display_brackets_before_nested_list_and_quote_fences",
+      "markdown": "\\[\nx = 2\n\n- item\n\n  ~~~\n  \\]\n  ~~~\n\n> ```\n> \\]\n> ```\n\nAfter $y=1$.",
+      "spans": [
+        { "display": false, "tex": "y=1" }
+      ],
+      "must_contain_html": ["<ul>", "<blockquote>", "<code>\\]\n</code>"],
+      "expected_order": ["<ul>", "<code>\\]\n</code>", "</ul>", "<blockquote>", "<code>\\]\n</code>", "</blockquote>", "<span class=\"sgt-math sgt-math-inline\">y=1</span>"]
+    },
+    {
+      "name": "list_then_quote_nested_display_math_strips_all_container_prefixes_and_keeps_comparisons",
+      "markdown": "1.  Heading\n\n    > $$\n    > x = 1\n    > x > 0\n    > $$\n\n    > \\[\n    > y > 2\n    > \\]",
+      "spans": [
+        { "display": true, "tex": "x = 1\nx > 0" },
+        { "display": true, "tex": "y > 2" }
+      ],
+      "must_contain_html": ["<ol>", "<blockquote>"]
+    },
+    {
+      "name": "quote_then_list_nested_display_math_and_multiline_leading_minus",
+      "markdown": "> 1.  Heading\n>\n>     $$\n>     a\n>     - b\n>     $$\n\n> 2.  Bracket\n>\n>     \\[\n>     x > 1\n>     \\]",
+      "spans": [
+        { "display": true, "tex": "a\n- b" },
+        { "display": true, "tex": "x > 1" }
+      ],
+      "must_contain_html": ["<blockquote>", "<ol>"]
+    },
+    {
+      "name": "multiline_display_math_with_vertical_bars_on_opening_line",
+      "markdown": "$$|x| = a +\n\nb + c\n$$\n\n\\[|y| = d +\n\ne + f\n\\]\n\n$$|z|\n\n+ |w|\n$$",
+      "spans": [
+        { "display": true, "tex": "|x| = a +\n\nb + c" },
+        { "display": true, "tex": "|y| = d +\n\ne + f" },
+        { "display": true, "tex": "|z|\n\n+ |w|" }
+      ]
+    },
+    {
+      "name": "paired_numeric_and_symbolic_comma_sequences_render_across_spacing_while_rates_stay_text",
+      "markdown": "Nums: $1,2,3$ and $1, 2, 3$. Syms: $ab,cd$ and $ab, cd$. Rates: $10/hr, 20$/hr, $10/hr,20$/hr, $10 / hr, 20$ total, $10/h, 20$/h.",
+      "spans": [
+        { "display": false, "tex": "1,2,3" },
+        { "display": false, "tex": "1, 2, 3" },
+        { "display": false, "tex": "ab,cd" },
+        { "display": false, "tex": "ab, cd" }
+      ],
+      "must_contain_text": ["Rates: $10/hr, 20$/hr, $10/hr,20$/hr, $10 / hr, 20$ total, $10/h, 20$/h."]
     }
   ]
 }

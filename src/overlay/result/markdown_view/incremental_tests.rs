@@ -149,6 +149,14 @@ fn list_nested_fences_outdents_and_tables_stream_identically_to_full_render() {
         "$$\nx = 2\n\n~~~\n$$\n~~~\n\nAfter $y=1$.",
         "\\[\nx = 2\n\n~~~\n\\]\n~~~\n\nTier | Price\n--- | ---\nBasic | \\]\nGold | ok\n\nAfter $y=1$.",
         "> $$\n> x = 1\n> x > 0\n> $$\n\n> \\[\n> y > 2\n> \\]",
+        "$$\nx = 2\n\n- ~~~\n  $$\n  ~~~\n\nAfter $y=1$.",
+        "$$\nx = 2\n\n1. ```\n   $$\n   ```\n\n> ~~~\n> $$\n> ~~~\n\nAfter $y=1$.",
+        "\\[\nx = 2\n\n- item\n\n  ~~~\n  \\]\n  ~~~\n\nAfter $y=1$.",
+        "1.  Heading\n\n    > $$\n    > x = 1\n    > x > 0\n    > $$\n\n    > \\[\n    > y > 2\n    > \\]",
+        "$$|x| = a +\n\nb + c\n$$\n\nAfter.",
+        "$$|z|\n\n+ |w|\n$$\n\nAfter.",
+        "\\[|y| = d +\n\ne + f\n\\]\n\nAfter.",
+        "$$ | normal\n--- | ---\nGold | $$\n\nAfter $y=1$.",
     ] {
         for chunk in [1, 4, 13] {
             stream(document, chunk);

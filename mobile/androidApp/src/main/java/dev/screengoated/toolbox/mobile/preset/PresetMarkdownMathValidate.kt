@@ -62,13 +62,11 @@ private data class TexSummary(
     val hasAnyMathOp: Boolean,
     val hasFuncCall: Boolean,
     val hasLongBareWord: Boolean,
-    val hasTwoLetterBareWord: Boolean,
     val hasSnakeIdent: Boolean,
     val hasAdjacentWordPair: Boolean,
     val hasProsePunct: Boolean,
-    val hasTopLevelCommaSpace: Boolean,
-    val startsWithDigit: Boolean,
-    val endsWithDigit: Boolean,
+    val hasTopLevelComma: Boolean,
+    val hasSlashWord: Boolean,
     val hasAlnumOrCommand: Boolean,
 )
 
@@ -101,16 +99,14 @@ private fun analyzeTex(tex: String): TexSummary {
     var hasAnyMathOp = false
     var hasFuncCall = false
     var hasLongBareWord = false
-    var hasTwoLetterBareWord = false
     var hasSnakeIdent = false
     var hasAdjacentWordPair = false
     var hasProsePunct = false
-    var hasTopLevelCommaSpace = false
-    val trimmed = tex.trim()
-    val startsWithDigit = trimmed.firstOrNull()?.let { it in '0'..'9' } == true
-    val endsWithDigit = trimmed.lastOrNull()?.let { it in '0'..'9' } == true
+    var hasTopLevelComma = false
+    var hasSlashWord = false
     var hasAlnumOrCommand = false
     var prevToken = PrevToken.NONE
+    var prevWasSlashAfterNumber = false
     var seenSpace = false
     var valid = true
 
@@ -126,6 +122,7 @@ private fun analyzeTex(tex: String): TexSummary {
             hasStrongMath = true
             hasAnyMathOp = true
             prevToken = PrevToken.OTHER
+            prevWasSlashAfterNumber = false
             seenSpace = false
             if (i + 1 >= len) break
             val nextCp = tex.codePointAt(i + 1)
@@ -184,14 +181,16 @@ private fun analyzeTex(tex: String): TexSummary {
                 hasFuncCall = true
                 prevToken = PrevToken.OTHER
             } else if (wordLen >= 2) {
+                if (prevWasSlashAfterNumber) hasSlashWord = true
                 if (seenSpace && (prevToken == PrevToken.WORD || prevToken == PrevToken.NUMBER || prevToken == PrevToken.SINGLE_LETTER)) {
                     hasAdjacentWordPair = true
                 }
-                if (wordLen >= 3) hasLongBareWord = true else hasTwoLetterBareWord = true
+                if (wordLen >= 3) hasLongBareWord = true
                 prevToken = PrevToken.WORD
             } else {
                 prevToken = PrevToken.SINGLE_LETTER
             }
+            prevWasSlashAfterNumber = false
             seenSpace = false
             continue
         }
@@ -201,6 +200,7 @@ private fun analyzeTex(tex: String): TexSummary {
             hasAlnumOrCommand = true
             if (seenSpace && prevToken == PrevToken.WORD) hasAdjacentWordPair = true
             prevToken = PrevToken.NUMBER
+            prevWasSlashAfterNumber = false
             seenSpace = false
             continue
         }
@@ -213,6 +213,7 @@ private fun analyzeTex(tex: String): TexSummary {
                 hasNonAsciiProse = true
                 prevToken = PrevToken.WORD
             }
+            prevWasSlashAfterNumber = false
             seenSpace = false
             i += cpLen
             continue
@@ -227,6 +228,7 @@ private fun analyzeTex(tex: String): TexSummary {
         if (isRightArrow || isLeftArrow) {
             hasAsciiArrow = true
             prevToken = PrevToken.OTHER
+            prevWasSlashAfterNumber = false
             seenSpace = false
             i += 2
             continue
@@ -242,6 +244,7 @@ private fun analyzeTex(tex: String): TexSummary {
                 hasProsePunct = true
                 prevToken = PrevToken.OTHER
             }
+            prevWasSlashAfterNumber = false
             seenSpace = false
             i++
             continue
@@ -259,6 +262,7 @@ private fun analyzeTex(tex: String): TexSummary {
                 hasSnakeIdent = true
             }
             prevToken = PrevToken.OTHER
+            prevWasSlashAfterNumber = false
             seenSpace = false
             i++
             continue
@@ -274,15 +278,11 @@ private fun analyzeTex(tex: String): TexSummary {
         }
         if (cp == ','.code || cp == ';'.code) {
             hasIntervalSep = true
-            if (cp == ','.code &&
-                braceDepth == 0 &&
-                parenDepth == 0 &&
-                bracketDepth == 0 &&
-                tex.getOrNull(i + 1)?.isAsciiSpace() == true
-            ) {
-                hasTopLevelCommaSpace = true
+            if (cp == ','.code && braceDepth == 0 && parenDepth == 0 && bracketDepth == 0) {
+                hasTopLevelComma = true
             }
         }
+        val slashAfterNumber = cp == '/'.code && prevToken == PrevToken.NUMBER
 
         var closedDelim = false
         when (cp) {
@@ -319,6 +319,7 @@ private fun analyzeTex(tex: String): TexSummary {
             }
         }
         prevToken = if (closedDelim) PrevToken.CLOSE_DELIM else PrevToken.OTHER
+        prevWasSlashAfterNumber = slashAfterNumber
         seenSpace = false
         i += cpLen
     }
@@ -343,13 +344,11 @@ private fun analyzeTex(tex: String): TexSummary {
         hasAnyMathOp = hasAnyMathOp,
         hasFuncCall = hasFuncCall,
         hasLongBareWord = hasLongBareWord,
-        hasTwoLetterBareWord = hasTwoLetterBareWord,
         hasSnakeIdent = hasSnakeIdent,
         hasAdjacentWordPair = hasAdjacentWordPair,
         hasProsePunct = hasProsePunct,
-        hasTopLevelCommaSpace = hasTopLevelCommaSpace,
-        startsWithDigit = startsWithDigit,
-        endsWithDigit = endsWithDigit,
+        hasTopLevelComma = hasTopLevelComma,
+        hasSlashWord = hasSlashWord,
         hasAlnumOrCommand = hasAlnumOrCommand,
     )
 }
@@ -377,10 +376,7 @@ private fun isValidInlineDollarSummary(tex: String, s: TexSummary): Boolean {
     if (!s.validStructure || !s.hasAlnumOrCommand || s.hasNonAsciiProse || s.hasAsciiArrow) return false
     if (s.hasCommand || s.hasStrongMath) return true
     if (s.hasLongBareWord || s.hasSnakeIdent || s.hasAdjacentWordPair || s.hasProsePunct) return false
-    if (s.hasTopLevelCommaSpace && (s.hasTwoLetterBareWord || (s.startsWithDigit && s.endsWithDigit))) {
-        return false
-    }
-    return true
+    return !(s.hasSlashWord && s.hasTopLevelComma)
 }
 
 internal fun isValidInlineDollarTex(tex: String): Boolean {

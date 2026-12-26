@@ -217,29 +217,35 @@
   `throwOnError: false`), with zero external downloads. Table cells are hard
   boundaries for every math delimiter (`$`, `$$`, `\(`, `\[`); a failed cell-local
   match stays local and never consumes later cells, rows, or independent equations
-  after the table. Multiline display math (`$$...$$` and `\[...\]`) is bounded to
-  its originating Markdown container (quote depth and list-item content indent):
-  a delimiter inside a new table or fenced code block, or after a container exit,
-  cannot close an earlier unfinished opener, leaving unmatched source literal so
-  subsequent tables, code fences, and formulas parse intact. Enclosing blockquote
-  prefixes are stripped from the TeX body of quoted multiline formulas (keeping
-  real `>` comparison operators and raw delimited source intact). Delimiter
+  after the table. Multiline display math (`$$...$$` and `\[...\]`) and fenced
+  code blocks share one CommonMark container stack (tracking nested `Quote` and
+  `ListItem` containers in exact document order across full scanning, multiline
+  search, and Windows incremental streaming): a delimiter inside a new table or
+  fenced code block (including nested list or quote fences), inside a deeper
+  container, or after a container exit cannot close an earlier unfinished opener,
+  leaving unmatched source literal so subsequent tables, lists, quotes, code
+  fences, and formulas parse intact. Enclosing list and blockquote prefixes are
+  stripped in document order from the TeX body of nested multiline formulas (so
+  `1.  Heading\n\n    > $$\n    > x = 1\n    > $$` yields the same `x = 1` TeX as
+  top-level display math while keeping real `>` comparison operators and raw
+  delimited source intact). Delimiter
   matching matches complete runs (so `$$$` never splits into `$$` + `$`) and
   requires formula content (alphanumeric/math letter or TeX command). Inline
   `$...$` stays on one line and inside one table cell, rejects ASCII alphanumeric
   boundaries (`29$/tháng`, `$HOME/$USER`) and postfix currency-rate closers
-  (`20$/hr`) while allowing adjacent CJK/Hangul text
+  (`20$/hr`, `20$/h`) while allowing adjacent CJK/Hangul text
   (`函数$f(x)=x^2$的导数是$2x$。`, `$22,438$이며`), rejects `**`, prose ASCII arrows
   (`50 -> 35`, `35 <- 50`) while preserving compact inequalities (`x<-2`),
   rejects non-ASCII prose letters outside text/font macros (`\text`, `\mathrm`,
   `\mathbf`, `\operatorname`, etc.) while allowing Unicode math letters (Greek
   `α`/`β`/`γ`/`π`, letterlike `ℝ`, math alphanumeric), rejects unbalanced
   delimiters (allowing half-open intervals such as `$[0,1)$`), recognizes
-  factorials (`$n!$`, `$(n+1)!$`) and compact products (`$xy$`, `$x y$`,
-  `$ab + cd$`, `$ab+cd$`, `\(x\)`, `\(2x\)`), and rejects multi-letter prose
-  phrases (`$4k (or 3k$)`, `$5+tax, or 7$`), comma-separated rate/price lists
-  (`Rate $10/hr, 20$/hr`), and escaped snake_case field names (`\[order_id\]`,
-  `\[customer_id\]`). Multi-line `$$...$$` blocks open only at a non-table
+  factorials (`$n!$`, `$(n+1)!$`), compact products (`$xy$`, `$x y$`,
+  `$ab + cd$`, `$ab+cd$`, `\(x\)`, `\(2x\)`), and numeric/symbolic sequences
+  regardless of comma spacing (`$1,2,3$`, `$1, 2, 3$`, `$ab,cd$`, `$ab, cd$`),
+  and rejects multi-letter prose phrases (`$4k (or 3k$)`, `$5+tax, or 7$`),
+  currency-rate lists (`Rate $10/hr, 20$/hr`), and escaped snake_case field
+  names (`\[order_id\]`, `\[customer_id\]`). Multi-line `$$...$$` blocks open only at a non-table
   line/list/quote block prefix and close at an exact line-end `$$`; mid-line
   `$$...$$` stays on one line/cell and passes inline checks so `$$` price levels
   and `Budget: $$ - $$$` stay plain text. `\[...\]` and `\(...\)` validate math

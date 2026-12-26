@@ -2,16 +2,20 @@
 //!
 //! A streamed answer only grows at its end, so blocks before the last stable
 //! block boundary render once and are reused. A boundary is the start of a
-//! line that follows a blank line, outside fenced code and multi-line HTML,
-//! and that cannot continue the previous block (no indentation, list marker,
-//! quote, or HTML). Link reference definitions connect distant blocks, so a
-//! document that has one is always rendered whole.
+//! line that follows a blank line, outside fenced code, open display math, and
+//! multi-line HTML, and that cannot continue the previous block. Uses the same
+//! `math_container` container/fence/table classifier as full rendering so
+//! streamed prefixes match full renders identically.
 
 use super::conversion::{
     CompositorRender, render_for_compositor, render_markdown_segment,
     should_enable_interactive_word_wrap,
 };
 use super::html_utils::normalize_html_content;
+use super::math_container::{
+    Container, is_fence_closer, is_table_separator_line, match_containers, open_containers,
+    parse_fence_opener,
+};
 
 #[derive(Default)]
 pub struct IncrementalMarkdown {
@@ -30,31 +34,24 @@ pub struct IncrementalMarkdown {
 struct ScanFence {
     marker: u8,
     length: usize,
-    quote_depth: usize,
-    container_indent: usize,
+    container_depth: usize,
 }
 
-#[derive(Clone, Copy)]
 struct ScanMathBlock {
     end: &'static str,
-    quote_depth: usize,
-    container_indent: usize,
+    opener_containers: Vec<Container>,
+    scan_containers: Vec<Container>,
 }
 
 #[derive(Default)]
 struct LineScan {
     previous_blank: bool,
-    /// The fence character, length, and enclosing container for an open code block.
+    containers: Vec<Container>,
     fence: Option<ScanFence>,
-    /// Active quote depth and open list item content indents for container-relative fences.
-    active_quote_depth: usize,
-    list_indents: Vec<usize>,
-    /// The closing delimiter and container of an open multi-line display math block.
     math_block: Option<ScanMathBlock>,
-    /// The marker that closes an open HTML block that may span blank lines.
+    in_table_block: bool,
     html_end: Option<&'static str>,
     has_reference_definition: bool,
-    /// The newest stable boundary found since the last commit.
     boundary: Option<usize>,
 }
 
@@ -133,22 +130,16 @@ impl LineScan {
 
     fn classify(&mut self, start: usize, line: &str) {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        let (quote_depth, inner) = super::math_markdown::strip_quote_prefix(line);
-        let indent = inner.len() - inner.trim_start_matches(' ').len();
-        let content = inner.trim_start_matches([' ', '\t']);
 
         if let Some(open) = self.fence {
-            let container_ended = quote_depth < open.quote_depth
-                || (!content.is_empty()
-                    && quote_depth == open.quote_depth
-                    && indent < open.container_indent);
-            if container_ended {
+            let (matched, after_matched) = match_containers(line, &self.containers);
+            if matched < open.container_depth {
                 self.fence = None;
+                self.containers.truncate(matched);
             } else {
-                if quote_depth == open.quote_depth
-                    && indent >= open.container_indent
-                    && indent <= open.container_indent + 3
-                    && super::math_markdown::is_fence_closer(content, open.marker, open.length)
+                if matched == open.container_depth
+                    && after_matched.leading_indent() <= 3
+                    && is_fence_closer(after_matched.content(), open.marker, open.length)
                 {
                     self.fence = None;
                 }
@@ -156,30 +147,56 @@ impl LineScan {
                 return;
             }
         }
-        if let Some(open_math) = self.math_block {
-            let aborted = quote_depth < open_math.quote_depth
-                || (!content.is_empty()
-                    && quote_depth == open_math.quote_depth
-                    && indent < open_math.container_indent)
-                || (indent <= open_math.container_indent + 3
-                    && super::math_markdown::parse_fence_opener(content).is_some())
-                || super::math_markdown::is_table_separator_line(inner);
-            if aborted {
-                self.math_block = None;
+
+        if let Some(mut open_math) = self.math_block.take() {
+            let opener_depth = open_math.opener_containers.len();
+            let (opener_matched, opener_cur) = match_containers(line, &open_math.opener_containers);
+            if opener_matched < opener_depth {
+                // Container exited; fall through to classify this line normally.
             } else {
-                let closes = if open_math.end == "$$" {
-                    let trimmed = inner.trim_end();
-                    trimmed.ends_with("$$") && !trimmed.ends_with("$$$")
-                } else {
-                    inner.contains(open_math.end)
-                };
-                if closes {
-                    self.math_block = None;
+                let (matched, after_matched) = match_containers(line, &open_math.scan_containers);
+                open_math
+                    .scan_containers
+                    .truncate(matched.max(opener_depth));
+                if after_matched.content().is_empty() {
+                    self.math_block = Some(open_math);
+                    self.previous_blank = false;
+                    return;
                 }
-                self.previous_blank = false;
-                return;
+                let (opened, inner_cur) = open_containers(after_matched);
+                let effective_depth = open_math.scan_containers.len() + opened.len();
+                let starts_fence = inner_cur.leading_indent() <= 3
+                    && parse_fence_opener(inner_cur.content()).is_some();
+                let is_table_sep = is_table_separator_line(inner_cur.slice);
+                if starts_fence || is_table_sep {
+                    // Nested fence or table separator aborts the tentative math block;
+                    // fall through to classify this line normally.
+                } else if effective_depth == opener_depth {
+                    let trimmed = opener_cur.slice.trim_end();
+                    let closed_or_aborted = if open_math.end == "$$" {
+                        if trimmed.ends_with("$$") && !trimmed.ends_with("$$$") {
+                            true
+                        } else {
+                            // Mid-line exact $$ aborts.
+                            has_midline_double_dollar(opener_cur.slice)
+                        }
+                    } else {
+                        opener_cur.slice.contains("\\]") || opener_cur.slice.contains("\\[")
+                    };
+                    if !closed_or_aborted {
+                        self.math_block = Some(open_math);
+                    }
+                    self.previous_blank = false;
+                    return;
+                } else {
+                    open_math.scan_containers.extend(opened);
+                    self.math_block = Some(open_math);
+                    self.previous_blank = false;
+                    return;
+                }
             }
         }
+
         if let Some(end) = self.html_end {
             if line.to_ascii_lowercase().contains(end) {
                 self.html_end = None;
@@ -187,96 +204,113 @@ impl LineScan {
             self.previous_blank = false;
             return;
         }
-        if content.is_empty() {
-            if quote_depth < self.active_quote_depth {
-                self.list_indents.clear();
-                self.active_quote_depth = quote_depth;
-            }
+
+        let (matched, after_matched) = match_containers(line, &self.containers);
+        if after_matched.content().is_empty() {
+            self.containers.truncate(matched);
+            self.in_table_block = false;
             self.previous_blank = true;
             return;
         }
+
         if self.previous_blank && starts_independent_block(line) {
             self.boundary = Some(start);
         }
         self.previous_blank = false;
-        if quote_depth != self.active_quote_depth {
-            self.list_indents.clear();
-            self.active_quote_depth = quote_depth;
-        }
-        while self.list_indents.last().is_some_and(|&top| indent < top) {
-            self.list_indents.pop();
-        }
-        let list_base = self.list_indents.last().copied().unwrap_or(0);
-        // Definitions may also sit in quotes and list items; over-matching
-        // only costs a whole render.
+
         if line.contains("]:") {
             self.has_reference_definition = true;
         }
-        if indent <= list_base + 3
-            && let Some((content_indent, after_marker)) =
-                super::math_markdown::list_item_content_indent(inner, indent)
-        {
-            self.list_indents.push(content_indent);
-            if let Some((marker, run)) = super::math_markdown::parse_fence_opener(after_marker) {
-                self.fence = Some(ScanFence {
-                    marker,
-                    length: run,
-                    quote_depth,
-                    container_indent: content_indent,
-                });
-                return;
-            }
+
+        self.containers.truncate(matched);
+        if after_matched.leading_indent() > 3 {
+            return;
         }
-        if indent <= list_base + 3
-            && let Some((marker, run)) = super::math_markdown::parse_fence_opener(content)
+
+        let (opened, inner_cur) = open_containers(after_matched);
+        self.containers.extend(opened);
+        let inner_vis = inner_cur.leading_indent();
+        let content = inner_cur.content();
+
+        if inner_vis <= 3
+            && let Some((marker, run)) = parse_fence_opener(content)
         {
             self.fence = Some(ScanFence {
                 marker,
                 length: run,
-                quote_depth,
-                container_indent: list_base,
+                container_depth: self.containers.len(),
             });
+            self.in_table_block = false;
             return;
         }
-        if indent > list_base + 3 {
-            return;
-        }
-        let lower = content.to_ascii_lowercase();
-        if quote_depth == 0
-            && indent <= 3
-            && let Some((_, end)) = HTML_BLOCKS_SPANNING_BLANK_LINES
+
+        if self.containers.is_empty() && inner_vis <= 3 {
+            let lower = content.to_ascii_lowercase();
+            if let Some((_, end)) = HTML_BLOCKS_SPANNING_BLANK_LINES
                 .iter()
                 .find(|(open, _)| lower.starts_with(open))
-            && !lower[1..].contains(end)
-        {
-            self.html_end = Some(end);
-            return;
+                && !lower[1..].contains(end)
+            {
+                self.html_end = Some(end);
+                self.in_table_block = false;
+                return;
+            }
         }
-        let line_looks_like_table = inner.contains('|');
-        let math_container_indent = self.list_indents.last().copied().unwrap_or(0);
-        if !line_looks_like_table
-            && let Some(pos) = line.find("$$")
-            && super::math_markdown::at_block_prefix(&line[..pos])
-            && !line[pos + 2..].starts_with('$')
-            && !line[pos + 2..].contains("$$")
-        {
-            self.math_block = Some(ScanMathBlock {
-                end: "$$",
-                quote_depth,
-                container_indent: math_container_indent,
-            });
-        } else if !line_looks_like_table
-            && let Some(pos) = line.find("\\[")
-            && super::math_markdown::at_block_prefix(&line[..pos])
-            && !line[pos + 2..].contains("\\]")
-        {
-            self.math_block = Some(ScanMathBlock {
-                end: "\\]",
-                quote_depth,
-                container_indent: math_container_indent,
-            });
+
+        if is_table_separator_line(inner_cur.slice) {
+            self.in_table_block = true;
+            return;
+        } else if !inner_cur.slice.contains('|') {
+            self.in_table_block = false;
+        }
+
+        let line_is_table = self.in_table_block || content.starts_with('|');
+
+        // Defer committing a boundary whenever a non-table line starts with an
+        // unclosed $$ or \[ display opener (including equations containing `|`).
+        // If the next line turns out to be a table separator, math_block aborts
+        // cleanly without ever prematurely committing a split paragraph.
+        if !line_is_table && inner_vis <= 3 {
+            if let Some(after) = content.strip_prefix("$$")
+                && !after.starts_with('$')
+                && !after.contains("$$")
+            {
+                self.math_block = Some(ScanMathBlock {
+                    end: "$$",
+                    opener_containers: self.containers.clone(),
+                    scan_containers: self.containers.clone(),
+                });
+            } else if let Some(after) = content.strip_prefix("\\[")
+                && !after.contains("\\]")
+            {
+                self.math_block = Some(ScanMathBlock {
+                    end: "\\]",
+                    opener_containers: self.containers.clone(),
+                    scan_containers: self.containers.clone(),
+                });
+            }
         }
     }
+}
+
+fn has_midline_double_dollar(slice: &str) -> bool {
+    let bytes = slice.as_bytes();
+    let mut i = 0usize;
+    while i + 2 <= bytes.len() {
+        if bytes[i] == b'$' {
+            let run = bytes[i..].iter().take_while(|&&b| b == b'$').count();
+            if run == 2 {
+                let tail = &slice[i + 2..];
+                if !tail.bytes().all(|b| matches!(b, b' ' | b'\t')) {
+                    return true;
+                }
+            }
+            i += run;
+        } else {
+            i += 1;
+        }
+    }
+    false
 }
 
 /// Whether a line after a blank line always starts a new top-level block.

@@ -78,6 +78,11 @@
       "name": "quoted display math, factorials, rates, and link labels match rendering when spoken",
       "markdown": "> $$\n> x = 1\n> x > 0\n> $$\n\nProducts $xy$, $n!$, $$x<-2$$, Rate $10/hr, 20$/hr, [3 \\times 4](https://example.org).",
       "spoken": "x = 1 x > 0\nProducts xy, n!, x<-2, Rate $10/hr, 20$/hr, 3 × 4."
+    },
+    {
+      "name": "nested list-quote math and comma sequences match rendering when spoken",
+      "markdown": "1.  Heading\n\n    > $$\n    > x = 1\n    > $$\n\nNums $1, 2, 3$ and $ab, cd$.",
+      "spoken": "1. Heading\nx = 1\nNums 1, 2, 3 and ab, cd."
     }
   ]
 }
