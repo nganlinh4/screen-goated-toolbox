@@ -123,7 +123,7 @@ pub fn inject_render_diagnostics(
             const renderedTextLen = renderedText.length;
             const bodyHtmlLen = body ? body.innerHTML.length : 0;
             const bodyChildCount = body ? body.children.length : 0;
-            const hasRenderableMedia = !!document.querySelector('img, svg, canvas, video, audio, iframe, table');
+            const hasRenderableMedia = !!document.querySelector('img, svg, canvas, video, audio, iframe, table, .katex');
             const sourceTextLen = Number.isFinite(meta && meta.sourceTextLen)
                 ? meta.sourceTextLen
                 : defaultSourceTextLen;

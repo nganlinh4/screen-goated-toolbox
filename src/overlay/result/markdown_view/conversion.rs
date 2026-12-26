@@ -73,6 +73,7 @@ fn markdown_to_html_with_font_style(markdown: &str, font_style: impl FnOnce() ->
     let theme_css = get_theme_css(crate::overlay::is_dark_mode());
     let font_style = font_style();
     let (html_output, has_table) = render_markdown_body(markdown);
+    let has_math = html_output.contains("sgt-math");
 
     // Grid.js Integration
     let gridjs_head = if has_table {
@@ -95,6 +96,26 @@ fn markdown_to_html_with_font_style(markdown: &str, font_style: impl FnOnce() ->
         String::new()
     };
 
+    let katex_head = if has_math {
+        format!(
+            r#"<style>{}{}</style><script>{}</script>"#,
+            crate::overlay::html_components::katex::get_embedded_font_face_css(),
+            crate::overlay::html_components::katex::get_layout_css(),
+            crate::overlay::html_components::katex::get_lib_js()
+        )
+    } else {
+        String::new()
+    };
+
+    let katex_body = if has_math {
+        format!(
+            r#"<script>{}</script>"#,
+            crate::overlay::html_components::katex::get_export_init_script()
+        )
+    } else {
+        String::new()
+    };
+
     let html = format!(
         r#"<!DOCTYPE html>
 <html>
@@ -104,14 +125,21 @@ fn markdown_to_html_with_font_style(markdown: &str, font_style: impl FnOnce() ->
     <style id="sgt-theme-css">{}</style>
     {}
     <style>{}</style>
-    {}
+    {}{}
 </head>
 <body>
     {}
-    {}
+    {}{}
 </body>
 </html>"#,
-        theme_css, font_style, MARKDOWN_CSS, gridjs_head, html_output, gridjs_body
+        theme_css,
+        font_style,
+        MARKDOWN_CSS,
+        gridjs_head,
+        katex_head,
+        html_output,
+        gridjs_body,
+        katex_body
     );
 
     inject_render_diagnostics(&html, markdown.len(), markdown.trim().len(), "markdown")
@@ -129,12 +157,13 @@ pub(super) fn render_markdown_segment(
     markdown: &str,
     enable_interactive_word_wrap: bool,
 ) -> String {
+    let protected = super::math::protect_math(markdown);
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_STRIKETHROUGH);
     options.insert(Options::ENABLE_TASKLISTS);
 
-    let parser = Parser::new_ext(markdown, options);
+    let parser = Parser::new_ext(&protected.text, options);
 
     // Custom wrapper to enable word-level interaction
     // We map text events to HTML events containing wrapped words
@@ -163,27 +192,12 @@ pub(super) fn render_markdown_segment(
             event
         }
         Event::Text(text) => {
-            if enable_interactive_word_wrap && !in_code_block && !in_table {
-                // Split text into words and wrap
-                let mut output = String::with_capacity(text.len() * 2);
-                let escaped = escape_html_text(&text);
-
-                for (i, part) in escaped.split(' ').enumerate() {
-                    if i > 0 {
-                        output.push(' ');
-                    }
-                    if part.trim().is_empty() {
-                        output.push_str(part);
-                    } else {
-                        output.push_str("<span class=\"word\">");
-                        output.push_str(part);
-                        output.push_str("</span>");
-                    }
-                }
-                Event::Html(output.into())
-            } else {
-                Event::Text(text)
+            let wrap_words = enable_interactive_word_wrap && !in_code_block && !in_table;
+            let has_placeholder = !protected.is_empty() && text.contains(&protected.prefix);
+            if !wrap_words && !has_placeholder {
+                return Event::Text(text);
             }
+            Event::Html(render_text_with_math(&text, &protected, wrap_words, in_code_block).into())
         }
         Event::SoftBreak => Event::HardBreak,
         _ => event,
@@ -192,6 +206,62 @@ pub(super) fn render_markdown_segment(
     let mut html_output = String::new();
     html::push_html(&mut html_output, wrapped_parser);
     html_output
+}
+
+fn render_text_with_math(
+    text: &str,
+    protected: &super::math::ProtectedMath,
+    wrap_words: bool,
+    in_code_block: bool,
+) -> String {
+    let mut output = String::with_capacity(text.len() * 2);
+    let mut rest = text;
+    while !protected.is_empty()
+        && let Some(pos) = rest.find(&protected.prefix)
+    {
+        append_prose_fragment(&mut output, &rest[..pos], wrap_words);
+        let after = &rest[pos..];
+        if let Some((index, token_len)) =
+            super::math::parse_placeholder_at(after, &protected.prefix)
+            && let Some(span) = protected.spans.get(index)
+        {
+            if in_code_block {
+                output.push_str(&escape_html_text(&span.tex));
+            } else {
+                output.push_str(&super::math::math_placeholder_html(span));
+            }
+            rest = &after[token_len..];
+            continue;
+        }
+        let step = protected.prefix.len();
+        append_prose_fragment(&mut output, &after[..step], wrap_words);
+        rest = &after[step..];
+    }
+    append_prose_fragment(&mut output, rest, wrap_words);
+    output
+}
+
+fn append_prose_fragment(output: &mut String, text: &str, wrap_words: bool) {
+    if text.is_empty() {
+        return;
+    }
+    let escaped = escape_html_text(text);
+    if !wrap_words {
+        output.push_str(&escaped);
+        return;
+    }
+    for (i, part) in escaped.split(' ').enumerate() {
+        if i > 0 {
+            output.push(' ');
+        }
+        if part.trim().is_empty() {
+            output.push_str(part);
+        } else {
+            output.push_str("<span class=\"word\">");
+            output.push_str(part);
+            output.push_str("</span>");
+        }
+    }
 }
 
 fn document_body(html: &str) -> String {
@@ -381,5 +451,18 @@ mod tests {
     fn deeply_nested_foreign_content_is_rejected() {
         let input = format!("<html>{}{}</html>", "<svg>".repeat(65), "</svg>".repeat(65));
         assert!(render_for_compositor(&input).isolated_document.is_none());
+    }
+
+    #[test]
+    fn exported_markdown_embeds_katex_only_when_math_is_present() {
+        let plain = markdown_to_html_for_export("Pro stays $29/mo, Team goes from $79 to $84/mo.");
+        assert!(!plain.contains("katex.render"));
+        assert!(!plain.contains("font-family:KaTeX_Main;"));
+
+        let math = markdown_to_html_for_export("Total: $1,150 \\times 0{,}85 = 977{,}50$.");
+        assert!(math.contains("sgt-math-inline"));
+        assert!(math.contains("katex.render"));
+        assert!(math.contains("font-family:KaTeX_Main;"));
+        assert!(!math.contains("http://127.0.0.1:"));
     }
 }

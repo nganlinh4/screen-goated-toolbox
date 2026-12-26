@@ -7,5 +7,6 @@ pub mod fit;
 mod html_document;
 pub mod html_utils;
 pub mod incremental;
+pub(crate) mod math;
 
 pub use file_ops::save_html_file;

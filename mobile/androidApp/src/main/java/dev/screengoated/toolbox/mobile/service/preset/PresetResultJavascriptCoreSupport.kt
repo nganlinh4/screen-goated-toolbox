@@ -101,7 +101,7 @@ internal fun presetResultJavascriptCore(): String {
             const element = normalizeTarget(target);
             if (!element || !element.closest) return false;
             if (element.closest('a, button, input, textarea, select, canvas, video, audio, iframe, [contenteditable="true"]')) return true;
-            if (element.closest('span.word, code, pre, td, th')) return true;
+            if (element.closest('span.word, code, pre, td, th, .sgt-math, .katex')) return true;
             const text = (element.textContent || '').trim();
             if (text.length < 2) return false;
             const computed = window.getComputedStyle(element);
@@ -144,7 +144,7 @@ internal fun presetResultJavascriptCore(): String {
         function shouldSkipWordWrap(node) {
             const parent = node.parentElement;
             if (!parent) return true;
-            return !!parent.closest('pre, code, table, script, style');
+            return !!parent.closest('pre, code, table, script, style, .sgt-math, .katex');
         }
 
         function wrapInteractiveWords(root) {
@@ -185,6 +185,7 @@ internal fun presetResultJavascriptCore(): String {
         function applyBodyHtml(html) {
             stopLoadingAnimation();
             document.body.replaceChildren(window.__SGT_SAFE_FRAGMENT__(html || ''));
+            if (window.__SGT_RENDER_MATH__) window.__SGT_RENDER_MATH__(document.body);
             wrapInteractiveWords(document.body);
         }
 

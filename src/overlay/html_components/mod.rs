@@ -5,3 +5,4 @@ pub mod grid_js;
 pub mod icons;
 pub mod js_logic;
 pub mod js_main;
+pub mod katex;

@@ -64,6 +64,8 @@
     "streaming_update_source": "windows_markdown_streaming_rs",
     "gridjs_enabled_for_tables": true,
     "gridjs_assets": "shared_pinned_windows_bundle",
+    "math_rendering": true,
+    "math_assets": "shared_pinned_windows_bundle",
     "markdown_html_policy": "windows_result_compositor_allowlist",
     "android_external_intent_policy": "user_gesture_required",
     "android_untrusted_document_policy": "separate_raw_and_intercepted_navigation_webview_other_external_documents_origin_denied",

@@ -103,6 +103,16 @@
             return;
         }
         if (current.nodeType !== Node.ELEMENT_NODE) return;
+        if (current.classList.contains('sgt-math')
+            && fresh.classList.contains('sgt-math')
+            && current.getAttribute('class') === fresh.getAttribute('class')) {
+            var nextSource = fresh.textContent || '';
+            if (current.dataset.sgtMathRendered === nextSource && current.querySelector('.katex')) {
+                return;
+            }
+            delete current.dataset.sgtMathRendered;
+            delete current.dataset.sgtMathSource;
+        }
         syncAttributes(current, fresh);
         syncChildren(current, fresh);
     }
@@ -123,5 +133,39 @@
 
     window.__SGT_PATCH_BODY__ = function(body, html) {
         syncChildren(body, safeFragment(html));
+    };
+
+    window.__SGT_RENDER_MATH__ = function(root) {
+        if (!root || typeof katex === 'undefined') return false;
+        var nodes = root.querySelectorAll('.sgt-math');
+        var changed = false;
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            var source = el.dataset.sgtMathSource;
+            if (source === undefined) source = el.textContent || '';
+            if (el.dataset.sgtMathRendered === source && el.querySelector('.katex')) {
+                continue;
+            }
+            var displayMode = el.classList.contains('sgt-math-display');
+            try {
+                katex.render(source, el, {
+                    displayMode: displayMode,
+                    output: 'html',
+                    throwOnError: false,
+                    strict: false,
+                    trust: false,
+                    maxExpand: 1000,
+                    maxSize: 10
+                });
+                el.dataset.sgtMathSource = source;
+                el.dataset.sgtMathRendered = source;
+                changed = true;
+            } catch (_error) {
+                el.textContent = source;
+                delete el.dataset.sgtMathRendered;
+                delete el.dataset.sgtMathSource;
+            }
+        }
+        return changed;
     };
 })();

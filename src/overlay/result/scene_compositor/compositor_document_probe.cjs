@@ -67,19 +67,24 @@ const scenarios = {
     assert.equal(h.messages[0].type, 'font_ready');
     assert.equal(h.messages[1], 'renderer_ready');
     for (const name of ['__SGT_CREATE_DIRECT_RUNTIME__', '__SGT_PATCH_BODY__', '__SGT_SAFE_FRAGMENT__',
-      '__SGT_CREATE_REVEAL_RUNTIME__', '__SGT_RUN_FIT__', '__SGT_SHAPE_LAYOUT__', '__SGT_CARD_RESIZE__',
-      '__SGT_TYPOGRAPHY_RESIZE__', '__SGT_BUTTON_SCENE__', 'updateWindows', 'applyHostCommand', 'gridjs']) {
+      '__SGT_RENDER_MATH__', '__SGT_CREATE_REVEAL_RUNTIME__', '__SGT_RUN_FIT__', '__SGT_SHAPE_LAYOUT__',
+      '__SGT_CARD_RESIZE__', '__SGT_TYPOGRAPHY_RESIZE__', '__SGT_BUTTON_SCENE__', 'updateWindows',
+      'applyHostCommand', 'gridjs', 'katex']) {
       assert.ok(h.window[name], `${name} is installed`);
     }
     const faces = cssRules(h.document).filter(candidate => candidate.constructor.name === 'CSSFontFaceRule'
       || /^@font-face/.test(candidate.cssText));
-    assert.equal(faces.length, 1, 'exactly one bundled font face');
+    assert.equal(faces.length, 21, 'bundled Google Sans Flex + 20 KaTeX WOFF2 font faces');
     assert.match(faces[0].cssText, /Google Sans Flex/);
-    // The CSS object model drops font `src`; read the face from its stylesheet text.
+    // The CSS object model drops font `src`; read the faces from stylesheet text.
     const faceText = [...h.document.querySelectorAll('style')].map(style => style.textContent).join('\n')
       .match(/@font-face\s*\{[^}]*\}/g);
-    assert.equal(faceText.length, 1);
+    assert.equal(faceText.length, 21);
     assert.match(faceText[0], /src:url\('font\.woff2'\) format\('woff2'\)/);
+    for (const katexFace of faceText.slice(1)) {
+      assert.match(katexFace, /font-family:KaTeX_/);
+      assert.match(katexFace, /url\('katex-fonts\/KaTeX_[A-Za-z0-9_-]+\.woff2'\) format\('woff2'\)/);
+    }
     const families = cssRules(h.document).map(candidate => candidate.style.getPropertyValue('font-family'))
       .filter(Boolean);
     assert.ok(families.every(family => !/Segoe UI/.test(family)), families.join(' | '));
@@ -131,6 +136,17 @@ const scenarios = {
       'card styles never leak into the document');
     assert.equal(element.querySelectorAll('.resize-handle').length, 8);
     assert.ok(h.messages.some(message => message.phase === 'final_fit_completed'));
+  },
+
+  async card_renders_katex_math_inside_shadow_surface(h) {
+    await settle();
+    h.window.applyHostCommand({
+      type: 'upsert',
+      card: card(1, { body: '<p>Total <span class="sgt-math sgt-math-inline">A = \\pi r^2</span></p>' }),
+    });
+    await settle();
+    const shadow = h.document.querySelector('#scene .result-card[data-id="1"] .direct-host').shadowRoot;
+    assert.ok(shadow.querySelector('.sgt-math-inline .katex'), 'KaTeX renders inside the card shadow root');
   },
 
   async controls_share_the_document_and_follow_card_commands(h) {

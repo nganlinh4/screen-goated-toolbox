@@ -7,7 +7,7 @@ const frontendRequire = createRequire(require.resolve('../../../../screen-record
 const { JSDOM } = frontendRequire('jsdom');
 
 function surface() {
-    const dom = new JSDOM('<div id="body"></div>', {
+    const dom = new JSDOM('<!doctype html><div id="body"></div>', {
         url: 'http://127.0.0.1:1234/index.html', runScripts: 'dangerously'
     });
     dom.window.eval(fs.readFileSync(path.join(__dirname, 'dom_patch_runtime.js'), 'utf8'));
@@ -72,4 +72,31 @@ test('streaming keeps unchanged nodes and updates changed text in place', () => 
     assert.equal(paragraphs[1].firstChild, secondText, 'changed text reuses its text node');
     assert.equal(secondText.nodeValue, 'second, longer');
     assert.equal(paragraphs[2].textContent, 'third');
+});
+
+test('bundled katex renders sanitized math placeholders and keeps unchanged formulas across streaming', () => {
+    const { window, body } = surface();
+    window.eval(fs.readFileSync(path.join(__dirname, 'vendor/katex/katex-0.19.2.min.js'), 'utf8'));
+
+    const initial = '<p>Area <span class="sgt-math sgt-math-inline">A = \\pi r^2</span></p>'
+        + '<p><span class="sgt-math sgt-math-display">\\frac{1}{2} + \\text{&lt;img src=x onerror=window.compromised=1&gt;}</span></p>';
+    window.__SGT_PATCH_BODY__(body, initial);
+    assert.equal(window.__SGT_RENDER_MATH__(body), true);
+    const firstRendered = body.querySelector('.sgt-math-inline .katex');
+    assert.ok(firstRendered, 'inline formula renders with KaTeX');
+    assert.ok(body.querySelector('.sgt-math-display .katex-display'), 'display formula renders in display mode');
+    assert.equal(body.querySelector('img, [onerror], script'), null);
+    assert.equal(window.compromised, undefined);
+
+    // Next streaming chunk adds prose without changing the rendered formula.
+    window.__SGT_PATCH_BODY__(body, initial + '<p>More text</p>');
+    assert.equal(window.__SGT_RENDER_MATH__(body), false, 'unchanged formulas are not re-rendered');
+    assert.equal(body.querySelector('.sgt-math-inline .katex'), firstRendered, 'formula DOM node stays intact');
+
+    // Updating the formula source re-renders only that node.
+    const updated = '<p>Area <span class="sgt-math sgt-math-inline">A = 2\\pi r</span></p>'
+        + '<p><span class="sgt-math sgt-math-display">\\frac{1}{2} + \\text{&lt;img src=x onerror=window.compromised=1&gt;}</span></p><p>More text</p>';
+    window.__SGT_PATCH_BODY__(body, updated);
+    assert.equal(window.__SGT_RENDER_MATH__(body), true);
+    assert.notEqual(body.querySelector('.sgt-math-inline .katex'), firstRendered);
 });

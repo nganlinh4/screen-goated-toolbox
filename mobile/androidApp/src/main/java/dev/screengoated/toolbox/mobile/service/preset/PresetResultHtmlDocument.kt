@@ -9,6 +9,7 @@ internal fun presetResultBaseHtmlTemplate(): String {
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
             <style>{{FONT_CSS}}</style>
             <style>{{THEME_CSS}}</style>
+            <style>{{KATEX_LIB_CSS}}</style>
             <style>{{MARKDOWN_CSS}}</style>
             <style>{{WINDOW_CHROME_CSS}}</style>
             <style>{{GRIDJS_LIB_CSS}}</style>
@@ -17,6 +18,7 @@ internal fun presetResultBaseHtmlTemplate(): String {
         <body></body>
         <script>{{FIT_SCRIPT}}</script>
         <script>{{GRIDJS_LIB_JS}}</script>
+        <script>{{KATEX_LIB_JS}}</script>
         <script>{{RESULT_DOM_PATCH_JS}}</script>
         <script>
             {{M3E_LIB_JS}}

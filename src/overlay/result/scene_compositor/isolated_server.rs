@@ -114,6 +114,19 @@ fn handle(stream: &mut Connection, token: &str, html: &Html) {
         );
         return;
     }
+    if let Some(font_name) = path.strip_prefix("katex-fonts/")
+        && let Some(bytes) = crate::overlay::html_components::katex::font_bytes(font_name)
+    {
+        write_response(
+            stream,
+            method,
+            200,
+            "font/woff2",
+            bytes,
+            "public, max-age=31536000, immutable",
+        );
+        return;
+    }
     write_response(
         stream,
         method,
@@ -315,6 +328,28 @@ mod tests {
             .read_to_end(&mut font_bytes)
             .unwrap();
         assert_eq!(font_bytes, super::super::font::bytes());
+
+        let katex_resp = ureq::get(&format!("{origin}/katex-fonts/KaTeX_Main-Regular.woff2"))
+            .call()
+            .unwrap();
+        assert_eq!(katex_resp.status(), 200);
+        assert_eq!(
+            katex_resp
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("font/woff2")
+        );
+        let mut katex_bytes = Vec::new();
+        katex_resp
+            .into_body()
+            .into_reader()
+            .read_to_end(&mut katex_bytes)
+            .unwrap();
+        assert_eq!(
+            katex_bytes,
+            crate::overlay::html_components::katex::font_bytes("KaTeX_Main-Regular.woff2").unwrap()
+        );
     }
 
     fn raw_response(origin: &str, parts: &[&str]) -> String {

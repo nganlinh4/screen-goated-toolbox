@@ -128,3 +128,11 @@ fn the_sources_of_a_search_are_links_after_a_streamed_answer() {
         }
     }
 }
+
+#[test]
+fn multiline_display_math_streams_identically_to_full_render() {
+    let document = "Summary with $a_1 + a_2$.\n\n$$\n\\begin{aligned}\nx_1 &= 1 \\\\\n\nx_2 &= 2\n\\end{aligned}\n$$\n\nNext paragraph.\n\n\\[\n\\frac{1}{2}\n\\]\n\nEnd.";
+    for chunk in [1, 5, 19] {
+        stream(document, chunk);
+    }
+}

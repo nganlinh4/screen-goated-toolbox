@@ -35,6 +35,8 @@ internal class PresetResultHtmlBuilder(private val asset: (String) -> String) {
     private val gridCss by lazy { asset("windows_gridjs.css") }
     private val gridLibCss by lazy { asset("windows_gridjs_lib.css") }
     private val gridLibJs by lazy { asset("windows_gridjs_lib.js") }
+    private val katexLibCss by lazy { asset("windows_katex_lib.css") }
+    private val katexLibJs by lazy { asset("windows_katex_lib.js") }
     private val resultDomPatch by lazy { asset("windows_result_dom_patch.js") }
     private val gridInitScript by lazy { asset("windows_gridjs_init.js") }
     private val loadingLib by lazy { M3E_LOADING_LIBRARY_PARTS.joinToString("") { asset(it) } }
@@ -48,6 +50,8 @@ internal class PresetResultHtmlBuilder(private val asset: (String) -> String) {
             "MARKDOWN_CSS" to markdownCss,
             "GRIDJS_LIB_CSS" to gridLibCss,
             "GRIDJS_LIB_JS" to gridLibJs,
+            "KATEX_LIB_CSS" to katexLibCss,
+            "KATEX_LIB_JS" to katexLibJs,
             "RESULT_DOM_PATCH_JS" to resultDomPatch,
             "M3E_LIB_JS" to loadingLib,
             "M3E_INIT_JS" to loadingInit,

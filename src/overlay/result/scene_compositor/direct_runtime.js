@@ -437,6 +437,9 @@
             if (firstRender) body.style.opacity = '0';
             if (options.sourceReplacement) body.replaceChildren(window.__SGT_SAFE_FRAGMENT__(options.html));
             else window.__SGT_PATCH_BODY__(body, options.html);
+            if (!options.sourceReplacement && window.__SGT_RENDER_MATH__) {
+                window.__SGT_RENDER_MATH__(body);
+            }
             if (!options.sourceReplacement) {
                 body.style.overflowX = 'hidden';
                 body.style.overflowY = 'auto';

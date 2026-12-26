@@ -33,8 +33,9 @@ private val SPACES = Regex("""\s+""")
  * Windows: `src/overlay/result/spoken_text.rs`.
  */
 internal fun spokenText(markdown: String): String {
-    val words = SpokenWords()
-    parser.parse(markdown).accept(words)
+    val protected = protectMarkdownMath(markdown)
+    val words = SpokenWords(protected)
+    parser.parse(protected.text).accept(words)
     val lines = words.spoken.lineSequence()
         .map { it.trim().replace(SPACES, " ").trimEnd(',') }
         .filter { line -> line.any(Char::isLetterOrDigit) }
@@ -42,11 +43,11 @@ internal fun spokenText(markdown: String): String {
     return if (lines.isEmpty()) markdown else lines.joinToString("\n")
 }
 
-private class SpokenWords : AbstractVisitor() {
+private class SpokenWords(private val protected: ProtectedMarkdownMath) : AbstractVisitor() {
     val spoken = StringBuilder()
 
     override fun visit(text: Text) {
-        spoken.append(text.literal)
+        spoken.append(expandSpokenMathPlaceholders(text.literal, protected))
     }
 
     override fun visit(code: Code) {

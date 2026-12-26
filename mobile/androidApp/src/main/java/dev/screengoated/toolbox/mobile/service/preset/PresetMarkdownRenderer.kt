@@ -2,6 +2,8 @@ package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
 import dev.screengoated.toolbox.mobile.preset.isInputAdapterMediaHtml
+import dev.screengoated.toolbox.mobile.preset.protectMarkdownMath
+import dev.screengoated.toolbox.mobile.preset.restoreMathPlaceholdersInHtml
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 import org.commonmark.Extension
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -31,8 +33,11 @@ private val presetMarkdownHtmlRenderer: HtmlRenderer = HtmlRenderer.builder()
     .softbreak("<br />")
     .build()
 
-internal fun renderPresetMarkdownHtml(markdown: String): String =
-    presetMarkdownHtmlRenderer.render(presetMarkdownParser.parse(markdown))
+internal fun renderPresetMarkdownHtml(markdown: String): String {
+    val protected = protectMarkdownMath(markdown)
+    val html = presetMarkdownHtmlRenderer.render(presetMarkdownParser.parse(protected.text))
+    return restoreMathPlaceholdersInHtml(html, protected)
+}
 
 internal class PresetMarkdownRenderer(
     context: Context,

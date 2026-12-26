@@ -19,10 +19,11 @@ fn build_compositor_document() -> String {
     let card_css = format!(
         r#"
 :host{{display:block;width:100%;height:100%;overflow:hidden}}
-.result-body,.result-body *{{font-family:'Google Sans Flex' !important}}
+.result-body,.result-body :not(.katex):not(.katex *){{font-family:'Google Sans Flex' !important}}
 .result-body{{width:100%;height:100%;min-height:0;overflow:hidden;user-select:text}}
 .result-body[data-sgt-mode="refining"]{{display:flex;align-items:center;justify-content:center;
 text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
+{}
 {}
 {}
 {}
@@ -32,15 +33,23 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
             .replace("body", ".result-body"),
         crate::overlay::html_components::grid_js::get_css(),
         crate::overlay::html_components::grid_js::get_lib_css(),
+        crate::overlay::html_components::katex::get_layout_css(),
     );
     let card_css_json = serde_json::to_string(&card_css).expect("card CSS must serialize");
     let direct_runtime = include_str!("direct_runtime.js");
+
+    let katex_font_face = crate::overlay::html_components::katex::get_font_face_css("katex-fonts/");
 
     DOCUMENT
         .replace(
             "__SGT_GRID_RUNTIME__",
             crate::overlay::html_components::grid_js::get_lib_js(),
         )
+        .replace(
+            "__SGT_KATEX_RUNTIME__",
+            crate::overlay::html_components::katex::get_lib_js(),
+        )
+        .replace("__SGT_KATEX_FONT_FACE__", &katex_font_face)
         // Inlined first: the scene runtime carries placeholders of its own
         // (`__SGT_CARD_CSS_JSON__`, `__SGT_BOX_RADIUS_PX__`), so it has to be
         // in the document before the substitution pass reaches them.

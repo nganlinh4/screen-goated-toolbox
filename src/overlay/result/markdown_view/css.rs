@@ -13,7 +13,7 @@ pub fn get_compositor_font_style() -> String {
     format!(
         r#"<style>
         {font_face}
-        html body, html body * {{ font-family: 'Google Sans Flex' !important; }}
+        html body, html body :not(.katex):not(.katex *) {{ font-family: 'Google Sans Flex' !important; }}
         html:not(.sgt-font-ready) body {{ visibility: hidden !important; }}
         </style>"#
     )
@@ -206,7 +206,7 @@ pub const MARKDOWN_CSS: &str = r#"
     }
 
     a,
-    span,
+    span:not(.sgt-math):not(.katex):not(.katex *),
     code,
     kbd,
     samp,
@@ -302,6 +302,36 @@ pub const MARKDOWN_CSS: &str = r#"
     }
 
     ::-webkit-scrollbar { display: none; }
+
+    .sgt-math-inline {
+        display: inline;
+    }
+    .sgt-math-display {
+        display: block;
+        text-align: center;
+        overflow-x: auto;
+        overflow-y: hidden;
+        max-width: 100%;
+        margin: 0.45em 0;
+    }
+    .katex {
+        font-size: 1.12em;
+        color: inherit;
+        white-space: nowrap;
+    }
+    .katex, .katex * {
+        overflow-wrap: normal;
+        word-break: normal;
+    }
+    .katex span {
+        max-width: none;
+    }
+    .katex .text, .katex .textrm {
+        font-family: KaTeX_Main, 'Google Sans Flex', serif;
+    }
+    .katex-display {
+        margin: 0;
+    }
 "#;
 
 /// Get theme CSS variables based on mode

@@ -3,17 +3,21 @@
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
+use super::markdown_view::math::{parse_placeholder_at, protect_math, spoken_math};
+
 /// The words of a Markdown text, one block on a line.
 pub(crate) fn spoken_text(markdown: &str) -> String {
+    let protected = protect_math(markdown);
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut spoken = String::with_capacity(markdown.len());
     let mut link: Option<String> = None;
     let mut numbers: Vec<Option<u64>> = Vec::new();
-    for event in Parser::new_ext(markdown, options) {
+    for event in Parser::new_ext(&protected.text, options) {
         let target = link.as_mut().unwrap_or(&mut spoken);
         match event {
-            Event::Text(text) | Event::Code(text) => target.push_str(&text),
+            Event::Text(text) => push_text_with_spoken_math(target, &text, &protected),
+            Event::Code(text) => target.push_str(&text),
             Event::SoftBreak | Event::HardBreak => target.push('\n'),
             Event::Start(Tag::Link { .. }) => link = Some(String::new()),
             Event::End(TagEnd::Link) => {
@@ -63,6 +67,33 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
 /// `¹`, or `¹ site.example` in the list of sources.
 fn is_footnote(label: &str) -> bool {
     label.starts_with(['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'])
+}
+
+fn push_text_with_spoken_math(
+    target: &mut String,
+    text: &str,
+    protected: &super::markdown_view::math::ProtectedMath,
+) {
+    if protected.is_empty() || !text.contains(&protected.prefix) {
+        target.push_str(text);
+        return;
+    }
+    let mut rest = text;
+    while let Some(pos) = rest.find(&protected.prefix) {
+        target.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        if let Some((index, token_len)) = parse_placeholder_at(after, &protected.prefix)
+            && let Some(span) = protected.spans.get(index)
+        {
+            target.push_str(&spoken_math(&span.tex));
+            rest = &after[token_len..];
+            continue;
+        }
+        let step = protected.prefix.len();
+        target.push_str(&after[..step]);
+        rest = &after[step..];
+    }
+    target.push_str(rest);
 }
 
 #[cfg(test)]

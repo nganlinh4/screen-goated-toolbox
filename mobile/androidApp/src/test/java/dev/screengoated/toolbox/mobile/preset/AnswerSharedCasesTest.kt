@@ -56,6 +56,39 @@ class AnswerSharedCasesTest {
         assertEquals(case.getString("name"), case.getString("spoken"), spokenText(case.getString("markdown")))
     }
 
+    @Test
+    fun latexMathMatchesSharedCases() = replay("markdown-math.json") { case ->
+        val name = case.getString("name")
+        val markdown = case.getString("markdown")
+        val protected = protectMarkdownMath(markdown)
+        val expectedSpans = case.getJSONArray("spans").let { array ->
+            (0 until array.length()).map { idx ->
+                val item = array.getJSONObject(idx)
+                MarkdownMathSpan(
+                    display = item.getBoolean("display"),
+                    tex = item.getString("tex"),
+                )
+            }
+        }
+        assertEquals(name, expectedSpans, protected.spans)
+
+        val html = renderPresetMarkdownHtml(markdown)
+        assertFalse("$name: leaked token", protected.prefix in html)
+        expectedSpans.forEach { span ->
+            val expectedHtml = mathPlaceholderHtml(span)
+            assertTrue("$name: missing $expectedHtml in $html", expectedHtml in html)
+        }
+        if (expectedSpans.isEmpty()) {
+            assertFalse("$name: unexpected math in $html", "sgt-math" in html)
+        }
+        case.optJSONArray("must_not_contain_html")?.let { forbidden ->
+            for (idx in 0 until forbidden.length()) {
+                val bad = forbidden.getString(idx)
+                assertFalse("$name: unsafe html $bad in $html", bad in html)
+            }
+        }
+    }
+
     private fun replay(fixture: String, check: (JSONObject) -> Unit) {
         val cases = JSONObject(File("../../parity-fixtures/preset-system/$fixture").readText()).getJSONArray("cases")
         for (index in 0 until cases.length()) check(cases.getJSONObject(index))

@@ -31,6 +31,8 @@ struct LineScan {
     previous_blank: bool,
     /// The fence character and length that close the open code block.
     fence: Option<(u8, usize)>,
+    /// The closing delimiter of an open multi-line display math block.
+    math_block: Option<&'static str>,
     /// The marker that closes an open HTML block that may span blank lines.
     html_end: Option<&'static str>,
     has_reference_definition: bool,
@@ -123,6 +125,13 @@ impl LineScan {
             self.previous_blank = false;
             return;
         }
+        if let Some(end) = self.math_block {
+            if line.contains(end) {
+                self.math_block = None;
+            }
+            self.previous_blank = false;
+            return;
+        }
         if let Some(end) = self.html_end {
             if line.to_ascii_lowercase().contains(end) {
                 self.html_end = None;
@@ -164,6 +173,16 @@ impl LineScan {
             && !lower[1..].contains(end)
         {
             self.html_end = Some(end);
+            return;
+        }
+        if let Some(pos) = content.find("$$")
+            && !content[pos + 2..].contains("$$")
+        {
+            self.math_block = Some("$$");
+        } else if let Some(pos) = content.find("\\[")
+            && !content[pos + 2..].contains("\\]")
+        {
+            self.math_block = Some("\\]");
         }
     }
 }

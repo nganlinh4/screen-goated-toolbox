@@ -38,6 +38,16 @@
       "name": "an answer that has no words outside its markup is kept",
       "markdown": "<div>Hi</div>",
       "spoken": "<div>Hi</div>"
+    },
+    {
+      "name": "inline and display latex math are read without delimiters or macros",
+      "markdown": "Subtotal: $1,150 \\times 0{,}85\\text{ EUR} = 977{,}50\\text{ EUR}$.\n\n$$\\frac{1}{2} + \\sqrt{9} \\approx 3.5$$",
+      "spoken": "Subtotal: 1,150 × 0,85 EUR = 977,50 EUR.\n1 / 2 + √(9) ≈ 3.5"
+    },
+    {
+      "name": "currency amounts keep their dollar signs when spoken",
+      "markdown": "\"Pro\" stays $29/mo, \"Team\" goes from $79 to $84/mo.",
+      "spoken": "\"Pro\" stays $29/mo, \"Team\" goes from $79 to $84/mo."
     }
   ]
 }

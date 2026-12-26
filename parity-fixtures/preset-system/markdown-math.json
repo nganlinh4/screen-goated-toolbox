@@ -1,0 +1,96 @@
+{
+  "description": "Shared Markdown LaTeX math detection and safe placeholder rendering cases replayed on Windows and Android.",
+  "canonical_files": [
+    "src/overlay/result/markdown_view/math.rs",
+    "src/overlay/result/markdown_view/conversion.rs",
+    "src/overlay/result/scene_compositor/dom_patch_runtime.js"
+  ],
+  "cases": [
+    {
+      "name": "inline_dollar_equation",
+      "markdown": "The area is $A = \\pi r^2$ for radius $r$.",
+      "spans": [
+        { "display": false, "tex": "A = \\pi r^2" },
+        { "display": false, "tex": "r" }
+      ]
+    },
+    {
+      "name": "invoice_european_decimal_and_text_macro",
+      "markdown": "Calculation: $1,150 \\times 0{,}85\\text{ EUR} = 977{,}50\\text{ EUR}$.",
+      "spans": [
+        { "display": false, "tex": "1,150 \\times 0{,}85\\text{ EUR} = 977{,}50\\text{ EUR}" }
+      ]
+    },
+    {
+      "name": "display_dollar_single_and_multiline_aligned",
+      "markdown": "Before\n\n$$\\begin{aligned}\na_1 + a_2 &= b_1 \\\\\nc_1 + c_2 &= d_1\n\\end{aligned}$$\n\nAfter",
+      "spans": [
+        { "display": true, "tex": "\\begin{aligned}\na_1 + a_2 &= b_1 \\\\\nc_1 + c_2 &= d_1\n\\end{aligned}" }
+      ]
+    },
+    {
+      "name": "latex_paren_and_bracket_delimiters",
+      "markdown": "Inline \\(x_1 + x_2\\) and block:\n\\[\n\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}\n\\]",
+      "spans": [
+        { "display": false, "tex": "x_1 + x_2" },
+        { "display": true, "tex": "\\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" }
+      ]
+    },
+    {
+      "name": "currency_amounts_are_not_math",
+      "markdown": "\"Pro\" stays $29/mo, \"Team\" goes from $79 to $84/mo. Range: $5-$10 or ($29) vs ($84).",
+      "spans": []
+    },
+    {
+      "name": "escaped_dollars_are_not_math",
+      "markdown": "Price is \\$5 and \\$10 today.",
+      "spans": []
+    },
+    {
+      "name": "code_spans_and_fences_are_not_math",
+      "markdown": "Use `$x^2$` inline.\n\n```tex\n$$a + b$$\n\\(c + d\\)\n```\n",
+      "spans": []
+    },
+    {
+      "name": "math_inside_table_and_list_preserves_underscores",
+      "markdown": "- Item $a_1 + a_2$\n\n| Expr | Value |\n|---|---|\n| $\\frac{x_1}{x_2}$ | $1$ |",
+      "spans": [
+        { "display": false, "tex": "a_1 + a_2" },
+        { "display": false, "tex": "\\frac{x_1}{x_2}" },
+        { "display": false, "tex": "1" }
+      ]
+    },
+    {
+      "name": "unclosed_streaming_delimiters_stay_plain_text",
+      "markdown": "Working on $x^2 + y and $$\n\\sum_{i=1}^n i",
+      "spans": []
+    },
+    {
+      "name": "html_inside_math_is_escaped_in_placeholder",
+      "markdown": "Safe $\\text{</span><img src=x onerror=alert(1)>}$ end.",
+      "spans": [
+        { "display": false, "tex": "\\text{</span><img src=x onerror=alert(1)>}" }
+      ],
+      "must_not_contain_html": ["<img", "</span><img", "</span>&lt;img"]
+    },
+    {
+      "name": "display_dollar_on_same_line_with_bold_macro",
+      "markdown": "$$\\text{Total} = 1.211{,}90 - 22{,}44 = \\mathbf{1.189{,}46\\text{ EUR}}$$",
+      "spans": [
+        { "display": true, "tex": "\\text{Total} = 1.211{,}90 - 22{,}44 = \\mathbf{1.189{,}46\\text{ EUR}}" }
+      ]
+    },
+    {
+      "name": "single_line_inline_dollar_does_not_span_blank_line",
+      "markdown": "First $5\n\nSecond $10",
+      "spans": []
+    },
+    {
+      "name": "currency_and_inline_math_in_the_same_sentence",
+      "markdown": "Tickets cost $29 and the formula is $x^2 + 1$.",
+      "spans": [
+        { "display": false, "tex": "x^2 + 1" }
+      ]
+    }
+  ]
+}

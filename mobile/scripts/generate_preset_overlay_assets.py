@@ -142,6 +142,22 @@ def generate(args: argparse.Namespace) -> None:
         extract_raw_string(grid_source, "pub fn get_init_script() -> &'static str {"),
     )
 
+    katex_dir = args.grid_source.parent / "../result/scene_compositor/vendor/katex"
+    katex_license = read(katex_dir / "KATEX-LICENSE.txt")
+    katex_js = read(katex_dir / "katex-0.19.2.min.js")
+    katex_css_raw = read(katex_dir / "katex-0.19.2.min.css")
+    katex_css = re.sub(
+        r'src:url\(fonts/([^)]+\.woff2)\) format\("woff2"\)(?:,url\([^)]+\) format\("[^"]+"\))*',
+        r"src:url('katex-fonts/\1') format('woff2')",
+        katex_css_raw,
+    )
+    write(output / "windows_katex_lib.js", f"/*\n{katex_license}\n*/\n{katex_js}")
+    write(output / "windows_katex_lib.css", katex_css)
+    katex_fonts_out = output / "katex-fonts"
+    katex_fonts_out.mkdir(parents=True, exist_ok=True)
+    for font_file in sorted((katex_dir / "fonts").glob("*.woff2")):
+        shutil.copyfile(font_file, katex_fonts_out / font_file.name)
+
     if args.static_assets.is_dir():
         for source in args.static_assets.iterdir():
             if source.is_file():

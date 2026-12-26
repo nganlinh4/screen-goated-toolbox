@@ -211,6 +211,15 @@
 - Reuse Windows markdown fitting/theme/font/table and button-canvas contracts. Preserve text selection, one-finger window drag, two-finger bidirectional content scroll, navigation recovery, and result geometry ownership.
 - Result tables use the same bundled, version-pinned Grid.js JavaScript and CSS
   as Windows; displaying a result does not download executable table code.
+- Result math renders inline (`$...$`, `\(...\)`) and display (`$$...$$`, `\[...\]`)
+  LaTeX expressions on both platforms using the same bundled, version-pinned KaTeX
+  JavaScript, CSS, and WOFF2 fonts (`output: "html"`, `trust: false`,
+  `throwOnError: false`), with zero external downloads. Currency amounts
+  (`$29/mo`, `$79 to $84/mo`, `\$5`), code spans, fenced code blocks, and unclosed
+  streaming delimiters stay plain text. KaTeX runs after the shared HTML sanitizer
+  so untrusted `<math>` and `<svg>` elements remain discarded; already-rendered
+  formulas stay intact across streaming patches. Standalone HTML exports embed
+  KaTeX assets only when math is present. Cases: `markdown-math.json`.
 - Markdown fragments use the Windows result compositor's HTML allowlist before
   insertion into the privileged result shell. Raw HTML documents retain their
   separate interactive document lifecycle.
@@ -341,7 +350,8 @@
   Markdown reference links, so that a long address is in the text once. Cases:
   `search-sources.json`.
 - Read-aloud, from the speaker button and after a step, gets the words of a result:
-  no Markdown characters, link addresses or footnotes. Cases: `spoken-text.json`.
+  no Markdown characters, link addresses, footnotes, or raw LaTeX delimiters/macros.
+  Cases: `spoken-text.json`.
 - Search capability preserves explicit-search retry compatibility and draws
   the model-list marker. The separate catalog-owned
   `search_tool_enabled_by_default` flag controls normal request behavior. Ordinary
@@ -524,6 +534,7 @@
 - [gemini-live-socket-protocol.json](../../parity-fixtures/preset-system/gemini-live-socket-protocol.json)
 - [node-graph-editor.json](../../parity-fixtures/preset-system/node-graph-editor.json)
 - [result-overlay.json](../../parity-fixtures/preset-system/result-overlay.json)
+- [markdown-math.json](../../parity-fixtures/preset-system/markdown-math.json)
 - [Android WebView overlay rendering](../../parity-fixtures/android-webview-overlays/rendering-contract.json)
 - [retry-runtime.json](../../parity-fixtures/preset-system/retry-runtime.json)
 - [text-input-overlay.json](../../parity-fixtures/preset-system/text-input-overlay.json)
