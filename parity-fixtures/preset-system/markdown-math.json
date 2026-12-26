@@ -551,6 +551,161 @@
         { "display": false, "tex": "ab, cd" }
       ],
       "must_contain_text": ["Rates: $10/hr, 20$/hr, $10/hr,20$/hr, $10 / hr, 20$ total, $10/h, 20$/h."]
+    },
+    {
+      "name": "multiline_display_dollar_leading_operator_same_line_closer_preserves_following_blocks",
+      "markdown": "$$x = 1\n+ 2$$\n\nNext $y$.\n\n$$\nz=3\n$$",
+      "spans": [
+        { "display": true, "tex": "x = 1\n+ 2" },
+        { "display": false, "tex": "y" },
+        { "display": true, "tex": "z=3" }
+      ],
+      "must_contain_text": ["Next y."],
+      "expected_order": [
+        "<span class=\"sgt-math sgt-math-display\">x = 1\n+ 2</span>",
+        "</p>",
+        "<p>",
+        "Next",
+        "<span class=\"sgt-math sgt-math-inline\">y</span>",
+        "</p>",
+        "<p>",
+        "<span class=\"sgt-math sgt-math-display\">z=3</span>"
+      ]
+    },
+    {
+      "name": "multiline_display_dollar_leading_operator_separate_line_closer_preserves_following_blocks",
+      "markdown": "$$x = 1\n+ 2\n$$\n\nNext $y$.\n\n$$\nz=3\n$$",
+      "spans": [
+        { "display": true, "tex": "x = 1\n+ 2" },
+        { "display": false, "tex": "y" },
+        { "display": true, "tex": "z=3" }
+      ],
+      "must_contain_text": ["Next y."],
+      "expected_order": [
+        "<span class=\"sgt-math sgt-math-display\">x = 1\n+ 2</span>",
+        "</p>",
+        "<p>",
+        "Next",
+        "<span class=\"sgt-math sgt-math-inline\">y</span>",
+        "</p>",
+        "<p>",
+        "<span class=\"sgt-math sgt-math-display\">z=3</span>"
+      ]
+    },
+    {
+      "name": "multiline_display_dollar_subtraction_and_comparison_same_and_separate_closers",
+      "markdown": "$$a = 5\n- b$$\n\nMid $p$.\n\n$$a = 5\n- b\n$$\n\n$$u\n> v\n> 0$$\n\nEnd $q$.\n\n$$u\n> v\n> 0\n$$",
+      "spans": [
+        { "display": true, "tex": "a = 5\n- b" },
+        { "display": false, "tex": "p" },
+        { "display": true, "tex": "a = 5\n- b" },
+        { "display": true, "tex": "u\n> v\n> 0" },
+        { "display": false, "tex": "q" },
+        { "display": true, "tex": "u\n> v\n> 0" }
+      ],
+      "must_contain_text": ["Mid p.", "End q."],
+      "expected_order": [
+        "<span class=\"sgt-math sgt-math-display\">a = 5\n- b</span>",
+        "</p>",
+        "<p>",
+        "Mid",
+        "<span class=\"sgt-math sgt-math-inline\">p</span>",
+        "</p>",
+        "<span class=\"sgt-math sgt-math-display\">a = 5\n- b</span>",
+        "<span class=\"sgt-math sgt-math-display\">u\n&gt; v\n&gt; 0</span>",
+        "</p>",
+        "<p>",
+        "End",
+        "<span class=\"sgt-math sgt-math-inline\">q</span>",
+        "</p>",
+        "<span class=\"sgt-math sgt-math-display\">u\n&gt; v\n&gt; 0</span>"
+      ]
+    },
+    {
+      "name": "multiline_display_brackets_leading_operators_same_and_separate_closers",
+      "markdown": "\\[x = 1\n+ 2\\]\n\nNext $y$.\n\n\\[x = 1\n+ 2\n\\]\n\n\\[a = 5\n- b\\]\n\n\\[u\n> 0\\]\n\nTail $w$.\n\n\\[\nz = 3\n\\]",
+      "spans": [
+        { "display": true, "tex": "x = 1\n+ 2" },
+        { "display": false, "tex": "y" },
+        { "display": true, "tex": "x = 1\n+ 2" },
+        { "display": true, "tex": "a = 5\n- b" },
+        { "display": true, "tex": "u\n> 0" },
+        { "display": false, "tex": "w" },
+        { "display": true, "tex": "z = 3" }
+      ],
+      "must_contain_text": ["Next y.", "Tail w."],
+      "expected_order": [
+        "<span class=\"sgt-math sgt-math-display\">x = 1\n+ 2</span>",
+        "</p>",
+        "<p>",
+        "Next",
+        "<span class=\"sgt-math sgt-math-inline\">y</span>",
+        "</p>",
+        "<span class=\"sgt-math sgt-math-display\">x = 1\n+ 2</span>",
+        "<span class=\"sgt-math sgt-math-display\">a = 5\n- b</span>",
+        "<span class=\"sgt-math sgt-math-display\">u\n&gt; 0</span>",
+        "</p>",
+        "<p>",
+        "Tail",
+        "<span class=\"sgt-math sgt-math-inline\">w</span>",
+        "</p>",
+        "<span class=\"sgt-math sgt-math-display\">z = 3</span>"
+      ]
+    },
+    {
+      "name": "unclosed_display_math_aborts_on_foreign_block_closer_without_eating_later_equations",
+      "markdown": "$$\nx = 2\n\n> $$\n> y = 1\n> $$\n\n$$\nz = 3\n$$\n\n$$\na = 4\n\n- Quán A: $$\n- Quán B: $$\n\n$$\nb = 5\n$$\n\n\\[\nc = 6\n\n- closed \\]\n\n\\[\nd = 7\n\\]",
+      "spans": [
+        { "display": true, "tex": "y = 1" },
+        { "display": true, "tex": "z = 3" },
+        { "display": true, "tex": "b = 5" },
+        { "display": true, "tex": "d = 7" }
+      ],
+      "must_contain_html": ["<blockquote>", "<ul>"],
+      "must_contain_text": ["Quán A: $$", "Quán B: $$"],
+      "expected_order": [
+        "<blockquote>",
+        "<span class=\"sgt-math sgt-math-display\">y = 1</span>",
+        "</blockquote>",
+        "<span class=\"sgt-math sgt-math-display\">z = 3</span>",
+        "<ul>",
+        "<li>",
+        "Quán",
+        "$$",
+        "</li>",
+        "</ul>",
+        "<span class=\"sgt-math sgt-math-display\">b = 5</span>",
+        "<ul>",
+        "<li>",
+        "closed",
+        "</li>",
+        "</ul>",
+        "<span class=\"sgt-math sgt-math-display\">d = 7</span>"
+      ]
+    },
+    {
+      "name": "quoted_multiline_display_math_leading_operator_same_line_closer",
+      "markdown": "> $$x = 1\n> + 2$$\n>\n> Next $y$.\n>\n> $$u\n> > 0$$\n>\n> $$\n> z = 3\n> $$",
+      "spans": [
+        { "display": true, "tex": "x = 1\n+ 2" },
+        { "display": false, "tex": "y" },
+        { "display": true, "tex": "u\n> 0" },
+        { "display": true, "tex": "z = 3" }
+      ],
+      "must_contain_html": ["<blockquote>"],
+      "must_contain_text": ["Next y."],
+      "expected_order": [
+        "<blockquote>",
+        "<span class=\"sgt-math sgt-math-display\">x = 1\n+ 2</span>",
+        "</p>",
+        "<p>",
+        "Next",
+        "<span class=\"sgt-math sgt-math-inline\">y</span>",
+        "</p>",
+        "<span class=\"sgt-math sgt-math-display\">u\n&gt; 0</span>",
+        "<span class=\"sgt-math sgt-math-display\">z = 3</span>",
+        "</blockquote>"
+      ]
     }
   ]
 }

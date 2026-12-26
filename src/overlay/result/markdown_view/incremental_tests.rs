@@ -157,9 +157,29 @@ fn list_nested_fences_outdents_and_tables_stream_identically_to_full_render() {
         "$$|z|\n\n+ |w|\n$$\n\nAfter.",
         "\\[|y| = d +\n\ne + f\n\\]\n\nAfter.",
         "$$ | normal\n--- | ---\nGold | $$\n\nAfter $y=1$.",
+        "$$x = 1\n+ 2$$\n\nNext $y$.\n\n$$\nz=3\n$$",
+        "$$x = 1\n+ 2\n$$\n\nNext $y$.\n\n$$\nz=3\n$$",
+        "\\[x = 1\n- 2\\]\n\nNext $y$.\n\n\\[\nz=3\n\\]",
+        "$$u\n> v\n> 0$$\n\nNext $y$.\n\n$$\nz=3\n$$",
+        "$$\nx = 2\n\n- item\n\n  $$\n  y = 1\n\n  z = 2\n  $$\n\nNext $w$.",
+        "$$\nx = 2\n\n1.  item\n\n    ~~~\n    $$\n    ~~~\n\nNext $w$.",
     ] {
         for chunk in [1, 4, 13] {
             stream(document, chunk);
+        }
+    }
+}
+
+#[test]
+fn all_shared_markdown_math_fixtures_stream_identically_to_full_render() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../parity-fixtures/preset-system/markdown-math.json"
+    ))
+    .unwrap();
+    for case in fixture["cases"].as_array().unwrap() {
+        let markdown = case["markdown"].as_str().unwrap();
+        for chunk in [1, 5, 17] {
+            stream(markdown, chunk);
         }
     }
 }

@@ -13,9 +13,10 @@ use super::conversion::{
 };
 use super::html_utils::normalize_html_content;
 use super::math_container::{
-    Container, is_fence_closer, is_table_separator_line, match_containers, open_containers,
-    parse_fence_opener,
+    Container, DisplayLineStep, MultilineDisplayScan, contains_unescaped_seq, is_fence_closer,
+    is_table_separator_line, match_containers, open_containers, parse_fence_opener,
 };
+use super::math_markdown::find_same_line_seq;
 
 #[derive(Default)]
 pub struct IncrementalMarkdown {
@@ -37,18 +38,12 @@ struct ScanFence {
     container_depth: usize,
 }
 
-struct ScanMathBlock {
-    end: &'static str,
-    opener_containers: Vec<Container>,
-    scan_containers: Vec<Container>,
-}
-
 #[derive(Default)]
 struct LineScan {
     previous_blank: bool,
     containers: Vec<Container>,
     fence: Option<ScanFence>,
-    math_block: Option<ScanMathBlock>,
+    math_block: Option<MultilineDisplayScan>,
     in_table_block: bool,
     html_end: Option<&'static str>,
     has_reference_definition: bool,
@@ -149,50 +144,19 @@ impl LineScan {
         }
 
         if let Some(mut open_math) = self.math_block.take() {
-            let opener_depth = open_math.opener_containers.len();
-            let (opener_matched, opener_cur) = match_containers(line, &open_math.opener_containers);
-            if opener_matched < opener_depth {
-                // Container exited; fall through to classify this line normally.
-            } else {
-                let (matched, after_matched) = match_containers(line, &open_math.scan_containers);
-                open_math
-                    .scan_containers
-                    .truncate(matched.max(opener_depth));
-                if after_matched.content().is_empty() {
+            match open_math.step_line(line, None) {
+                DisplayLineStep::Continue(_) => {
                     self.math_block = Some(open_math);
                     self.previous_blank = false;
                     return;
                 }
-                let (opened, inner_cur) = open_containers(after_matched);
-                let effective_depth = open_math.scan_containers.len() + opened.len();
-                let starts_fence = inner_cur.leading_indent() <= 3
-                    && parse_fence_opener(inner_cur.content()).is_some();
-                let is_table_sep = is_table_separator_line(inner_cur.slice);
-                if starts_fence || is_table_sep {
-                    // Nested fence or table separator aborts the tentative math block;
-                    // fall through to classify this line normally.
-                } else if effective_depth == opener_depth {
-                    let trimmed = opener_cur.slice.trim_end();
-                    let closed_or_aborted = if open_math.end == "$$" {
-                        if trimmed.ends_with("$$") && !trimmed.ends_with("$$$") {
-                            true
-                        } else {
-                            // Mid-line exact $$ aborts.
-                            has_midline_double_dollar(opener_cur.slice)
-                        }
-                    } else {
-                        opener_cur.slice.contains("\\]") || opener_cur.slice.contains("\\[")
-                    };
-                    if !closed_or_aborted {
-                        self.math_block = Some(open_math);
-                    }
+                DisplayLineStep::Close { .. } => {
                     self.previous_blank = false;
                     return;
-                } else {
-                    open_math.scan_containers.extend(opened);
-                    self.math_block = Some(open_math);
-                    self.previous_blank = false;
-                    return;
+                }
+                DisplayLineStep::Abort => {
+                    self.containers = open_math.into_active_containers();
+                    // Fall through to classify this line normally.
                 }
             }
         }
@@ -273,44 +237,17 @@ impl LineScan {
         if !line_is_table && inner_vis <= 3 {
             if let Some(after) = content.strip_prefix("$$")
                 && !after.starts_with('$')
-                && !after.contains("$$")
+                && find_same_line_seq(after.as_bytes(), 0, b"$$", false).is_none()
             {
-                self.math_block = Some(ScanMathBlock {
-                    end: "$$",
-                    opener_containers: self.containers.clone(),
-                    scan_containers: self.containers.clone(),
-                });
+                self.math_block = Some(MultilineDisplayScan::new(b"$$", &self.containers));
             } else if let Some(after) = content.strip_prefix("\\[")
-                && !after.contains("\\]")
+                && find_same_line_seq(after.as_bytes(), 0, b"\\]", false).is_none()
+                && !contains_unescaped_seq(after.as_bytes(), b"\\[")
             {
-                self.math_block = Some(ScanMathBlock {
-                    end: "\\]",
-                    opener_containers: self.containers.clone(),
-                    scan_containers: self.containers.clone(),
-                });
+                self.math_block = Some(MultilineDisplayScan::new(b"\\]", &self.containers));
             }
         }
     }
-}
-
-fn has_midline_double_dollar(slice: &str) -> bool {
-    let bytes = slice.as_bytes();
-    let mut i = 0usize;
-    while i + 2 <= bytes.len() {
-        if bytes[i] == b'$' {
-            let run = bytes[i..].iter().take_while(|&&b| b == b'$').count();
-            if run == 2 {
-                let tail = &slice[i + 2..];
-                if !tail.bytes().all(|b| matches!(b, b' ' | b'\t')) {
-                    return true;
-                }
-            }
-            i += run;
-        } else {
-            i += 1;
-        }
-    }
-    false
 }
 
 /// Whether a line after a blank line always starts a new top-level block.

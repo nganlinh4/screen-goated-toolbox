@@ -105,7 +105,7 @@ internal data class LineCursor(
         return LineCursor(slice.substring(idx), offset + idx, pad, c)
     }
 
-    fun consumeListItem(): Pair<Int, LineCursor>? {
+    fun consumeListItem(): Triple<Int, Boolean, LineCursor>? {
         val indent = leadingIndent()
         if (indent > 3) return null
         var c = col
@@ -124,12 +124,15 @@ internal data class LineCursor(
             }
         }
         val content = slice.substring(idx)
+        val isBullet: Boolean
         val markerLen = if (content.isNotEmpty() && (content[0] == '-' || content[0] == '*' || content[0] == '+')) {
+            isBullet = true
             1
         } else {
             var digits = 0
             while (digits < content.length && content[digits] in '0'..'9') digits++
             if (digits in 1..9 && digits < content.length && (content[digits] == '.' || content[digits] == ')')) {
+                isBullet = false
                 digits + 1
             } else {
                 return null
@@ -138,7 +141,7 @@ internal data class LineCursor(
         idx += markerLen
         c += markerLen
         if (idx >= slice.length) {
-            return (indent + markerLen + 1) to LineCursor("", offset + idx, 0, c)
+            return Triple(indent + markerLen + 1, isBullet, LineCursor("", offset + idx, 0, c))
         }
         if (slice[idx] != ' ' && slice[idx] != '\t') return null
 
@@ -172,9 +175,9 @@ internal data class LineCursor(
                 nextCol = c + step
                 pad = step - 1
             }
-            (indent + markerLen + 1) to LineCursor(slice.substring(nextIdx), offset + nextIdx, pad, nextCol)
+            Triple(indent + markerLen + 1, isBullet, LineCursor(slice.substring(nextIdx), offset + nextIdx, pad, nextCol))
         } else {
-            (indent + markerLen + gap) to LineCursor(slice.substring(gapEnd), offset + gapEnd, 0, gapCol)
+            Triple(indent + markerLen + gap, isBullet, LineCursor(slice.substring(gapEnd), offset + gapEnd, 0, gapCol))
         }
     }
 }
@@ -204,9 +207,10 @@ internal fun matchContainers(line: String, open: List<MarkdownContainer>): Pair<
     return matched to cur
 }
 
-internal fun openContainers(start: LineCursor): Pair<List<MarkdownContainer>, LineCursor> {
+private fun openContainersClassified(start: LineCursor): Triple<List<MarkdownContainer>, Boolean, LineCursor> {
     var cur = start
     val opened = mutableListOf<MarkdownContainer>()
+    var allMathOps = true
     while (true) {
         val q = cur.consumeQuote()
         if (q != null) {
@@ -216,12 +220,18 @@ internal fun openContainers(start: LineCursor): Pair<List<MarkdownContainer>, Li
         }
         val li = cur.consumeListItem()
         if (li != null) {
+            if (!li.second) allMathOps = false
             opened.add(MarkdownContainer.ListItem(li.first))
-            cur = li.second
+            cur = li.third
             continue
         }
         break
     }
+    return Triple(opened, allMathOps, cur)
+}
+
+internal fun openContainers(start: LineCursor): Pair<List<MarkdownContainer>, LineCursor> {
+    val (opened, _, cur) = openContainersClassified(start)
     return opened to cur
 }
 
@@ -257,6 +267,46 @@ internal fun nextLineIsTableSeparator(nextLine: String, containers: List<Markdow
     return opened.isEmpty() && isTableSeparatorLine(inner.slice)
 }
 
+private sealed class DelimMatch {
+    data object None : DelimMatch()
+    data class Close(val closePos: Int, val closeEnd: Int) : DelimMatch()
+    data object Abort : DelimMatch()
+}
+
+private fun scanDisplayDelimiter(inner: String, delim: String): DelimMatch {
+    if (delim == "$$") {
+        var cursor = 0
+        while (cursor + 2 <= inner.length) {
+            if (inner[cursor] == '$') {
+                var run = 0
+                while (cursor + run < inner.length && inner[cursor + run] == '$') run++
+                if (run == 2 && !isEscaped(inner, cursor)) {
+                    var tail = cursor + 2
+                    while (tail < inner.length && (inner[tail] == ' ' || inner[tail] == '\t')) tail++
+                    return if (tail == inner.length) {
+                        DelimMatch.Close(cursor, cursor + 2)
+                    } else {
+                        DelimMatch.Abort
+                    }
+                }
+                cursor += run
+                continue
+            }
+            cursor++
+        }
+    } else if (delim == "\\]") {
+        var cursor = 0
+        while (cursor + 2 <= inner.length) {
+            if (inner[cursor] == '\\' && !isEscaped(inner, cursor)) {
+                if (inner[cursor + 1] == '[') return DelimMatch.Abort
+                if (inner[cursor + 1] == ']') return DelimMatch.Close(cursor, cursor + 2)
+            }
+            cursor++
+        }
+    }
+    return DelimMatch.None
+}
+
 internal fun findMultilineDisplayClose(
     markdown: String,
     bodyStart: Int,
@@ -271,7 +321,9 @@ internal fun findMultilineDisplayClose(
 
     val openerDepth = openerContainers.size
     val scanContainers = openerContainers.toMutableList()
+    var firstBlockDepth: Int? = null
     val texLines = mutableListOf(firstLineRest)
+    var prevBlank = false
 
     var pos = firstNl + 1
     while (pos < len) {
@@ -285,14 +337,20 @@ internal fun findMultilineDisplayClose(
         val (matched, afterMatched) = matchContainers(rawLine, scanContainers)
         val targetSize = maxOf(matched, openerDepth)
         while (scanContainers.size > targetSize) scanContainers.removeAt(scanContainers.lastIndex)
+        if (firstBlockDepth != null && firstBlockDepth >= targetSize) {
+            firstBlockDepth = null
+        }
 
         if (afterMatched.content().isEmpty()) {
+            prevBlank = true
             texLines.add("")
             pos = lineEnd
             continue
         }
 
-        val (opened, innerCur) = openContainers(afterMatched)
+        val wasBlank = prevBlank
+        prevBlank = false
+        val (opened, allMathOps, innerCur) = openContainersClassified(afterMatched)
         val effectiveDepth = scanContainers.size + opened.size
 
         if (innerCur.leadingIndent() <= 3 && parseFenceOpener(innerCur.content()) != null) {
@@ -311,43 +369,30 @@ internal fun findMultilineDisplayClose(
         }
         if (isTableSeparatorLine(innerCur.slice) || nextIsSep) return null
 
-        if (effectiveDepth == openerDepth) {
-            val inner = openerCur.slice
-            val innerOffset = pos + openerCur.offset
-            if (delim == "$$") {
-                var cursor = 0
-                while (cursor + 2 <= inner.length) {
-                    if (inner[cursor] == '$') {
-                        var run = 0
-                        while (cursor + run < inner.length && inner[cursor + run] == '$') run++
-                        if (run == 2 && !isEscaped(inner, cursor)) {
-                            var tail = cursor + 2
-                            while (tail < inner.length && (inner[tail] == ' ' || inner[tail] == '\t')) tail++
-                            if (tail == inner.length) {
-                                texLines.add(inner.substring(0, cursor))
-                                return (innerOffset + cursor + 2) to texLines.joinToString("\n").trim()
-                            }
-                            return null
-                        }
-                        cursor += run
-                        continue
-                    }
-                    cursor++
+        when (val match = scanDisplayDelimiter(openerCur.slice, delim)) {
+            DelimMatch.Abort -> return null
+            is DelimMatch.Close -> {
+                if (effectiveDepth == openerDepth) {
+                    texLines.add(openerCur.slice.substring(0, match.closePos))
+                    return (pos + openerCur.offset + match.closeEnd) to texLines.joinToString("\n").trim()
                 }
-            } else if (delim == "\\]") {
-                var cursor = 0
-                while (cursor + 2 <= inner.length) {
-                    if (inner[cursor] == '\\' && !isEscaped(inner, cursor)) {
-                        if (inner[cursor + 1] == '[') return null
-                        if (inner[cursor + 1] == ']') {
-                            texLines.add(inner.substring(0, cursor))
-                            return (innerOffset + cursor + 2) to texLines.joinToString("\n").trim()
-                        }
-                    }
-                    cursor++
+                val innerRelStart = (innerCur.offset - openerCur.offset).coerceAtLeast(0)
+                val hasOperandBeforeClose = match.closePos > innerRelStart &&
+                    openerCur.slice.substring(innerRelStart, match.closePos).isNotBlank()
+                if (firstBlockDepth == null && !wasBlank && allMathOps && hasOperandBeforeClose) {
+                    texLines.add(openerCur.slice.substring(0, match.closePos))
+                    return (pos + openerCur.offset + match.closeEnd) to texLines.joinToString("\n").trim()
                 }
+                return null
             }
-        } else {
+            DelimMatch.None -> Unit
+        }
+
+        if (opened.isNotEmpty()) {
+            val isBlock = wasBlank || !allMathOps || innerCur.content().isEmpty()
+            if (isBlock && firstBlockDepth == null) {
+                firstBlockDepth = scanContainers.size
+            }
             scanContainers.addAll(opened)
         }
 

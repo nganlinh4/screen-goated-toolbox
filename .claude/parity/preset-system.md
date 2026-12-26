@@ -222,9 +222,15 @@
   `ListItem` containers in exact document order across full scanning, multiline
   search, and Windows incremental streaming): a delimiter inside a new table or
   fenced code block (including nested list or quote fences), inside a deeper
-  container, or after a container exit cannot close an earlier unfinished opener,
-  leaving unmatched source literal so subsequent tables, lists, quotes, code
-  fences, and formulas parse intact. Enclosing list and blockquote prefixes are
+  Markdown block (after a blank line, an ordered list marker, or with no operand
+  before the closer such as `> $$` or `- $$`), or after a container exit aborts
+  the unfinished opener and leaves it literal rather than skipping past the
+  delimiter into a later equation, so subsequent tables, lists, quotes, code
+  fences, and formulas parse intact. By contrast, an immediate non-blank
+  continuation line starting with a math operator (`+`, `-`, `*`, `>`) and a
+  non-empty operand before its closing delimiter (such as `$$x = 1\n+ 2$$`,
+  `$$x = 1\n- 2$$`, `$$x = 1\n> 0$$`, and their `\[...\]` equivalents) closes
+  the display equation on that line identically to a separate-line closer. Enclosing list and blockquote prefixes are
   stripped in document order from the TeX body of nested multiline formulas (so
   `1.  Heading\n\n    > $$\n    > x = 1\n    > $$` yields the same `x = 1` TeX as
   top-level display math while keeping real `>` comparison operators and raw
