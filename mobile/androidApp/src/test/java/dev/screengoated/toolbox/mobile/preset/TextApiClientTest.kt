@@ -4,6 +4,7 @@ import dev.screengoated.toolbox.mobile.shared.preset.BlockType
 import dev.screengoated.toolbox.mobile.shared.preset.DefaultPresets
 import dev.screengoated.toolbox.mobile.shared.preset.PRESET_SEARCH_MODEL_ID
 import dev.screengoated.toolbox.mobile.shared.preset.ProcessingBlock
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -143,6 +144,81 @@ class TextApiClientTest {
             .jsonObject.getValue("type").jsonPrimitive.content)
         assertEquals("required", search.getValue("tool_choice").jsonPrimitive.content)
         assertEquals("low", search.getValue("reasoning_effort").jsonPrimitive.content)
+    }
+
+    @Test
+    fun groqRequiredToolChoiceFailureRetriesOnceWithAutoAndOmitsSourcesWithoutSearch() = runBlocking {
+        val model = client.resolveModel("groq-gpt-oss-120b-text")
+        for ((streaming, httpErrorMode) in listOf(true to false, false to true)) {
+            val observedChoices = mutableListOf<String>()
+            val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+            val endpoint = "http://127.0.0.1:${server.localPort}/completions"
+            val worker = Thread {
+                server.use { srv ->
+                    srv.soTimeout = 5_000
+                    while (observedChoices.size < 2) {
+                        srv.accept().use { socket ->
+                            socket.soTimeout = 2_000
+                            val input = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+                            var contentLength = 0
+                            while (true) {
+                                val line = input.readLine() ?: break
+                                if (line.isEmpty()) break
+                                if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = line.substringAfter(':').trim().toInt()
+                                }
+                            }
+                            val chars = CharArray(contentLength)
+                            var read = 0
+                            while (read < contentLength) {
+                                val n = input.read(chars, read, contentLength - read)
+                                if (n < 0) break
+                                read += n
+                            }
+                            val bodyJson = org.json.JSONObject(String(chars, 0, read))
+                            observedChoices.add(bodyJson.optString("tool_choice"))
+                            val (status, respBody) = if (observedChoices.size == 1) {
+                                val err = """{"error":{"code":"tool_use_failed","message":"Tool choice is required, but model did not call a tool"}}"""
+                                if (httpErrorMode) "400 Bad Request" to err else "200 OK" to "data: $err\n\n"
+                            } else if (streaming) {
+                                "200 OK" to "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"3,300 USD\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                            } else {
+                                "200 OK" to """{"choices":[{"message":{"content":"3,300 USD"},"finish_reason":"stop"}]}"""
+                            }
+                            val bytes = respBody.toByteArray(Charsets.UTF_8)
+                            val out = socket.getOutputStream()
+                            out.write(
+                                "HTTP/1.1 $status\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                                    .toByteArray(Charsets.US_ASCII),
+                            )
+                            out.write(bytes)
+                            out.flush()
+                        }
+                    }
+                }
+            }
+            worker.start()
+
+            val chunks = StringBuilder()
+            val result = client.streamOpenAiCompatible(
+                endpoint = endpoint,
+                apiKey = "synthetic-key",
+                providerName = "Groq",
+                model = model,
+                prompt = "Calculate from text",
+                inputText = "Pro is 29, Team is 84",
+                uiLanguage = "en",
+                onChunk = { chunks.append(it) },
+                streamingEnabled = streaming,
+                searchEnabled = true,
+            )
+            worker.join(5_000)
+            assertEquals(listOf("required", "auto"), observedChoices)
+            assertEquals("3,300 USD", result)
+            assertEquals("3,300 USD", chunks.toString())
+            assertFalse("must not show sources when model did not search", "[¹]" in result)
+            assertFalse("must not show sources divider when model did not search", "---" in result)
+        }
     }
 
     @Test

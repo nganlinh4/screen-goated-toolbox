@@ -57,6 +57,12 @@ internal fun openAiPayload(
     return payload
 }
 
+internal fun isRequiredToolChoiceError(message: String?): Boolean {
+    val lower = message.orEmpty().lowercase()
+    return "tool_use_failed" in lower &&
+        "tool choice is required, but model did not call a tool" in lower
+}
+
 
 internal fun applyFastReasoningPolicy(
     payload: JSONObject,

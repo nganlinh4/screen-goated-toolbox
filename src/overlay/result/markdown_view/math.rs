@@ -3,14 +3,19 @@
 //! Protects inline (`$...$`, `\(...\)`) and display (`$$...$$`, `\[...\]`) math
 //! spans before CommonMark parsing so underscores, backslashes, and asterisks
 //! inside formulas are preserved verbatim, while prices (`$29/mo`, `29$/tháng`,
-//! `$4k (or 3k$)`), shell variables (`$HOME/$USER`), code spans/blocks, links,
-//! raw HTML attributes, and Markdown bracket escapes (`Dear \[Name\]`) stay untouched.
+//! `Quán A ($$)`, `$4k (or 3k$)`), shell variables (`$HOME/$USER`), code
+//! spans/blocks, links, raw HTML attributes, and Markdown escapes
+//! (`Dear \[Name\]`, `Gọi \(ngày mai\) nhé`) stay untouched.
 
 use super::html_utils::escape_html_text;
-use super::math_rules::{
-    find_closing_ticks, find_display_bracket_close, find_html_or_autolink_end,
-    find_inline_dollar_close, find_link_dest_close, find_unescaped_seq,
-    is_link_reference_definition, is_table_separator_line, starts_list_item,
+use super::math_markdown::{
+    at_block_prefix, find_closing_ticks, find_html_or_autolink_end, find_line_end_seq,
+    find_link_dest_close, find_same_line_seq, find_unescaped_seq, is_link_reference_definition,
+    is_table_separator_line, list_item_content_indent, visual_indent,
+};
+use super::math_validate::{
+    find_inline_dollar_close, is_valid_backslash_math_tex, is_valid_display_math_tex,
+    is_valid_inline_dollar_tex, prose_math_symbol,
 };
 
 pub(crate) use super::math_spoken::spoken_math;
@@ -107,25 +112,26 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
     let mut out = String::with_capacity(len);
     let mut spans = Vec::new();
     let mut i = 0usize;
+    let mut line_start = 0usize;
     let mut at_line_start = true;
-    let mut at_line_indent = true;
     let mut fence: Option<(u8, usize)> = None;
-    let mut in_indented_code = false;
+    let mut list_indents: Vec<usize> = Vec::new();
+    let mut in_indented_code: Option<usize> = None;
     let mut can_start_indented_code = true;
-    let mut last_nonblank_was_list = false;
     let mut in_table_block = false;
     let mut line_is_table = false;
 
     while i < len {
         if at_line_start {
+            line_start = i;
             let line_end = markdown[i..].find('\n').map_or(len, |off| i + off + 1);
             let line = markdown[i..line_end].trim_end_matches(['\r', '\n']);
-            let indent = line.bytes().take_while(|&b| b == b' ').count();
-            let content = &line[indent..];
+            let vis = visual_indent(line);
+            let content = line.trim_start_matches([' ', '\t']);
 
             if let Some((marker, count)) = fence {
                 let run = content.bytes().take_while(|&b| b == marker).count();
-                if indent <= 3 && run >= count && content[run..].trim().is_empty() {
+                if vis <= 3 && run >= count && content[run..].trim().is_empty() {
                     fence = None;
                 }
                 out.push_str(&markdown[i..line_end]);
@@ -133,17 +139,17 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                 continue;
             }
 
-            if in_indented_code {
-                if content.is_empty() || indent >= 4 || line.starts_with('\t') {
+            if let Some(code_indent) = in_indented_code {
+                if content.is_empty() || vis >= code_indent {
                     out.push_str(&markdown[i..line_end]);
                     i = line_end;
                     continue;
                 }
-                in_indented_code = false;
+                in_indented_code = None;
             }
 
             if content.is_empty() {
-                can_start_indented_code = !last_nonblank_was_list;
+                can_start_indented_code = true;
                 in_table_block = false;
                 line_is_table = false;
                 out.push_str(&markdown[i..line_end]);
@@ -151,8 +157,13 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                 continue;
             }
 
-            if can_start_indented_code && (indent >= 4 || line.starts_with('\t')) {
-                in_indented_code = true;
+            while list_indents.last().is_some_and(|&top| vis < top) {
+                list_indents.pop();
+            }
+            let list_base = list_indents.last().copied().unwrap_or(0);
+
+            if can_start_indented_code && vis >= list_base + 4 {
+                in_indented_code = Some(list_base + 4);
                 can_start_indented_code = false;
                 in_table_block = false;
                 line_is_table = false;
@@ -162,9 +173,14 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             }
 
             can_start_indented_code = false;
-            last_nonblank_was_list = starts_list_item(content);
 
-            if indent <= 3
+            if vis <= list_base + 3
+                && let Some(content_indent) = list_item_content_indent(line, vis)
+            {
+                list_indents.push(content_indent);
+            }
+
+            if vis <= list_base + 3
                 && let Some(&marker) = content
                     .as_bytes()
                     .first()
@@ -181,7 +197,7 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                 }
             }
 
-            if indent <= 3 && is_link_reference_definition(content) {
+            if vis <= 3 && is_link_reference_definition(content) {
                 in_table_block = false;
                 line_is_table = false;
                 out.push_str(&markdown[i..line_end]);
@@ -204,20 +220,12 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             line_is_table = in_table_block || trimmed.starts_with('|') || trimmed.ends_with('|');
 
             at_line_start = false;
-            at_line_indent = true;
         }
 
         if bytes[i] == b'\n' {
             out.push('\n');
             i += 1;
             at_line_start = true;
-            at_line_indent = true;
-            continue;
-        }
-
-        if bytes[i] == b' ' || bytes[i] == b'\t' {
-            out.push(bytes[i] as char);
-            i += 1;
             continue;
         }
 
@@ -225,12 +233,10 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             let run = bytes[i..].iter().take_while(|&&b| b == b'`').count();
             if let Some(close) = find_closing_ticks(bytes, i + run, run) {
                 out.push_str(&markdown[i..close]);
-                at_line_start = markdown[i..close].ends_with('\n');
-                at_line_indent = at_line_start;
+                advance_line_tracking(markdown, i, close, &mut line_start, &mut at_line_start);
                 i = close;
             } else {
                 out.push_str(&markdown[i..i + run]);
-                at_line_indent = false;
                 i += run;
             }
             continue;
@@ -241,8 +247,7 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             && let Some(end) = find_link_dest_close(bytes, i + 2)
         {
             out.push_str(&markdown[i..end]);
-            at_line_start = markdown[i..end].ends_with('\n');
-            at_line_indent = at_line_start;
+            advance_line_tracking(markdown, i, end, &mut line_start, &mut at_line_start);
             i = end;
             continue;
         }
@@ -251,30 +256,40 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             && let Some(end) = find_html_or_autolink_end(markdown, i)
         {
             out.push_str(&markdown[i..end]);
-            at_line_start = markdown[i..end].ends_with('\n');
-            at_line_indent = at_line_start;
+            advance_line_tracking(markdown, i, end, &mut line_start, &mut at_line_start);
             i = end;
             continue;
         }
 
         if bytes[i] == b'\\' && i + 1 < len {
-            if bytes[i + 1] == b'['
-                && at_line_indent
-                && let Some((end, next)) = find_display_bracket_close(bytes, i + 2)
-            {
-                let tex = markdown[i + 2..end].trim();
-                if !tex.is_empty() {
-                    push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
-                    at_line_indent = false;
-                    i = next;
-                    continue;
+            if bytes[i + 1] == b'[' {
+                let block_open = at_block_prefix(&markdown[line_start..i]);
+                let found = if block_open {
+                    find_unescaped_seq(bytes, i + 2, b"\\]", true)
+                } else {
+                    find_same_line_seq(bytes, i + 2, b"\\]", line_is_table)
+                };
+                if let Some((end, next)) = found {
+                    let tex = markdown[i + 2..end].trim();
+                    if is_valid_backslash_math_tex(tex) {
+                        push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
+                        advance_line_tracking(
+                            markdown,
+                            i,
+                            next,
+                            &mut line_start,
+                            &mut at_line_start,
+                        );
+                        i = next;
+                        continue;
+                    }
                 }
             }
             if bytes[i + 1] == b'('
-                && let Some((end, next)) = find_unescaped_seq(bytes, i + 2, b"\\)", false)
+                && let Some((end, next)) = find_same_line_seq(bytes, i + 2, b"\\)", line_is_table)
             {
                 let tex = markdown[i + 2..end].trim();
-                if !tex.is_empty() {
+                if is_valid_backslash_math_tex(tex) {
                     push_span(
                         &mut out,
                         &mut spans,
@@ -283,16 +298,19 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                         tex,
                         &markdown[i..next],
                     );
-                    at_line_indent = false;
                     i = next;
                     continue;
                 }
             }
+            if let Some((symbol, next)) = prose_math_symbol(markdown, i) {
+                out.push_str(symbol);
+                i = next;
+                continue;
+            }
             let next_char_len = markdown[i + 1..].chars().next().map_or(0, char::len_utf8);
             let step = 1 + next_char_len;
             out.push_str(&markdown[i..i + step]);
-            at_line_start = markdown[i..i + step].ends_with('\n');
-            at_line_indent = at_line_start;
+            advance_line_tracking(markdown, i, i + step, &mut line_start, &mut at_line_start);
             i += step;
             continue;
         }
@@ -300,23 +318,39 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
         if bytes[i] == b'$' {
             let run = bytes[i..].iter().take_while(|&&b| b == b'$').count();
             if run == 2 {
-                if let Some((end, next)) = find_unescaped_seq(bytes, i + 2, b"$$", true) {
-                    let tex = markdown[i + 2..end].trim();
-                    if !tex.is_empty() {
-                        push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
-                        at_line_indent = false;
-                        i = next;
-                        continue;
+                let block_open = at_block_prefix(&markdown[line_start..i]);
+                let matched = if block_open {
+                    if let Some((end, next)) =
+                        find_same_line_seq(bytes, i + 2, b"$$", line_is_table)
+                    {
+                        let tex = markdown[i + 2..end].trim();
+                        is_valid_display_math_tex(tex).then_some((end, next, tex))
+                    } else if let Some((end, next)) = find_line_end_seq(bytes, i + 2, b"$$") {
+                        let tex = markdown[i + 2..end].trim();
+                        is_valid_display_math_tex(tex).then_some((end, next, tex))
+                    } else {
+                        None
                     }
+                } else if let Some((end, next)) =
+                    find_same_line_seq(bytes, i + 2, b"$$", line_is_table)
+                {
+                    let tex = markdown[i + 2..end].trim();
+                    (!tex.is_empty() && is_valid_inline_dollar_tex(tex)).then_some((end, next, tex))
+                } else {
+                    None
+                };
+                if let Some((_end, next, tex)) = matched {
+                    push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
+                    advance_line_tracking(markdown, i, next, &mut line_start, &mut at_line_start);
+                    i = next;
+                    continue;
                 }
                 out.push_str("$$");
-                at_line_indent = false;
                 i += 2;
                 continue;
             }
             if run > 2 {
                 out.push_str(&markdown[i..i + run]);
-                at_line_indent = false;
                 i += run;
                 continue;
             }
@@ -331,20 +365,17 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                         tex,
                         &markdown[i..next],
                     );
-                    at_line_indent = false;
                     i = next;
                     continue;
                 }
             }
             out.push('$');
-            at_line_indent = false;
             i += 1;
             continue;
         }
 
         let ch_len = markdown[i..].chars().next().map_or(1, char::len_utf8);
         out.push_str(&markdown[i..i + ch_len]);
-        at_line_indent = false;
         i += ch_len;
     }
 
@@ -352,6 +383,20 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
         text: out,
         spans,
         prefix,
+    }
+}
+
+fn advance_line_tracking(
+    markdown: &str,
+    from: usize,
+    to: usize,
+    line_start: &mut usize,
+    at_line_start: &mut bool,
+) {
+    let slice = &markdown[from..to];
+    if let Some(last_nl) = slice.rfind('\n') {
+        *line_start = from + last_nl + 1;
+        *at_line_start = last_nl + 1 == slice.len();
     }
 }
 

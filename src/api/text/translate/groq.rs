@@ -111,6 +111,12 @@ where
     )
 }
 
+fn is_required_tool_choice_error(error: &anyhow::Error) -> bool {
+    let text = format!("{error:#}").to_ascii_lowercase();
+    text.contains("tool_use_failed")
+        && text.contains("tool choice is required, but model did not call a tool")
+}
+
 fn send_standard_payload_to(
     endpoint: &str,
     groq_api_key: &str,
@@ -120,53 +126,68 @@ fn send_standard_payload_to(
 ) -> Result<String> {
     let model = payload["model"].as_str().unwrap_or_default();
     let mut request_payload = payload.clone();
-    let _deadline = crate::api::client::first_token::FirstTokenGuard::new(
-        transport.streaming_enabled,
-        transport.request_timeout,
-        transport.cancel_token,
-    );
-    let resp = crate::api::groq::send_chat(
-        crate::api::groq::ChatSend {
-            endpoint,
-            api_key: groq_api_key,
-            request_timeout: transport.request_timeout,
-            cancel_token: transport.cancel_token,
-            retry_short_rate_limit: transport.locally_validated_schema,
-            transport_label: "Groq transport error",
-        },
-        &mut request_payload,
-        |_| {},
-    )?;
+    let mut retried_auto_tool_choice = false;
 
-    let full_content;
-
-    if transport.streaming_enabled {
-        let reader = BufReader::new(resp.into_body().into_reader());
-        full_content = crate::api::openai_compat::consume_content_stream(
-            reader,
+    loop {
+        let _deadline = crate::api::client::first_token::FirstTokenGuard::new(
+            transport.streaming_enabled,
+            transport.request_timeout,
             transport.cancel_token,
-            &mut on_chunk,
-        )?;
-    } else {
-        let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
-            anyhow::anyhow!(
-                "PROVIDER_RESPONSE_INVALID:Malformed provider completion: {}",
-                e
-            )
-        })?;
-        record_groq_json_usage(model, &root);
-        {
-            let content_str = crate::api::openai_compat::parse_chat_completion(&root)?;
+        );
+        let attempt_result: Result<String> = (|| {
+            let resp = crate::api::groq::send_chat(
+                crate::api::groq::ChatSend {
+                    endpoint,
+                    api_key: groq_api_key,
+                    request_timeout: transport.request_timeout,
+                    cancel_token: transport.cancel_token,
+                    retry_short_rate_limit: transport.locally_validated_schema,
+                    transport_label: "Groq transport error",
+                },
+                &mut request_payload,
+                |_| {},
+            )?;
 
-            let mut sources = crate::api::search_sources::SearchSources::default();
-            sources.observe(&root);
-            full_content = sources.apply(content_str);
+            if transport.streaming_enabled {
+                let reader = BufReader::new(resp.into_body().into_reader());
+                crate::api::openai_compat::consume_content_stream(
+                    reader,
+                    transport.cancel_token,
+                    &mut on_chunk,
+                )
+            } else {
+                let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
+                    anyhow::anyhow!(
+                        "PROVIDER_RESPONSE_INVALID:Malformed provider completion: {}",
+                        e
+                    )
+                })?;
+                record_groq_json_usage(model, &root);
+                let content_str = crate::api::openai_compat::parse_chat_completion(&root)?;
+                let mut sources = crate::api::search_sources::SearchSources::default();
+                sources.observe(&root);
+                let full_content = sources.apply(content_str);
+                on_chunk(&full_content);
+                Ok(full_content)
+            }
+        })();
 
-            on_chunk(&full_content);
+        match attempt_result {
+            Ok(content) => return Ok(content),
+            Err(error)
+                if !retried_auto_tool_choice
+                    && request_payload["tool_choice"].as_str() == Some("required")
+                    && is_required_tool_choice_error(&error) =>
+            {
+                crate::log_info!(
+                    "[Groq] required tool_choice was not called; retrying once with tool_choice=auto"
+                );
+                request_payload["tool_choice"] = "auto".into();
+                retried_auto_tool_choice = true;
+            }
+            Err(error) => return Err(error),
         }
     }
-
-    Ok(full_content)
 }
 
 #[cfg(test)]

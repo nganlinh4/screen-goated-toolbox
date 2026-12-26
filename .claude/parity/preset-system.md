@@ -215,20 +215,32 @@
   LaTeX expressions on both platforms using the same bundled, version-pinned KaTeX
   JavaScript, CSS, and WOFF2 fonts (`output: "html"`, `trust: false`,
   `throwOnError: false`), with zero external downloads. Inline `$...$` stays on
-  one line and inside one table cell, rejects alphanumeric boundaries (`29$/tháng`,
-  `$HOME/$USER`), `**`, non-ASCII letters outside `\text{...}`, unbalanced
-  delimiters (while allowing half-open intervals such as `$[0,1)$`), and prose
-  phrases without math syntax; `\[...\]` requires `\[` at line start and `\]` at
-  line end so Markdown escapes (`Dear \[Name\]`) stay plain text. Code spans,
-  fenced/indented code blocks, link destinations/definitions, autolinks, raw HTML
-  attributes, and unclosed streaming delimiters stay untouched (with raw delimited
-  source preserved as fallback outside prose). KaTeX runs after the shared HTML
-  sanitizer so untrusted `<math>` and `<svg>` elements remain discarded; rendered
-  formulas stay intact / cached across streaming updates on both platforms, and
-  copying a selection that touches a formula copies its TeX source
-  (`dataset.sgtMathSource`) instead of KaTeX visual HTML text order. Standalone
-  HTML exports embed KaTeX assets only when math is present. Cases:
-  `markdown-math.json`.
+  one line and inside one table cell, rejects ASCII alphanumeric boundaries
+  (`29$/tháng`, `$HOME/$USER`) while allowing adjacent CJK/Hangul text
+  (`函数$f(x)=x^2$的导数是$2x$。`, `$22,438$이며`), rejects `**`, bare ASCII
+  arrows (`->`/`<-`), non-ASCII letters outside text/font macros (`\text`,
+  `\mathrm`, `\mathbf`, `\operatorname`, etc.), unbalanced delimiters (allowing
+  half-open intervals such as `$[0,1)$`), and multi-letter prose phrases without
+  strong math syntax (`$4k (or 3k$)`, `$5+tax, or 7$`). Multi-line `$$...$$`
+  blocks must open at a line/list/quote block prefix and close at line end;
+  mid-line `$$...$$` stays on one line/cell and passes inline checks so `$$`
+  price levels stay plain text. `\[...\]` and `\(...\)` validate math content so
+  formulas in prose/quotes (`\[ x = 1 \].`, `> \[ x = 1 \]`) render while
+  Markdown escapes (`Dear \[Name\]`, `\[Your Name\]`, `Gọi \(ngày mai\) nhé`)
+  stay plain text. Stray prose math commands (`\times`, `\div`, `\cdot`,
+  `\approx`, `\le`, `\ge`, `\ne`, `\pm`, `\mp`) render as Unicode symbols outside
+  code/links/HTML/math without altering paths such as `C:\times`. List-item
+  content indentation is tracked so formulas inside multi-paragraph list items
+  still render while code indented 4+ spaces past the list content column stays
+  code. Code spans, fenced/indented code blocks, link destinations/definitions,
+  autolinks, raw HTML attributes, and unclosed streaming delimiters stay
+  untouched (with raw delimited source preserved as fallback outside prose).
+  KaTeX runs after the shared HTML sanitizer so untrusted `<math>` and `<svg>`
+  elements remain discarded; rendered formulas stay intact / cached across
+  streaming updates on both platforms, and copying a selection that touches a
+  formula copies its TeX source (`dataset.sgtMathSource`) instead of KaTeX visual
+  HTML text order. Standalone HTML exports embed KaTeX assets only when math is
+  present. Cases: `markdown-math.json`.
 - Markdown fragments use the Windows result compositor's HTML allowlist before
   insertion into the privileged result shell. Raw HTML documents retain their
   separate interactive document lifecycle.
@@ -334,6 +346,12 @@
   may retry an HTTP 429 once when structural `Retry-After` is at most two
   seconds, using the same cancellable policy as vision. Longer or absent delays
   continue through the normal model chain.
+- Explicit Groq search requests send `browser_search` with
+  `tool_choice: "required"`. When Groq rejects that request with
+  `tool_use_failed` (`Tool choice is required, but model did not call a tool`)
+  — either as an HTTP error or inside an SSE/JSON completion payload — both
+  platforms retry the same model once with `tool_choice: "auto"` and only show
+  search sources when the retry actually performed a search.
 - Android preset capability checks use the same runtime-dispatch capability
   table as the text, vision, and audio clients. A provider that the client can
   execute—including NVIDIA and Gemini Live—must not be rejected by a stale

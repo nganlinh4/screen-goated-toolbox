@@ -58,6 +58,11 @@
       "name": "indented code and escaped brackets stay intact when spoken",
       "markdown": "Dear \\[Name\\], see \\[1\\].\n\n    echo $HOME/$USER\n    echo $x$",
       "spoken": "Dear [Name], see [1].\necho $HOME/$USER\necho $x$"
+    },
+    {
+      "name": "double dollar prices, prose math symbols, and windows paths stay clear when spoken",
+      "markdown": "Quán A ($$), Quán B ($$)\nCosts $5+tax, or 7$ total. Giảm từ $50 -> 35$.\n$29 \\times 5 = $145, path C:\\times\nGọi \\(ngày mai\\) nhé",
+      "spoken": "Quán A ($$), Quán B ($$)\nCosts $5+tax, or 7$ total. Giảm từ $50 -> 35$.\n$29 × 5 = $145, path C:\\times\nGọi (ngày mai) nhé"
     }
   ]
 }

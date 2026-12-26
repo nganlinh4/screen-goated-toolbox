@@ -126,8 +126,8 @@ impl LineScan {
             return;
         }
         if let Some(end) = self.math_block {
-            let closes = if end == "\\]" {
-                line.trim_end().ends_with("\\]")
+            let closes = if end == "$$" {
+                line.trim_end().ends_with("$$")
             } else {
                 line.contains(end)
             };
@@ -180,11 +180,15 @@ impl LineScan {
             self.html_end = Some(end);
             return;
         }
-        if let Some(pos) = content.find("$$")
-            && !content[pos + 2..].contains("$$")
+        if let Some(pos) = line.find("$$")
+            && super::math_markdown::at_block_prefix(&line[..pos])
+            && !line[pos + 2..].contains("$$")
         {
             self.math_block = Some("$$");
-        } else if content.starts_with("\\[") && !content.trim_end().ends_with("\\]") {
+        } else if let Some(pos) = line.find("\\[")
+            && super::math_markdown::at_block_prefix(&line[..pos])
+            && !line[pos + 2..].contains("\\]")
+        {
             self.math_block = Some("\\]");
         }
     }

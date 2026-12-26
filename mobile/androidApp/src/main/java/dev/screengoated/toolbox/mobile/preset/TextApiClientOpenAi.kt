@@ -38,50 +38,63 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
         model.provider, model.fullName, prompt, inputText,
         stream = true, searchEnabled = searchEnabled,
     )
-    val request = Request.Builder()
-        .url(endpoint)
-        .header("Authorization", "Bearer $apiKey")
-        .header("Content-Type", "application/json")
-        .post(
-            payload.toString()
-                .toRequestBody(jsonMediaType),
-        )
-        .build()
+    var retriedAutoToolChoice = false
+    while (true) {
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
 
-    val fullContent = StringBuilder()
-    var thinkingShown = false
-    var contentStarted = false
-    return httpClient.executePresetOpenAiRequest(
-        request, payload, providerName, model, streamingEnabled = true, searchEnabled = searchEnabled,
-    ).use { response ->
-        ModelUsageStats.update(model.provider, model.fullName, response.headers)
-        if (!response.isSuccessful) {
-            val code = response.code
-            if (code == 401) throw IOException(invalidApiKeyMessage(providerName))
-            throw IOException(response.providerFailureMessage("$providerName request"))
-        }
-
-        val body = response.body
-        val context = coroutineContext
-        body.charStream().buffered().use { reader ->
-            consumeOpenAiCompletion(reader, { context.ensureActive() }) { delta ->
-                if (delta.reasoning.isNotEmpty() && !thinkingShown && !contentStarted) {
-                    onChunk(thinkingLabel(uiLanguage))
-                    thinkingShown = true
+        val fullContent = StringBuilder()
+        var thinkingShown = false
+        var contentStarted = false
+        try {
+            return httpClient.executePresetOpenAiRequest(
+                request, payload, providerName, model, streamingEnabled = true, searchEnabled = searchEnabled,
+            ).use { response ->
+                ModelUsageStats.update(model.provider, model.fullName, response.headers)
+                if (!response.isSuccessful) {
+                    val code = response.code
+                    if (code == 401) throw IOException(invalidApiKeyMessage(providerName))
+                    throw IOException(response.providerFailureMessage("$providerName request"))
                 }
-                if (delta.content.isNotEmpty()) {
-                    response.firstOutputReceived()
-                    if (!contentStarted && thinkingShown) {
-                        contentStarted = true
-                        fullContent.append(delta.content)
-                        onChunk("${TextApiClient.WIPE_SIGNAL}$fullContent")
-                    } else {
-                        contentStarted = true
-                        fullContent.append(delta.content)
-                        onChunk(delta.content)
+
+                val body = response.body
+                val context = coroutineContext
+                body.charStream().buffered().use { reader ->
+                    consumeOpenAiCompletion(reader, { context.ensureActive() }) { delta ->
+                        if (delta.reasoning.isNotEmpty() && !thinkingShown && !contentStarted) {
+                            onChunk(thinkingLabel(uiLanguage))
+                            thinkingShown = true
+                        }
+                        if (delta.content.isNotEmpty()) {
+                            response.firstOutputReceived()
+                            if (!contentStarted && thinkingShown) {
+                                contentStarted = true
+                                fullContent.append(delta.content)
+                                onChunk("${TextApiClient.WIPE_SIGNAL}$fullContent")
+                            } else {
+                                contentStarted = true
+                                fullContent.append(delta.content)
+                                onChunk(delta.content)
+                            }
+                        }
                     }
                 }
             }
+        } catch (error: IOException) {
+            if (!retriedAutoToolChoice &&
+                model.provider == PresetModelProvider.GROQ &&
+                payload.optString("tool_choice") == "required" &&
+                isRequiredToolChoiceError(error.message)
+            ) {
+                payload.put("tool_choice", "auto")
+                retriedAutoToolChoice = true
+                continue
+            }
+            throw error
         }
     }
 }
@@ -187,25 +200,37 @@ private suspend fun TextApiClient.generateOpenAiCompatibleBlocking(
         model.provider, model.fullName, prompt, inputText,
         stream = false, searchEnabled = searchEnabled,
     )
-    val request = Request.Builder()
-        .url(endpoint)
-        .header("Authorization", "Bearer $apiKey")
-        .header("Content-Type", "application/json")
-        .post(
-            payload.toString()
-                .toRequestBody(jsonMediaType),
-        )
-        .build()
+    var retriedAutoToolChoice = false
+    while (true) {
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .build()
 
-    httpClient.executePresetOpenAiRequest(
-        request, payload, providerName, model, streamingEnabled = false, searchEnabled = searchEnabled,
-    ).use { response ->
-
-        val content = parseOpenAiCompletion(response.body.string())
-        if (content.isBlank()) {
-            throw IOException("$providerName returned blank content.")
+        try {
+            httpClient.executePresetOpenAiRequest(
+                request, payload, providerName, model, streamingEnabled = false, searchEnabled = searchEnabled,
+            ).use { response ->
+                val content = parseOpenAiCompletion(response.body.string())
+                if (content.isBlank()) {
+                    throw IOException("$providerName returned blank content.")
+                }
+                onChunk(content)
+                return content
+            }
+        } catch (error: IOException) {
+            if (!retriedAutoToolChoice &&
+                model.provider == PresetModelProvider.GROQ &&
+                payload.optString("tool_choice") == "required" &&
+                isRequiredToolChoiceError(error.message)
+            ) {
+                payload.put("tool_choice", "auto")
+                retriedAutoToolChoice = true
+                continue
+            }
+            throw error
         }
-        onChunk(content)
-        return content
     }
 }

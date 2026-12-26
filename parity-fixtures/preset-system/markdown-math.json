@@ -199,6 +199,89 @@
       "spans": [
         { "display": false, "tex": "1.121,90 \\times 0.02 = 22,438" }
       ]
+    },
+    {
+      "name": "double_dollar_price_levels_inline_are_not_math",
+      "markdown": "Quán A ($$), Quán B ($$)",
+      "spans": []
+    },
+    {
+      "name": "double_dollar_price_levels_in_list_are_not_math",
+      "markdown": "- Quán A: $$\n- Quán B: $$",
+      "spans": [],
+      "must_contain_text": ["Quán A: $$", "Quán B: $$"]
+    },
+    {
+      "name": "double_dollar_price_levels_in_table_keep_row_b",
+      "markdown": "| Place | Price |\n|---|---|\n| A | $$ |\n| B | $$ |",
+      "spans": [],
+      "must_contain_text": ["A", "B", "$$"]
+    },
+    {
+      "name": "double_dollar_price_levels_across_paragraphs_are_not_math",
+      "markdown": "Quán A giá $$.\n\nQuán B ngon hơn.\n\nQuán C giá $$.",
+      "spans": [],
+      "must_contain_text": ["Quán A giá $$.", "Quán B ngon hơn.", "Quán C giá $$."]
+    },
+    {
+      "name": "multiline_formulas_inside_list_item_are_not_indented_code",
+      "markdown": "1.  **Tính:**\n    Ta có $a_1$.\n\n    $$x_1 + x_2 = 5$$\n\n    Vậy $y_1 = 2$.",
+      "spans": [
+        { "display": false, "tex": "a_1" },
+        { "display": true, "tex": "x_1 + x_2 = 5" },
+        { "display": false, "tex": "y_1 = 2" }
+      ]
+    },
+    {
+      "name": "indented_code_inside_list_item_stays_code",
+      "markdown": "- Step:\n\n        echo $x$",
+      "spans": [],
+      "must_contain_html": ["echo $x$"]
+    },
+    {
+      "name": "cjk_adjacent_opening_and_closing_dollars_render",
+      "markdown": "函数$f(x)=x^2$的导数是$2x$。\n\n関数$y=ax+b$のグラフ",
+      "spans": [
+        { "display": false, "tex": "f(x)=x^2" },
+        { "display": false, "tex": "2x" },
+        { "display": false, "tex": "y=ax+b" }
+      ]
+    },
+    {
+      "name": "backslash_brackets_with_math_content_render_in_prose_and_quotes",
+      "markdown": "\\[ x = 1 \\].\n\n> \\[ x = 1 \\]\n\nVậy \\[ x = 1 \\]",
+      "spans": [
+        { "display": true, "tex": "x = 1" },
+        { "display": true, "tex": "x = 1" },
+        { "display": true, "tex": "x = 1" }
+      ]
+    },
+    {
+      "name": "backslash_parens_and_brackets_with_plain_prose_stay_text",
+      "markdown": "Gọi \\(ngày mai\\) nhé\n\n\\[Your Name\\]",
+      "spans": [],
+      "must_contain_text": ["Gọi (ngày mai) nhé", "[Your Name]"]
+    },
+    {
+      "name": "prose_plus_tax_and_ascii_arrow_prices_are_not_math",
+      "markdown": "Costs $5+tax, or 7$ total. Giảm từ $50 -> 35$.",
+      "spans": []
+    },
+    {
+      "name": "non_ascii_inside_mathrm_mathbf_operatorname_renders",
+      "markdown": "$\\mathrm{Tổng} = 5$, $\\mathbf{Tổng} = 5$, $\\operatorname{Tổng}(x) = 5$",
+      "spans": [
+        { "display": false, "tex": "\\mathrm{Tổng} = 5" },
+        { "display": false, "tex": "\\mathbf{Tổng} = 5" },
+        { "display": false, "tex": "\\operatorname{Tổng}(x) = 5" }
+      ]
+    },
+    {
+      "name": "stray_prose_math_symbols_become_unicode_while_windows_paths_stay_intact",
+      "markdown": "Chi phí: $29 \\times 5 = $145, 10 \\div 2 \\approx 5, a \\cdot b \\le c. Path: C:\\times and `\\times`.",
+      "spans": [],
+      "must_contain_text": ["$29 × 5 = $145", "10 ÷ 2 ≈ 5", "a · b ≤ c", "C:\\times", "\\times"],
+      "must_not_contain_html": ["$29 \\times", "10 \\div"]
     }
   ]
 }

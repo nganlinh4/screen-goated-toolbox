@@ -189,3 +189,119 @@ fn generic_json_content_is_unchanged_in_both_response_modes() {
         assert_eq!(emitted, content);
     }
 }
+
+#[test]
+fn required_tool_choice_failure_retries_once_with_auto_and_omits_sources_without_search() {
+    for (streaming, http_error_mode) in [(true, false), (false, true)] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let endpoint = format!("http://{}/completions", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut choices = Vec::new();
+            while choices.len() < 2 {
+                let (socket, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("request did not arrive: {error}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = std::io::BufReader::new(socket);
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse::<usize>().unwrap();
+                    }
+                }
+                let mut bytes = vec![0; length];
+                reader.read_exact(&mut bytes).unwrap();
+                let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                choices.push(request["tool_choice"].as_str().unwrap_or("").to_string());
+                let (status, body) = if choices.len() == 1 {
+                    let err_json = r#"{"error":{"code":"tool_use_failed","message":"Tool choice is required, but model did not call a tool"}}"#;
+                    if http_error_mode {
+                        ("400 Bad Request", err_json.to_string())
+                    } else {
+                        ("200 OK", format!("data: {err_json}\n\n"))
+                    }
+                } else if streaming {
+                    (
+                        "200 OK",
+                        "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"3,300 USD\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n".to_string(),
+                    )
+                } else {
+                    (
+                        "200 OK",
+                        r#"{"choices":[{"message":{"content":"3,300 USD"},"finish_reason":"stop"}]}"#
+                            .to_string(),
+                    )
+                };
+                write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            choices
+        });
+
+        let payload = standard_payload(
+            "openai/gpt-oss-120b",
+            "Calculate from text",
+            false,
+            None,
+            TranslateTransportOptions {
+                locally_validated_schema: false,
+                max_output_tokens: None,
+                streaming_enabled: streaming,
+                ui_language: "en",
+                cancel_token: &None,
+                request_timeout: Some(crate::api::client::RequestTimeouts::uniform(
+                    Duration::from_secs(3),
+                )),
+                search_enabled: true,
+            },
+        );
+        let mut emitted = String::new();
+        let actual = send_standard_payload_to(
+            &endpoint,
+            "synthetic-key",
+            &payload,
+            TranslateTransportOptions {
+                locally_validated_schema: false,
+                max_output_tokens: None,
+                streaming_enabled: streaming,
+                ui_language: "en",
+                cancel_token: &None,
+                request_timeout: Some(crate::api::client::RequestTimeouts::uniform(
+                    Duration::from_secs(3),
+                )),
+                search_enabled: true,
+            },
+            |chunk| emitted.push_str(chunk),
+        )
+        .unwrap();
+        assert_eq!(server.join().unwrap(), ["required", "auto"]);
+        assert_eq!(actual, "3,300 USD");
+        assert_eq!(emitted, "3,300 USD");
+        assert!(!actual.contains("[¹]"));
+        assert!(!actual.contains("---"));
+    }
+}

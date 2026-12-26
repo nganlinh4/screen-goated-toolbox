@@ -21,6 +21,7 @@
     "explicit_google_search_tool": "google_search",
     "explicit_groq_search_tool": "browser_search",
     "groq_search_tool_choice": "required",
+    "groq_search_tool_choice_fallback": "auto",
     "groq_search_structured_output_supported": false,
     "unsupported_search_fails_before_dispatch": true
   },

@@ -69,13 +69,13 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
     val out = StringBuilder(len)
     val spans = mutableListOf<MarkdownMathSpan>()
     var i = 0
+    var lineStart = 0
     var atLineStart = true
-    var atLineIndent = true
     var fenceMarker = '\u0000'
     var fenceLen = 0
-    var inIndentedCode = false
+    val listIndents = ArrayDeque<Int>()
+    var inIndentedCode: Int? = null
     var canStartIndentedCode = true
-    var lastNonblankWasList = false
     var inTableBlock = false
     var lineIsTable = false
 
@@ -85,19 +85,27 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
         out.append(prefix).append(idx).append('E')
     }
 
+    fun advanceLineTracking(from: Int, to: Int) {
+        val lastNl = markdown.lastIndexOf('\n', to - 1)
+        if (lastNl >= from) {
+            lineStart = lastNl + 1
+            atLineStart = lastNl + 1 == to
+        }
+    }
+
     while (i < len) {
         if (atLineStart) {
+            lineStart = i
             val nl = markdown.indexOf('\n', i)
             val lineEnd = if (nl < 0) len else nl + 1
             val line = markdown.substring(i, lineEnd).trimEnd('\r', '\n')
-            var indent = 0
-            while (indent < line.length && line[indent] == ' ') indent++
-            val content = line.substring(indent)
+            val vis = visualIndent(line)
+            val content = line.trimStart(' ', '\t')
 
             if (fenceLen > 0) {
                 var run = 0
                 while (run < content.length && content[run] == fenceMarker) run++
-                if (indent <= 3 && run >= fenceLen && content.substring(run).isBlank()) {
+                if (vis <= 3 && run >= fenceLen && content.substring(run).isBlank()) {
                     fenceLen = 0
                     fenceMarker = '\u0000'
                 }
@@ -106,17 +114,18 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                 continue
             }
 
-            if (inIndentedCode) {
-                if (content.isEmpty() || indent >= 4 || line.startsWith('\t')) {
+            val codeIndent = inIndentedCode
+            if (codeIndent != null) {
+                if (content.isEmpty() || vis >= codeIndent) {
                     out.append(markdown, i, lineEnd)
                     i = lineEnd
                     continue
                 }
-                inIndentedCode = false
+                inIndentedCode = null
             }
 
             if (content.isEmpty()) {
-                canStartIndentedCode = !lastNonblankWasList
+                canStartIndentedCode = true
                 inTableBlock = false
                 lineIsTable = false
                 out.append(markdown, i, lineEnd)
@@ -124,8 +133,13 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                 continue
             }
 
-            if (canStartIndentedCode && (indent >= 4 || line.startsWith('\t'))) {
-                inIndentedCode = true
+            while (listIndents.isNotEmpty() && vis < listIndents.last()) {
+                listIndents.removeLast()
+            }
+            val listBase = listIndents.lastOrNull() ?: 0
+
+            if (canStartIndentedCode && vis >= listBase + 4) {
+                inIndentedCode = listBase + 4
                 canStartIndentedCode = false
                 inTableBlock = false
                 lineIsTable = false
@@ -135,9 +149,12 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             }
 
             canStartIndentedCode = false
-            lastNonblankWasList = startsListItem(content)
 
-            if (indent <= 3 && content.isNotEmpty() && (content[0] == '`' || content[0] == '~')) {
+            if (vis <= listBase + 3) {
+                listItemContentIndent(line, vis)?.let { listIndents.addLast(it) }
+            }
+
+            if (vis <= listBase + 3 && content.isNotEmpty() && (content[0] == '`' || content[0] == '~')) {
                 val marker = content[0]
                 var run = 0
                 while (run < content.length && content[run] == marker) run++
@@ -152,7 +169,7 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                 }
             }
 
-            if (indent <= 3 && isLinkReferenceDefinition(content)) {
+            if (vis <= 3 && isLinkReferenceDefinition(content)) {
                 inTableBlock = false
                 lineIsTable = false
                 out.append(markdown, i, lineEnd)
@@ -174,7 +191,6 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             lineIsTable = inTableBlock || trimmed.startsWith('|') || trimmed.endsWith('|')
 
             atLineStart = false
-            atLineIndent = true
         }
 
         val ch = markdown[i]
@@ -182,13 +198,6 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             out.append('\n')
             i++
             atLineStart = true
-            atLineIndent = true
-            continue
-        }
-
-        if (ch == ' ' || ch == '\t') {
-            out.append(ch)
-            i++
             continue
         }
 
@@ -198,12 +207,10 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val close = findClosingTicks(markdown, i + run, run)
             if (close != null) {
                 out.append(markdown, i, close)
-                atLineStart = close > i && markdown[close - 1] == '\n'
-                atLineIndent = atLineStart
+                advanceLineTracking(i, close)
                 i = close
             } else {
                 out.append(markdown, i, i + run)
-                atLineIndent = false
                 i += run
             }
             continue
@@ -213,8 +220,7 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val end = findLinkDestClose(markdown, i + 2)
             if (end != null) {
                 out.append(markdown, i, end)
-                atLineStart = end > i && markdown[end - 1] == '\n'
-                atLineIndent = atLineStart
+                advanceLineTracking(i, end)
                 i = end
                 continue
             }
@@ -224,43 +230,51 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val end = findHtmlOrAutolinkEnd(markdown, i)
             if (end != null) {
                 out.append(markdown, i, end)
-                atLineStart = end > i && markdown[end - 1] == '\n'
-                atLineIndent = atLineStart
+                advanceLineTracking(i, end)
                 i = end
                 continue
             }
         }
 
         if (ch == '\\' && i + 1 < len) {
-            if (markdown[i + 1] == '[' && atLineIndent) {
-                val found = findDisplayBracketClose(markdown, i + 2)
+            if (markdown[i + 1] == '[') {
+                val blockOpen = atBlockPrefix(markdown.substring(lineStart, i))
+                val found = if (blockOpen) {
+                    findUnescapedSeq(markdown, i + 2, "\\]", allowBlankLines = true)
+                } else {
+                    findSameLineSeq(markdown, i + 2, "\\]", lineIsTable)
+                }
                 if (found != null) {
                     val tex = markdown.substring(i + 2, found.first).trim()
-                    if (tex.isNotEmpty()) {
+                    if (isValidBackslashMathTex(tex)) {
                         pushSpan(display = true, tex = tex, raw = markdown.substring(i, found.second))
-                        atLineIndent = false
+                        advanceLineTracking(i, found.second)
                         i = found.second
                         continue
                     }
                 }
             }
             if (markdown[i + 1] == '(') {
-                val found = findUnescapedSeq(markdown, i + 2, "\\)", allowBlankLines = false)
+                val found = findSameLineSeq(markdown, i + 2, "\\)", lineIsTable)
                 if (found != null) {
                     val tex = markdown.substring(i + 2, found.first).trim()
-                    if (tex.isNotEmpty()) {
+                    if (isValidBackslashMathTex(tex)) {
                         pushSpan(display = false, tex = tex, raw = markdown.substring(i, found.second))
-                        atLineIndent = false
                         i = found.second
                         continue
                     }
                 }
             }
+            val proseSym = proseMathSymbol(markdown, i)
+            if (proseSym != null) {
+                out.append(proseSym.first)
+                i = proseSym.second
+                continue
+            }
             val nextLen = Character.charCount(markdown.codePointAt(i + 1))
             val step = 1 + nextLen
             out.append(markdown, i, i + step)
-            atLineStart = markdown[i + step - 1] == '\n'
-            atLineIndent = atLineStart
+            advanceLineTracking(i, i + step)
             i += step
             continue
         }
@@ -269,24 +283,42 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             var run = 0
             while (i + run < len && markdown[i + run] == '$') run++
             if (run == 2) {
-                val found = findUnescapedSeq(markdown, i + 2, "$$", allowBlankLines = true)
-                if (found != null) {
-                    val tex = markdown.substring(i + 2, found.first).trim()
-                    if (tex.isNotEmpty()) {
-                        pushSpan(display = true, tex = tex, raw = markdown.substring(i, found.second))
-                        atLineIndent = false
-                        i = found.second
-                        continue
+                val blockOpen = atBlockPrefix(markdown.substring(lineStart, i))
+                val matched: Pair<Int, String>? = if (blockOpen) {
+                    val sameLine = findSameLineSeq(markdown, i + 2, "$$", lineIsTable)
+                    if (sameLine != null) {
+                        val tex = markdown.substring(i + 2, sameLine.first).trim()
+                        if (isValidDisplayMathTex(tex)) sameLine.second to tex else null
+                    } else {
+                        val multiLine = findLineEndSeq(markdown, i + 2, "$$")
+                        if (multiLine != null) {
+                            val tex = markdown.substring(i + 2, multiLine.first).trim()
+                            if (isValidDisplayMathTex(tex)) multiLine.second to tex else null
+                        } else {
+                            null
+                        }
+                    }
+                } else {
+                    val sameLine = findSameLineSeq(markdown, i + 2, "$$", lineIsTable)
+                    if (sameLine != null) {
+                        val tex = markdown.substring(i + 2, sameLine.first).trim()
+                        if (tex.isNotEmpty() && isValidInlineDollarTex(tex)) sameLine.second to tex else null
+                    } else {
+                        null
                     }
                 }
+                if (matched != null) {
+                    pushSpan(display = true, tex = matched.second, raw = markdown.substring(i, matched.first))
+                    advanceLineTracking(i, matched.first)
+                    i = matched.first
+                    continue
+                }
                 out.append("$$")
-                atLineIndent = false
                 i += 2
                 continue
             }
             if (run > 2) {
                 out.append(markdown, i, i + run)
-                atLineIndent = false
                 i += run
                 continue
             }
@@ -295,20 +327,17 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                 val tex = markdown.substring(i + 1, found.first)
                 if (tex.isNotEmpty()) {
                     pushSpan(display = false, tex = tex, raw = markdown.substring(i, found.second))
-                    atLineIndent = false
                     i = found.second
                     continue
                 }
             }
             out.append('$')
-            atLineIndent = false
             i++
             continue
         }
 
         val chLen = Character.charCount(markdown.codePointAt(i))
         out.append(markdown, i, i + chLen)
-        atLineIndent = false
         i += chLen
     }
 

@@ -442,7 +442,7 @@
             "language1": "Vietnamese"
           },
           "model": "groq-qwen-3-8-27b-vision",
-          "prompt": "Do what the user asks about this image. Answer in the language of their request.\nGive the answer first, then only the reasons or steps that they need. But when it needs a calculation or a check of numbers, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text; use LaTeX only for fractions, roots, powers, or equations that need it. Say so when the image does not show the answer.\nOutput ONLY the answer, as markdown.",
+          "prompt": "Do what the user asks about this image. Answer in the language of their request.\nGive the answer first, then only the reasons or steps that they need. But when it needs a calculation or a check of numbers, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Say so when the image does not show the answer.\nOutput ONLY the answer, as markdown.",
           "renderMode": "markdown_stream",
           "searchEnabled": false,
           "showOverlay": true,
@@ -1117,7 +1117,7 @@
             "language1": "Vietnamese"
           },
           "model": "google-gemini-robotics-er-2-text",
-          "prompt": "Do what the user asks about the following text. Answer in the language of their request.\nGive the answer first, then only the reasons or steps that they need. But when it needs a calculation, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text; use LaTeX only for fractions, roots, powers, or equations that need it. Rely on the text, and search the internet for what it does not say.\nOutput ONLY the answer, as markdown.",
+          "prompt": "Do what the user asks about the following text. Answer in the language of their request.\nGive the answer first, then only the reasons or steps that they need. But when it needs a calculation, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Rely on the text, and search the internet for what it does not say.\nOutput ONLY the answer, as markdown.",
           "renderMode": "markdown_stream",
           "searchEnabled": true,
           "showOverlay": true,
@@ -1434,7 +1434,7 @@
             "language1": "Vietnamese"
           },
           "model": "groq-qwen-3-8-27b-text",
-          "prompt": "Answer the following question or do what it asks, in the language it is written in.\nGive the answer first, except when it needs a calculation: then do that first and end with the answer in bold. Write simple arithmetic as plain text; use LaTeX only for fractions, roots, powers, or equations that need it. Match the length to the question: a few sentences for a simple one, more only when it needs steps, code or a comparison. Say so when you are not sure.\nOutput ONLY the answer, as markdown.",
+          "prompt": "Answer the following question or do what it asks, in the language it is written in.\nGive the answer first, except when it needs a calculation: then do that first and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Match the length to the question: a few sentences for a simple one, more only when it needs steps, code or a comparison. Say so when you are not sure.\nOutput ONLY the answer, as markdown.",
           "renderMode": "markdown_stream",
           "searchEnabled": false,
           "showOverlay": true,
