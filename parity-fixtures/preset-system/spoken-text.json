@@ -48,6 +48,16 @@
       "name": "currency amounts keep their dollar signs when spoken",
       "markdown": "\"Pro\" stays $29/mo, \"Team\" goes from $79 to $84/mo.",
       "spoken": "\"Pro\" stays $29/mo, \"Team\" goes from $79 to $84/mo."
+    },
+    {
+      "name": "postfix prices, mixed currency, and shell variables keep dollar signs when spoken",
+      "markdown": "Gói Pro 29$/tháng, gói Team 84$/tháng.\n100$, 200$, 300$\n5$-10$\nPro (29$), Team (84$)\n**29$** và **84$**\n20$/người\nVé trẻ em: 10$/người\n$29/tháng (cũ 35$)\n$4k (or 3k$)\n$HOME/bin:$PATH\n$HOME/$USER\n$env:A;$env:B",
+      "spoken": "Gói Pro 29$/tháng, gói Team 84$/tháng.\n100$, 200$, 300$\n5$-10$\nPro (29$), Team (84$)\n29$ và 84$\n20$/người\nVé trẻ em: 10$/người\n$29/tháng (cũ 35$)\n$4k (or 3k$)\n$HOME/bin:$PATH\n$HOME/$USER\n$env:A;$env:B"
+    },
+    {
+      "name": "indented code and escaped brackets stay intact when spoken",
+      "markdown": "Dear \\[Name\\], see \\[1\\].\n\n    echo $HOME/$USER\n    echo $x$",
+      "spoken": "Dear [Name], see [1].\necho $HOME/$USER\necho $x$"
     }
   ]
 }

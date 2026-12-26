@@ -47,11 +47,15 @@ private class SpokenWords(private val protected: ProtectedMarkdownMath) : Abstra
     val spoken = StringBuilder()
 
     override fun visit(text: Text) {
-        spoken.append(expandSpokenMathPlaceholders(text.literal, protected))
+        protected.expandPlaceholders(
+            text.literal,
+            onProse = { spoken.append(it) },
+            onSpan = { spoken.append(spokenMath(it.tex)) },
+        )
     }
 
     override fun visit(code: Code) {
-        spoken.append(code.literal)
+        spoken.append(protected.restoreRaw(code.literal))
     }
 
     override fun visit(softLineBreak: SoftLineBreak) {
@@ -79,11 +83,11 @@ private class SpokenWords(private val protected: ProtectedMarkdownMath) : Abstra
     }
 
     override fun visit(fencedCodeBlock: FencedCodeBlock) {
-        spoken.append(fencedCodeBlock.literal).append('\n')
+        spoken.append(protected.restoreRaw(fencedCodeBlock.literal)).append('\n')
     }
 
     override fun visit(indentedCodeBlock: IndentedCodeBlock) {
-        spoken.append(indentedCodeBlock.literal).append('\n')
+        spoken.append(protected.restoreRaw(indentedCodeBlock.literal)).append('\n')
     }
 
     override fun visit(listItem: ListItem) {

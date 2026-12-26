@@ -187,9 +187,48 @@ pub(super) fn render_markdown_segment(
             in_table = false;
             event
         }
-        Event::Code(_) => {
-            // Inline code event - return as is
-            event
+        Event::Code(code) => {
+            if !protected.is_empty() && code.contains(&protected.prefix) {
+                Event::Code(protected.restore_raw(&code).into())
+            } else {
+                Event::Code(code)
+            }
+        }
+        Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) if !protected.is_empty()
+            && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
+        {
+            Event::Start(Tag::Link {
+                link_type,
+                dest_url: protected.restore_raw(&dest_url).into(),
+                title: protected.restore_raw(&title).into(),
+                id,
+            })
+        }
+        Event::Start(Tag::Image {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) if !protected.is_empty()
+            && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
+        {
+            Event::Start(Tag::Image {
+                link_type,
+                dest_url: protected.restore_raw(&dest_url).into(),
+                title: protected.restore_raw(&title).into(),
+                id,
+            })
+        }
+        Event::Html(raw) if !protected.is_empty() && raw.contains(&protected.prefix) => {
+            Event::Html(protected.restore_raw(&raw).into())
+        }
+        Event::InlineHtml(raw) if !protected.is_empty() && raw.contains(&protected.prefix) => {
+            Event::InlineHtml(protected.restore_raw(&raw).into())
         }
         Event::Text(text) => {
             let wrap_words = enable_interactive_word_wrap && !in_code_block && !in_table;
@@ -215,29 +254,18 @@ fn render_text_with_math(
     in_code_block: bool,
 ) -> String {
     let mut output = String::with_capacity(text.len() * 2);
-    let mut rest = text;
-    while !protected.is_empty()
-        && let Some(pos) = rest.find(&protected.prefix)
-    {
-        append_prose_fragment(&mut output, &rest[..pos], wrap_words);
-        let after = &rest[pos..];
-        if let Some((index, token_len)) =
-            super::math::parse_placeholder_at(after, &protected.prefix)
-            && let Some(span) = protected.spans.get(index)
-        {
+    protected.visit_pieces(text, |piece| match piece {
+        super::math::MathPiece::Prose(prose) => {
+            append_prose_fragment(&mut output, prose, wrap_words);
+        }
+        super::math::MathPiece::Span(span) => {
             if in_code_block {
-                output.push_str(&escape_html_text(&span.tex));
+                output.push_str(&escape_html_text(&span.raw));
             } else {
                 output.push_str(&super::math::math_placeholder_html(span));
             }
-            rest = &after[token_len..];
-            continue;
         }
-        let step = protected.prefix.len();
-        append_prose_fragment(&mut output, &after[..step], wrap_words);
-        rest = &after[step..];
-    }
-    append_prose_fragment(&mut output, rest, wrap_words);
+    });
     output
 }
 

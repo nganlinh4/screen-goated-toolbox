@@ -91,6 +91,114 @@
       "spans": [
         { "display": false, "tex": "x^2 + 1" }
       ]
+    },
+    {
+      "name": "half_open_interval_is_valid_math",
+      "markdown": "Domain $x \\in [0,1)$ and $[0,1)$.",
+      "spans": [
+        { "display": false, "tex": "x \\in [0,1)" },
+        { "display": false, "tex": "[0,1)" }
+      ]
+    },
+    {
+      "name": "postfix_currency_prose_is_not_math",
+      "markdown": "Gói Pro 29$/tháng, gói Team 84$/tháng.",
+      "spans": []
+    },
+    {
+      "name": "postfix_currency_list_is_not_math",
+      "markdown": "100$, 200$, 300$",
+      "spans": []
+    },
+    {
+      "name": "postfix_currency_range_is_not_math",
+      "markdown": "5$-10$",
+      "spans": []
+    },
+    {
+      "name": "postfix_currency_in_parens_is_not_math",
+      "markdown": "Pro (29$), Team (84$)",
+      "spans": []
+    },
+    {
+      "name": "bold_postfix_currency_is_not_math",
+      "markdown": "**29$** và **84$**",
+      "spans": []
+    },
+    {
+      "name": "multiline_postfix_currency_is_not_math",
+      "markdown": "20$/người\nVé trẻ em: 10$/người",
+      "spans": []
+    },
+    {
+      "name": "mixed_prefix_and_postfix_non_ascii_currency_is_not_math",
+      "markdown": "$29/tháng (cũ 35$)",
+      "spans": []
+    },
+    {
+      "name": "mixed_prefix_and_postfix_ascii_currency_is_not_math",
+      "markdown": "$4k (or 3k$)",
+      "spans": []
+    },
+    {
+      "name": "shell_path_variables_are_not_math",
+      "markdown": "$HOME/bin:$PATH",
+      "spans": []
+    },
+    {
+      "name": "shell_slash_variables_are_not_math",
+      "markdown": "$HOME/$USER",
+      "spans": []
+    },
+    {
+      "name": "powershell_env_variables_are_not_math",
+      "markdown": "$env:A;$env:B",
+      "spans": []
+    },
+    {
+      "name": "table_with_postfix_currency_keeps_both_rows",
+      "markdown": "| Pro | 29$/tháng |\n| Team | 84$/tháng |",
+      "spans": [],
+      "must_contain_html": ["29$/tháng", "84$/tháng"]
+    },
+    {
+      "name": "table_with_prefix_and_postfix_currency_on_one_row_stays_in_cells",
+      "markdown": "| Plan | Old | New |\n|---|---|---|\n| Pro | $29 | 84$ |",
+      "spans": [],
+      "must_contain_html": ["$29", "84$"]
+    },
+    {
+      "name": "link_destination_with_dollars_is_not_math",
+      "markdown": "[x](https://a.com/$x$) and [Formula $y^2$](https://a.com/$z$)",
+      "spans": [
+        { "display": false, "tex": "y^2" }
+      ],
+      "must_contain_html": ["href=\"https://a.com/$x$\"", "href=\"https://a.com/$z$\""]
+    },
+    {
+      "name": "autolink_reference_definition_and_raw_html_attrs_are_not_math",
+      "markdown": "<https://a.com/$x$>\n\n<a href=\"https://b.com/$y$\" title=\"$z$\">go</a>\n\nSee [¹].\n\n[¹]: https://c.com/$w$",
+      "spans": [],
+      "must_contain_html": ["https://a.com/$x$", "https://b.com/$y$", "https://c.com/$w$"]
+    },
+    {
+      "name": "indented_code_preserves_dollars_verbatim",
+      "markdown": "    echo $HOME/$USER\n    echo $x$",
+      "spans": [],
+      "must_contain_html": ["echo $HOME/$USER", "echo $x$"]
+    },
+    {
+      "name": "inline_escaped_brackets_are_not_display_math",
+      "markdown": "Dear \\[Name\\], see \\[1\\].",
+      "spans": [],
+      "must_contain_text": ["Dear [Name], see [1]."]
+    },
+    {
+      "name": "inline_math_followed_by_cjk_particle_renders",
+      "markdown": "2% 할인은 $1.121,90 \\times 0.02 = 22,438$이며, 반올림하면 22,44가 됩니다.",
+      "spans": [
+        { "display": false, "tex": "1.121,90 \\times 0.02 = 22,438" }
+      ]
     }
   ]
 }

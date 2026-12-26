@@ -64,22 +64,34 @@ class AnswerSharedCasesTest {
         val expectedSpans = case.getJSONArray("spans").let { array ->
             (0 until array.length()).map { idx ->
                 val item = array.getJSONObject(idx)
-                MarkdownMathSpan(
-                    display = item.getBoolean("display"),
-                    tex = item.getString("tex"),
-                )
+                item.getBoolean("display") to item.getString("tex")
             }
         }
-        assertEquals(name, expectedSpans, protected.spans)
+        val actualSpans = protected.spans.map { it.display to it.tex }
+        assertEquals(name, expectedSpans, actualSpans)
 
         val html = renderPresetMarkdownHtml(markdown)
         assertFalse("$name: leaked token", protected.prefix in html)
-        expectedSpans.forEach { span ->
+        protected.spans.forEach { span ->
+            assertTrue("$name: empty raw source", span.raw.isNotEmpty())
             val expectedHtml = mathPlaceholderHtml(span)
             assertTrue("$name: missing $expectedHtml in $html", expectedHtml in html)
         }
         if (expectedSpans.isEmpty()) {
             assertFalse("$name: unexpected math in $html", "sgt-math" in html)
+        }
+        case.optJSONArray("must_contain_html")?.let { required ->
+            for (idx in 0 until required.length()) {
+                val needle = required.getString(idx)
+                assertTrue("$name: missing expected html $needle in $html", needle in html)
+            }
+        }
+        case.optJSONArray("must_contain_text")?.let { required ->
+            val plain = html.replace(Regex("<[^>]+>"), "")
+            for (idx in 0 until required.length()) {
+                val needle = required.getString(idx)
+                assertTrue("$name: missing expected text $needle in $plain", needle in plain)
+            }
         }
         case.optJSONArray("must_not_contain_html")?.let { forbidden ->
             for (idx in 0 until forbidden.length()) {
@@ -87,6 +99,14 @@ class AnswerSharedCasesTest {
                 assertFalse("$name: unsafe html $bad in $html", bad in html)
             }
         }
+    }
+
+    @Test
+    fun listNestedIndentedCodeRestoresRawDelimitedSource() {
+        val html = renderPresetMarkdownHtml("- Step:\n\n        echo \$x\$")
+        assertTrue("got $html", "echo \$x\$" in html)
+        assertFalse("got $html", "sgt-math" in html)
+        assertFalse("got $html", "SGTMATH" in html)
     }
 
     private fun replay(fixture: String, check: (JSONObject) -> Unit) {

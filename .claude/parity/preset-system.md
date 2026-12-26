@@ -214,12 +214,21 @@
 - Result math renders inline (`$...$`, `\(...\)`) and display (`$$...$$`, `\[...\]`)
   LaTeX expressions on both platforms using the same bundled, version-pinned KaTeX
   JavaScript, CSS, and WOFF2 fonts (`output: "html"`, `trust: false`,
-  `throwOnError: false`), with zero external downloads. Currency amounts
-  (`$29/mo`, `$79 to $84/mo`, `\$5`), code spans, fenced code blocks, and unclosed
-  streaming delimiters stay plain text. KaTeX runs after the shared HTML sanitizer
-  so untrusted `<math>` and `<svg>` elements remain discarded; already-rendered
-  formulas stay intact across streaming patches. Standalone HTML exports embed
-  KaTeX assets only when math is present. Cases: `markdown-math.json`.
+  `throwOnError: false`), with zero external downloads. Inline `$...$` stays on
+  one line and inside one table cell, rejects alphanumeric boundaries (`29$/tháng`,
+  `$HOME/$USER`), `**`, non-ASCII letters outside `\text{...}`, unbalanced
+  delimiters (while allowing half-open intervals such as `$[0,1)$`), and prose
+  phrases without math syntax; `\[...\]` requires `\[` at line start and `\]` at
+  line end so Markdown escapes (`Dear \[Name\]`) stay plain text. Code spans,
+  fenced/indented code blocks, link destinations/definitions, autolinks, raw HTML
+  attributes, and unclosed streaming delimiters stay untouched (with raw delimited
+  source preserved as fallback outside prose). KaTeX runs after the shared HTML
+  sanitizer so untrusted `<math>` and `<svg>` elements remain discarded; rendered
+  formulas stay intact / cached across streaming updates on both platforms, and
+  copying a selection that touches a formula copies its TeX source
+  (`dataset.sgtMathSource`) instead of KaTeX visual HTML text order. Standalone
+  HTML exports embed KaTeX assets only when math is present. Cases:
+  `markdown-math.json`.
 - Markdown fragments use the Windows result compositor's HTML allowlist before
   insertion into the privileged result shell. Raw HTML documents retain their
   separate interactive document lifecycle.

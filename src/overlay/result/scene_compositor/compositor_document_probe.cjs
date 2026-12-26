@@ -67,7 +67,8 @@ const scenarios = {
     assert.equal(h.messages[0].type, 'font_ready');
     assert.equal(h.messages[1], 'renderer_ready');
     for (const name of ['__SGT_CREATE_DIRECT_RUNTIME__', '__SGT_PATCH_BODY__', '__SGT_SAFE_FRAGMENT__',
-      '__SGT_RENDER_MATH__', '__SGT_CREATE_REVEAL_RUNTIME__', '__SGT_RUN_FIT__', '__SGT_SHAPE_LAYOUT__',
+      '__SGT_RENDER_MATH__', '__SGT_REUSE_RENDERED_MATH__', '__SGT_SELECTION_TEXT__',
+      '__SGT_CREATE_REVEAL_RUNTIME__', '__SGT_RUN_FIT__', '__SGT_SHAPE_LAYOUT__',
       '__SGT_CARD_RESIZE__', '__SGT_TYPOGRAPHY_RESIZE__', '__SGT_BUTTON_SCENE__', 'updateWindows',
       'applyHostCommand', 'gridjs', 'katex']) {
       assert.ok(h.window[name], `${name} is installed`);
@@ -142,11 +143,27 @@ const scenarios = {
     await settle();
     h.window.applyHostCommand({
       type: 'upsert',
-      card: card(1, { body: '<p>Total <span class="sgt-math sgt-math-inline">A = \\pi r^2</span></p>' }),
+      card: card(1, { body: '<p>Value <span class="sgt-math sgt-math-inline">\\frac{3}{4} = 0.75</span></p>' }),
     });
     await settle();
     const shadow = h.document.querySelector('#scene .result-card[data-id="1"] .direct-host').shadowRoot;
-    assert.ok(shadow.querySelector('.sgt-math-inline .katex'), 'KaTeX renders inside the card shadow root');
+    const mathEl = shadow.querySelector('.sgt-math-inline');
+    assert.ok(mathEl && mathEl.querySelector('.katex'), 'KaTeX renders inside the card shadow root');
+
+    // Selecting prose + fraction inside the card shadow root copies the TeX source, not "43=0.75".
+    const range = h.document.createRange();
+    range.selectNodeContents(shadow.querySelector('.result-body p'));
+    // JSDOM does not populate window.getSelection() for ShadowRoot ranges; model Chromium's shadow.getSelection().
+    shadow.getSelection = () => ({
+      rangeCount: 1,
+      getRangeAt: () => range,
+      toString: () => range.toString(),
+    });
+    const copyEvent = new h.window.Event('copy', { bubbles: true, cancelable: true });
+    shadow.querySelector('.result-body').dispatchEvent(copyEvent);
+    const copied = h.messages.find(message => message.action === 'copy_selection');
+    assert.ok(copied, 'copy dispatches copy_selection');
+    assert.equal(copied.text, 'Value \\frac{3}{4} = 0.75');
   },
 
   async controls_share_the_document_and_follow_card_commands(h) {

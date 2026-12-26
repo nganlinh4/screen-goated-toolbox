@@ -184,10 +184,24 @@ internal fun presetResultJavascriptCore(): String {
 
         function applyBodyHtml(html) {
             stopLoadingAnimation();
-            document.body.replaceChildren(window.__SGT_SAFE_FRAGMENT__(html || ''));
+            const fragment = window.__SGT_SAFE_FRAGMENT__(html || '');
+            if (window.__SGT_REUSE_RENDERED_MATH__) {
+                window.__SGT_REUSE_RENDERED_MATH__(document.body, fragment);
+            }
+            document.body.replaceChildren(fragment);
             if (window.__SGT_RENDER_MATH__) window.__SGT_RENDER_MATH__(document.body);
             wrapInteractiveWords(document.body);
         }
+
+        document.addEventListener('copy', function(event) {
+            if (!window.__SGT_SELECTION_TEXT__ || !event.clipboardData) return;
+            const sel = window.getSelection ? window.getSelection() : null;
+            if (!sel || !sel.rangeCount) return;
+            const text = window.__SGT_SELECTION_TEXT__(sel, document.body);
+            if (!text || text === sel.toString()) return;
+            event.preventDefault();
+            event.clipboardData.setData('text/plain', text);
+        }, true);
 
         function stopLoadingAnimation() {
             if (window._sgtLoadingAnimation) window._sgtLoadingAnimation.stop();

@@ -154,8 +154,19 @@ pub fn get_export_init_script() -> &'static str {
      for(var i=0;i<nodes.length;i++){\
      var el=nodes[i];var src=el.textContent||'';\
      try{katex.render(src,el,{displayMode:el.classList.contains('sgt-math-display'),\
-     output:'html',throwOnError:false,strict:false,trust:false,maxExpand:1000,maxSize:10});}\
-     catch(_e){el.textContent=src;}}})();"
+     output:'html',throwOnError:false,strict:false,trust:false,maxExpand:1000,maxSize:10});\
+     el.dataset.sgtMathSource=src;}\
+     catch(_e){el.textContent=src;}}\
+     document.addEventListener('copy',function(e){\
+     var sel=window.getSelection&&window.getSelection();if(!sel||!sel.rangeCount)return;\
+     var r=sel.getRangeAt(0);if(r.collapsed)return;\
+     var cm=function(n){var x=n&&n.nodeType===1?n:n&&n.parentElement;return x&&x.closest?x.closest('.sgt-math[data-sgt-math-source]'):null;};\
+     var sm=cm(r.startContainer),em=cm(r.endContainer),txt=null;\
+     if(sm&&sm===em){txt=sm.dataset.sgtMathSource||'';}\
+     else{var c=r.cloneRange();if(sm)c.setStartBefore(sm);if(em)c.setEndAfter(em);\
+     var f=c.cloneContents();var ms=f.querySelectorAll('.sgt-math[data-sgt-math-source]');\
+     if(ms.length){for(var j=0;j<ms.length;j++){ms[j].replaceWith(document.createTextNode(ms[j].dataset.sgtMathSource||''));}txt=f.textContent||'';}}\
+     if(txt!==null&&e.clipboardData){e.preventDefault();e.clipboardData.setData('text/plain',txt);}},true);})();"
 }
 
 pub fn font_bytes(file_name: &str) -> Option<&'static [u8]> {

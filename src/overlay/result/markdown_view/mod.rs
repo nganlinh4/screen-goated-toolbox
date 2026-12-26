@@ -8,5 +8,7 @@ mod html_document;
 pub mod html_utils;
 pub mod incremental;
 pub(crate) mod math;
+mod math_rules;
+mod math_spoken;
 
 pub use file_ops::save_html_file;

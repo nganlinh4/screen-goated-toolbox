@@ -135,6 +135,42 @@
         syncChildren(body, safeFragment(html));
     };
 
+    var mathCache = new Map();
+    var MATH_CACHE_LIMIT = 256;
+
+    function mathCacheKey(el, source) {
+        return (el.classList.contains('sgt-math-display') ? 'D:' : 'I:') + source;
+    }
+
+    window.__SGT_REUSE_RENDERED_MATH__ = function(currentRoot, fragment) {
+        if (!currentRoot || !fragment) return;
+        var existing = currentRoot.querySelectorAll('.sgt-math[data-sgt-math-rendered]');
+        if (!existing.length) return;
+        var pool = new Map();
+        for (var i = 0; i < existing.length; i++) {
+            var node = existing[i];
+            if (!node.querySelector('.katex')) continue;
+            var key = mathCacheKey(node, node.dataset.sgtMathRendered || '');
+            var list = pool.get(key);
+            if (!list) {
+                list = [];
+                pool.set(key, list);
+            }
+            list.push(node);
+        }
+        if (!pool.size) return;
+        var incoming = fragment.querySelectorAll('.sgt-math');
+        for (var j = 0; j < incoming.length; j++) {
+            var fresh = incoming[j];
+            var source = fresh.textContent || '';
+            var freshKey = mathCacheKey(fresh, source);
+            var bucket = pool.get(freshKey);
+            if (bucket && bucket.length) {
+                fresh.replaceWith(bucket.shift());
+            }
+        }
+    };
+
     window.__SGT_RENDER_MATH__ = function(root) {
         if (!root || typeof katex === 'undefined') return false;
         var nodes = root.querySelectorAll('.sgt-math');
@@ -147,6 +183,15 @@
                 continue;
             }
             var displayMode = el.classList.contains('sgt-math-display');
+            var key = (displayMode ? 'D:' : 'I:') + source;
+            var cached = mathCache.get(key);
+            if (cached) {
+                el.replaceChildren(cached.cloneNode(true));
+                el.dataset.sgtMathSource = source;
+                el.dataset.sgtMathRendered = source;
+                changed = true;
+                continue;
+            }
             try {
                 katex.render(source, el, {
                     displayMode: displayMode,
@@ -159,6 +204,12 @@
                 });
                 el.dataset.sgtMathSource = source;
                 el.dataset.sgtMathRendered = source;
+                if (el.firstChild) {
+                    if (mathCache.size >= MATH_CACHE_LIMIT) {
+                        mathCache.delete(mathCache.keys().next().value);
+                    }
+                    mathCache.set(key, el.firstChild.cloneNode(true));
+                }
                 changed = true;
             } catch (_error) {
                 el.textContent = source;
@@ -167,5 +218,119 @@
             }
         }
         return changed;
+    };
+
+    var BLOCK_TAGS = new Set([
+        'ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT',
+        'FIELDSET', 'FIGCAPTION', 'FIGURE', 'FOOTER', 'H1', 'H2', 'H3', 'H4',
+        'H5', 'H6', 'HEADER', 'HR', 'LI', 'MAIN', 'NAV', 'OL', 'P', 'PRE',
+        'SECTION', 'TABLE', 'TR', 'UL'
+    ]);
+
+    function closestMathNode(node) {
+        if (!node) return null;
+        var el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+        return el && el.closest ? el.closest('.sgt-math[data-sgt-math-source]') : null;
+    }
+
+    function serializeSelectionFragment(node, state) {
+        if (!node) return;
+        if (node.nodeType === Node.TEXT_NODE) {
+            state.out += node.nodeValue || '';
+            return;
+        }
+        if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+            for (var c = 0; c < node.childNodes.length; c++) {
+                serializeSelectionFragment(node.childNodes[c], state);
+            }
+            return;
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) return;
+        if (node.classList.contains('sgt-math') && node.dataset && node.dataset.sgtMathSource !== undefined) {
+            state.out += node.dataset.sgtMathSource;
+            return;
+        }
+        if (node.tagName === 'BR') {
+            state.out += '\n';
+            return;
+        }
+        var isBlock = BLOCK_TAGS.has(node.tagName);
+        if (isBlock && state.out.length > 0 && !state.out.endsWith('\n')) {
+            state.out += '\n';
+        }
+        for (var i = 0; i < node.childNodes.length; i++) {
+            serializeSelectionFragment(node.childNodes[i], state);
+        }
+        if ((node.tagName === 'TD' || node.tagName === 'TH') && node.nextElementSibling) {
+            state.out += '\t';
+        } else if (isBlock && node.nextSibling && state.out.length > 0 && !state.out.endsWith('\n')) {
+            state.out += '\n';
+        }
+    }
+
+    function selectionRanges(sel, root) {
+        if (root && typeof sel.getComposedRanges === 'function') {
+            var composed = null;
+            try { composed = sel.getComposedRanges({ shadowRoots: [root] }); } catch (_e1) {}
+            if (!composed || !composed.length) {
+                try { composed = sel.getComposedRanges(root); } catch (_e2) {}
+            }
+            if (composed && composed.length) {
+                var live = [];
+                for (var idx = 0; idx < composed.length; idx++) {
+                    var sr = composed[idx];
+                    if (!sr || !sr.startContainer || !sr.endContainer) continue;
+                    try {
+                        var range = document.createRange();
+                        range.setStart(sr.startContainer, sr.startOffset);
+                        range.setEnd(sr.endContainer, sr.endOffset);
+                        live.push(range);
+                    } catch (_e3) {}
+                }
+                if (live.length) return live;
+            }
+        }
+        var ranges = [];
+        for (var i = 0; i < sel.rangeCount; i++) {
+            ranges.push(sel.getRangeAt(i));
+        }
+        return ranges;
+    }
+
+    window.__SGT_SELECTION_TEXT__ = function(selection, root) {
+        var sel = (root && typeof root.getSelection === 'function' && root.getSelection())
+            || selection
+            || (window.getSelection ? window.getSelection() : null);
+        if (!sel) return '';
+        var ranges = selectionRanges(sel, root);
+        if (!ranges.length) return sel.toString();
+        var parts = [];
+        var touchedMath = false;
+        for (var i = 0; i < ranges.length; i++) {
+            var range = ranges[i];
+            if (range.collapsed) continue;
+            var startMath = closestMathNode(range.startContainer);
+            var endMath = closestMathNode(range.endContainer);
+            if (startMath && startMath === endMath) {
+                touchedMath = true;
+                parts.push(startMath.dataset.sgtMathSource || '');
+                continue;
+            }
+            var expanded = range.cloneRange();
+            if (startMath) expanded.setStartBefore(startMath);
+            if (endMath) expanded.setEndAfter(endMath);
+            var fragment = expanded.cloneContents();
+            var hasMath = Boolean(fragment.querySelector && fragment.querySelector('.sgt-math[data-sgt-math-source]'));
+            if (!hasMath) {
+                parts.push(range.toString());
+                continue;
+            }
+            touchedMath = true;
+            var state = { out: '' };
+            serializeSelectionFragment(fragment, state);
+            parts.push(state.out);
+        }
+        if (!touchedMath) return sel.toString();
+        return parts.join('\n');
     };
 })();

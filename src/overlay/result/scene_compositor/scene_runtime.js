@@ -45,9 +45,12 @@ function installCardStyles(shadow) {
   style.textContent = cardStyleText;
   shadow.appendChild(style);
 }
-function publishSelectionCopy(event, id) {
-  const selection = window.getSelection();
-  const text = selection ? selection.toString() : '';
+function publishSelectionCopy(event, id, shadow) {
+  const selection = (shadow && typeof shadow.getSelection === 'function' && shadow.getSelection())
+    || window.getSelection();
+  const text = window.__SGT_SELECTION_TEXT__
+    ? window.__SGT_SELECTION_TEXT__(selection, shadow)
+    : (selection ? selection.toString() : '');
   if (!text) return;
   event.preventDefault();
   window.ipc.postMessage(JSON.stringify({
@@ -167,7 +170,7 @@ function ensureCard(id) {
     navigateTo(entry, anchor.href);
   }, true);
   shadow.addEventListener('copy', function(event) {
-    publishSelectionCopy(event, id);
+    publishSelectionCopy(event, id, shadow);
   }, true);
   cards.set(key, entry);
   reportCardDiagnostic(id, entry, 'shared_surface_ready', {});

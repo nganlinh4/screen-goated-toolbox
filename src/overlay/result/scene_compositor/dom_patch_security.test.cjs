@@ -100,3 +100,68 @@ test('bundled katex renders sanitized math placeholders and keeps unchanged form
     assert.equal(window.__SGT_RENDER_MATH__(body), true);
     assert.notEqual(body.querySelector('.sgt-math-inline .katex'), firstRendered);
 });
+
+test('selecting a KaTeX formula copies its TeX source instead of visual HTML order', () => {
+    const { window, body } = surface();
+    window.eval(fs.readFileSync(path.join(__dirname, 'vendor/katex/katex-0.19.2.min.js'), 'utf8'));
+
+    const html = '<p>Value <span class="sgt-math sgt-math-inline">\\frac{3}{4} = 0.75</span> done.</p>'
+        + '<p>Half <span class="sgt-math sgt-math-inline">\\frac{1}{2}</span></p>';
+    window.__SGT_PATCH_BODY__(body, html);
+    window.__SGT_RENDER_MATH__(body);
+
+    const formulas = body.querySelectorAll('.sgt-math');
+    // Confirm raw KaTeX HTML text order is reversed without our copy helper.
+    assert.notEqual(formulas[1].textContent, '\\frac{1}{2}');
+
+    // 1. Selecting entirely inside a single fraction copies its TeX source.
+    const sel = window.getSelection();
+    const r1 = window.document.createRange();
+    r1.selectNodeContents(formulas[1]);
+    sel.removeAllRanges();
+    sel.addRange(r1);
+    assert.equal(window.__SGT_SELECTION_TEXT__(sel, body), '\\frac{1}{2}');
+
+    // 2. Selecting prose + formula copies clean prose + TeX source.
+    const r2 = window.document.createRange();
+    r2.selectNodeContents(body.querySelector('p'));
+    sel.removeAllRanges();
+    sel.addRange(r2);
+    assert.equal(window.__SGT_SELECTION_TEXT__(sel, body), 'Value \\frac{3}{4} = 0.75 done.');
+
+    // 3. Selecting across paragraphs keeps newline boundary and both TeX sources.
+    const r3 = window.document.createRange();
+    r3.selectNodeContents(body);
+    sel.removeAllRanges();
+    sel.addRange(r3);
+    assert.equal(
+        window.__SGT_SELECTION_TEXT__(sel, body),
+        'Value \\frac{3}{4} = 0.75 done.\nHalf \\frac{1}{2}'
+    );
+});
+
+test('reusing rendered math across full-body replacement avoids redundant katex.render calls', () => {
+    const { window, body } = surface();
+    window.eval(fs.readFileSync(path.join(__dirname, 'vendor/katex/katex-0.19.2.min.js'), 'utf8'));
+    let renderCalls = 0;
+    const origRender = window.katex.render.bind(window.katex);
+    window.katex.render = function(...args) {
+        renderCalls++;
+        return origRender(...args);
+    };
+
+    const chunk1 = '<p>Step <span class="sgt-math sgt-math-inline">\\frac{1}{2}</span></p>';
+    body.replaceChildren(window.__SGT_SAFE_FRAGMENT__(chunk1));
+    assert.equal(window.__SGT_RENDER_MATH__(body), true);
+    assert.equal(renderCalls, 1);
+    const liveFormula = body.querySelector('.sgt-math');
+
+    // Simulate Android applyBodyHtml streaming chunk 2 with a new paragraph appended.
+    const chunk2 = chunk1 + '<p>Next word</p>';
+    const frag = window.__SGT_SAFE_FRAGMENT__(chunk2);
+    window.__SGT_REUSE_RENDERED_MATH__(body, frag);
+    body.replaceChildren(frag);
+    assert.equal(window.__SGT_RENDER_MATH__(body), false);
+    assert.equal(renderCalls, 1, 'formula stays cached/intact without calling katex.render again');
+    assert.equal(body.querySelector('.sgt-math'), liveFormula);
+});

@@ -3,7 +3,7 @@
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
-use super::markdown_view::math::{parse_placeholder_at, protect_math, spoken_math};
+use super::markdown_view::math::{MathPiece, protect_math, spoken_math};
 
 /// The words of a Markdown text, one block on a line.
 pub(crate) fn spoken_text(markdown: &str) -> String {
@@ -12,12 +12,23 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut spoken = String::with_capacity(markdown.len());
     let mut link: Option<String> = None;
+    let mut in_code_block = false;
     let mut numbers: Vec<Option<u64>> = Vec::new();
     for event in Parser::new_ext(&protected.text, options) {
         let target = link.as_mut().unwrap_or(&mut spoken);
         match event {
-            Event::Text(text) => push_text_with_spoken_math(target, &text, &protected),
-            Event::Code(text) => target.push_str(&text),
+            Event::Start(Tag::CodeBlock(_)) => in_code_block = true,
+            Event::Text(text) => protected.visit_pieces(&text, |piece| match piece {
+                MathPiece::Prose(prose) => target.push_str(prose),
+                MathPiece::Span(span) => {
+                    if in_code_block {
+                        target.push_str(&span.raw);
+                    } else {
+                        target.push_str(&spoken_math(&span.tex));
+                    }
+                }
+            }),
+            Event::Code(text) => target.push_str(&protected.restore_raw(&text)),
             Event::SoftBreak | Event::HardBreak => target.push('\n'),
             Event::Start(Tag::Link { .. }) => link = Some(String::new()),
             Event::End(TagEnd::Link) => {
@@ -42,12 +53,12 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
                 }
             }
             Event::End(TagEnd::TableCell) => spoken.push_str(", "),
+            Event::End(TagEnd::CodeBlock) => {
+                in_code_block = false;
+                spoken.push('\n');
+            }
             Event::End(
-                TagEnd::Paragraph
-                | TagEnd::Heading(_)
-                | TagEnd::CodeBlock
-                | TagEnd::TableHead
-                | TagEnd::TableRow,
+                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableHead | TagEnd::TableRow,
             ) => spoken.push('\n'),
             _ => {}
         }
@@ -67,33 +78,6 @@ pub(crate) fn spoken_text(markdown: &str) -> String {
 /// `¹`, or `¹ site.example` in the list of sources.
 fn is_footnote(label: &str) -> bool {
     label.starts_with(['¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'])
-}
-
-fn push_text_with_spoken_math(
-    target: &mut String,
-    text: &str,
-    protected: &super::markdown_view::math::ProtectedMath,
-) {
-    if protected.is_empty() || !text.contains(&protected.prefix) {
-        target.push_str(text);
-        return;
-    }
-    let mut rest = text;
-    while let Some(pos) = rest.find(&protected.prefix) {
-        target.push_str(&rest[..pos]);
-        let after = &rest[pos..];
-        if let Some((index, token_len)) = parse_placeholder_at(after, &protected.prefix)
-            && let Some(span) = protected.spans.get(index)
-        {
-            target.push_str(&spoken_math(&span.tex));
-            rest = &after[token_len..];
-            continue;
-        }
-        let step = protected.prefix.len();
-        target.push_str(&after[..step]);
-        rest = &after[step..];
-    }
-    target.push_str(rest);
 }
 
 #[cfg(test)]

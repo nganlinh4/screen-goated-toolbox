@@ -126,7 +126,12 @@ impl LineScan {
             return;
         }
         if let Some(end) = self.math_block {
-            if line.contains(end) {
+            let closes = if end == "\\]" {
+                line.trim_end().ends_with("\\]")
+            } else {
+                line.contains(end)
+            };
+            if closes {
                 self.math_block = None;
             }
             self.previous_blank = false;
@@ -179,9 +184,7 @@ impl LineScan {
             && !content[pos + 2..].contains("$$")
         {
             self.math_block = Some("$$");
-        } else if let Some(pos) = content.find("\\[")
-            && !content[pos + 2..].contains("\\]")
-        {
+        } else if content.starts_with("\\[") && !content.trim_end().ends_with("\\]") {
             self.math_block = Some("\\]");
         }
     }

@@ -36,7 +36,11 @@ internal fun presetResultSelectionOverlayJavascript(): String {
 
         function currentSelectedText() {
             if (!window.getSelection) return '';
-            return String(window.getSelection() || '').trim();
+            const selection = window.getSelection();
+            const text = window.__SGT_SELECTION_TEXT__
+                ? window.__SGT_SELECTION_TEXT__(selection, document.body)
+                : String(selection || '');
+            return String(text || '').trim();
         }
 
         function describePoint(point) {
