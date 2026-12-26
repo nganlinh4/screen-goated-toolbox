@@ -217,44 +217,55 @@
   `throwOnError: false`), with zero external downloads. Table cells are hard
   boundaries for every math delimiter (`$`, `$$`, `\(`, `\[`); a failed cell-local
   match stays local and never consumes later cells, rows, or independent equations
-  after the table. Delimiter matching matches complete runs (so `$$$` never splits
-  into `$$` + `$`) and requires formula content (alphanumeric/math letter or TeX
-  command). Inline `$...$` stays on one line and inside one table cell, rejects
-  ASCII alphanumeric boundaries (`29$/tháng`, `$HOME/$USER`) while allowing
-  adjacent CJK/Hangul text (`函数$f(x)=x^2$的导数是$2x$。`, `$22,438$이며`), rejects
-  `**`, bare ASCII arrows (`->`/`<-`), non-ASCII prose letters outside text/font
-  macros (`\text`, `\mathrm`, `\mathbf`, `\operatorname`, etc.) while allowing
-  Unicode math letters (Greek `α`/`β`/`γ`/`π`, letterlike `ℝ`, math alphanumeric),
-  rejects unbalanced delimiters (allowing half-open intervals such as `$[0,1)$`),
-  and separates spacing-invariant math tokens (`$ab + cd$`, `$ab+cd$`, `\(x\)`,
-  `\(2x\)`) from multi-letter prose phrases (`$4k (or 3k$)`, `$5+tax, or 7$`) and
-  escaped snake_case field names (`\[order_id\]`, `\[customer_id\]`). Multi-line
-  `$$...$$` blocks open only at a non-table line/list/quote block prefix and close
-  at an exact line-end `$$`; mid-line `$$...$$` stays on one line/cell and passes
-  inline checks so `$$` price levels and `Budget: $$ - $$$` stay plain text.
-  `\[...\]` and `\(...\)` validate math content so formulas in prose/quotes
-  (`\[ x = 1 \].`, `> \[ x = 1 \]`, `\(x\)`, `\(2x\)`, `\[α^2 + β^2 = γ^2\]`)
-  render while Markdown escapes (`Dear \[Name\]`, `\[Your Name\]`,
-  `\[order_id\]`, `Gọi \(ngày mai\) nhé`) stay plain text. Stray prose math
-  operators (`\times`, `\div`, `\cdot`, `\approx`, `\le`, `\ge`, `\ne`, `\pm`,
-  `\mp`) are converted to Unicode symbols only in parsed Markdown prose (outside
-  code blocks, quoted fences, inline code, links, raw HTML literal elements such
-  as `<code>`/`<pre>`, and math spans) when separated by whitespace between
-  math-like operands, leaving file paths (`C:\times`, `C:\資料\times.txt`,
-  `.\times.txt`) and literal code untouched for both rendering and Read Aloud.
-  Fenced code blocks track container-relative indentation (lists, nested lists,
-  and blockquotes) and end when their enclosing container outdents or ends;
-  list-item content indentation is tracked so formulas inside multi-paragraph list
-  items render while code indented 4+ spaces past list content stays code. Code
-  spans, fenced/indented code blocks, link destinations/definitions, autolinks,
-  raw HTML attributes, and unclosed streaming delimiters stay untouched (with raw
-  delimited source preserved as fallback outside prose). KaTeX runs after the
-  shared HTML sanitizer so untrusted `<math>` and `<svg>` elements remain
-  discarded; rendered formulas stay intact / cached across streaming updates on
-  both platforms, and copying a selection that touches a formula copies its TeX
-  source (`dataset.sgtMathSource`) instead of KaTeX visual HTML text order.
-  Standalone HTML exports embed KaTeX assets only when math is present. Cases:
-  `markdown-math.json`.
+  after the table. Multiline display math (`$$...$$` and `\[...\]`) is bounded to
+  its originating Markdown container (quote depth and list-item content indent):
+  a delimiter inside a new table or fenced code block, or after a container exit,
+  cannot close an earlier unfinished opener, leaving unmatched source literal so
+  subsequent tables, code fences, and formulas parse intact. Enclosing blockquote
+  prefixes are stripped from the TeX body of quoted multiline formulas (keeping
+  real `>` comparison operators and raw delimited source intact). Delimiter
+  matching matches complete runs (so `$$$` never splits into `$$` + `$`) and
+  requires formula content (alphanumeric/math letter or TeX command). Inline
+  `$...$` stays on one line and inside one table cell, rejects ASCII alphanumeric
+  boundaries (`29$/tháng`, `$HOME/$USER`) and postfix currency-rate closers
+  (`20$/hr`) while allowing adjacent CJK/Hangul text
+  (`函数$f(x)=x^2$的导数是$2x$。`, `$22,438$이며`), rejects `**`, prose ASCII arrows
+  (`50 -> 35`, `35 <- 50`) while preserving compact inequalities (`x<-2`),
+  rejects non-ASCII prose letters outside text/font macros (`\text`, `\mathrm`,
+  `\mathbf`, `\operatorname`, etc.) while allowing Unicode math letters (Greek
+  `α`/`β`/`γ`/`π`, letterlike `ℝ`, math alphanumeric), rejects unbalanced
+  delimiters (allowing half-open intervals such as `$[0,1)$`), recognizes
+  factorials (`$n!$`, `$(n+1)!$`) and compact products (`$xy$`, `$x y$`,
+  `$ab + cd$`, `$ab+cd$`, `\(x\)`, `\(2x\)`), and rejects multi-letter prose
+  phrases (`$4k (or 3k$)`, `$5+tax, or 7$`), comma-separated rate/price lists
+  (`Rate $10/hr, 20$/hr`), and escaped snake_case field names (`\[order_id\]`,
+  `\[customer_id\]`). Multi-line `$$...$$` blocks open only at a non-table
+  line/list/quote block prefix and close at an exact line-end `$$`; mid-line
+  `$$...$$` stays on one line/cell and passes inline checks so `$$` price levels
+  and `Budget: $$ - $$$` stay plain text. `\[...\]` and `\(...\)` validate math
+  content so formulas in prose/quotes (`\[ x = 1 \].`, `> \[ x = 1 \]`, `\(x\)`,
+  `\(2x\)`, `\[α^2 + β^2 = γ^2\]`) render while Markdown escapes (`Dear \[Name\]`,
+  `\[Your Name\]`, `\[order_id\]`, `Gọi \(ngày mai\) nhé`) stay plain text. Stray
+  prose math operators (`\times`, `\div`, `\cdot`, `\approx`, `\le`, `\ge`, `\ne`,
+  `\pm`, `\mp`) are converted to Unicode symbols only in parsed Markdown prose —
+  including visible link labels such as `[3 \times 4](https://example.org)` — and
+  outside code blocks, quoted fences, inline code, link destinations/definitions,
+  autolinks, raw HTML literal elements (`<code>`/`<pre>`/etc.), and math spans,
+  when separated by whitespace between math-like operands, leaving file paths
+  (`C:\times`, `C:\資料\times.txt`, `.\times.txt`) and literal code untouched for
+  both rendering and Read Aloud. Fenced code blocks track container-relative
+  indentation (lists, nested lists, and blockquotes) and end when their enclosing
+  container outdents or ends; list-item content indentation is tracked so formulas
+  inside multi-paragraph list items render while code indented 4+ spaces past list
+  content stays code. Code spans, fenced/indented code blocks, link
+  destinations/definitions, autolinks, raw HTML attributes, and unclosed streaming
+  delimiters stay untouched (with raw delimited source preserved as fallback
+  outside prose). KaTeX runs after the shared HTML sanitizer so untrusted `<math>`
+  and `<svg>` elements remain discarded; rendered formulas stay intact / cached
+  across streaming updates on both platforms, and copying a selection that touches
+  a formula copies its TeX source (`dataset.sgtMathSource`) instead of KaTeX
+  visual HTML text order. Standalone HTML exports embed KaTeX assets only when
+  math is present. Cases: `markdown-math.json`.
 - Markdown fragments use the Windows result compositor's HTML allowlist before
   insertion into the privileged result shell. Raw HTML documents retain their
   separate interactive document lifecycle.

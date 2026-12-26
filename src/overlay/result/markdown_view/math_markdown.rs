@@ -14,9 +14,15 @@ pub(super) fn visual_indent(line: &str) -> usize {
 
 /// Strip leading CommonMark blockquote markers (`>` with 0..=3 leading spaces
 /// and one optional following space), returning `(quote_depth, inner_slice)`.
-pub(crate) fn strip_quote_prefix(mut line: &str) -> (usize, &str) {
+pub(crate) fn strip_quote_prefix(line: &str) -> (usize, &str) {
+    strip_up_to_quote_prefixes(line, usize::MAX)
+}
+
+/// Strip at most `max_depth` leading CommonMark blockquote markers, preserving
+/// any further `>` characters (such as real mathematical comparison operators).
+pub(super) fn strip_up_to_quote_prefixes(mut line: &str, max_depth: usize) -> (usize, &str) {
     let mut depth = 0usize;
-    loop {
+    while depth < max_depth {
         let bytes = line.as_bytes();
         let mut spaces = 0usize;
         while spaces < bytes.len() && spaces < 3 && bytes[spaces] == b' ' {
@@ -408,23 +414,120 @@ fn has_blank_line(bytes: &[u8], pos: usize) -> bool {
     bytes.get(next) == Some(&b'\n')
 }
 
-/// Find unescaped closing `\]` for a block-opened `\[`, aborting if another
-/// unescaped `\[` opens first so an unclosed opener never consumes a later block.
-pub(super) fn find_block_bracket_close(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
-    let len = bytes.len();
-    let mut pos = start;
-    while pos + 2 <= len {
-        if bytes[pos] == b'\\' && !is_escaped(bytes, pos) {
-            if bytes[pos + 1] == b']' {
-                return Some((pos, pos + 2));
+/// Scan line-by-line inside the originating Markdown container
+/// (`open_quote_depth`, `open_list_base`) for the multiline closing delimiter
+/// (`b"$$"` at line end or `b"\\]"`). Aborts if the container ends, a fenced
+/// code block or GFM table begins, or a nested/mid-line opener appears.
+/// Strips only the enclosing blockquote prefixes (`open_quote_depth`) from the
+/// returned TeX body while returning the byte offset in `markdown` immediately
+/// after the closing delimiter.
+pub(super) fn find_multiline_display_close(
+    markdown: &str,
+    body_start: usize,
+    delim: &[u8],
+    open_quote_depth: usize,
+    open_list_base: usize,
+) -> Option<(usize, String)> {
+    let len = markdown.len();
+    let first_nl_rel = markdown[body_start..].find('\n')?;
+    let first_line_rest = markdown[body_start..body_start + first_nl_rel].trim_end_matches('\r');
+    if delim == b"\\]" && contains_unescaped_seq(first_line_rest.as_bytes(), b"\\[") {
+        return None;
+    }
+
+    let mut tex_lines: Vec<&str> = Vec::new();
+    tex_lines.push(first_line_rest);
+
+    let mut pos = body_start + first_nl_rel + 1;
+    while pos < len {
+        let line_end = markdown[pos..].find('\n').map_or(len, |off| pos + off + 1);
+        let raw_line = markdown[pos..line_end].trim_end_matches(['\r', '\n']);
+
+        let (stripped_qd, inner) = strip_up_to_quote_prefixes(raw_line, open_quote_depth);
+        if stripped_qd < open_quote_depth {
+            return None;
+        }
+        let inner_offset = pos + (raw_line.len() - inner.len());
+        let (extra_qd, full_inner) = strip_quote_prefix(inner);
+        let line_qd = stripped_qd + extra_qd;
+        let vis = visual_indent(inner);
+        let content = inner.trim_start_matches([' ', '\t']);
+
+        if !content.is_empty() && vis < open_list_base {
+            return None;
+        }
+        if vis <= open_list_base + 3 && parse_fence_opener(content).is_some() {
+            return None;
+        }
+
+        let next_line_is_sep = line_end < len && {
+            let next_end = markdown[line_end..]
+                .find('\n')
+                .map_or(len, |off| line_end + off + 1);
+            let next_line = markdown[line_end..next_end].trim_end_matches(['\r', '\n']);
+            let (next_qd, next_full) = strip_quote_prefix(next_line);
+            next_qd == line_qd && is_table_separator_line(next_full)
+        };
+        if is_table_separator_line(full_inner) || next_line_is_sep {
+            return None;
+        }
+
+        let inner_bytes = inner.as_bytes();
+        if delim == b"$$" {
+            let mut cursor = 0usize;
+            while cursor + 2 <= inner_bytes.len() {
+                if inner_bytes[cursor] == b'$' {
+                    let run = inner_bytes[cursor..]
+                        .iter()
+                        .take_while(|&&c| c == b'$')
+                        .count();
+                    if run == 2 && !is_escaped(inner_bytes, cursor) {
+                        let tail = &inner[cursor + 2..];
+                        if tail.bytes().all(|b| matches!(b, b' ' | b'\t')) {
+                            tex_lines.push(&inner[..cursor]);
+                            let tex = tex_lines.join("\n").trim().to_string();
+                            return Some((inner_offset + cursor + 2, tex));
+                        }
+                        return None;
+                    }
+                    cursor += run;
+                    continue;
+                }
+                cursor += 1;
             }
-            if bytes[pos + 1] == b'[' {
-                return None;
+        } else if delim == b"\\]" {
+            let mut cursor = 0usize;
+            while cursor + 2 <= inner_bytes.len() {
+                if inner_bytes[cursor] == b'\\' && !is_escaped(inner_bytes, cursor) {
+                    if inner_bytes[cursor + 1] == b'[' {
+                        return None;
+                    }
+                    if inner_bytes[cursor + 1] == b']' {
+                        tex_lines.push(&inner[..cursor]);
+                        let tex = tex_lines.join("\n").trim().to_string();
+                        return Some((inner_offset + cursor + 2, tex));
+                    }
+                }
+                cursor += 1;
             }
+        }
+
+        tex_lines.push(inner);
+        pos = line_end;
+    }
+    None
+}
+
+fn contains_unescaped_seq(bytes: &[u8], delim: &[u8]) -> bool {
+    let dlen = delim.len();
+    let mut pos = 0usize;
+    while pos + dlen <= bytes.len() {
+        if &bytes[pos..pos + dlen] == delim && !is_escaped(bytes, pos) {
+            return true;
         }
         pos += 1;
     }
-    None
+    false
 }
 
 /// Find unescaped `delim` on the same line (and inside the same table cell).
@@ -457,33 +560,6 @@ pub(super) fn find_same_line_seq(
         }
         if &bytes[pos..pos + dlen] == delim && !is_escaped(bytes, pos) {
             return Some((pos, pos + dlen));
-        }
-        pos += 1;
-    }
-    None
-}
-
-/// Find an unescaped exact `$$` run followed only by optional spaces/tabs before
-/// EOL or EOF. Aborts if another unescaped exact `$$` occurs mid-line (such as
-/// the opener of a later equation) so an unclosed `$$` cannot consume later blocks.
-pub(super) fn find_line_end_double_dollar(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
-    let len = bytes.len();
-    let mut pos = start;
-    while pos + 2 <= len {
-        if bytes[pos] == b'$' {
-            let run = bytes[pos..].iter().take_while(|&&c| c == b'$').count();
-            if run == 2 && !is_escaped(bytes, pos) {
-                let mut tail = pos + 2;
-                while tail < len && matches!(bytes[tail], b' ' | b'\t') {
-                    tail += 1;
-                }
-                if tail == len || matches!(bytes[tail], b'\n' | b'\r') {
-                    return Some((pos, pos + 2));
-                }
-                return None;
-            }
-            pos += run;
-            continue;
         }
         pos += 1;
     }

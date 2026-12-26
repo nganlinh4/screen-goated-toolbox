@@ -86,6 +86,8 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
     var canStartIndentedCode = true
     var inTableBlock = false
     var lineIsTable = false
+    var currentQuoteDepth = 0
+    var currentListBase = 0
 
     fun pushSpan(display: Boolean, tex: String, raw: String) {
         val idx = spans.size
@@ -230,6 +232,8 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             }
             val trimmed = content.trimEnd()
             lineIsTable = inTableBlock || trimmed.startsWith('|') || trimmed.endsWith('|')
+            currentQuoteDepth = quoteDepth
+            currentListBase = listIndents.lastOrNull() ?: 0
 
             atLineStart = false
         }
@@ -280,19 +284,21 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
         if (ch == '\\' && i + 1 < len) {
             if (markdown[i + 1] == '[') {
                 val blockOpen = !lineIsTable && atBlockPrefix(markdown.substring(lineStart, i))
-                val found = if (blockOpen) {
-                    findBlockBracketClose(markdown, i + 2)
+                val sameLine = findSameLineSeq(markdown, i + 2, "\\]", lineIsTable)
+                val matched: Pair<Int, String>? = if (sameLine != null) {
+                    val tex = markdown.substring(i + 2, sameLine.first).trim()
+                    if (isValidBackslashMathTex(tex)) sameLine.second to tex else null
+                } else if (blockOpen) {
+                    findMultilineDisplayClose(markdown, i + 2, "\\]", currentQuoteDepth, currentListBase)
+                        ?.takeIf { isValidBackslashMathTex(it.second) }
                 } else {
-                    findSameLineSeq(markdown, i + 2, "\\]", lineIsTable)
+                    null
                 }
-                if (found != null) {
-                    val tex = markdown.substring(i + 2, found.first).trim()
-                    if (isValidBackslashMathTex(tex)) {
-                        pushSpan(display = true, tex = tex, raw = markdown.substring(i, found.second))
-                        advanceLineTracking(i, found.second)
-                        i = found.second
-                        continue
-                    }
+                if (matched != null) {
+                    pushSpan(display = true, tex = matched.second, raw = markdown.substring(i, matched.first))
+                    advanceLineTracking(i, matched.first)
+                    i = matched.first
+                    continue
                 }
             }
             if (markdown[i + 1] == '(') {
@@ -325,13 +331,8 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                         val tex = markdown.substring(i + 2, sameLine.first).trim()
                         if (isValidDisplayMathTex(tex)) sameLine.second to tex else null
                     } else {
-                        val multiLine = findLineEndDoubleDollar(markdown, i + 2)
-                        if (multiLine != null) {
-                            val tex = markdown.substring(i + 2, multiLine.first).trim()
-                            if (isValidDisplayMathTex(tex)) multiLine.second to tex else null
-                        } else {
-                            null
-                        }
+                        findMultilineDisplayClose(markdown, i + 2, "$$", currentQuoteDepth, currentListBase)
+                            ?.takeIf { isValidDisplayMathTex(it.second) }
                     }
                 } else {
                     val sameLine = findSameLineSeq(markdown, i + 2, "$$", lineIsTable)

@@ -10,8 +10,8 @@
 
 use super::html_utils::escape_html_text;
 use super::math_markdown::{
-    at_block_prefix, find_block_bracket_close, find_closing_ticks, find_html_or_autolink_end,
-    find_line_end_double_dollar, find_link_dest_close, find_same_line_seq, is_fence_closer,
+    at_block_prefix, find_closing_ticks, find_html_or_autolink_end, find_link_dest_close,
+    find_multiline_display_close, find_same_line_seq, is_fence_closer,
     is_link_reference_definition, is_table_separator_line, list_item_content_indent,
     parse_fence_opener, strip_quote_prefix, visual_indent,
 };
@@ -131,6 +131,8 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
     let mut can_start_indented_code = true;
     let mut in_table_block = false;
     let mut line_is_table = false;
+    let mut current_quote_depth = 0usize;
+    let mut current_list_base = 0usize;
 
     while i < len {
         if at_line_start {
@@ -267,6 +269,8 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
             }
             let trimmed = content.trim_end();
             line_is_table = in_table_block || trimmed.starts_with('|') || trimmed.ends_with('|');
+            current_quote_depth = quote_depth;
+            current_list_base = list_indents.last().copied().unwrap_or(0);
 
             at_line_start = false;
         }
@@ -313,25 +317,35 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
         if bytes[i] == b'\\' && i + 1 < len {
             if bytes[i + 1] == b'[' {
                 let block_open = !line_is_table && at_block_prefix(&markdown[line_start..i]);
-                let found = if block_open {
-                    find_block_bracket_close(bytes, i + 2)
-                } else {
+                let matched = if let Some((end, next)) =
                     find_same_line_seq(bytes, i + 2, b"\\]", line_is_table)
-                };
-                if let Some((end, next)) = found {
+                {
                     let tex = markdown[i + 2..end].trim();
-                    if is_valid_backslash_math_tex(tex) {
-                        push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
-                        advance_line_tracking(
-                            markdown,
-                            i,
-                            next,
-                            &mut line_start,
-                            &mut at_line_start,
-                        );
-                        i = next;
-                        continue;
-                    }
+                    is_valid_backslash_math_tex(tex).then(|| (next, tex.to_string()))
+                } else if block_open {
+                    find_multiline_display_close(
+                        markdown,
+                        i + 2,
+                        b"\\]",
+                        current_quote_depth,
+                        current_list_base,
+                    )
+                    .filter(|(_, tex)| is_valid_backslash_math_tex(tex))
+                } else {
+                    None
+                };
+                if let Some((next, tex)) = matched {
+                    push_span(
+                        &mut out,
+                        &mut spans,
+                        &prefix,
+                        true,
+                        &tex,
+                        &markdown[i..next],
+                    );
+                    advance_line_tracking(markdown, i, next, &mut line_start, &mut at_line_start);
+                    i = next;
+                    continue;
                 }
             }
             if bytes[i + 1] == b'('
@@ -366,23 +380,35 @@ pub(crate) fn protect_math(markdown: &str) -> ProtectedMath {
                 let matched = if block_open {
                     if let Some((end, next)) = find_same_line_seq(bytes, i + 2, b"$$", false) {
                         let tex = markdown[i + 2..end].trim();
-                        is_valid_display_math_tex(tex).then_some((end, next, tex))
-                    } else if let Some((end, next)) = find_line_end_double_dollar(bytes, i + 2) {
-                        let tex = markdown[i + 2..end].trim();
-                        is_valid_display_math_tex(tex).then_some((end, next, tex))
+                        is_valid_display_math_tex(tex).then(|| (next, tex.to_string()))
                     } else {
-                        None
+                        find_multiline_display_close(
+                            markdown,
+                            i + 2,
+                            b"$$",
+                            current_quote_depth,
+                            current_list_base,
+                        )
+                        .filter(|(_, tex)| is_valid_display_math_tex(tex))
                     }
                 } else if let Some((end, next)) =
                     find_same_line_seq(bytes, i + 2, b"$$", line_is_table)
                 {
                     let tex = markdown[i + 2..end].trim();
-                    (!tex.is_empty() && is_valid_inline_dollar_tex(tex)).then_some((end, next, tex))
+                    (!tex.is_empty() && is_valid_inline_dollar_tex(tex))
+                        .then(|| (next, tex.to_string()))
                 } else {
                     None
                 };
-                if let Some((_end, next, tex)) = matched {
-                    push_span(&mut out, &mut spans, &prefix, true, tex, &markdown[i..next]);
+                if let Some((next, tex)) = matched {
+                    push_span(
+                        &mut out,
+                        &mut spans,
+                        &prefix,
+                        true,
+                        &tex,
+                        &markdown[i..next],
+                    );
                     advance_line_tracking(markdown, i, next, &mut line_start, &mut at_line_start);
                     i = next;
                     continue;

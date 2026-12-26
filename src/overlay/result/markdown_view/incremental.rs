@@ -34,6 +34,13 @@ struct ScanFence {
     container_indent: usize,
 }
 
+#[derive(Clone, Copy)]
+struct ScanMathBlock {
+    end: &'static str,
+    quote_depth: usize,
+    container_indent: usize,
+}
+
 #[derive(Default)]
 struct LineScan {
     previous_blank: bool,
@@ -42,8 +49,8 @@ struct LineScan {
     /// Active quote depth and open list item content indents for container-relative fences.
     active_quote_depth: usize,
     list_indents: Vec<usize>,
-    /// The closing delimiter of an open multi-line display math block.
-    math_block: Option<&'static str>,
+    /// The closing delimiter and container of an open multi-line display math block.
+    math_block: Option<ScanMathBlock>,
     /// The marker that closes an open HTML block that may span blank lines.
     html_end: Option<&'static str>,
     has_reference_definition: bool,
@@ -149,18 +156,29 @@ impl LineScan {
                 return;
             }
         }
-        if let Some(end) = self.math_block {
-            let closes = if end == "$$" {
-                let trimmed = line.trim_end();
-                trimmed.ends_with("$$") && !trimmed.ends_with("$$$")
-            } else {
-                line.contains(end)
-            };
-            if closes {
+        if let Some(open_math) = self.math_block {
+            let aborted = quote_depth < open_math.quote_depth
+                || (!content.is_empty()
+                    && quote_depth == open_math.quote_depth
+                    && indent < open_math.container_indent)
+                || (indent <= open_math.container_indent + 3
+                    && super::math_markdown::parse_fence_opener(content).is_some())
+                || super::math_markdown::is_table_separator_line(inner);
+            if aborted {
                 self.math_block = None;
+            } else {
+                let closes = if open_math.end == "$$" {
+                    let trimmed = inner.trim_end();
+                    trimmed.ends_with("$$") && !trimmed.ends_with("$$$")
+                } else {
+                    inner.contains(open_math.end)
+                };
+                if closes {
+                    self.math_block = None;
+                }
+                self.previous_blank = false;
+                return;
             }
-            self.previous_blank = false;
-            return;
         }
         if let Some(end) = self.html_end {
             if line.to_ascii_lowercase().contains(end) {
@@ -235,19 +253,28 @@ impl LineScan {
             return;
         }
         let line_looks_like_table = inner.contains('|');
+        let math_container_indent = self.list_indents.last().copied().unwrap_or(0);
         if !line_looks_like_table
             && let Some(pos) = line.find("$$")
             && super::math_markdown::at_block_prefix(&line[..pos])
             && !line[pos + 2..].starts_with('$')
             && !line[pos + 2..].contains("$$")
         {
-            self.math_block = Some("$$");
+            self.math_block = Some(ScanMathBlock {
+                end: "$$",
+                quote_depth,
+                container_indent: math_container_indent,
+            });
         } else if !line_looks_like_table
             && let Some(pos) = line.find("\\[")
             && super::math_markdown::at_block_prefix(&line[..pos])
             && !line[pos + 2..].contains("\\]")
         {
-            self.math_block = Some("\\]");
+            self.math_block = Some(ScanMathBlock {
+                end: "\\]",
+                quote_depth,
+                container_indent: math_container_indent,
+            });
         }
     }
 }

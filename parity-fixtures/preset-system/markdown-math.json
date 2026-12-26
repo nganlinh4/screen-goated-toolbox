@@ -415,6 +415,77 @@
       "markdown": "Labels: \\[order_id\\] and \\[customer_id\\] and \\[user_1\\].",
       "spans": [],
       "must_contain_text": ["Labels: [order_id] and [customer_id] and [user_1]."]
+    },
+    {
+      "name": "unclosed_display_dollar_before_table_preserves_table_rows",
+      "markdown": "$$\nx = 2\n\nTier | Price\n--- | ---\nBasic | $$\nGold | $$$",
+      "spans": [],
+      "expected_body_rows": 2,
+      "must_contain_text": ["$$", "x = 2", "Tier", "Price", "Basic", "Gold", "$$$"]
+    },
+    {
+      "name": "unclosed_display_dollar_before_fence_preserves_fence_and_later_math",
+      "markdown": "$$\nx = 2\n\n~~~\n$$\n~~~\n\nAfter $y=1$.",
+      "spans": [
+        { "display": false, "tex": "y=1" }
+      ],
+      "must_contain_html": ["<code>$$\n</code>"],
+      "expected_order": ["<code>$$\n</code>", "<span class=\"sgt-math sgt-math-inline\">y=1</span>"]
+    },
+    {
+      "name": "unclosed_display_brackets_before_table_and_fence_preserve_blocks",
+      "markdown": "\\[\nx = 2\n\n~~~\n\\]\n~~~\n\nTier | Price\n--- | ---\nBasic | \\]\nGold | ok\n\nAfter $y=1$.",
+      "spans": [
+        { "display": false, "tex": "y=1" }
+      ],
+      "expected_body_rows": 2,
+      "must_contain_html": ["<code>\\]\n</code>"],
+      "expected_order": ["<code>\\]\n</code>", "</table>", "<span class=\"sgt-math sgt-math-inline\">y=1</span>"]
+    },
+    {
+      "name": "valid_multiline_display_math_with_vertical_bars_still_renders",
+      "markdown": "$$\n|x| = \\begin{cases}\nx & x \\ge 0 \\\\\n-x & x < 0\n\\end{cases}\n$$",
+      "spans": [
+        { "display": true, "tex": "|x| = \\begin{cases}\nx & x \\ge 0 \\\\\n-x & x < 0\n\\end{cases}" }
+      ]
+    },
+    {
+      "name": "quoted_multiline_display_math_strips_enclosing_quote_markers_and_keeps_comparisons",
+      "markdown": "> $$\n> x = 1\n> x > 0\n> $$\n\n> \\[\n> y > 2\n> \\]",
+      "spans": [
+        { "display": true, "tex": "x = 1\nx > 0" },
+        { "display": true, "tex": "y > 2" }
+      ]
+    },
+    {
+      "name": "paired_compact_and_spaced_products_factorials_and_inequalities_render",
+      "markdown": "Products $xy$ and $x y$. Factorials $n!$, $n! = 6$, $(n+1)!$, \\(n!\\).\n\n$$x<-2$$\n\n$$x< -2$$\n\nInline $x<-2$ and $x< -2$.",
+      "spans": [
+        { "display": false, "tex": "xy" },
+        { "display": false, "tex": "x y" },
+        { "display": false, "tex": "n!" },
+        { "display": false, "tex": "n! = 6" },
+        { "display": false, "tex": "(n+1)!" },
+        { "display": false, "tex": "n!" },
+        { "display": true, "tex": "x<-2" },
+        { "display": true, "tex": "x< -2" },
+        { "display": false, "tex": "x<-2" },
+        { "display": false, "tex": "x< -2" }
+      ]
+    },
+    {
+      "name": "rate_prices_with_and_without_spacing_stay_plain_text",
+      "markdown": "Rate $10/hr, 20$/hr. Spaced $10 / hr, 20$/hr. Short $10/h, 20$/h. Arrow $35 <- 50$.",
+      "spans": [],
+      "must_contain_text": ["Rate $10/hr, 20$/hr.", "Spaced $10 / hr, 20$/hr.", "Short $10/h, 20$/h.", "Arrow $35 <- 50$."]
+    },
+    {
+      "name": "link_label_is_prose_for_math_operators_while_destination_stays_intact",
+      "markdown": "See [3 \\times 4](https://example.org/a\\timesb) and <https://example.org/2\\times3>.",
+      "spans": [],
+      "must_contain_text": ["See 3 × 4 and https://example.org/2\\times3."],
+      "must_contain_html": ["href=\"https://example.org/a"],
+      "must_not_contain_html": ["×b", "×3"]
     }
   ]
 }

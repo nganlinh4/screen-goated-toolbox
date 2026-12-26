@@ -88,6 +88,11 @@ class AnswerSharedCasesTest {
         }
         case.optJSONArray("must_contain_text")?.let { required ->
             val plain = html.replace(Regex("<[^>]+>"), "")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&amp;", "&")
             for (idx in 0 until required.length()) {
                 val needle = required.getString(idx)
                 assertTrue("$name: missing expected text $needle in $plain", needle in plain)

@@ -16,10 +16,13 @@ internal fun visualIndent(line: String): Int {
     return col
 }
 
-internal fun stripQuotePrefix(line: String): Pair<Int, String> {
+internal fun stripQuotePrefix(line: String): Pair<Int, String> =
+    stripUpToQuotePrefixes(line, Int.MAX_VALUE)
+
+internal fun stripUpToQuotePrefixes(line: String, maxDepth: Int): Pair<Int, String> {
     var rest = line
     var depth = 0
-    while (true) {
+    while (depth < maxDepth) {
         var spaces = 0
         while (spaces < rest.length && spaces < 3 && rest[spaces] == ' ') spaces++
         if (spaces < rest.length && rest[spaces] == '>') {
@@ -301,16 +304,93 @@ internal fun hasBlankLine(text: String, pos: Int): Boolean {
     return next < text.length && text[next] == '\n'
 }
 
-internal fun findBlockBracketClose(text: String, start: Int): Pair<Int, Int>? {
-    var pos = start
-    while (pos + 2 <= text.length) {
-        if (text[pos] == '\\' && !isEscaped(text, pos)) {
-            if (text[pos + 1] == ']') return pos to (pos + 2)
-            if (text[pos + 1] == '[') return null
+internal fun findMultilineDisplayClose(
+    markdown: String,
+    bodyStart: Int,
+    delim: String,
+    openQuoteDepth: Int,
+    openListBase: Int,
+): Pair<Int, String>? {
+    val len = markdown.length
+    val firstNl = markdown.indexOf('\n', bodyStart)
+    if (firstNl < 0) return null
+    val firstLineRest = markdown.substring(bodyStart, firstNl).trimEnd('\r')
+    if (delim == "\\]" && containsUnescapedSeq(firstLineRest, "\\[")) return null
+
+    val texLines = mutableListOf(firstLineRest)
+    var pos = firstNl + 1
+    while (pos < len) {
+        val nl = markdown.indexOf('\n', pos)
+        val lineEnd = if (nl < 0) len else nl + 1
+        val rawLine = markdown.substring(pos, lineEnd).trimEnd('\r', '\n')
+
+        val (strippedQd, inner) = stripUpToQuotePrefixes(rawLine, openQuoteDepth)
+        if (strippedQd < openQuoteDepth) return null
+        val innerOffset = pos + (rawLine.length - inner.length)
+        val (extraQd, fullInner) = stripQuotePrefix(inner)
+        val lineQd = strippedQd + extraQd
+        val vis = visualIndent(inner)
+        val content = inner.trimStart(' ', '\t')
+
+        if (content.isNotEmpty() && vis < openListBase) return null
+        if (vis <= openListBase + 3 && parseFenceOpener(content) != null) return null
+
+        val nextLineIsSep = lineEnd < len && run {
+            val nextNl = markdown.indexOf('\n', lineEnd)
+            val nextEnd = if (nextNl < 0) len else nextNl + 1
+            val nextLine = markdown.substring(lineEnd, nextEnd).trimEnd('\r', '\n')
+            val (nextQd, nextFull) = stripQuotePrefix(nextLine)
+            nextQd == lineQd && isTableSeparatorLine(nextFull)
         }
-        pos++
+        if (isTableSeparatorLine(fullInner) || nextLineIsSep) return null
+
+        if (delim == "$$") {
+            var cursor = 0
+            while (cursor + 2 <= inner.length) {
+                if (inner[cursor] == '$') {
+                    var run = 0
+                    while (cursor + run < inner.length && inner[cursor + run] == '$') run++
+                    if (run == 2 && !isEscaped(inner, cursor)) {
+                        var tail = cursor + 2
+                        while (tail < inner.length && (inner[tail] == ' ' || inner[tail] == '\t')) tail++
+                        if (tail == inner.length) {
+                            texLines.add(inner.substring(0, cursor))
+                            return (innerOffset + cursor + 2) to texLines.joinToString("\n").trim()
+                        }
+                        return null
+                    }
+                    cursor += run
+                    continue
+                }
+                cursor++
+            }
+        } else if (delim == "\\]") {
+            var cursor = 0
+            while (cursor + 2 <= inner.length) {
+                if (inner[cursor] == '\\' && !isEscaped(inner, cursor)) {
+                    if (inner[cursor + 1] == '[') return null
+                    if (inner[cursor + 1] == ']') {
+                        texLines.add(inner.substring(0, cursor))
+                        return (innerOffset + cursor + 2) to texLines.joinToString("\n").trim()
+                    }
+                }
+                cursor++
+            }
+        }
+
+        texLines.add(inner)
+        pos = lineEnd
     }
     return null
+}
+
+private fun containsUnescapedSeq(text: String, delim: String): Boolean {
+    var pos = 0
+    while (pos + delim.length <= text.length) {
+        if (text.startsWith(delim, pos) && !isEscaped(text, pos)) return true
+        pos++
+    }
+    return false
 }
 
 internal fun findSameLineSeq(
@@ -333,29 +413,6 @@ internal fun findSameLineSeq(
         }
         if (text.startsWith(delim, pos) && !isEscaped(text, pos)) {
             return pos to (pos + delim.length)
-        }
-        pos++
-    }
-    return null
-}
-
-internal fun findLineEndDoubleDollar(text: String, start: Int): Pair<Int, Int>? {
-    val len = text.length
-    var pos = start
-    while (pos + 2 <= len) {
-        if (text[pos] == '$') {
-            var run = 0
-            while (pos + run < len && text[pos + run] == '$') run++
-            if (run == 2 && !isEscaped(text, pos)) {
-                var tail = pos + 2
-                while (tail < len && (text[tail] == ' ' || text[tail] == '\t')) tail++
-                if (tail == len || text[tail] == '\n' || text[tail] == '\r') {
-                    return pos to (pos + 2)
-                }
-                return null
-            }
-            pos += run
-            continue
         }
         pos++
     }

@@ -32,7 +32,16 @@ internal fun findInlineDollarClose(
                 return null
             }
             val tex = markdown.substring(start, pos)
-            return if (isValidInlineDollarTex(tex)) pos to (pos + 1) else null
+            val s = analyzeTex(tex)
+            if (!isValidInlineDollarSummary(tex, s)) return null
+            val postfixRate = !s.hasCommand &&
+                !s.hasStrongMath &&
+                markdown[pos - 1] in '0'..'9' &&
+                next == '/' &&
+                pos + 2 < len &&
+                Character.isLetter(markdown.codePointAt(pos + 2))
+            if (postfixRate) return null
+            return pos to (pos + 1)
         }
         pos++
     }
@@ -42,7 +51,7 @@ internal fun findInlineDollarClose(
 internal fun isUnicodeMathLetterCodePoint(cp: Int): Boolean =
     cp in 0x0370..0x03FF || cp in 0x2100..0x214F || cp in 0x1D400..0x1D7FF
 
-private enum class PrevToken { NONE, SINGLE_LETTER, WORD, NUMBER, OTHER }
+private enum class PrevToken { NONE, SINGLE_LETTER, WORD, NUMBER, CLOSE_DELIM, OTHER }
 
 private data class TexSummary(
     val validStructure: Boolean,
@@ -57,6 +66,9 @@ private data class TexSummary(
     val hasSnakeIdent: Boolean,
     val hasAdjacentWordPair: Boolean,
     val hasProsePunct: Boolean,
+    val hasTopLevelCommaSpace: Boolean,
+    val startsWithDigit: Boolean,
+    val endsWithDigit: Boolean,
     val hasAlnumOrCommand: Boolean,
 )
 
@@ -76,6 +88,7 @@ private fun analyzeTex(tex: String): TexSummary {
     var parenClose = 0
     var bracketOpen = 0
     var bracketClose = 0
+    var bracketDepth = 0
     var parenDepth = 0
     var parenEverNegative = false
     var combinedDepth = 0
@@ -92,6 +105,10 @@ private fun analyzeTex(tex: String): TexSummary {
     var hasSnakeIdent = false
     var hasAdjacentWordPair = false
     var hasProsePunct = false
+    var hasTopLevelCommaSpace = false
+    val trimmed = tex.trim()
+    val startsWithDigit = trimmed.firstOrNull()?.let { it in '0'..'9' } == true
+    val endsWithDigit = trimmed.lastOrNull()?.let { it in '0'..'9' } == true
     var hasAlnumOrCommand = false
     var prevToken = PrevToken.NONE
     var seenSpace = false
@@ -203,13 +220,30 @@ private fun analyzeTex(tex: String): TexSummary {
 
         if (Character.isLetterOrDigit(cp)) hasAlnumOrCommand = true
 
-        if ((cp == '-'.code && tex.getOrNull(i + 1) == '>') ||
-            (cp == '<'.code && tex.getOrNull(i + 1) == '-')
-        ) {
+        val isRightArrow = cp == '-'.code && tex.getOrNull(i + 1) == '>'
+        val isLeftArrow = cp == '<'.code &&
+            tex.getOrNull(i + 1) == '-' &&
+            tex.getOrNull(i + 2).let { it == null || it.isAsciiSpace() }
+        if (isRightArrow || isLeftArrow) {
             hasAsciiArrow = true
             prevToken = PrevToken.OTHER
             seenSpace = false
             i += 2
+            continue
+        }
+
+        if (cp == '!'.code) {
+            if (!seenSpace &&
+                (prevToken == PrevToken.SINGLE_LETTER || prevToken == PrevToken.NUMBER || prevToken == PrevToken.CLOSE_DELIM)
+            ) {
+                hasAnyMathOp = true
+                prevToken = PrevToken.CLOSE_DELIM
+            } else {
+                hasProsePunct = true
+                prevToken = PrevToken.OTHER
+            }
+            seenSpace = false
+            i++
             continue
         }
 
@@ -235,11 +269,22 @@ private fun analyzeTex(tex: String): TexSummary {
             hasAnyMathOp = true
         } else if (cp.toChar() in "+-/~≠≤≥×÷±≈∑∫√∞") {
             hasAnyMathOp = true
-        } else if (cp <= 127 && cp.toChar() in "\"?!:") {
+        } else if (cp <= 127 && cp.toChar() in "\"?:") {
             hasProsePunct = true
         }
-        if (cp == ','.code || cp == ';'.code) hasIntervalSep = true
+        if (cp == ','.code || cp == ';'.code) {
+            hasIntervalSep = true
+            if (cp == ','.code &&
+                braceDepth == 0 &&
+                parenDepth == 0 &&
+                bracketDepth == 0 &&
+                tex.getOrNull(i + 1)?.isAsciiSpace() == true
+            ) {
+                hasTopLevelCommaSpace = true
+            }
+        }
 
+        var closedDelim = false
         when (cp) {
             '{'.code -> braceDepth++
             '}'.code -> {
@@ -248,6 +293,7 @@ private fun analyzeTex(tex: String): TexSummary {
                     break
                 }
                 braceDepth--
+                closedDelim = true
             }
             '('.code -> {
                 parenOpen++
@@ -258,17 +304,21 @@ private fun analyzeTex(tex: String): TexSummary {
                 parenClose++
                 if (parenDepth == 0) parenEverNegative = true else parenDepth--
                 if (combinedDepth == 0) combinedEverNegative = true else combinedDepth--
+                closedDelim = true
             }
             '['.code -> {
                 bracketOpen++
+                bracketDepth++
                 combinedDepth++
             }
             ']'.code -> {
                 bracketClose++
+                bracketDepth = maxOf(0, bracketDepth - 1)
                 if (combinedDepth == 0) combinedEverNegative = true else combinedDepth--
+                closedDelim = true
             }
         }
-        prevToken = PrevToken.OTHER
+        prevToken = if (closedDelim) PrevToken.CLOSE_DELIM else PrevToken.OTHER
         seenSpace = false
         i += cpLen
     }
@@ -297,6 +347,9 @@ private fun analyzeTex(tex: String): TexSummary {
         hasSnakeIdent = hasSnakeIdent,
         hasAdjacentWordPair = hasAdjacentWordPair,
         hasProsePunct = hasProsePunct,
+        hasTopLevelCommaSpace = hasTopLevelCommaSpace,
+        startsWithDigit = startsWithDigit,
+        endsWithDigit = endsWithDigit,
         hasAlnumOrCommand = hasAlnumOrCommand,
     )
 }
@@ -319,14 +372,20 @@ private fun isSingleVarOrMonomial(tex: String): Boolean {
         (isAsciiLetterCodePoint(cp) || isUnicodeMathLetterCodePoint(cp))
 }
 
-internal fun isValidInlineDollarTex(tex: String): Boolean {
+private fun isValidInlineDollarSummary(tex: String, s: TexSummary): Boolean {
     if (tex.isEmpty() || "**" in tex) return false
-    val s = analyzeTex(tex)
     if (!s.validStructure || !s.hasAlnumOrCommand || s.hasNonAsciiProse || s.hasAsciiArrow) return false
     if (s.hasCommand || s.hasStrongMath) return true
     if (s.hasLongBareWord || s.hasSnakeIdent || s.hasAdjacentWordPair || s.hasProsePunct) return false
-    if (s.hasTwoLetterBareWord && !(s.hasAnyMathOp || s.hasFuncCall)) return false
+    if (s.hasTopLevelCommaSpace && (s.hasTwoLetterBareWord || (s.startsWithDigit && s.endsWithDigit))) {
+        return false
+    }
     return true
+}
+
+internal fun isValidInlineDollarTex(tex: String): Boolean {
+    if (tex.isEmpty() || "**" in tex) return false
+    return isValidInlineDollarSummary(tex, analyzeTex(tex))
 }
 
 internal fun isValidDisplayMathTex(tex: String): Boolean {

@@ -145,6 +145,10 @@ fn list_nested_fences_outdents_and_tables_stream_identically_to_full_render() {
         "1.  Start\n\n    ~~~\n    literal $z$\n\nOutside $y=2$.",
         "> ~~~\n> literal $z$\n> \\times\n> ~~~\n\nAfter $x^2$.",
         "Level | Notes\n--- | ---\n$$ | normal\n\n$$x^2$$\n\nTail.",
+        "$$\nx = 2\n\nTier | Price\n--- | ---\nBasic | $$\nGold | $$$",
+        "$$\nx = 2\n\n~~~\n$$\n~~~\n\nAfter $y=1$.",
+        "\\[\nx = 2\n\n~~~\n\\]\n~~~\n\nTier | Price\n--- | ---\nBasic | \\]\nGold | ok\n\nAfter $y=1$.",
+        "> $$\n> x = 1\n> x > 0\n> $$\n\n> \\[\n> y > 2\n> \\]",
     ] {
         for chunk in [1, 4, 13] {
             stream(document, chunk);

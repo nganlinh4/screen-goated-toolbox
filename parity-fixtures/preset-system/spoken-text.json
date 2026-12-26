@@ -73,6 +73,11 @@
       "name": "list fences, greek formulas, monomials, and escaped field names stay consistent when spoken",
       "markdown": "1.  Start\n\n    ~~~text\n    literal $z$\n    ~~~\n\n    After $x^2$.\n\nVars \\(x\\) and \\(2x\\), Greek \\[α^2 + β^2 = γ^2\\], Labels: \\[order_id\\] and \\[customer_id\\].",
       "spoken": "1. Start\nliteral $z$\nAfter x^2.\nVars x and 2x, Greek α^2 + β^2 = γ^2, Labels: [order_id] and [customer_id]."
+    },
+    {
+      "name": "quoted display math, factorials, rates, and link labels match rendering when spoken",
+      "markdown": "> $$\n> x = 1\n> x > 0\n> $$\n\nProducts $xy$, $n!$, $$x<-2$$, Rate $10/hr, 20$/hr, [3 \\times 4](https://example.org).",
+      "spoken": "x = 1 x > 0\nProducts xy, n!, x<-2, Rate $10/hr, 20$/hr, 3 × 4."
     }
   ]
 }

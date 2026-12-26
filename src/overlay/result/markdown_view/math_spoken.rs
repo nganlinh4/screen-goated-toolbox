@@ -296,7 +296,11 @@ mod tests {
                 _ => {}
             }
         }
-        out
+        out.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&amp;", "&")
     }
 
     #[test]
