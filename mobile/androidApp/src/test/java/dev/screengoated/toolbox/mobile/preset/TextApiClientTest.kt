@@ -146,10 +146,39 @@ class TextApiClientTest {
         assertEquals("low", search.getValue("reasoning_effort").jsonPrimitive.content)
     }
 
+    private fun foldStreamChunks(chunks: List<String>): String {
+        val visible = StringBuilder()
+        for (chunk in chunks) {
+            if (chunk.startsWith(TextApiClient.WIPE_SIGNAL)) {
+                visible.setLength(0)
+                visible.append(chunk.removePrefix(TextApiClient.WIPE_SIGNAL))
+            } else {
+                visible.append(chunk)
+            }
+        }
+        return visible.toString()
+    }
+
     @Test
-    fun groqRequiredToolChoiceFailureRetriesOnceWithAutoAndOmitsSourcesWithoutSearch() = runBlocking {
+    fun groqRequiredToolChoiceFailureRetriesOnceWithAutoAndReplacesStaleOutput() = runBlocking {
         val model = client.resolveModel("groq-gpt-oss-120b-text")
-        for ((streaming, httpErrorMode) in listOf(true to false, false to true)) {
+        val err = """{"error":{"code":"tool_use_failed","message":"Tool choice is required, but model did not call a tool"}}"""
+        val scenarios = listOf(
+            Triple("sse_error_before_output", true, "200 OK" to "data: $err\n\n"),
+            Triple("http_400_before_output", false, "400 Bad Request" to err),
+            Triple(
+                "sse_partial_text_then_error",
+                true,
+                "200 OK" to "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"stale \"}}]}\n\ndata: $err\n\n",
+            ),
+            Triple(
+                "sse_reasoning_only_then_error",
+                true,
+                "200 OK" to "data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning\":\"checking...\"}}]}\n\ndata: $err\n\n",
+            ),
+        )
+
+        for ((label, streaming, firstAttempt) in scenarios) {
             val observedChoices = mutableListOf<String>()
             val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
             val endpoint = "http://127.0.0.1:${server.localPort}/completions"
@@ -178,12 +207,11 @@ class TextApiClientTest {
                             val bodyJson = org.json.JSONObject(String(chars, 0, read))
                             observedChoices.add(bodyJson.optString("tool_choice"))
                             val (status, respBody) = if (observedChoices.size == 1) {
-                                val err = """{"error":{"code":"tool_use_failed","message":"Tool choice is required, but model did not call a tool"}}"""
-                                if (httpErrorMode) "400 Bad Request" to err else "200 OK" to "data: $err\n\n"
+                                firstAttempt
                             } else if (streaming) {
-                                "200 OK" to "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"3,300 USD\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+                                "200 OK" to "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"fresh\"}}]}\n\ndata: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\" answer\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
                             } else {
-                                "200 OK" to """{"choices":[{"message":{"content":"3,300 USD"},"finish_reason":"stop"}]}"""
+                                "200 OK" to """{"choices":[{"message":{"content":"fresh answer"},"finish_reason":"stop"}]}"""
                             }
                             val bytes = respBody.toByteArray(Charsets.UTF_8)
                             val out = socket.getOutputStream()
@@ -199,7 +227,7 @@ class TextApiClientTest {
             }
             worker.start()
 
-            val chunks = StringBuilder()
+            val chunks = mutableListOf<String>()
             val result = client.streamOpenAiCompatible(
                 endpoint = endpoint,
                 apiKey = "synthetic-key",
@@ -208,17 +236,90 @@ class TextApiClientTest {
                 prompt = "Calculate from text",
                 inputText = "Pro is 29, Team is 84",
                 uiLanguage = "en",
-                onChunk = { chunks.append(it) },
+                onChunk = { chunks.add(it) },
                 streamingEnabled = streaming,
                 searchEnabled = true,
             )
             worker.join(5_000)
-            assertEquals(listOf("required", "auto"), observedChoices)
-            assertEquals("3,300 USD", result)
-            assertEquals("3,300 USD", chunks.toString())
-            assertFalse("must not show sources when model did not search", "[¹]" in result)
-            assertFalse("must not show sources divider when model did not search", "---" in result)
+            assertEquals(label, listOf("required", "auto"), observedChoices)
+            assertEquals(label, "fresh answer", result)
+            assertEquals(label, "fresh answer", foldStreamChunks(chunks))
+            if (label == "sse_partial_text_then_error" || label == "sse_reasoning_only_then_error") {
+                assertTrue(
+                    "$label: expected WIPE_SIGNAL replacement in $chunks",
+                    chunks.any { it.startsWith(TextApiClient.WIPE_SIGNAL) },
+                )
+            } else {
+                assertFalse(
+                    "$label: unexpected WIPE_SIGNAL in $chunks",
+                    chunks.any { TextApiClient.WIPE_SIGNAL in it },
+                )
+            }
+            assertFalse("$label: must not show sources when model did not search", "[¹]" in result)
+            assertFalse("$label: must not show sources divider when model did not search", "---" in result)
         }
+
+        // Second required-tool failure stops after at most one retry.
+        val observedChoices = mutableListOf<String>()
+        val server = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val endpoint = "http://127.0.0.1:${server.localPort}/completions"
+        val worker = Thread {
+            server.use { srv ->
+                srv.soTimeout = 5_000
+                while (observedChoices.size < 2) {
+                    srv.accept().use { socket ->
+                        socket.soTimeout = 2_000
+                        val input = socket.getInputStream().bufferedReader(Charsets.UTF_8)
+                        var contentLength = 0
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                                contentLength = line.substringAfter(':').trim().toInt()
+                            }
+                        }
+                        val chars = CharArray(contentLength)
+                        var read = 0
+                        while (read < contentLength) {
+                            val n = input.read(chars, read, contentLength - read)
+                            if (n < 0) break
+                            read += n
+                        }
+                        val bodyJson = org.json.JSONObject(String(chars, 0, read))
+                        observedChoices.add(bodyJson.optString("tool_choice"))
+                        val bytes = "data: $err\n\n".toByteArray(Charsets.UTF_8)
+                        val out = socket.getOutputStream()
+                        out.write(
+                            "HTTP/1.1 200 OK\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                                .toByteArray(Charsets.US_ASCII),
+                        )
+                        out.write(bytes)
+                        out.flush()
+                    }
+                }
+            }
+        }
+        worker.start()
+        var failed: Exception? = null
+        try {
+            client.streamOpenAiCompatible(
+                endpoint = endpoint,
+                apiKey = "synthetic-key",
+                providerName = "Groq",
+                model = model,
+                prompt = "Calculate from text",
+                inputText = "Pro is 29, Team is 84",
+                uiLanguage = "en",
+                onChunk = {},
+                streamingEnabled = true,
+                searchEnabled = true,
+            )
+        } catch (ex: Exception) {
+            failed = ex
+        }
+        worker.join(5_000)
+        assertEquals(listOf("required", "auto"), observedChoices)
+        assertTrue("expected retry exhaustion error", isRequiredToolChoiceError(failed?.message))
     }
 
     @Test

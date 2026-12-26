@@ -10,6 +10,7 @@ import org.commonmark.node.CustomNode
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
+import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.Link
 import org.commonmark.node.ListItem
@@ -34,8 +35,10 @@ private val SPACES = Regex("""\s+""")
  */
 internal fun spokenText(markdown: String): String {
     val protected = protectMarkdownMath(markdown)
+    val document = parser.parse(protected.text)
+    applyProseMathSymbolsToAst(document, protected.prefix)
     val words = SpokenWords(protected)
-    parser.parse(protected.text).accept(words)
+    document.accept(words)
     val lines = words.spoken.lineSequence()
         .map { it.trim().replace(SPACES, " ").trimEnd(',') }
         .filter { line -> line.any(Char::isLetterOrDigit) }
@@ -45,12 +48,17 @@ internal fun spokenText(markdown: String): String {
 
 private class SpokenWords(private val protected: ProtectedMarkdownMath) : AbstractVisitor() {
     val spoken = StringBuilder()
+    private var htmlLiteralDepth = 0
+
+    override fun visit(htmlInline: HtmlInline) {
+        htmlLiteralDepth = updateHtmlLiteralDepth(htmlInline.literal, htmlLiteralDepth)
+    }
 
     override fun visit(text: Text) {
         protected.expandPlaceholders(
             text.literal,
             onProse = { spoken.append(it) },
-            onSpan = { spoken.append(spokenMath(it.tex)) },
+            onSpan = { spoken.append(if (htmlLiteralDepth > 0) it.raw else spokenMath(it.tex)) },
         )
     }
 

@@ -99,6 +99,21 @@ class AnswerSharedCasesTest {
                 assertFalse("$name: unsafe html $bad in $html", bad in html)
             }
         }
+        if (case.has("expected_body_rows")) {
+            val expectedRows = case.getInt("expected_body_rows")
+            val tbody = html.substringAfter("<tbody>", "").substringBefore("</tbody>", "")
+            val actualRows = Regex("<tr>").findAll(tbody).count()
+            assertEquals("$name: expected $expectedRows tbody rows in $html", expectedRows, actualRows)
+        }
+        case.optJSONArray("expected_order")?.let { ordered ->
+            var cursor = 0
+            for (idx in 0 until ordered.length()) {
+                val needle = ordered.getString(idx)
+                val found = html.indexOf(needle, startIndex = cursor)
+                assertTrue("$name: missing ordered fragment $needle after $cursor in $html", found >= 0)
+                cursor = found + needle.length
+            }
+        }
     }
 
     @Test

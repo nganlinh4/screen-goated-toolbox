@@ -260,6 +260,28 @@ mod tests {
                     assert!(!body.contains(bad), "{name}: unsafe html {bad} in {body}");
                 }
             }
+            if let Some(expected_rows) = case.get("expected_body_rows").and_then(|v| v.as_u64()) {
+                let tbody = body
+                    .split_once("<tbody>")
+                    .and_then(|(_, rest)| rest.split_once("</tbody>"))
+                    .map(|(inner, _)| inner)
+                    .unwrap_or("");
+                let actual_rows = tbody.matches("<tr>").count() as u64;
+                assert_eq!(
+                    actual_rows, expected_rows,
+                    "{name}: expected {expected_rows} tbody rows, got {actual_rows} in {body}"
+                );
+            }
+            if let Some(ordered) = case.get("expected_order").and_then(|v| v.as_array()) {
+                let mut cursor = 0usize;
+                for item in ordered {
+                    let needle = item.as_str().unwrap();
+                    let found = body[cursor..].find(needle).unwrap_or_else(|| {
+                        panic!("{name}: missing ordered fragment {needle} after {cursor} in {body}")
+                    });
+                    cursor += found + needle.len();
+                }
+            }
         }
     }
 

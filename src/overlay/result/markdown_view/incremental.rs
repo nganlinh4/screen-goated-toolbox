@@ -26,11 +26,22 @@ pub struct IncrementalMarkdown {
     parsed_bytes: usize,
 }
 
+#[derive(Clone, Copy)]
+struct ScanFence {
+    marker: u8,
+    length: usize,
+    quote_depth: usize,
+    container_indent: usize,
+}
+
 #[derive(Default)]
 struct LineScan {
     previous_blank: bool,
-    /// The fence character and length that close the open code block.
-    fence: Option<(u8, usize)>,
+    /// The fence character, length, and enclosing container for an open code block.
+    fence: Option<ScanFence>,
+    /// Active quote depth and open list item content indents for container-relative fences.
+    active_quote_depth: usize,
+    list_indents: Vec<usize>,
     /// The closing delimiter of an open multi-line display math block.
     math_block: Option<&'static str>,
     /// The marker that closes an open HTML block that may span blank lines.
@@ -115,19 +126,33 @@ impl LineScan {
 
     fn classify(&mut self, start: usize, line: &str) {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        let indent = line.len() - line.trim_start_matches(' ').len();
-        let content = &line[indent..];
-        if let Some((marker, length)) = self.fence {
-            let run = content.bytes().take_while(|byte| *byte == marker).count();
-            if indent <= 3 && run >= length && content[run..].trim().is_empty() {
+        let (quote_depth, inner) = super::math_markdown::strip_quote_prefix(line);
+        let indent = inner.len() - inner.trim_start_matches(' ').len();
+        let content = inner.trim_start_matches([' ', '\t']);
+
+        if let Some(open) = self.fence {
+            let container_ended = quote_depth < open.quote_depth
+                || (!content.is_empty()
+                    && quote_depth == open.quote_depth
+                    && indent < open.container_indent);
+            if container_ended {
                 self.fence = None;
+            } else {
+                if quote_depth == open.quote_depth
+                    && indent >= open.container_indent
+                    && indent <= open.container_indent + 3
+                    && super::math_markdown::is_fence_closer(content, open.marker, open.length)
+                {
+                    self.fence = None;
+                }
+                self.previous_blank = false;
+                return;
             }
-            self.previous_blank = false;
-            return;
         }
         if let Some(end) = self.math_block {
             let closes = if end == "$$" {
-                line.trim_end().ends_with("$$")
+                let trimmed = line.trim_end();
+                trimmed.ends_with("$$") && !trimmed.ends_with("$$$")
             } else {
                 line.contains(end)
             };
@@ -144,7 +169,11 @@ impl LineScan {
             self.previous_blank = false;
             return;
         }
-        if line.trim().is_empty() {
+        if content.is_empty() {
+            if quote_depth < self.active_quote_depth {
+                self.list_indents.clear();
+                self.active_quote_depth = quote_depth;
+            }
             self.previous_blank = true;
             return;
         }
@@ -152,40 +181,69 @@ impl LineScan {
             self.boundary = Some(start);
         }
         self.previous_blank = false;
+        if quote_depth != self.active_quote_depth {
+            self.list_indents.clear();
+            self.active_quote_depth = quote_depth;
+        }
+        while self.list_indents.last().is_some_and(|&top| indent < top) {
+            self.list_indents.pop();
+        }
+        let list_base = self.list_indents.last().copied().unwrap_or(0);
         // Definitions may also sit in quotes and list items; over-matching
         // only costs a whole render.
         if line.contains("]:") {
             self.has_reference_definition = true;
         }
-        if indent > 3 {
+        if indent <= list_base + 3
+            && let Some((content_indent, after_marker)) =
+                super::math_markdown::list_item_content_indent(inner, indent)
+        {
+            self.list_indents.push(content_indent);
+            if let Some((marker, run)) = super::math_markdown::parse_fence_opener(after_marker) {
+                self.fence = Some(ScanFence {
+                    marker,
+                    length: run,
+                    quote_depth,
+                    container_indent: content_indent,
+                });
+                return;
+            }
+        }
+        if indent <= list_base + 3
+            && let Some((marker, run)) = super::math_markdown::parse_fence_opener(content)
+        {
+            self.fence = Some(ScanFence {
+                marker,
+                length: run,
+                quote_depth,
+                container_indent: list_base,
+            });
             return;
         }
-        if let Some(marker) = content
-            .bytes()
-            .next()
-            .filter(|byte| matches!(byte, b'`' | b'~'))
-        {
-            let run = content.bytes().take_while(|byte| *byte == marker).count();
-            if run >= 3 && (marker == b'~' || !content[run..].contains('`')) {
-                self.fence = Some((marker, run));
-            }
+        if indent > list_base + 3 {
             return;
         }
         let lower = content.to_ascii_lowercase();
-        if let Some((_, end)) = HTML_BLOCKS_SPANNING_BLANK_LINES
-            .iter()
-            .find(|(open, _)| lower.starts_with(open))
+        if quote_depth == 0
+            && indent <= 3
+            && let Some((_, end)) = HTML_BLOCKS_SPANNING_BLANK_LINES
+                .iter()
+                .find(|(open, _)| lower.starts_with(open))
             && !lower[1..].contains(end)
         {
             self.html_end = Some(end);
             return;
         }
-        if let Some(pos) = line.find("$$")
+        let line_looks_like_table = inner.contains('|');
+        if !line_looks_like_table
+            && let Some(pos) = line.find("$$")
             && super::math_markdown::at_block_prefix(&line[..pos])
+            && !line[pos + 2..].starts_with('$')
             && !line[pos + 2..].contains("$$")
         {
             self.math_block = Some("$$");
-        } else if let Some(pos) = line.find("\\[")
+        } else if !line_looks_like_table
+            && let Some(pos) = line.find("\\[")
             && super::math_markdown::at_block_prefix(&line[..pos])
             && !line[pos + 2..].contains("\\]")
         {

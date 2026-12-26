@@ -136,3 +136,18 @@ fn multiline_display_math_streams_identically_to_full_render() {
         stream(document, chunk);
     }
 }
+
+#[test]
+fn list_nested_fences_outdents_and_tables_stream_identically_to_full_render() {
+    for document in [
+        "1.  Start\n\n    ~~~text\n    literal $z$\n    ~~~\n\n    After $x^2$.\n\nOutside $y=2$.",
+        "1.  Outer\n    - Inner\n\n      ```text\n      literal $z$\n      ```\n\n      After $x^2$.\n\nOutside $y=2$.",
+        "1.  Start\n\n    ~~~\n    literal $z$\n\nOutside $y=2$.",
+        "> ~~~\n> literal $z$\n> \\times\n> ~~~\n\nAfter $x^2$.",
+        "Level | Notes\n--- | ---\n$$ | normal\n\n$$x^2$$\n\nTail.",
+    ] {
+        for chunk in [1, 4, 13] {
+            stream(document, chunk);
+        }
+    }
+}

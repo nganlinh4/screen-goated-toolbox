@@ -39,6 +39,7 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
         stream = true, searchEnabled = searchEnabled,
     )
     var retriedAutoToolChoice = false
+    var wipeBeforeNextEmit = false
     while (true) {
         val request = Request.Builder()
             .url(endpoint)
@@ -50,6 +51,21 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
         val fullContent = StringBuilder()
         var thinkingShown = false
         var contentStarted = false
+        var emittedVisibleOutput = false
+        fun emitChunk(chunk: String) {
+            if (chunk.isEmpty()) return
+            emittedVisibleOutput = true
+            if (wipeBeforeNextEmit) {
+                wipeBeforeNextEmit = false
+                if (chunk.startsWith(TextApiClient.WIPE_SIGNAL)) {
+                    onChunk(chunk)
+                } else {
+                    onChunk("${TextApiClient.WIPE_SIGNAL}$chunk")
+                }
+            } else {
+                onChunk(chunk)
+            }
+        }
         try {
             return httpClient.executePresetOpenAiRequest(
                 request, payload, providerName, model, streamingEnabled = true, searchEnabled = searchEnabled,
@@ -66,7 +82,7 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
                 body.charStream().buffered().use { reader ->
                     consumeOpenAiCompletion(reader, { context.ensureActive() }) { delta ->
                         if (delta.reasoning.isNotEmpty() && !thinkingShown && !contentStarted) {
-                            onChunk(thinkingLabel(uiLanguage))
+                            emitChunk(thinkingLabel(uiLanguage))
                             thinkingShown = true
                         }
                         if (delta.content.isNotEmpty()) {
@@ -74,11 +90,11 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
                             if (!contentStarted && thinkingShown) {
                                 contentStarted = true
                                 fullContent.append(delta.content)
-                                onChunk("${TextApiClient.WIPE_SIGNAL}$fullContent")
+                                emitChunk("${TextApiClient.WIPE_SIGNAL}$fullContent")
                             } else {
                                 contentStarted = true
                                 fullContent.append(delta.content)
-                                onChunk(delta.content)
+                                emitChunk(delta.content)
                             }
                         }
                     }
@@ -90,6 +106,9 @@ internal suspend fun TextApiClient.streamOpenAiCompatible(
                 payload.optString("tool_choice") == "required" &&
                 isRequiredToolChoiceError(error.message)
             ) {
+                if (emittedVisibleOutput) {
+                    wipeBeforeNextEmit = true
+                }
                 payload.put("tool_choice", "auto")
                 retriedAutoToolChoice = true
                 continue

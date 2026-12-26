@@ -16,7 +16,47 @@ internal fun visualIndent(line: String): Int {
     return col
 }
 
-internal fun listItemContentIndent(line: String, markerIndent: Int): Int? {
+internal fun stripQuotePrefix(line: String): Pair<Int, String> {
+    var rest = line
+    var depth = 0
+    while (true) {
+        var spaces = 0
+        while (spaces < rest.length && spaces < 3 && rest[spaces] == ' ') spaces++
+        if (spaces < rest.length && rest[spaces] == '>') {
+            depth++
+            val after = spaces + 1
+            rest = if (after < rest.length && rest[after] == ' ') {
+                rest.substring(after + 1)
+            } else {
+                rest.substring(after)
+            }
+        } else {
+            break
+        }
+    }
+    return depth to rest
+}
+
+internal fun parseFenceOpener(content: String): Pair<Char, Int>? {
+    if (content.isEmpty()) return null
+    val marker = content[0]
+    if (marker != '`' && marker != '~') return null
+    var run = 0
+    while (run < content.length && content[run] == marker) run++
+    return if (run >= 3 && (marker == '~' || '`' !in content.substring(run))) {
+        marker to run
+    } else {
+        null
+    }
+}
+
+internal fun isFenceCloser(content: String, marker: Char, count: Int): Boolean {
+    var run = 0
+    while (run < content.length && content[run] == marker) run++
+    return run >= count && content.substring(run).isBlank()
+}
+
+internal fun listItemContentIndent(line: String, markerIndent: Int): Pair<Int, String>? {
     val content = line.trimStart(' ', '\t')
     val markerLen = if (content.isNotEmpty() && (content[0] == '-' || content[0] == '*' || content[0] == '+')) {
         1
@@ -30,7 +70,7 @@ internal fun listItemContentIndent(line: String, markerIndent: Int): Int? {
         }
     }
     val rest = content.substring(markerLen)
-    if (rest.isEmpty()) return markerIndent + markerLen + 1
+    if (rest.isEmpty()) return (markerIndent + markerLen + 1) to ""
     if (rest[0] != ' ' && rest[0] != '\t') return null
     var col = markerIndent + markerLen
     val startCol = col
@@ -43,7 +83,8 @@ internal fun listItemContentIndent(line: String, markerIndent: Int): Int? {
     }
     val after = rest.trimStart(' ', '\t')
     val gap = col - startCol
-    return if (after.isEmpty() || gap > 4) startCol + 1 else col
+    val indent = if (after.isEmpty() || gap > 4) startCol + 1 else col
+    return indent to after
 }
 
 internal fun atBlockPrefix(prefix: String): Boolean {
@@ -260,17 +301,12 @@ internal fun hasBlankLine(text: String, pos: Int): Boolean {
     return next < text.length && text[next] == '\n'
 }
 
-internal fun findUnescapedSeq(
-    text: String,
-    start: Int,
-    delim: String,
-    allowBlankLines: Boolean,
-): Pair<Int, Int>? {
+internal fun findBlockBracketClose(text: String, start: Int): Pair<Int, Int>? {
     var pos = start
-    while (pos + delim.length <= text.length) {
-        if (!allowBlankLines && hasBlankLine(text, pos)) return null
-        if (text.startsWith(delim, pos) && !isEscaped(text, pos)) {
-            return pos to (pos + delim.length)
+    while (pos + 2 <= text.length) {
+        if (text[pos] == '\\' && !isEscaped(text, pos)) {
+            if (text[pos + 1] == ']') return pos to (pos + 2)
+            if (text[pos + 1] == '[') return null
         }
         pos++
     }
@@ -288,6 +324,13 @@ internal fun findSameLineSeq(
         val ch = text[pos]
         if (ch == '\n' || ch == '\r') return null
         if (lineIsTable && ch == '|' && !isEscaped(text, pos)) return null
+        if (delim == "$$" && ch == '$') {
+            var run = 0
+            while (pos + run < text.length && text[pos + run] == '$') run++
+            if (run == 2 && !isEscaped(text, pos)) return pos to (pos + 2)
+            pos += run
+            continue
+        }
         if (text.startsWith(delim, pos) && !isEscaped(text, pos)) {
             return pos to (pos + delim.length)
         }
@@ -296,16 +339,23 @@ internal fun findSameLineSeq(
     return null
 }
 
-internal fun findLineEndSeq(text: String, start: Int, delim: String): Pair<Int, Int>? {
+internal fun findLineEndDoubleDollar(text: String, start: Int): Pair<Int, Int>? {
     val len = text.length
     var pos = start
-    while (pos + delim.length <= len) {
-        if (text.startsWith(delim, pos) && !isEscaped(text, pos)) {
-            var tail = pos + delim.length
-            while (tail < len && (text[tail] == ' ' || text[tail] == '\t')) tail++
-            if (tail == len || text[tail] == '\n' || text[tail] == '\r') {
-                return pos to (pos + delim.length)
+    while (pos + 2 <= len) {
+        if (text[pos] == '$') {
+            var run = 0
+            while (pos + run < len && text[pos + run] == '$') run++
+            if (run == 2 && !isEscaped(text, pos)) {
+                var tail = pos + 2
+                while (tail < len && (text[tail] == ' ' || text[tail] == '\t')) tail++
+                if (tail == len || text[tail] == '\n' || text[tail] == '\r') {
+                    return pos to (pos + 2)
+                }
+                return null
             }
+            pos += run
+            continue
         }
         pos++
     }

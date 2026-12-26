@@ -10,6 +10,13 @@ internal data class MarkdownMathSpan(
     val raw: String,
 )
 
+private data class OpenFence(
+    val marker: Char,
+    val count: Int,
+    val quoteDepth: Int,
+    val containerIndent: Int,
+)
+
 internal data class ProtectedMarkdownMath(
     val text: String,
     val spans: List<MarkdownMathSpan>,
@@ -34,7 +41,7 @@ internal data class ProtectedMarkdownMath(
                 break
             }
             if (pos > i) onProse(input.substring(i, pos))
-            val parsed = parsePlaceholderAt(input, pos, prefix)
+            val parsed = parsePlaceholderTokenAt(input, pos, prefix)
             val span = parsed?.let { spans.getOrNull(it.first) }
             if (parsed != null && span != null) {
                 onSpan(span)
@@ -71,10 +78,11 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
     var i = 0
     var lineStart = 0
     var atLineStart = true
-    var fenceMarker = '\u0000'
-    var fenceLen = 0
+    var fence: OpenFence? = null
+    var activeQuoteDepth = 0
     val listIndents = ArrayDeque<Int>()
-    var inIndentedCode: Int? = null
+    var inIndentedCodeQuote = 0
+    var inIndentedCodeIndent: Int? = null
     var canStartIndentedCode = true
     var inTableBlock = false
     var lineIsTable = false
@@ -99,38 +107,59 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val nl = markdown.indexOf('\n', i)
             val lineEnd = if (nl < 0) len else nl + 1
             val line = markdown.substring(i, lineEnd).trimEnd('\r', '\n')
-            val vis = visualIndent(line)
-            val content = line.trimStart(' ', '\t')
+            val (quoteDepth, inner) = stripQuotePrefix(line)
+            val vis = visualIndent(inner)
+            val content = inner.trimStart(' ', '\t')
 
-            if (fenceLen > 0) {
-                var run = 0
-                while (run < content.length && content[run] == fenceMarker) run++
-                if (vis <= 3 && run >= fenceLen && content.substring(run).isBlank()) {
-                    fenceLen = 0
-                    fenceMarker = '\u0000'
-                }
-                out.append(markdown, i, lineEnd)
-                i = lineEnd
-                continue
-            }
-
-            val codeIndent = inIndentedCode
-            if (codeIndent != null) {
-                if (content.isEmpty() || vis >= codeIndent) {
+            val openFence = fence
+            if (openFence != null) {
+                val containerEnded = quoteDepth < openFence.quoteDepth ||
+                    (content.isNotEmpty() && quoteDepth == openFence.quoteDepth && vis < openFence.containerIndent)
+                if (containerEnded) {
+                    fence = null
+                } else {
+                    if (quoteDepth == openFence.quoteDepth &&
+                        vis >= openFence.containerIndent &&
+                        vis <= openFence.containerIndent + 3 &&
+                        isFenceCloser(content, openFence.marker, openFence.count)
+                    ) {
+                        fence = null
+                    }
                     out.append(markdown, i, lineEnd)
                     i = lineEnd
                     continue
                 }
-                inIndentedCode = null
+            }
+
+            val codeIndent = inIndentedCodeIndent
+            if (codeIndent != null) {
+                if (quoteDepth == inIndentedCodeQuote && (content.isEmpty() || vis >= codeIndent)) {
+                    out.append(markdown, i, lineEnd)
+                    i = lineEnd
+                    continue
+                }
+                inIndentedCodeIndent = null
             }
 
             if (content.isEmpty()) {
                 canStartIndentedCode = true
                 inTableBlock = false
                 lineIsTable = false
+                if (quoteDepth < activeQuoteDepth) {
+                    listIndents.clear()
+                    activeQuoteDepth = quoteDepth
+                }
                 out.append(markdown, i, lineEnd)
                 i = lineEnd
                 continue
+            }
+
+            if (quoteDepth != activeQuoteDepth) {
+                listIndents.clear()
+                if (quoteDepth > activeQuoteDepth) {
+                    canStartIndentedCode = true
+                }
+                activeQuoteDepth = quoteDepth
             }
 
             while (listIndents.isNotEmpty() && vis < listIndents.last()) {
@@ -139,7 +168,8 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val listBase = listIndents.lastOrNull() ?: 0
 
             if (canStartIndentedCode && vis >= listBase + 4) {
-                inIndentedCode = listBase + 4
+                inIndentedCodeQuote = quoteDepth
+                inIndentedCodeIndent = listBase + 4
                 canStartIndentedCode = false
                 inTableBlock = false
                 lineIsTable = false
@@ -151,16 +181,25 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             canStartIndentedCode = false
 
             if (vis <= listBase + 3) {
-                listItemContentIndent(line, vis)?.let { listIndents.addLast(it) }
+                val listMatch = listItemContentIndent(inner, vis)
+                if (listMatch != null) {
+                    listIndents.addLast(listMatch.first)
+                    val inlineFence = parseFenceOpener(listMatch.second)
+                    if (inlineFence != null) {
+                        fence = OpenFence(inlineFence.first, inlineFence.second, quoteDepth, listMatch.first)
+                        inTableBlock = false
+                        lineIsTable = false
+                        out.append(markdown, i, lineEnd)
+                        i = lineEnd
+                        continue
+                    }
+                }
             }
 
-            if (vis <= listBase + 3 && content.isNotEmpty() && (content[0] == '`' || content[0] == '~')) {
-                val marker = content[0]
-                var run = 0
-                while (run < content.length && content[run] == marker) run++
-                if (run >= 3 && (marker == '~' || '`' !in content.substring(run))) {
-                    fenceMarker = marker
-                    fenceLen = run
+            if (vis <= listBase + 3) {
+                val opened = parseFenceOpener(content)
+                if (opened != null) {
+                    fence = OpenFence(opened.first, opened.second, quoteDepth, listBase)
                     inTableBlock = false
                     lineIsTable = false
                     out.append(markdown, i, lineEnd)
@@ -169,7 +208,7 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                 }
             }
 
-            if (vis <= 3 && isLinkReferenceDefinition(content)) {
+            if (quoteDepth == 0 && vis <= 3 && isLinkReferenceDefinition(content)) {
                 inTableBlock = false
                 lineIsTable = false
                 out.append(markdown, i, lineEnd)
@@ -180,11 +219,13 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             val nextLineIsSep = lineEnd < len && run {
                 val nextNl = markdown.indexOf('\n', lineEnd)
                 val nextEnd = if (nextNl < 0) len else nextNl + 1
-                isTableSeparatorLine(markdown.substring(lineEnd, nextEnd).trimEnd('\r', '\n'))
+                val nextLine = markdown.substring(lineEnd, nextEnd).trimEnd('\r', '\n')
+                val (nextQd, nextInner) = stripQuotePrefix(nextLine)
+                nextQd == quoteDepth && isTableSeparatorLine(nextInner)
             }
-            if (isTableSeparatorLine(line) || nextLineIsSep) {
+            if (isTableSeparatorLine(inner) || nextLineIsSep) {
                 inTableBlock = true
-            } else if ('|' !in line) {
+            } else if ('|' !in inner) {
                 inTableBlock = false
             }
             val trimmed = content.trimEnd()
@@ -238,9 +279,9 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
 
         if (ch == '\\' && i + 1 < len) {
             if (markdown[i + 1] == '[') {
-                val blockOpen = atBlockPrefix(markdown.substring(lineStart, i))
+                val blockOpen = !lineIsTable && atBlockPrefix(markdown.substring(lineStart, i))
                 val found = if (blockOpen) {
-                    findUnescapedSeq(markdown, i + 2, "\\]", allowBlankLines = true)
+                    findBlockBracketClose(markdown, i + 2)
                 } else {
                     findSameLineSeq(markdown, i + 2, "\\]", lineIsTable)
                 }
@@ -265,12 +306,6 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
                     }
                 }
             }
-            val proseSym = proseMathSymbol(markdown, i)
-            if (proseSym != null) {
-                out.append(proseSym.first)
-                i = proseSym.second
-                continue
-            }
             val nextLen = Character.charCount(markdown.codePointAt(i + 1))
             val step = 1 + nextLen
             out.append(markdown, i, i + step)
@@ -283,14 +318,14 @@ internal fun protectMarkdownMath(markdown: String): ProtectedMarkdownMath {
             var run = 0
             while (i + run < len && markdown[i + run] == '$') run++
             if (run == 2) {
-                val blockOpen = atBlockPrefix(markdown.substring(lineStart, i))
+                val blockOpen = !lineIsTable && atBlockPrefix(markdown.substring(lineStart, i))
                 val matched: Pair<Int, String>? = if (blockOpen) {
-                    val sameLine = findSameLineSeq(markdown, i + 2, "$$", lineIsTable)
+                    val sameLine = findSameLineSeq(markdown, i + 2, "$$", lineIsTable = false)
                     if (sameLine != null) {
                         val tex = markdown.substring(i + 2, sameLine.first).trim()
                         if (isValidDisplayMathTex(tex)) sameLine.second to tex else null
                     } else {
-                        val multiLine = findLineEndSeq(markdown, i + 2, "$$")
+                        val multiLine = findLineEndDoubleDollar(markdown, i + 2)
                         if (multiLine != null) {
                             val tex = markdown.substring(i + 2, multiLine.first).trim()
                             if (isValidDisplayMathTex(tex)) multiLine.second to tex else null
@@ -350,15 +385,14 @@ internal fun restoreMathPlaceholdersInHtml(html: String, protected: ProtectedMar
     var i = 0
     var inTag = false
     var tagQuote = '\u0000'
-    var codeDepth = 0
+    var literalDepth = 0
 
     while (i < html.length) {
         val ch = html[i]
         if (!inTag && ch == '<') {
-            if (startsTag(html, i, "code")) {
-                codeDepth++
-            } else if (html.regionMatches(i, "</code>", 0, 7, ignoreCase = true) && codeDepth > 0) {
-                codeDepth--
+            val tagEnd = html.indexOf('>', i + 1)
+            if (tagEnd > i) {
+                literalDepth = updateHtmlLiteralDepth(html.substring(i, tagEnd + 1), literalDepth)
             }
             inTag = true
             tagQuote = '\u0000'
@@ -376,11 +410,11 @@ internal fun restoreMathPlaceholdersInHtml(html: String, protected: ProtectedMar
             }
         }
         if (html.startsWith(protected.prefix, i)) {
-            val parsed = parsePlaceholderAt(html, i, protected.prefix)
+            val parsed = parsePlaceholderTokenAt(html, i, protected.prefix)
             if (parsed != null) {
                 val span = protected.spans.getOrNull(parsed.first)
                 if (span != null) {
-                    if (inTag || codeDepth > 0) {
+                    if (inTag || literalDepth > 0) {
                         out.append(escapeHtmlText(span.raw))
                     } else {
                         out.append(mathPlaceholderHtml(span))
@@ -396,16 +430,7 @@ internal fun restoreMathPlaceholdersInHtml(html: String, protected: ProtectedMar
     return out.toString()
 }
 
-private fun startsTag(html: String, pos: Int, name: String): Boolean {
-    val end = pos + 1 + name.length
-    if (end > html.length) return false
-    if (!html.regionMatches(pos + 1, name, 0, name.length, ignoreCase = true)) return false
-    if (end == html.length) return true
-    val next = html[end]
-    return next == '>' || next == ' ' || next == '\t' || next == '\n' || next == '/'
-}
-
-private fun parsePlaceholderAt(text: String, start: Int, prefix: String): Pair<Int, Int>? {
+internal fun parsePlaceholderTokenAt(text: String, start: Int, prefix: String): Pair<Int, Int>? {
     if (!text.startsWith(prefix, start)) return null
     var pos = start + prefix.length
     val digitStart = pos

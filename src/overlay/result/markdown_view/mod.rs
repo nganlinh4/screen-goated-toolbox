@@ -9,6 +9,7 @@ pub mod html_utils;
 pub mod incremental;
 pub(crate) mod math;
 mod math_markdown;
+pub(crate) mod math_prose;
 mod math_spoken;
 mod math_validate;
 

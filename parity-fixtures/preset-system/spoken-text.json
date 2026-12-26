@@ -63,6 +63,16 @@
       "name": "double dollar prices, prose math symbols, and windows paths stay clear when spoken",
       "markdown": "Quán A ($$), Quán B ($$)\nCosts $5+tax, or 7$ total. Giảm từ $50 -> 35$.\n$29 \\times 5 = $145, path C:\\times\nGọi \\(ngày mai\\) nhé",
       "spoken": "Quán A ($$), Quán B ($$)\nCosts $5+tax, or 7$ total. Giảm từ $50 -> 35$.\n$29 × 5 = $145, path C:\\times\nGọi (ngày mai) nhé"
+    },
+    {
+      "name": "real calculation beside literal paths, html code, and quoted fence stays intact when spoken",
+      "markdown": "Calc: $29 \\times 5 = $145.\nPaths: C:\\資料\\times.txt and .\\times.txt.\nCode: <code>2 \\times 3</code>.\n\n> ~~~\n> \\times\n> ~~~",
+      "spoken": "Calc: $29 × 5 = $145.\nPaths: C:\\資料\\times.txt and .\\times.txt.\nCode: 2 \\times 3.\n\\times"
+    },
+    {
+      "name": "list fences, greek formulas, monomials, and escaped field names stay consistent when spoken",
+      "markdown": "1.  Start\n\n    ~~~text\n    literal $z$\n    ~~~\n\n    After $x^2$.\n\nVars \\(x\\) and \\(2x\\), Greek \\[α^2 + β^2 = γ^2\\], Labels: \\[order_id\\] and \\[customer_id\\].",
+      "spoken": "1. Start\nliteral $z$\nAfter x^2.\nVars x and 2x, Greek α^2 + β^2 = γ^2, Labels: [order_id] and [customer_id]."
     }
   ]
 }

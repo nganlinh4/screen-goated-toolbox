@@ -282,6 +282,139 @@
       "spans": [],
       "must_contain_text": ["$29 × 5 = $145", "10 ÷ 2 ≈ 5", "a · b ≤ c", "C:\\times", "\\times"],
       "must_not_contain_html": ["$29 \\times", "10 \\div"]
+    },
+    {
+      "name": "pipe_free_table_with_double_dollar_preserves_both_rows",
+      "markdown": "Tier | Price\n--- | ---\n$$ | Basic\nGold | $$",
+      "spans": [],
+      "expected_body_rows": 2,
+      "must_contain_text": ["Tier", "Price", "$$", "Basic", "Gold"]
+    },
+    {
+      "name": "outer_pipe_table_with_double_dollar_in_first_and_last_columns",
+      "markdown": "| Tier | Price |\n| --- | --- |\n| $$ | Basic |\n| Gold | $$ |",
+      "spans": [],
+      "expected_body_rows": 2,
+      "must_contain_text": ["Tier", "Price", "$$", "Basic", "Gold"]
+    },
+    {
+      "name": "pipe_free_table_double_dollar_does_not_consume_later_display_equation",
+      "markdown": "Level | Notes\n--- | ---\n$$ | normal\n\n$$x^2$$",
+      "spans": [
+        { "display": true, "tex": "x^2" }
+      ],
+      "expected_body_rows": 1,
+      "must_contain_text": ["Level", "Notes", "$$", "normal"],
+      "expected_order": ["</table>", "<span class=\"sgt-math sgt-math-display\">x^2</span>"]
+    },
+    {
+      "name": "pipe_free_table_backslash_brackets_stay_inside_cells",
+      "markdown": "Col | Val\n--- | ---\n\\[ | note\nRow2 | \\]",
+      "spans": [],
+      "expected_body_rows": 2,
+      "must_contain_text": ["Col", "Val", "[", "note", "Row2", "]"]
+    },
+    {
+      "name": "budget_double_and_triple_dollar_stays_literal_text",
+      "markdown": "Budget: $$ - $$$ and $$ - $$.",
+      "spans": [],
+      "must_contain_text": ["Budget: $$ - $$$ and $$ - $$."]
+    },
+    {
+      "name": "prose_symbol_pass_preserves_unicode_paths_dot_paths_quoted_fences_and_html_code",
+      "markdown": "Calc: $29 \\times 5 = $145 and 1.121,90 \\times 0.02 = 22,438 \\approx -22,44.\n\nPaths: C:\\資料\\times.txt and .\\times.txt and Use \\times in prose.\n\nInline HTML: <code>\\times</code> and <code>2 \\times 3</code>.\n\n> ~~~\n> \\times\n> 2 \\times 3\n> ~~~",
+      "spans": [],
+      "must_contain_text": [
+        "$29 × 5 = $145",
+        "1.121,90 × 0.02 = 22,438 ≈ -22,44",
+        "C:\\資料\\times.txt",
+        ".\\times.txt",
+        "Use \\times in prose."
+      ],
+      "must_contain_html": [
+        "<code>\\times</code>",
+        "<code>2 \\times 3</code>",
+        "<blockquote>",
+        "\\times\n2 \\times 3"
+      ],
+      "must_not_contain_html": ["C:\\資料×", ".×.txt", "<code>×</code>", "<code>2 × 3</code>"]
+    },
+    {
+      "name": "closed_tilde_fence_inside_list_item_preserves_later_math",
+      "markdown": "1.  Start\n\n    ~~~text\n    literal $z$\n    ~~~\n\n    After $x^2$.\n\nOutside $y=2$.",
+      "spans": [
+        { "display": false, "tex": "x^2" },
+        { "display": false, "tex": "y=2" }
+      ],
+      "must_contain_html": ["literal $z$"],
+      "expected_order": ["literal $z$", "<span class=\"sgt-math sgt-math-inline\">x^2</span>", "<span class=\"sgt-math sgt-math-inline\">y=2</span>"]
+    },
+    {
+      "name": "closed_backtick_fence_inside_nested_list_preserves_later_math",
+      "markdown": "1.  Outer\n    - Inner\n\n      ```text\n      literal $z$\n      ```\n\n      After $x^2$.\n\nOutside $y=2$.",
+      "spans": [
+        { "display": false, "tex": "x^2" },
+        { "display": false, "tex": "y=2" }
+      ],
+      "must_contain_html": ["literal $z$"],
+      "expected_order": ["literal $z$", "<span class=\"sgt-math sgt-math-inline\">x^2</span>", "<span class=\"sgt-math sgt-math-inline\">y=2</span>"]
+    },
+    {
+      "name": "outdent_ends_unclosed_list_fence_before_outside_math",
+      "markdown": "1.  Start\n\n    ~~~\n    literal $z$\n\nOutside $y=2$.",
+      "spans": [
+        { "display": false, "tex": "y=2" }
+      ],
+      "must_contain_html": ["literal $z$"],
+      "expected_order": ["literal $z$", "<span class=\"sgt-math sgt-math-inline\">y=2</span>"]
+    },
+    {
+      "name": "quoted_fence_preserves_code_and_allows_math_after_quote",
+      "markdown": "> ~~~\n> literal $z$\n> \\times\n> ~~~\n\nAfter $x^2$.",
+      "spans": [
+        { "display": false, "tex": "x^2" }
+      ],
+      "must_contain_html": ["literal $z$", "\\times"],
+      "expected_order": ["literal $z$", "<span class=\"sgt-math sgt-math-inline\">x^2</span>"]
+    },
+    {
+      "name": "single_variable_and_monomial_backslash_parens_render_across_spacing",
+      "markdown": "Vars \\(x\\), \\( x \\), \\(2x\\), \\( 2x \\), and \\(2 x\\).",
+      "spans": [
+        { "display": false, "tex": "x" },
+        { "display": false, "tex": "x" },
+        { "display": false, "tex": "2x" },
+        { "display": false, "tex": "2x" },
+        { "display": false, "tex": "2 x" }
+      ]
+    },
+    {
+      "name": "unicode_greek_and_math_letters_render_in_display_and_inline_math",
+      "markdown": "\\[α^2 + β^2 = γ^2\\]\n\n$$π r^2$$\n\nInline $πr^2$ and \\(α + β\\) and $ℝ^2$.",
+      "spans": [
+        { "display": true, "tex": "α^2 + β^2 = γ^2" },
+        { "display": true, "tex": "π r^2" },
+        { "display": false, "tex": "πr^2" },
+        { "display": false, "tex": "α + β" },
+        { "display": false, "tex": "ℝ^2" }
+      ]
+    },
+    {
+      "name": "paired_spacing_two_letter_monomials_and_prose_prices",
+      "markdown": "Math: $ab + cd$, $ab+cd$, \\(ab + cd\\), \\(ab+cd\\). Prices: Costs $5+tax, or 7$ and $5 + tax, or 7$.",
+      "spans": [
+        { "display": false, "tex": "ab + cd" },
+        { "display": false, "tex": "ab+cd" },
+        { "display": false, "tex": "ab + cd" },
+        { "display": false, "tex": "ab+cd" }
+      ],
+      "must_contain_text": ["Costs $5+tax, or 7$ and $5 + tax, or 7$."]
+    },
+    {
+      "name": "escaped_snake_case_field_names_stay_plain_text",
+      "markdown": "Labels: \\[order_id\\] and \\[customer_id\\] and \\[user_1\\].",
+      "spans": [],
+      "must_contain_text": ["Labels: [order_id] and [customer_id] and [user_1]."]
     }
   ]
 }

@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.preset.applyProseMathSymbolsToAst
 import dev.screengoated.toolbox.mobile.preset.isInputAdapterMediaHtml
 import dev.screengoated.toolbox.mobile.preset.protectMarkdownMath
 import dev.screengoated.toolbox.mobile.preset.restoreMathPlaceholdersInHtml
@@ -35,7 +36,9 @@ private val presetMarkdownHtmlRenderer: HtmlRenderer = HtmlRenderer.builder()
 
 internal fun renderPresetMarkdownHtml(markdown: String): String {
     val protected = protectMarkdownMath(markdown)
-    val html = presetMarkdownHtmlRenderer.render(presetMarkdownParser.parse(protected.text))
+    val document = presetMarkdownParser.parse(protected.text)
+    applyProseMathSymbolsToAst(document, protected.prefix)
+    val html = presetMarkdownHtmlRenderer.render(document)
     return restoreMathPlaceholdersInHtml(html, protected)
 }
 

@@ -12,9 +12,56 @@ pub(super) fn visual_indent(line: &str) -> usize {
     col
 }
 
-/// If `line` opens a CommonMark list item at `marker_indent`, return the column
-/// indent where continuation lines of that list item begin.
-pub(super) fn list_item_content_indent(line: &str, marker_indent: usize) -> Option<usize> {
+/// Strip leading CommonMark blockquote markers (`>` with 0..=3 leading spaces
+/// and one optional following space), returning `(quote_depth, inner_slice)`.
+pub(crate) fn strip_quote_prefix(mut line: &str) -> (usize, &str) {
+    let mut depth = 0usize;
+    loop {
+        let bytes = line.as_bytes();
+        let mut spaces = 0usize;
+        while spaces < bytes.len() && spaces < 3 && bytes[spaces] == b' ' {
+            spaces += 1;
+        }
+        if bytes.get(spaces) == Some(&b'>') {
+            depth += 1;
+            let after = spaces + 1;
+            if bytes.get(after) == Some(&b' ') {
+                line = &line[after + 1..];
+            } else {
+                line = &line[after..];
+            }
+        } else {
+            break;
+        }
+    }
+    (depth, line)
+}
+
+/// Parse an opening fenced code block (` ``` ` or `~~~`) at `content` (already
+/// trimmed of leading spaces/tabs). Returns `(marker, run_len)`.
+pub(crate) fn parse_fence_opener(content: &str) -> Option<(u8, usize)> {
+    let marker = *content
+        .as_bytes()
+        .first()
+        .filter(|b| matches!(b, b'`' | b'~'))?;
+    let run = content.bytes().take_while(|&b| b == marker).count();
+    if run >= 3 && (marker == b'~' || !content[run..].contains('`')) {
+        Some((marker, run))
+    } else {
+        None
+    }
+}
+
+/// Whether `content` (trimmed of leading spaces/tabs) is a valid closing fence
+/// for `(marker, count)`.
+pub(crate) fn is_fence_closer(content: &str, marker: u8, count: usize) -> bool {
+    let run = content.bytes().take_while(|&b| b == marker).count();
+    run >= count && content[run..].trim().is_empty()
+}
+
+/// If `line` opens a CommonMark list item at `marker_indent`, return
+/// `(content_indent, rest_after_marker_and_spaces)`.
+pub(crate) fn list_item_content_indent(line: &str, marker_indent: usize) -> Option<(usize, &str)> {
     let content = line.trim_start_matches([' ', '\t']);
     let bytes = content.as_bytes();
     let marker_len = if bytes
@@ -33,7 +80,7 @@ pub(super) fn list_item_content_indent(line: &str, marker_indent: usize) -> Opti
     };
     let rest = &content[marker_len..];
     if rest.is_empty() {
-        return Some(marker_indent + marker_len + 1);
+        return Some((marker_indent + marker_len + 1, ""));
     }
     if !rest
         .bytes()
@@ -53,11 +100,12 @@ pub(super) fn list_item_content_indent(line: &str, marker_indent: usize) -> Opti
     }
     let after = rest.trim_start_matches([' ', '\t']);
     let gap = col - start_col;
-    if after.is_empty() || gap > 4 {
-        Some(start_col + 1)
+    let indent = if after.is_empty() || gap > 4 {
+        start_col + 1
     } else {
-        Some(col)
-    }
+        col
+    };
+    Some((indent, after))
 }
 
 /// Whether `prefix` (the slice from line start up to a delimiter) contains only
@@ -96,7 +144,7 @@ pub(crate) fn at_block_prefix(mut prefix: &str) -> bool {
     }
 }
 
-pub(super) fn is_table_separator_line(line: &str) -> bool {
+pub(crate) fn is_table_separator_line(line: &str) -> bool {
     let trimmed = line.trim();
     if trimmed.is_empty() || !trimmed.contains('|') || !trimmed.contains('-') {
         return false;
@@ -360,21 +408,19 @@ fn has_blank_line(bytes: &[u8], pos: usize) -> bool {
     bytes.get(next) == Some(&b'\n')
 }
 
-pub(super) fn find_unescaped_seq(
-    bytes: &[u8],
-    start: usize,
-    delim: &[u8],
-    allow_blank_lines: bool,
-) -> Option<(usize, usize)> {
+/// Find unescaped closing `\]` for a block-opened `\[`, aborting if another
+/// unescaped `\[` opens first so an unclosed opener never consumes a later block.
+pub(super) fn find_block_bracket_close(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
     let len = bytes.len();
-    let dlen = delim.len();
     let mut pos = start;
-    while pos + dlen <= len {
-        if !allow_blank_lines && has_blank_line(bytes, pos) {
-            return None;
-        }
-        if &bytes[pos..pos + dlen] == delim && !is_escaped(bytes, pos) {
-            return Some((pos, pos + dlen));
+    while pos + 2 <= len {
+        if bytes[pos] == b'\\' && !is_escaped(bytes, pos) {
+            if bytes[pos + 1] == b']' {
+                return Some((pos, pos + 2));
+            }
+            if bytes[pos + 1] == b'[' {
+                return None;
+            }
         }
         pos += 1;
     }
@@ -382,6 +428,8 @@ pub(super) fn find_unescaped_seq(
 }
 
 /// Find unescaped `delim` on the same line (and inside the same table cell).
+/// For `$$`, only matches an exact run of two `$` characters so `$$$` is never
+/// split into `$$` + `$`.
 pub(super) fn find_same_line_seq(
     bytes: &[u8],
     start: usize,
@@ -399,6 +447,14 @@ pub(super) fn find_same_line_seq(
         if line_is_table && b == b'|' && !is_escaped(bytes, pos) {
             return None;
         }
+        if delim == b"$$" && b == b'$' {
+            let run = bytes[pos..].iter().take_while(|&&c| c == b'$').count();
+            if run == 2 && !is_escaped(bytes, pos) {
+                return Some((pos, pos + 2));
+            }
+            pos += run;
+            continue;
+        }
         if &bytes[pos..pos + dlen] == delim && !is_escaped(bytes, pos) {
             return Some((pos, pos + dlen));
         }
@@ -407,24 +463,27 @@ pub(super) fn find_same_line_seq(
     None
 }
 
-/// Find unescaped `delim` followed only by optional spaces/tabs before EOL or EOF.
-pub(super) fn find_line_end_seq(
-    bytes: &[u8],
-    start: usize,
-    delim: &[u8],
-) -> Option<(usize, usize)> {
+/// Find an unescaped exact `$$` run followed only by optional spaces/tabs before
+/// EOL or EOF. Aborts if another unescaped exact `$$` occurs mid-line (such as
+/// the opener of a later equation) so an unclosed `$$` cannot consume later blocks.
+pub(super) fn find_line_end_double_dollar(bytes: &[u8], start: usize) -> Option<(usize, usize)> {
     let len = bytes.len();
-    let dlen = delim.len();
     let mut pos = start;
-    while pos + dlen <= len {
-        if &bytes[pos..pos + dlen] == delim && !is_escaped(bytes, pos) {
-            let mut tail = pos + dlen;
-            while tail < len && matches!(bytes[tail], b' ' | b'\t') {
-                tail += 1;
+    while pos + 2 <= len {
+        if bytes[pos] == b'$' {
+            let run = bytes[pos..].iter().take_while(|&&c| c == b'$').count();
+            if run == 2 && !is_escaped(bytes, pos) {
+                let mut tail = pos + 2;
+                while tail < len && matches!(bytes[tail], b' ' | b'\t') {
+                    tail += 1;
+                }
+                if tail == len || matches!(bytes[tail], b'\n' | b'\r') {
+                    return Some((pos, pos + 2));
+                }
+                return None;
             }
-            if tail == len || matches!(bytes[tail], b'\n' | b'\r') {
-                return Some((pos, pos + dlen));
-            }
+            pos += run;
+            continue;
         }
         pos += 1;
     }

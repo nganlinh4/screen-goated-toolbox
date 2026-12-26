@@ -1,5 +1,4 @@
-//! Content validation rules for `$...$`, `$$...$$`, `\[...\]`, `\(...\)`, and
-//! the prose safety net for stray LaTeX math symbol commands.
+//! Content validation rules for `$...$`, `$$...$$`, `\[...\]`, and `\(...\)`.
 
 /// Inline `$...$` rules:
 /// - opening `$` is not preceded by an ASCII letter/digit (allows CJK/Hangul
@@ -59,16 +58,38 @@ pub(super) fn find_inline_dollar_close(
     None
 }
 
+/// Non-ASCII mathematical letters natively rendered by KaTeX in math mode:
+/// Greek & Coptic, Letterlike Symbols (`ℝ`, `ℤ`, `ℓ`, ...), and Mathematical
+/// Alphanumeric Symbols.
+pub(super) fn is_unicode_math_letter(ch: char) -> bool {
+    let cp = ch as u32;
+    (0x0370..=0x03FF).contains(&cp)
+        || (0x2100..=0x214F).contains(&cp)
+        || (0x1D400..=0x1D7FF).contains(&cp)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PrevToken {
+    None,
+    SingleLetter,
+    Word,
+    Number,
+    Other,
+}
+
 struct TexSummary {
     valid_structure: bool,
-    has_non_ascii_outside_text: bool,
+    has_non_ascii_prose: bool,
     has_ascii_arrow: bool,
-    has_space: bool,
     has_strong_math: bool,
     has_command: bool,
     has_any_math_op: bool,
     has_func_call: bool,
-    has_bare_multi_letter_word: bool,
+    has_long_bare_word: bool,
+    has_two_letter_bare_word: bool,
+    has_snake_ident: bool,
+    has_adjacent_word_pair: bool,
+    has_prose_punct: bool,
     has_alnum_or_command: bool,
 }
 
@@ -108,24 +129,34 @@ fn analyze_tex(tex: &str) -> TexSummary {
     let mut combined_depth = 0usize;
     let mut combined_ever_negative = false;
     let mut has_interval_sep = false;
-    let mut has_non_ascii_outside_text = false;
+    let mut has_non_ascii_prose = false;
     let mut has_ascii_arrow = false;
-    let mut has_space = false;
     let mut has_strong_math = false;
     let mut has_command = false;
     let mut has_any_math_op = false;
     let mut has_func_call = false;
-    let mut has_bare_multi_letter_word = false;
+    let mut has_long_bare_word = false;
+    let mut has_two_letter_bare_word = false;
+    let mut has_snake_ident = false;
+    let mut has_adjacent_word_pair = false;
+    let mut has_prose_punct = false;
     let mut has_alnum_or_command = false;
-    let mut ascii_word_run = 0usize;
+    let mut prev_token = PrevToken::None;
+    let mut seen_space = false;
     let mut valid = true;
 
     while i < len {
         let ch = tex[i..].chars().next().unwrap();
+        if ch.is_ascii_whitespace() {
+            seen_space = true;
+            i += 1;
+            continue;
+        }
         if ch == '\\' {
             has_strong_math = true;
             has_any_math_op = true;
-            ascii_word_run = 0;
+            prev_token = PrevToken::Other;
+            seen_space = false;
             if i + 1 >= len {
                 break;
             }
@@ -177,37 +208,98 @@ fn analyze_tex(tex: &str) -> TexSummary {
             continue;
         }
 
-        if !ch.is_ascii() && ch.is_alphabetic() {
-            has_non_ascii_outside_text = true;
+        if ch.is_ascii_alphabetic() {
+            let word_start = i;
+            while i < len && bytes[i].is_ascii_alphabetic() {
+                i += 1;
+            }
+            let word_len = i - word_start;
+            has_alnum_or_command = true;
+            let next_byte = bytes.get(i).copied();
+            if next_byte == Some(b'(') {
+                has_func_call = true;
+                prev_token = PrevToken::Other;
+            } else if word_len >= 2 {
+                if seen_space
+                    && matches!(
+                        prev_token,
+                        PrevToken::Word | PrevToken::Number | PrevToken::SingleLetter
+                    )
+                {
+                    has_adjacent_word_pair = true;
+                }
+                if word_len >= 3 {
+                    has_long_bare_word = true;
+                } else {
+                    has_two_letter_bare_word = true;
+                }
+                prev_token = PrevToken::Word;
+            } else {
+                prev_token = PrevToken::SingleLetter;
+            }
+            seen_space = false;
+            continue;
         }
+
+        if ch.is_ascii_digit() {
+            while i < len && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            has_alnum_or_command = true;
+            if seen_space && prev_token == PrevToken::Word {
+                has_adjacent_word_pair = true;
+            }
+            prev_token = PrevToken::Number;
+            seen_space = false;
+            continue;
+        }
+
+        if !ch.is_ascii() && ch.is_alphabetic() {
+            has_alnum_or_command = true;
+            if is_unicode_math_letter(ch) {
+                prev_token = PrevToken::SingleLetter;
+            } else {
+                has_non_ascii_prose = true;
+                prev_token = PrevToken::Word;
+            }
+            seen_space = false;
+            i += ch.len_utf8();
+            continue;
+        }
+
         if ch.is_alphanumeric() {
             has_alnum_or_command = true;
         }
-        if ch.is_ascii_alphabetic() {
-            ascii_word_run += 1;
-            let next_byte = bytes.get(i + 1).copied();
-            if !next_byte.is_some_and(|b| b.is_ascii_alphabetic()) {
-                if ascii_word_run >= 2 && next_byte != Some(b'(') {
-                    has_bare_multi_letter_word = true;
-                } else if ascii_word_run == 1 && next_byte == Some(b'(') {
-                    has_func_call = true;
-                }
-            }
-        } else {
-            ascii_word_run = 0;
-        }
 
-        if ch.is_ascii_whitespace() {
-            has_space = true;
-        }
         if (ch == '-' && bytes.get(i + 1) == Some(&b'>'))
             || (ch == '<' && bytes.get(i + 1) == Some(&b'-'))
         {
             has_ascii_arrow = true;
+            prev_token = PrevToken::Other;
+            seen_space = false;
             i += 2;
             continue;
         }
-        if matches!(ch, '^' | '_' | '=' | '<' | '>' | '{' | '}' | '*') {
+
+        if ch == '_' {
+            let next = bytes.get(i + 1).copied();
+            let braced_sub = next == Some(b'{');
+            let multi_after = next.is_some_and(|b| b.is_ascii_alphabetic())
+                && bytes.get(i + 2).is_some_and(|b| b.is_ascii_alphabetic());
+            let word_before = !seen_space && prev_token == PrevToken::Word;
+            if braced_sub || (!word_before && !multi_after) {
+                has_strong_math = true;
+                has_any_math_op = true;
+            } else {
+                has_snake_ident = true;
+            }
+            prev_token = PrevToken::Other;
+            seen_space = false;
+            i += 1;
+            continue;
+        }
+
+        if matches!(ch, '^' | '=' | '<' | '>' | '{' | '}' | '*') {
             has_strong_math = true;
             has_any_math_op = true;
         } else if matches!(
@@ -228,6 +320,8 @@ fn analyze_tex(tex: &str) -> TexSummary {
                 | '∞'
         ) {
             has_any_math_op = true;
+        } else if matches!(ch, '"' | '?' | '!' | ':') {
+            has_prose_punct = true;
         }
         if matches!(ch, ',' | ';') {
             has_interval_sep = true;
@@ -273,6 +367,8 @@ fn analyze_tex(tex: &str) -> TexSummary {
             }
             _ => {}
         }
+        prev_token = PrevToken::Other;
+        seen_space = false;
         i += ch.len_utf8();
     }
 
@@ -291,16 +387,43 @@ fn analyze_tex(tex: &str) -> TexSummary {
 
     TexSummary {
         valid_structure,
-        has_non_ascii_outside_text,
+        has_non_ascii_prose,
         has_ascii_arrow,
-        has_space,
         has_strong_math,
         has_command,
         has_any_math_op,
         has_func_call,
-        has_bare_multi_letter_word,
+        has_long_bare_word,
+        has_two_letter_bare_word,
+        has_snake_ident,
+        has_adjacent_word_pair,
+        has_prose_punct,
         has_alnum_or_command,
     }
+}
+
+/// Matches a single variable or number*variable monomial (`x`, `-x`, `2x`,
+/// `2 x`, `3.5y`, `π`, `2π`, `α`), excluding bare numbers (`1`) and words (`Name`).
+fn is_single_var_or_monomial(tex: &str) -> bool {
+    let mut rest = tex.trim();
+    if let Some(after) = rest.strip_prefix(['+', '-', '−']) {
+        rest = after.trim_start();
+    }
+    let bytes = rest.as_bytes();
+    if bytes.first().is_some_and(u8::is_ascii_digit) {
+        let mut pos = 0usize;
+        while pos < bytes.len()
+            && (bytes[pos].is_ascii_digit() || matches!(bytes[pos], b'.' | b','))
+        {
+            pos += 1;
+        }
+        rest = rest[pos..].trim_start();
+    }
+    let mut chars = rest.chars();
+    let Some(ch) = chars.next() else {
+        return false;
+    };
+    chars.next().is_none() && (ch.is_ascii_alphabetic() || is_unicode_math_letter(ch))
 }
 
 pub(super) fn is_valid_inline_dollar_tex(tex: &str) -> bool {
@@ -308,83 +431,54 @@ pub(super) fn is_valid_inline_dollar_tex(tex: &str) -> bool {
         return false;
     }
     let s = analyze_tex(tex);
-    if !s.valid_structure || s.has_non_ascii_outside_text || s.has_ascii_arrow {
-        return false;
-    }
-    if s.has_space && !s.has_strong_math && s.has_bare_multi_letter_word {
-        return false;
-    }
-    true
-}
-
-/// Content check for block `$$...$$` opened at a block prefix.
-pub(super) fn is_valid_display_math_tex(tex: &str) -> bool {
-    if tex.is_empty() {
-        return false;
-    }
-    let s = analyze_tex(tex);
-    s.valid_structure && s.has_alnum_or_command && !s.has_non_ascii_outside_text
-}
-
-/// Content check for `\[...\]` and `\(...\)`: distinguishes real math from
-/// Markdown bracket/paren escapes like `Dear \[Name\]`, `\[Your Name\]`, and
-/// `Gọi \(ngày mai\) nhé`.
-pub(super) fn is_valid_backslash_math_tex(tex: &str) -> bool {
-    if tex.is_empty() || tex.contains("**") {
-        return false;
-    }
-    let s = analyze_tex(tex);
-    if !s.valid_structure || s.has_non_ascii_outside_text || s.has_ascii_arrow {
+    if !s.valid_structure || !s.has_alnum_or_command || s.has_non_ascii_prose || s.has_ascii_arrow {
         return false;
     }
     if s.has_command || s.has_strong_math {
         return true;
     }
-    if !s.has_bare_multi_letter_word && (s.has_any_math_op || s.has_func_call) {
-        return true;
+    if s.has_long_bare_word || s.has_snake_ident || s.has_adjacent_word_pair || s.has_prose_punct {
+        return false;
     }
-    false
+    if s.has_two_letter_bare_word && !(s.has_any_math_op || s.has_func_call) {
+        return false;
+    }
+    true
 }
 
-/// Replace stray standalone LaTeX math symbol commands in prose (outside code,
-/// links, HTML, and math spans) while preserving Windows paths like `C:\times`.
-pub(super) fn prose_math_symbol(
-    markdown: &str,
-    backslash_pos: usize,
-) -> Option<(&'static str, usize)> {
-    let bytes = markdown.as_bytes();
-    if backslash_pos > 0 {
-        let prev = bytes[backslash_pos - 1];
-        if prev.is_ascii_alphanumeric() || matches!(prev, b'_' | b':' | b'\\' | b'/') {
-            return None;
-        }
+/// Content check for block `$$...$$` opened at a non-table block prefix.
+pub(super) fn is_valid_display_math_tex(tex: &str) -> bool {
+    if tex.is_empty() {
+        return false;
     }
-    let name_start = backslash_pos + 1;
-    let mut name_end = name_start;
-    while name_end < bytes.len() && bytes[name_end].is_ascii_alphabetic() {
-        name_end += 1;
+    let s = analyze_tex(tex);
+    if !s.valid_structure || !s.has_alnum_or_command || s.has_non_ascii_prose || s.has_ascii_arrow {
+        return false;
     }
-    if name_end == name_start {
-        return None;
+    if s.has_command || s.has_strong_math {
+        return true;
     }
-    if let Some(&next) = bytes.get(name_end)
-        && (next.is_ascii_alphanumeric() || matches!(next, b'_' | b'\\' | b'/'))
-    {
-        return None;
+    !(s.has_long_bare_word || s.has_snake_ident || s.has_adjacent_word_pair || s.has_prose_punct)
+}
+
+/// Content check for `\[...\]` and `\(...\)`: separates real math (`\(x\)`,
+/// `\(2x\)`, `\[α^2 + β^2 = γ^2\]`, `\[ x = 1 \]`) from Markdown escapes
+/// (`Dear \[Name\]`, `\[Your Name\]`, `\[order_id\]`, `Gọi \(ngày mai\) nhé`).
+pub(super) fn is_valid_backslash_math_tex(tex: &str) -> bool {
+    if tex.is_empty() || tex.contains("**") {
+        return false;
     }
-    let sym = match &markdown[name_start..name_end] {
-        "times" => "×",
-        "div" => "÷",
-        "cdot" => "·",
-        "approx" => "≈",
-        "le" | "leq" => "≤",
-        "ge" | "geq" => "≥",
-        "ne" | "neq" => "≠",
-        "pm" => "±",
-        "mp" => "∓",
-        _ => return None,
-    };
-    Some((sym, name_end))
+    let s = analyze_tex(tex);
+    if !s.valid_structure || !s.has_alnum_or_command || s.has_non_ascii_prose || s.has_ascii_arrow {
+        return false;
+    }
+    if s.has_command || s.has_strong_math {
+        return true;
+    }
+    if s.has_prose_punct || s.has_long_bare_word || s.has_snake_ident || s.has_adjacent_word_pair {
+        return false;
+    }
+    s.has_any_math_op || s.has_func_call || is_single_var_or_monomial(tex)
 }
 
 fn skip_braced_group(input: &str, mut pos: usize) -> Option<usize> {

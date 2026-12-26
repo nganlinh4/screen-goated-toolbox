@@ -127,6 +127,7 @@ fn send_standard_payload_to(
     let model = payload["model"].as_str().unwrap_or_default();
     let mut request_payload = payload.clone();
     let mut retried_auto_tool_choice = false;
+    let mut wipe_before_next_chunk = false;
 
     loop {
         let _deadline = crate::api::client::first_token::FirstTokenGuard::new(
@@ -134,6 +135,23 @@ fn send_standard_payload_to(
             transport.request_timeout,
             transport.cancel_token,
         );
+        let mut emitted_visible_output = false;
+        let mut emit = |chunk: &str| {
+            if chunk.is_empty() {
+                return;
+            }
+            emitted_visible_output = true;
+            if wipe_before_next_chunk {
+                wipe_before_next_chunk = false;
+                if chunk.starts_with(crate::api::WIPE_SIGNAL) {
+                    on_chunk(chunk);
+                } else {
+                    on_chunk(&format!("{}{chunk}", crate::api::WIPE_SIGNAL));
+                }
+            } else {
+                on_chunk(chunk);
+            }
+        };
         let attempt_result: Result<String> = (|| {
             let resp = crate::api::groq::send_chat(
                 crate::api::groq::ChatSend {
@@ -153,7 +171,7 @@ fn send_standard_payload_to(
                 crate::api::openai_compat::consume_content_stream(
                     reader,
                     transport.cancel_token,
-                    &mut on_chunk,
+                    &mut emit,
                 )
             } else {
                 let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
@@ -167,7 +185,7 @@ fn send_standard_payload_to(
                 let mut sources = crate::api::search_sources::SearchSources::default();
                 sources.observe(&root);
                 let full_content = sources.apply(content_str);
-                on_chunk(&full_content);
+                emit(&full_content);
                 Ok(full_content)
             }
         })();
@@ -182,6 +200,9 @@ fn send_standard_payload_to(
                 crate::log_info!(
                     "[Groq] required tool_choice was not called; retrying once with tool_choice=auto"
                 );
+                if emitted_visible_output {
+                    wipe_before_next_chunk = true;
+                }
                 request_payload["tool_choice"] = "auto".into();
                 retried_auto_tool_choice = true;
             }

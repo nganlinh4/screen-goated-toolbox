@@ -42,7 +42,7 @@
     ],
     "answer_about_image": [
       "Do what the user asks about this image. Answer in the language of their request.",
-      "Give the answer first, then only the reasons or steps that they need. But when it needs a calculation or a check of numbers, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Say so when the image does not show the answer.",
+      "Give the answer first, then only the reasons or steps that they need. But when it needs a calculation or a check of numbers, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text, keep the original currency, and never put $ next to LaTeX; use LaTeX only for fractions, roots, powers, or equations that need it. Say so when the image does not show the answer.",
       "Output ONLY the answer, as markdown."
     ],
     "read_claims": [
@@ -94,7 +94,7 @@
     ],
     "answer_about_text": [
       "Do what the user asks about the following text. Answer in the language of their request.",
-      "Give the answer first, then only the reasons or steps that they need. But when it needs a calculation, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Rely on the text, and search the internet for what it does not say.",
+      "Give the answer first, then only the reasons or steps that they need. But when it needs a calculation, do that first, briefly, and end with the answer in bold. Write simple arithmetic as plain text, keep the original currency, and never put $ next to LaTeX; use LaTeX only for fractions, roots, powers, or equations that need it. Rely on the text, and search the internet for what it does not say.",
       "Output ONLY the answer, as markdown."
     ],
     "edit_as_asked": [
@@ -109,7 +109,7 @@
     ],
     "answer_fully": [
       "Answer the following question or do what it asks, in the language it is written in.",
-      "Give the answer first, except when it needs a calculation: then do that first and end with the answer in bold. Write simple arithmetic as plain text and write money without $ (for example 29 USD, never $ next to LaTeX); use LaTeX only for fractions, roots, powers, or equations that need it. Match the length to the question: a few sentences for a simple one, more only when it needs steps, code or a comparison. Say so when you are not sure.",
+      "Give the answer first, except when it needs a calculation: then do that first and end with the answer in bold. Write simple arithmetic as plain text, keep the original currency, and never put $ next to LaTeX; use LaTeX only for fractions, roots, powers, or equations that need it. Match the length to the question: a few sentences for a simple one, more only when it needs steps, code or a comparison. Say so when you are not sure.",
       "Output ONLY the answer, as markdown."
     ],
     "search_web": [
@@ -508,14 +508,14 @@
   "shipped_prompts": [
     "016e4c14d03a0848", "04af24690e12c33b", "04dfc31e55a15a06", "07dd79af836c112b", "09c1f9e6f944e303",
     "0b6bec4939fdeddf", "0f8f50b96cdd72b1", "11c16bcbdab3de44", "12c5f6e389979d30", "18b6f6f337101d80",
-    "1a661a9e26ea4820", "1d594d470a2d2ada", "21c413d47961222c", "237865c359fadb67", "25684045200e3d95",
-    "2e6370d045bb8f28", "311ed0b600f1e2a6", "33743484b9f6fb43", "34ad7b823fa389ab", "364d20e04948443f",
-    "3f513e0d4d12fa7e", "4752304fe7b9446c", "4b1d0a1910a7c9fe", "4b9fd8266e211925", "4c23af494af5c816",
-    "510f2df1255e54cd", "56d5393a8e61cba6", "5d1f1f2373330c06", "5d5ca28dcbdd9e51", "5ede21d25ba3de81",
-    "624f68bcb3acb079", "68fed715a8f136d4", "69d8335b29b239f6", "6afe3d528d5a07d1", "6d40b49f71f1b97a",
-    "6e72b413d6b54256", "758a35dfd73babda", "7692f852fb688e7c", "7768d0820e624297", "77d2e558c0c4e3af",
-    "797e833e5a1abb23", "7b06a5ce2348b701", "7dbbe481aa111e43", "876c8e2b6148e427", "884f06d36c0d9100",
-    "89704e2267c512d1", "8da7aa56a9144bfe", "8dfb9a257e40a943", "94e3c0a32ae7a4ea", "971db21a00b4d11d",
+    "1a661a9e26ea4820", "1d594d470a2d2ada", "2008575c95135e5a", "21c413d47961222c", "237865c359fadb67",
+    "25684045200e3d95", "2e6370d045bb8f28", "311ed0b600f1e2a6", "33743484b9f6fb43", "34ad7b823fa389ab",
+    "364d20e04948443f", "3f513e0d4d12fa7e", "3fbff90531523d39", "4752304fe7b9446c", "4b1d0a1910a7c9fe",
+    "4b9fd8266e211925", "4c23af494af5c816", "510f2df1255e54cd", "56d5393a8e61cba6", "5d1f1f2373330c06",
+    "5d5ca28dcbdd9e51", "5ede21d25ba3de81", "624f68bcb3acb079", "68fed715a8f136d4", "69d8335b29b239f6",
+    "6afe3d528d5a07d1", "6d40b49f71f1b97a", "6e72b413d6b54256", "758a35dfd73babda", "7692f852fb688e7c",
+    "7768d0820e624297", "77d2e558c0c4e3af", "797e833e5a1abb23", "7b06a5ce2348b701", "7dbbe481aa111e43",
+    "80cb2ecd80875ec0", "876c8e2b6148e427", "884f06d36c0d9100", "89704e2267c512d1", "8da7aa56a9144bfe", "8dfb9a257e40a943", "94e3c0a32ae7a4ea", "971db21a00b4d11d",
     "99169ff193e81530", "9aae1b5c8caed957", "9eaa8a5037f90f3c", "a09054045f102939", "a1d1cbe6055e7c56",
     "a20f89d806418817", "a5b0464bb4150708", "aade5b7d3beea142", "ac8ba458a8b025d5", "af14bdd6a835d1c8",
     "b04b2e6b0dbb57fe", "b569fb2e1127ea54", "b7e6d52d11546072", "bc4a2e68a5cefe31", "be92e48c22044ed3",

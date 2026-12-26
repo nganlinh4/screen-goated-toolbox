@@ -166,84 +166,141 @@ pub(super) fn render_markdown_segment(
     let parser = Parser::new_ext(&protected.text, options);
 
     // Custom wrapper to enable word-level interaction
-    // We map text events to HTML events containing wrapped words
+    // Coalesce adjacent Event::Text events so prose operator replacement sees
+    // complete operands across punctuation splits while staying parser-aware.
     let mut in_code_block = false;
     let mut in_table = false;
+    let mut html_literal_depth = 0usize;
+    let mut events = Vec::new();
+    let mut pending_text = String::new();
 
-    let wrapped_parser = parser.map(|event| match event {
-        Event::Start(Tag::CodeBlock(_)) => {
-            in_code_block = true;
-            event
+    let flush_text = |pending: &mut String,
+                      out: &mut Vec<Event<'_>>,
+                      in_code_block: bool,
+                      in_table: bool,
+                      html_literal_depth: usize| {
+        if pending.is_empty() {
+            return;
         }
-        Event::End(TagEnd::CodeBlock) => {
-            in_code_block = false;
-            event
+        let text = std::mem::take(pending);
+        let in_literal = in_code_block || html_literal_depth > 0;
+        let normalized = if !in_literal {
+            super::math_prose::replace_prose_math_symbols(&text, &protected.prefix)
+        } else {
+            std::borrow::Cow::Borrowed(text.as_str())
+        };
+        let wrap_words = enable_interactive_word_wrap && !in_literal && !in_table;
+        let has_placeholder = !protected.is_empty() && normalized.contains(&protected.prefix);
+        if !wrap_words && !has_placeholder {
+            out.push(Event::Text(normalized.into_owned().into()));
+        } else {
+            out.push(Event::Html(
+                render_text_with_math(&normalized, &protected, wrap_words, in_literal).into(),
+            ));
         }
-        Event::Start(Tag::Table(_)) => {
-            in_table = true;
-            event
+    };
+
+    for event in parser {
+        if let Event::Text(text) = event {
+            pending_text.push_str(&text);
+            continue;
         }
-        Event::End(TagEnd::Table) => {
-            in_table = false;
-            event
-        }
-        Event::Code(code) => {
-            if !protected.is_empty() && code.contains(&protected.prefix) {
-                Event::Code(protected.restore_raw(&code).into())
-            } else {
-                Event::Code(code)
+        flush_text(
+            &mut pending_text,
+            &mut events,
+            in_code_block,
+            in_table,
+            html_literal_depth,
+        );
+        let mapped = match event {
+            Event::Start(Tag::CodeBlock(_)) => {
+                in_code_block = true;
+                event
             }
-        }
-        Event::Start(Tag::Link {
-            link_type,
-            dest_url,
-            title,
-            id,
-        }) if !protected.is_empty()
-            && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
-        {
+            Event::End(TagEnd::CodeBlock) => {
+                in_code_block = false;
+                event
+            }
+            Event::Start(Tag::Table(_)) => {
+                in_table = true;
+                event
+            }
+            Event::End(TagEnd::Table) => {
+                in_table = false;
+                event
+            }
+            Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::TableCell) => {
+                html_literal_depth = 0;
+                event
+            }
+            Event::Code(code) => {
+                if !protected.is_empty() && code.contains(&protected.prefix) {
+                    Event::Code(protected.restore_raw(&code).into())
+                } else {
+                    Event::Code(code)
+                }
+            }
             Event::Start(Tag::Link {
                 link_type,
-                dest_url: protected.restore_raw(&dest_url).into(),
-                title: protected.restore_raw(&title).into(),
+                dest_url,
+                title,
                 id,
-            })
-        }
-        Event::Start(Tag::Image {
-            link_type,
-            dest_url,
-            title,
-            id,
-        }) if !protected.is_empty()
-            && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
-        {
+            }) if !protected.is_empty()
+                && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
+            {
+                Event::Start(Tag::Link {
+                    link_type,
+                    dest_url: protected.restore_raw(&dest_url).into(),
+                    title: protected.restore_raw(&title).into(),
+                    id,
+                })
+            }
             Event::Start(Tag::Image {
                 link_type,
-                dest_url: protected.restore_raw(&dest_url).into(),
-                title: protected.restore_raw(&title).into(),
+                dest_url,
+                title,
                 id,
-            })
-        }
-        Event::Html(raw) if !protected.is_empty() && raw.contains(&protected.prefix) => {
-            Event::Html(protected.restore_raw(&raw).into())
-        }
-        Event::InlineHtml(raw) if !protected.is_empty() && raw.contains(&protected.prefix) => {
-            Event::InlineHtml(protected.restore_raw(&raw).into())
-        }
-        Event::Text(text) => {
-            let wrap_words = enable_interactive_word_wrap && !in_code_block && !in_table;
-            let has_placeholder = !protected.is_empty() && text.contains(&protected.prefix);
-            if !wrap_words && !has_placeholder {
-                return Event::Text(text);
+            }) if !protected.is_empty()
+                && (dest_url.contains(&protected.prefix) || title.contains(&protected.prefix)) =>
+            {
+                Event::Start(Tag::Image {
+                    link_type,
+                    dest_url: protected.restore_raw(&dest_url).into(),
+                    title: protected.restore_raw(&title).into(),
+                    id,
+                })
             }
-            Event::Html(render_text_with_math(&text, &protected, wrap_words, in_code_block).into())
-        }
-        Event::SoftBreak => Event::HardBreak,
-        _ => event,
-    });
+            Event::Html(raw) => {
+                super::math_prose::update_html_literal_depth(&raw, &mut html_literal_depth);
+                if !protected.is_empty() && raw.contains(&protected.prefix) {
+                    Event::Html(protected.restore_raw(&raw).into())
+                } else {
+                    Event::Html(raw)
+                }
+            }
+            Event::InlineHtml(raw) => {
+                super::math_prose::update_html_literal_depth(&raw, &mut html_literal_depth);
+                if !protected.is_empty() && raw.contains(&protected.prefix) {
+                    Event::InlineHtml(protected.restore_raw(&raw).into())
+                } else {
+                    Event::InlineHtml(raw)
+                }
+            }
+            Event::SoftBreak => Event::HardBreak,
+            other => other,
+        };
+        events.push(mapped);
+    }
+    flush_text(
+        &mut pending_text,
+        &mut events,
+        in_code_block,
+        in_table,
+        html_literal_depth,
+    );
 
     let mut html_output = String::new();
-    html::push_html(&mut html_output, wrapped_parser);
+    html::push_html(&mut html_output, events.into_iter());
     html_output
 }
 
