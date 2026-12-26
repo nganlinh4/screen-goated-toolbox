@@ -226,20 +226,7 @@ def run_preset_smoke(
         if result is None:
             failures.append(f"{cid}: missing result")
             continue
-        if "error" in result:
-            failures.append(f"{cid}: {result['error']}")
-            continue
-        steps = result.get("steps") or []
-        if not steps:
-            failures.append(f"{cid}: no steps returned")
-            continue
-        case_problems: list[str] = []
-        for step in steps:
-            if step.get("kind") != "input_adapter" and not (step.get("output") or "").strip():
-                case_problems.append(f"step {step.get('step', 0)}: no answer")
-                continue
-            for problem in pday_report.check_step(case, step, live_dir, pday.screenshot, cases=cases_doc):
-                case_problems.append(f"step {step['step']}: {problem}")
+        case_problems = pday_report.check_case_steps(case, result, live_dir, pday.screenshot, cases=cases_doc)
         if case_problems:
             failures.append(f"{cid}: {'; '.join(case_problems)}")
         else:

@@ -74,6 +74,50 @@ class PresetDayTests(unittest.TestCase):
         self.assertTrue(report.check_table(table.replace("\\|", "|")))
         self.assertTrue(report.check_table("no table here"))
 
+    def test_case_steps_require_answer_and_all_rule_bearing_steps(self):
+        import tempfile
+
+        case = {"id": "qr-wifi", "rules": {"1": {"language": "vi", "keeps": ["b0m;nal,7788"]}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp)
+            # Adapter-only response fails.
+            problems = report.check_case_steps(
+                case,
+                {"steps": [{"step": 0, "kind": "input_adapter", "output": ""}]},
+                day,
+                lambda *a, **kw: "",
+            )
+            self.assertIn("no answer step", problems)
+            self.assertIn("step 1: missing required step", problems)
+
+            # Misnumbered step (answer at 2 while rule is on 1) fails.
+            problems = report.check_case_steps(
+                case,
+                {
+                    "steps": [
+                        {"step": 0, "kind": "input_adapter", "output": ""},
+                        {"step": 2, "kind": "text", "output": "Mật khẩu là b0m;nal,7788."},
+                    ]
+                },
+                day,
+                lambda *a, **kw: "",
+            )
+            self.assertIn("step 1: missing required step", problems)
+
+            # Valid adapter step 0 + matching answer step 1 passes.
+            problems = report.check_case_steps(
+                case,
+                {
+                    "steps": [
+                        {"step": 0, "kind": "input_adapter", "output": ""},
+                        {"step": 1, "kind": "text", "output": "Mạng ẩn có mật khẩu là b0m;nal,7788."},
+                    ]
+                },
+                day,
+                lambda *a, **kw: "",
+            )
+            self.assertEqual(problems, [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -131,6 +131,50 @@ def speaks(page: str, rules: dict) -> bool:
     return language_share(words, rules["language"]) >= 0.4
 
 
+def check_case_steps(
+    case: dict, result: dict, day: Path, screenshot: Screenshot, cases: dict | None = None
+) -> list[str]:
+    """Validate all returned steps for one case against its rule-bearing steps.
+
+    Requires at least one non-adapter answer step with nonblank content and
+    verifies that every step index referenced in `case["rules"]` is present and
+    not an `input_adapter`.
+    """
+    if "error" in result:
+        return [result["error"]]
+    steps = result.get("steps") or []
+    if not steps:
+        return ["no steps returned"]
+
+    problems: list[str] = []
+    by_index: dict[str, dict] = {}
+    answer_steps = 0
+    for step in steps:
+        idx = str(step.get("step", ""))
+        if idx in by_index:
+            problems.append(f"step {idx}: duplicate step")
+        else:
+            by_index[idx] = step
+        if step.get("kind") != "input_adapter":
+            answer_steps += 1
+            problems += [
+                f"step {step['step']}: {problem}"
+                for problem in check_step(case, step, day, screenshot, cases)
+            ]
+
+    if answer_steps == 0:
+        problems.append("no answer step")
+
+    for rule_key in sorted(case.get("rules", {}), key=lambda k: int(k)):
+        matched = by_index.get(str(rule_key))
+        if matched is None:
+            problems.append(f"step {rule_key}: missing required step")
+        elif matched.get("kind") == "input_adapter":
+            problems.append(f"step {rule_key}: expected answer step, got input_adapter")
+
+    return problems
+
+
 def check(
     cases_list: list[dict], results: dict, day: Path, screenshot: Screenshot, cases: dict | None = None
 ) -> dict[str, list[str]]:
@@ -140,10 +184,9 @@ def check(
         result = results[case["id"]]
         if "error" in result:
             return [result["error"]]
-        problems = []
-        for step in result["steps"]:
-            problems += [f"step {step['step']}: {problem}" for problem in check_step(case, step, day, screenshot, cases)]
-            failed = [attempt for attempt in step["attempts"] if attempt["error"]]
+        problems = check_case_steps(case, result, day, screenshot, cases)
+        for step in result.get("steps") or []:
+            failed = [attempt for attempt in step.get("attempts", []) if attempt.get("error")]
             problems += [f"step {step['step']}: {a['model']} failed: {a['error'][:90]}" for a in failed]
         return problems
 
