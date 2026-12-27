@@ -21,6 +21,7 @@ const ALWAYS_KEPT: &[&str] = &[
     "custom_models",
     "restore_defaults_selection",
     "pending_preset_model_update",
+    "recommendation_baseline",
     // Startup bookkeeping: which built-ins were already offered, so a deleted
     // built-in is not re-added. Restoring presets brings every built-in back.
     "offered_builtin_preset_ids",

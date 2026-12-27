@@ -29,6 +29,17 @@ impl Default for RecommendedProviderDefaults {
     }
 }
 
+/// Snapshot of compiled built-in recommendations last offered or applied on
+/// this installation, so manual upgrades detect recommendation changes just
+/// like in-app updates.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
+pub struct RecommendationBaseline {
+    pub models: BTreeMap<String, Vec<(String, String)>>,
+    pub model_priority_chains: ModelPriorityChains,
+    pub recommended_provider_defaults: RecommendedProviderDefaults,
+}
+
 /// A staged update whose built-in recommendations must be compared after the
 /// newly downloaded executable starts.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]

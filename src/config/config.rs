@@ -13,8 +13,8 @@ use crate::config::preset::{Preset, get_default_presets};
 use crate::config::types::{
     AdaptiveModelPriority, CustomModelDefinition, DEFAULT_HISTORY_LIMIT, DEFAULT_PROJECTS_LIMIT,
     EdgeTtsSettings, Hotkey, LiveTranslateSettings, ModelPriorityChains, PendingPresetModelUpdate,
-    PresetProfile, RestoreDefaultsSelection, ScreenTranslateSettings, ThemeMode,
-    TranslationGummySettings, TtsLanguageCondition, TtsMethod, TtsPlaygroundSettings,
+    PresetProfile, RecommendationBaseline, RestoreDefaultsSelection, ScreenTranslateSettings,
+    ThemeMode, TranslationGummySettings, TtsLanguageCondition, TtsMethod, TtsPlaygroundSettings,
     default_result_overlay_opacity_percent, default_tts_language_conditions,
     get_system_ui_language,
 };
@@ -205,6 +205,11 @@ pub struct Config {
     /// after the downloaded version starts.
     #[serde(default)]
     pub pending_preset_model_update: Option<PendingPresetModelUpdate>,
+
+    /// Compiled recommendation baseline last offered or applied on this
+    /// installation, so manual upgrades detect changed recommendations too.
+    #[serde(default)]
+    pub recommendation_baseline: Option<RecommendationBaseline>,
 
     // -------------------------------------------------------------------------
     // Startup Behavior
@@ -446,6 +451,7 @@ impl Default for Config {
             result_controls_discovery_pulse_count: 0,
             restore_defaults_selection: RestoreDefaultsSelection::default(),
             pending_preset_model_update: None,
+            recommendation_baseline: Some(preset_defaults::current_recommendation_baseline()),
 
             // Startup
             start_in_tray: false,

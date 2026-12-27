@@ -41,7 +41,9 @@ pub use hotkey::Hotkey;
 pub use model_priority::{AdaptiveModelPriority, LiveModelOverrides, ModelPriorityChains};
 
 pub(crate) use preset_model_update::PresetModelDefaults;
-pub use preset_model_update::{PendingPresetModelUpdate, RecommendedProviderDefaults};
+pub use preset_model_update::{
+    PendingPresetModelUpdate, RecommendationBaseline, RecommendedProviderDefaults,
+};
 
 pub use profile::PresetProfile;
 

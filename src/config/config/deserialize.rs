@@ -75,6 +75,11 @@ impl<'de> Deserialize<'de> for Config {
         field!(result_controls_discovery_pulse_count);
         field!(restore_defaults_selection);
         field!(pending_preset_model_update);
+        if object.contains_key("recommendation_baseline") {
+            field!(recommendation_baseline);
+        } else {
+            config.recommendation_baseline = None;
+        }
         field!(start_in_tray);
         field!(show_startup_animation);
         field!(run_as_admin_on_startup);

@@ -237,7 +237,10 @@ fn prepare_startup_model_update(
     save: impl FnOnce(&Config) -> std::io::Result<()>,
 ) -> bool {
     let mut candidate = current.clone();
-    let before = candidate.pending_preset_model_update.clone();
+    let before = (
+        candidate.pending_preset_model_update.clone(),
+        candidate.recommendation_baseline.clone(),
+    );
     let show = match candidate.prepare_preset_model_update_prompt(version) {
         Ok(show) => show,
         Err(error) => {
@@ -246,12 +249,17 @@ fn prepare_startup_model_update(
             false
         }
     };
-    if before != candidate.pending_preset_model_update {
+    let after = (
+        candidate.pending_preset_model_update.clone(),
+        candidate.recommendation_baseline.clone(),
+    );
+    if before != after {
         if let Err(error) = save(&candidate) {
             crate::log_info!("[preset-models] could not save staged update marker: {error}");
             return false;
         }
         current.pending_preset_model_update = candidate.pending_preset_model_update;
+        current.recommendation_baseline = candidate.recommendation_baseline;
     }
     show
 }

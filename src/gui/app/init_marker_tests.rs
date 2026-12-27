@@ -54,3 +54,52 @@ fn later_global_draft_edit_survives_startup_local_settings_changes() {
     assert_eq!(merged.authorized_startup_path, "startup-path");
     assert!(merged.pending_preset_model_update.is_none());
 }
+
+#[test]
+fn manual_upgrade_baseline_persists_synthesized_marker_and_retries_on_save_error() {
+    let mut current = Config::default();
+    let baseline = current.recommendation_baseline.as_mut().unwrap();
+    baseline
+        .model_priority_chains
+        .text_to_text
+        .push("previous-default-model".to_string());
+
+    // A failed save leaves the live state unchanged so the next launch retries.
+    assert!(!prepare_startup_model_update(&mut current, "5.8.0", |_| {
+        Err(std::io::Error::other("disk full"))
+    }));
+    assert!(current.pending_preset_model_update.is_none());
+
+    let mut saved = None;
+    assert!(prepare_startup_model_update(
+        &mut current,
+        "5.8.0",
+        |config| {
+            saved = Some(config.clone());
+            Ok(())
+        }
+    ));
+    let saved = saved.expect("synthesized marker should be saved");
+    assert!(saved.pending_preset_model_update.is_some());
+    assert!(current.pending_preset_model_update.is_some());
+}
+
+#[test]
+fn legacy_config_matching_current_defaults_stamps_baseline_without_prompting() {
+    let mut current = Config {
+        recommendation_baseline: None,
+        ..Default::default()
+    };
+    let mut saved = None;
+    assert!(!prepare_startup_model_update(
+        &mut current,
+        "5.8.0",
+        |config| {
+            saved = Some(config.clone());
+            Ok(())
+        }
+    ));
+    assert!(saved.unwrap().recommendation_baseline.is_some());
+    assert!(current.recommendation_baseline.is_some());
+    assert!(current.pending_preset_model_update.is_none());
+}
