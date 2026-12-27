@@ -3,14 +3,14 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-27T05:54:34Z",
+ "generatedAt": "2026-12-27T13:29:45Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 334,
+   "p50_ms": 352,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -26,8 +26,8 @@
    "id": "thinkingmachines/inkling-2-mini",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 1439,
-   "success_rate": 0.792,
+   "p50_ms": 1261,
+   "success_rate": 0.833,
    "runs": 24
   }
  ]
