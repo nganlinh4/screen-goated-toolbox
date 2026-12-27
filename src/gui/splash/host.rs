@@ -51,7 +51,7 @@ pub(super) fn play(link: &Link, prompt: &'static str) -> windows::core::Result<(
     let started = Instant::now();
     let app = link.curtain.window();
     let (placement, refresh_rate) = survey(app)?;
-    let overlay = Overlay::new(&placement, link.is_dark())?;
+    let overlay = Overlay::new(&placement)?;
     let presenter = Presenter::new(overlay.window, &placement)?;
     let stage = Stage {
         w: placement.canvas_w,
@@ -233,7 +233,7 @@ struct Overlay {
 }
 
 impl Overlay {
-    fn new(placement: &Placement, is_dark: bool) -> windows::core::Result<Self> {
+    fn new(placement: &Placement) -> windows::core::Result<Self> {
         static REGISTER: Once = Once::new();
         let class_name = w!("SGTSplash");
         unsafe {
@@ -250,8 +250,11 @@ impl Overlay {
             });
             EVENTS.set(Events::default());
             let area = placement.monitor;
+            // `WS_EX_TOOLWINDOW` keeps the overlay out of the taskbar and Alt-Tab
+            // while the cloaked app window keeps the single app taskbar button;
+            // omitting `WS_EX_NOACTIVATE` lets it take focus for key dismissal.
             let window = CreateWindowExW(
-                WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_APPWINDOW,
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
                 class_name,
                 w!("Screen Goated Toolbox"),
                 WS_POPUP,
@@ -267,7 +270,6 @@ impl Overlay {
             .and_then(crate::overlay::shell_policy::prepare)?;
             let overlay = Self { window };
             SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)?;
-            crate::gui::utils::set_window_icon(window, is_dark);
             Ok(overlay)
         }
     }
@@ -432,5 +434,32 @@ mod tests {
             assert!(!dismisses(key(dismissing.0), LPARAM(1 | 1 << 30)));
         }
         assert!(!dismisses(key(u16::from(b'A')), LPARAM(1)));
+    }
+
+    #[test]
+    fn splash_overlay_window_stays_out_of_the_taskbar() {
+        let monitor = Area {
+            x: 0,
+            y: 0,
+            w: 1920,
+            h: 1080,
+        };
+        let window = Area {
+            x: 460,
+            y: 190,
+            w: 1000,
+            h: 700,
+        };
+        let placement = Placement::new(monitor, window);
+        let overlay = Overlay::new(&placement).expect("create hidden splash overlay");
+        let ex_style = unsafe { GetWindowLongPtrW(overlay.window, GWL_EXSTYLE) } as u32;
+        assert_ne!(ex_style & WS_EX_TOOLWINDOW.0, 0);
+        assert_eq!(ex_style & WS_EX_APPWINDOW.0, 0);
+        assert_eq!(ex_style & WS_EX_NOACTIVATE.0, 0);
+        assert_ne!(ex_style & WS_EX_NOREDIRECTIONBITMAP.0, 0);
+        assert_ne!(ex_style & WS_EX_LAYERED.0, 0);
+        assert!(!unsafe { IsWindowVisible(overlay.window) }.as_bool());
+        let non_rude = unsafe { GetPropW(overlay.window, w!("NonRudeHWND")) };
+        assert!(!non_rude.is_invalid());
     }
 }
