@@ -8,7 +8,7 @@ struct TestDir(PathBuf);
 impl TestDir {
     fn new(label: &str) -> Self {
         let sequence = NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-debug-log-{label}-{}-{sequence}",
             std::process::id()
         ));

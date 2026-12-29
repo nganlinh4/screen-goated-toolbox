@@ -32,7 +32,7 @@ pub fn get_localized_image_badge_text(lang: &str) -> String {
 pub fn get_html(initial_text: &str) -> String {
     let font_css = crate::overlay::html_components::font_manager::get_font_css();
 
-    format!(
+    sgt_templates::packed_format!(
         r#"<!DOCTYPE html>
 <html>
 <head>

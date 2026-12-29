@@ -113,7 +113,7 @@ mod tests {
     fn unique_temp_path(label: &str) -> std::path::PathBuf {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        std::env::temp_dir().join(format!(
+        crate::paths::test_scratch_dir().join(format!(
             "sgt-body-io-{label}-{}-{}",
             std::process::id(),
             u64::from_ne_bytes(random)

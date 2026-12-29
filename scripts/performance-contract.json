@@ -3,7 +3,7 @@
   "windows": {
     "shippingProfile": "release",
     "comparisonRuns": 3,
-    "maxShippingBinaryBytes": 31457280,
+    "maxShippingBinaryBytes": 24117248,
     "maxBalancedSizeRatio": 1.1,
     "maxPerfSizeRatio": 1.4,
     "maxPgoSizeRatio": 1.1,
@@ -42,7 +42,7 @@
     "baselineProfileRequired": true,
     "startupProfileRequired": true,
     "macrobenchmarkIterations": 5,
-    "maxShippingArtifactBytes": 10485760,
+    "maxShippingArtifactBytes": 5242880,
     "maxEmbeddedProfileBytes": 1572864,
     "maxDexBytes": 8388608,
     "maxPrimaryDexBytes": 3407872,

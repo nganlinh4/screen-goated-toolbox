@@ -1,12 +1,11 @@
-use std::sync::LazyLock;
+use std::sync::{Arc, OnceLock};
 
 use base64::Engine as _;
 
-static FONT_BYTES: &[u8] = crate::assets::GOOGLE_SANS_FLEX_WEB;
-static FONT_DATA_URL: LazyLock<String> = LazyLock::new(|| data_url(FONT_BYTES));
+static FONT_DATA_URL: OnceLock<String> = OnceLock::new();
 
-pub(super) fn bytes() -> &'static [u8] {
-    FONT_BYTES
+pub(super) fn bytes() -> Option<Arc<[u8]>> {
+    crate::ui_assets::web_font_bytes()
 }
 
 pub(crate) fn face_css(source: &str) -> String {
@@ -18,7 +17,14 @@ pub(crate) fn face_css(source: &str) -> String {
 }
 
 pub(crate) fn isolated_face_css() -> String {
-    face_css(FONT_DATA_URL.as_str())
+    if let Some(url) = FONT_DATA_URL.get() {
+        return face_css(url.as_str());
+    }
+    let Some(bytes) = bytes() else {
+        return String::new();
+    };
+    let url = FONT_DATA_URL.get_or_init(|| data_url(&bytes));
+    face_css(url.as_str())
 }
 
 fn data_url(bytes: &[u8]) -> String {
@@ -38,7 +44,9 @@ mod tests {
         assert_eq!(css.matches("data:font/woff2;base64,").count(), 1);
         assert!(css.contains("font-weight:100 1000"));
         assert!(css.contains("font-stretch:25% 151%"));
-        assert_eq!(bytes(), FONT_BYTES);
-        assert_eq!(bytes(), crate::assets::GOOGLE_SANS_FLEX_WEB);
+        assert_eq!(
+            bytes().as_deref(),
+            crate::ui_assets::web_font_bytes().as_deref()
+        );
     }
 }

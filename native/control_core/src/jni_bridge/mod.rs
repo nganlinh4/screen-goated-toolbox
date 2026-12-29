@@ -102,6 +102,7 @@ mod exports {
                 }
             };
             let inputs = SessionInputs {
+                text_only: false,
                 voice: cfg.voice.clone(),
                 voice_enabled: cfg.voice_enabled,
                 mic_enabled: cfg.mic_enabled,

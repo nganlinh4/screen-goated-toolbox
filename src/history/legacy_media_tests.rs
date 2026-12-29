@@ -21,7 +21,7 @@ struct Root {
 
 impl Root {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-history-legacy-{}-{}",
             std::process::id(),
             MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -137,7 +137,7 @@ fn operation(cache: &Mutex<Vec<HistoryItem>>, operation: &Value) -> HistoryActio
                 .unwrap()
                 .clone(),
         },
-        "clear_all" => HistoryAction::ClearAll,
+        "clear_all" => HistoryAction::ClearAll(None),
         other => panic!("unknown operation {other}"),
     }
 }

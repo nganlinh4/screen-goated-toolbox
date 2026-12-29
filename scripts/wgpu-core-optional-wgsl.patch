@@ -1,0 +1,148 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index f7042b58..39ff1c26 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -99,7 +99,10 @@ webgl = [
+     "wgpu-core-deps-wasm/webgl",
+     "wgpu-types/web",
+ ]
+-wgsl = ["naga/wgsl-in"]
++wgsl = [
++    "naga/wgsl-in",
++    "wgpu-hal/naga-hlsl-out",
++]
+ 
+ [lib]
+ name = "wgpu_core"
+diff --git a/src/device/resource.rs b/src/device/resource.rs
+index 2e09f25f..8a77b491 100644
+--- a/src/device/resource.rs
++++ b/src/device/resource.rs
+@@ -498,8 +498,9 @@ impl Device {
+         let downlevel = adapter.raw.capabilities.downlevel.clone();
+         let limits = &adapter.raw.capabilities.limits;
+ 
+-        let enable_indirect_validation = instance_flags
+-            .contains(wgt::InstanceFlags::VALIDATION_INDIRECT_CALL)
++        let enable_indirect_validation = cfg!(feature = "wgsl")
++            && instance_flags
++                .contains(wgt::InstanceFlags::VALIDATION_INDIRECT_CALL)
+             && downlevel.flags.contains(
+                 wgt::DownlevelFlags::INDIRECT_EXECUTION | wgt::DownlevelFlags::COMPUTE_SHADERS,
+             )
+diff --git a/src/device/resource.rs b/src/device/resource.rs
+--- a/src/device/resource.rs
++++ b/src/device/resource.rs
+@@ -32,7 +32,7 @@
+     },
+     command, conv,
+     device::{
+-        bgl, create_validator, features_to_naga_capabilities, life::WaitIdleError, map_buffer,
++        bgl, create_validator, life::WaitIdleError, map_buffer,
+         AttachmentData, DeviceLostInvocation, HostMap, MissingDownlevelFlags, MissingFeatures,
+         RenderPassContext,
+     },
+@@ -2373,7 +2373,7 @@
+             pipeline::ShaderModuleSource::Wgsl(code) => {
+                 profiling::scope!("naga::front::wgsl::parse");
+                 let capabilities =
+-                    features_to_naga_capabilities(self.features, self.downlevel.flags);
++                    crate::device::features_to_naga_capabilities(self.features, self.downlevel.flags);
+                 let mut options = naga::front::wgsl::Options::new();
+                 options.capabilities = capabilities;
+                 let mut frontend = naga::front::wgsl::Frontend::new_with_options(options);
+diff --git a/src/indirect_validation/mod.rs b/src/indirect_validation/mod.rs
+--- a/src/indirect_validation/mod.rs
++++ b/src/indirect_validation/mod.rs
+@@ -15,6 +15,9 @@
+ #[derive(Clone, Debug, Error)]
+ #[non_exhaustive]
+ enum CreateIndirectValidationPipelineError {
++    #[cfg(not(feature = "wgsl"))]
++    #[error("Indirect validation requires WGSL")]
++    MissingWgsl,
+     #[error(transparent)]
+     DeviceError(#[from] DeviceError),
+     #[error(transparent)]
+diff --git a/src/indirect_validation/dispatch.rs b/src/indirect_validation/dispatch.rs
+--- a/src/indirect_validation/dispatch.rs
++++ b/src/indirect_validation/dispatch.rs
+@@ -89,8 +89,7 @@
+             })
+         })?;
+         #[cfg(not(feature = "wgsl"))]
+-        #[allow(clippy::diverging_sub_expression)]
+-        let module = panic!("Indirect validation requires the wgsl feature flag to be enabled!");
++        let module: naga::Module = Err(CreateIndirectValidationPipelineError::MissingWgsl)?;
+
+         let info = crate::device::create_validator(
+             wgt::Features::IMMEDIATES,
+diff --git a/src/indirect_validation/draw.rs b/src/indirect_validation/draw.rs
+--- a/src/indirect_validation/draw.rs
++++ b/src/indirect_validation/draw.rs
+@@ -534,8 +534,7 @@
+         })
+     })?;
+     #[cfg(not(feature = "wgsl"))]
+-    #[allow(clippy::diverging_sub_expression)]
+-    let module = panic!("Indirect validation requires the wgsl feature flag to be enabled!");
++    let module: naga::Module = Err(CreateIndirectValidationPipelineError::MissingWgsl)?;
+
+     let info = crate::device::create_validator(
+         wgt::Features::IMMEDIATES,
+diff --git a/src/timestamp_normalization/mod.rs b/src/timestamp_normalization/mod.rs
+--- a/src/timestamp_normalization/mod.rs
++++ b/src/timestamp_normalization/mod.rs
+@@ -53,6 +53,9 @@
+
+ #[derive(Debug, Clone, thiserror::Error)]
+ pub enum TimestampNormalizerInitError {
++    #[cfg(not(feature = "wgsl"))]
++    #[error("Timestamp normalization requires WGSL")]
++    MissingWgsl,
+     #[error("Failed to initialize bind group layout")]
+     BindGroupLayout(#[source] DeviceError),
+     #[cfg(feature = "wgsl")]
+@@ -88,7 +91,7 @@
+         timestamp_period: f32,
+     ) -> Result<Self, TimestampNormalizerInitError> {
+         unsafe {
+-            if !device
++            if !cfg!(feature = "wgsl") || !device
+                 .instance_flags
+                 .contains(wgt::InstanceFlags::AUTOMATIC_TIMESTAMP_NORMALIZATION)
+             {
+@@ -146,9 +149,7 @@
+                 })
+             })?;
+             #[cfg(not(feature = "wgsl"))]
+-            #[allow(clippy::diverging_sub_expression)]
+-            let module =
+-                panic!("Timestamp normalization requires the wgsl feature flag to be enabled!");
++            let module: naga::Module = Err(TimestampNormalizerInitError::MissingWgsl)?;
+
+             let info = crate::device::create_validator(
+                 wgt::Features::IMMEDIATES,
+diff --git a/src/lock/ranked.rs b/src/lock/ranked.rs
+--- a/src/lock/ranked.rs
++++ b/src/lock/ranked.rs
+@@ -80,8 +80,7 @@
+ /// For details, see [the module documentation][self].
+ pub struct MutexGuard<'a, T> {
+     inner: parking_lot::MutexGuard<'a, T>,
+-    #[cfg_attr(not(miri), expect(unused))] // but `Drop` has important side effects
+-    saved: LockStateGuard,
++    _saved: LockStateGuard,
+ }
+
+ std::thread_local! {
+@@ -226,8 +225,8 @@
+         let saved = acquire(self.rank, Location::caller());
+         MutexGuard {
+             inner: self.inner.lock(),
+-            saved: LockStateGuard(saved),
++            _saved: LockStateGuard(saved),
+         }
+     }
+
+     pub fn into_inner(self) -> T {

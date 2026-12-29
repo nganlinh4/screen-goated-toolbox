@@ -162,13 +162,7 @@ pub(super) fn draw_equatorial_filament(dc: &mut DrawCtx<'_>, fu: f32) {
     }
 }
 
-pub(super) fn draw_word_sgt(
-    dc: &mut DrawCtx<'_>,
-    veil_map: &[f32],
-    t: f32,
-    breath_flash: f32,
-    veil_p: f32,
-) {
+pub(super) fn draw_word_sgt(dc: &mut DrawCtx<'_>, veil_map: &[f32], t: f32, veil_p: f32) {
     let DrawCtx {
         w,
         cx,
@@ -244,7 +238,7 @@ pub(super) fn draw_word_sgt(
             if (ly as f32 - mid_y).abs() > open_half_h {
                 return false;
             }
-            veil_p <= -0.08 || veil_map[(gy0 + ly) as usize * w + wx as usize] >= veil_p + 0.012
+            veil_map.is_empty() || veil_map[(gy0 + ly) as usize * w + wx as usize] >= veil_p + 0.012
         };
 
         let out_a = smooth(0.0, 0.24, rev_u) * if is_day { 0.98 } else { 0.95 };
@@ -345,10 +339,11 @@ pub(super) fn draw_word_sgt(
                 } else {
                     0.0
                 };
-                let mut exit_hot = breath_flash * if top_edge || bot_edge { 0.95 } else { 0.32 };
-                if veil_p > -0.10 {
-                    exit_hot = exit_hot.max(smooth(0.12, 0.0, veil_map[idx] - (veil_p + 0.012)));
-                }
+                let exit_hot = if veil_map.is_empty() {
+                    0.0
+                } else {
+                    smooth(0.12, 0.0, veil_map[idx] - (veil_p + 0.012))
+                };
                 let hot = seam_hot.max(sheen).max(exit_hot).clamp(0.0, 1.0);
                 if hot > 0.62 {
                     col = WHITE;
@@ -367,23 +362,26 @@ pub(super) fn draw_word_sgt(
         }
     }
 
-    if (0.99..=1.54).contains(&t) && veil_p < 0.0 {
+    if (0.99..=1.54).contains(&t) {
         let u = (t - 0.99) / 0.55;
-        let env = (u * PI).sin() * (1.0 - u * 0.35);
-        let tg = &tables.glyphs[2];
-        draw_star4(
-            color,
-            light,
-            w,
-            (cxi + tg.dx + gw - 2) as f32,
-            (tg.y0 + 1) as f32,
-            StarStyle {
-                arm: 6.4 * env,
-                col: pal.accent,
-                core_col: WHITE,
-                alpha: env,
-                light_k: 0.96,
-            },
-        );
+        let veil_fade = smooth(0.0, -0.08, veil_p);
+        let env = (u * PI).sin() * (1.0 - u * 0.35) * veil_fade;
+        if env > 0.01 {
+            let tg = &tables.glyphs[2];
+            draw_star4(
+                color,
+                light,
+                w,
+                (cxi + tg.dx + gw - 2) as f32,
+                (tg.y0 + 1) as f32,
+                StarStyle {
+                    arm: 6.4 * env,
+                    col: pal.accent,
+                    core_col: WHITE,
+                    alpha: env,
+                    light_k: 0.96,
+                },
+            );
+        }
     }
 }

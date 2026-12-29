@@ -99,10 +99,13 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
             let (tx, rx) = std::sync::mpsc::channel();
             CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
                 Box::new(move |handler| {
+                    let options = webview2_com::CoreWebView2EnvironmentOptions::default();
+                    options.set_additional_browser_arguments(crate::overlay::webview_runtime::CACHE_ARGS.join(" "));
+                    let options = webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2EnvironmentOptions::from(options);
                     CreateCoreWebView2EnvironmentWithOptions(
                         PCWSTR::null(),
                         PCWSTR(user_data.as_ptr()),
-                        None,
+                        &options,
                         &handler,
                     )
                     .map_err(webview2_com::Error::WindowsError)
@@ -170,6 +173,7 @@ pub(super) fn build_host(hwnd: HWND) -> windows::core::Result<(DcompHost, Render
         let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview: ICoreWebView2 = controller.CoreWebView2()?;
+        crate::overlay::webview_cache::on_open(&webview);
         inject_bootstrap(&webview)?;
         attach_ipc(&webview, hwnd)?;
         attach_process_failure(&webview, hwnd)?;

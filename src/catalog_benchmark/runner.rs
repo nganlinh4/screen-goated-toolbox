@@ -485,7 +485,7 @@ impl AttemptBuilder {
 
 fn load_image(path: &std::path::Path) -> Result<(image::RgbaImage, Vec<u8>)> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-    let image = image::load_from_memory(&bytes)
+    let image = crate::image_decode::load_from_memory(&bytes)
         .with_context(|| format!("decode {}", path.display()))?
         .to_rgba8();
     Ok((image, bytes))

@@ -138,7 +138,7 @@ pub(super) fn run(
         chain_id,
         input_hwnd_refocus: None,
     };
-    std::thread::spawn(move || run_chain_step(request));
+    crate::bg_thread::spawn(move || run_chain_step(request));
 
     let deadline = Instant::now() + time_limit;
     let mut done: Vec<StepRun> = Vec::new();

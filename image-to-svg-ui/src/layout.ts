@@ -33,8 +33,9 @@ export function svgAppMarkup() {
   </header>
   <main class="workspace">
     <aside class="queue-rail">
-      <div class="rail-heading"><span>${t("queue")}</span><span class="rail-actions"><button class="icon-button" id="deleteAllHistory" title="${t("deleteAll")}">${icon.trash}</button><button class="icon-button add" id="addImages" title="${t("addImages")}">${icon.add}</button></span></div>
+      <div class="rail-heading"><span>${t("queue")}</span><button class="icon-button add" id="addImages" title="${t("addImages")}">${icon.add}</button></div>
       <div class="queue-list" id="queueList"></div>
+      <button class="history-clear" type="button" id="deleteAllHistory" hidden>${icon.trash}<span>${t("deleteAll")}</span></button>
     </aside>
     <section class="stage">
       <div class="artboard-wrap">

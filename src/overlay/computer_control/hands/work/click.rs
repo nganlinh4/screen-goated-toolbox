@@ -73,7 +73,11 @@ impl Run<'_> {
     /// unnamed, or renamed, ask Decision 2 (`check_resolved_target`) to verify the
     /// exact resolved control (with a tight crop for unnamed/grounder/point/closeup picks).
     /// Rejected targets were already refused centrally by `locate_resolved`.
-    fn vet_before_click(&self, step: &Step, resolved: &ResolvedSpot) -> Result<(), Trouble> {
+    pub(super) fn vet_before_click(
+        &self,
+        step: &Step,
+        resolved: &ResolvedSpot,
+    ) -> Result<(), Trouble> {
         let info = self.target_info(resolved);
         if !needs_post_resolution_vet(step, &info) {
             return Ok(());

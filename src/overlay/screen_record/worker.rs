@@ -282,12 +282,12 @@ pub fn show_screen_record() {
         if !IS_INITIALIZING.swap(true, std::sync::atomic::Ordering::AcqRel) {
             let generation = close_show::begin_opening();
             crate::log_info!("[ScreenRecord] starting WebView thread");
-            std::thread::spawn(move || unsafe {
+            crate::bg_thread::spawn(move || unsafe {
                 webview_setup::internal_create_sr_loop(generation);
             });
         }
 
-        std::thread::spawn(|| {
+        crate::bg_thread::spawn(|| {
             for _ in 0..100 {
                 std::thread::sleep(std::time::Duration::from_millis(100));
                 let hwnd = sr_hwnd();
@@ -397,7 +397,7 @@ pub fn post_script(script: String) -> bool {
 pub fn notify_external_audio_capture_released(reason: &str) {
     let reason = reason.to_string();
     println!("[ScreenRecord][MediaReset] scheduling after external audio capture: {reason}");
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let delay_ms = EXTERNAL_AUDIO_CAPTURE_RESET_DELAY_MS;
         std::thread::sleep(std::time::Duration::from_millis(delay_ms));
         let reason_json = serde_json::to_string(&reason)
@@ -437,13 +437,14 @@ pub fn cleanup_on_app_exit() {
 }
 
 fn push_settings_to_webview() {
-    let (lang, theme_mode, project_limit, upload_limit) = {
+    let (lang, theme_mode, project_limit, upload_limit, include_recordings) = {
         let app = crate::APP.lock().unwrap();
         (
             app.config.ui_language.clone(),
             app.config.theme_mode.clone(),
-            app.config.max_screen_record_projects.clamp(10, 100),
-            app.config.max_screen_record_recent_uploads.clamp(4, 24),
+            app.config.max_screen_record_projects,
+            app.config.max_screen_record_recent_uploads,
+            app.config.auto_delete_recorded_projects,
         )
     };
 
@@ -458,7 +459,7 @@ fn push_settings_to_webview() {
     SR_WEBVIEW.with(|wv| {
         if let Some(webview) = wv.borrow().as_ref() {
             let script = format!(
-                "window.postMessage({{ type: 'sr-set-settings', theme: '{}', lang: '{}', projectLimit: {}, uploadLimit: {} }}, '*');",
+                "window.postMessage({{ type: 'sr-set-settings', theme: '{}', lang: '{}', projectLimit: {}, uploadLimit: {}, includeRecordedProjects: {include_recordings} }}, '*');",
                 theme_str, lang, project_limit, upload_limit
             );
             let _ = webview.evaluate_script(&script);

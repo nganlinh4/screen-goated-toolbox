@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $contractPath = Join-Path $PSScriptRoot "egui-patch-contract.ps1"
 $contract = & $contractPath
+$scratchRoot = & (Join-Path $PSScriptRoot "development-scratch.ps1")
 
 function Invoke-DependencyGit {
     param(
@@ -39,7 +40,7 @@ foreach ($dependency in $contract.Dependencies) {
         throw "$($dependency.Name) is at $head instead of pinned revision $($dependency.Revision)"
     }
 
-    $temporaryIndex = Join-Path ([System.IO.Path]::GetTempPath()) (
+    $temporaryIndex = Join-Path $scratchRoot (
         "sgt-$($dependency.Name)-patch-$([guid]::NewGuid().ToString('N')).index"
     )
     $previousIndex = [Environment]::GetEnvironmentVariable("GIT_INDEX_FILE", "Process")

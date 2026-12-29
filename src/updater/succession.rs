@@ -35,29 +35,27 @@ fn superseded_by(predecessor: &Path, current: &Path) -> Option<PathBuf> {
 /// Deletes the superseded executable in the background, retrying while its
 /// last users exit. Failure leaves the file in place and is only logged.
 pub(crate) fn retire_superseded(path: PathBuf) {
-    let spawned = std::thread::Builder::new()
-        .name("update-retire".into())
-        .spawn(move || {
-            let result = std::env::current_exe().and_then(|current| {
-                retire_with(
-                    &path,
-                    &current,
-                    RETIRE_ATTEMPTS,
-                    |path| std::fs::remove_file(path),
-                    || std::thread::sleep(RETIRE_INTERVAL),
-                )
-            });
-            match result {
-                Ok(true) => {
-                    crate::log_info!("[Update] Retired superseded executable {}", path.display())
-                }
-                Ok(false) => {}
-                Err(error) => crate::log_info!(
-                    "[Update] Superseded executable {} remains: {error}",
-                    path.display()
-                ),
-            }
+    let spawned = crate::bg_thread::spawn_named("update-retire".into(), move || {
+        let result = std::env::current_exe().and_then(|current| {
+            retire_with(
+                &path,
+                &current,
+                RETIRE_ATTEMPTS,
+                |path| std::fs::remove_file(path),
+                || std::thread::sleep(RETIRE_INTERVAL),
+            )
         });
+        match result {
+            Ok(true) => {
+                crate::log_info!("[Update] Retired superseded executable {}", path.display())
+            }
+            Ok(false) => {}
+            Err(error) => crate::log_info!(
+                "[Update] Superseded executable {} remains: {error}",
+                path.display()
+            ),
+        }
+    });
     if let Err(error) = spawned {
         crate::log_info!("[Update] Could not start superseded executable retirement: {error}");
     }

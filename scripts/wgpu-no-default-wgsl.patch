@@ -1,0 +1,17 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 521e41f1..62a0b147 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -250,11 +250,7 @@ version = "1.14"
+ 
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies.wgpu-core]
+ version = "30.0.0"
+-features = [
+-    "renderdoc",
+-    "wgsl",
+-    "portable-atomic",
+-]
++features = ["portable-atomic"]
+ 
+ [target.'cfg(not(target_arch = "wasm32"))'.dependencies.wgpu-hal]
+ version = "30.0.0"

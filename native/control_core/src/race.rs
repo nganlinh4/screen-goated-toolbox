@@ -104,10 +104,12 @@ pub fn ask_model(
         outcome.result.as_ref().err(),
     );
     trace_event!(
-        "event=model_answer model={model_id} purpose={} ok={} duration_ms={}",
+        "event=model_answer model={model_id} purpose={} ok={} duration_ms={} cancelled={} transient_retry={}",
         question.label,
         outcome.result.is_ok(),
-        started.elapsed().as_millis()
+        started.elapsed().as_millis(),
+        cancel.is_set(),
+        outcome.saw_transient_retry
     );
     outcome.result
 }

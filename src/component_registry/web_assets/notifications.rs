@@ -36,12 +36,13 @@ pub(super) fn localized_name(component: WebAssetComponent) -> String {
         .lock()
         .map(|app| app.config.ui_language.clone())
         .unwrap_or_else(|_| "en".to_string());
-    let managed = crate::gui::locale::LocaleText::get(&language)
-        .auxiliary
-        .managed_tools;
+    let text = crate::gui::locale::LocaleText::get(&language);
+    let managed = &text.auxiliary.managed_tools;
     match component {
         WebAssetComponent::PromptDj => managed.tool_prompt_dj_interface,
         WebAssetComponent::TtsPlayground => managed.tool_tts_playground_interface,
+        WebAssetComponent::TranslationGummy => text.translation_gummy.translation_gummy_title,
+        WebAssetComponent::ImageToSvg => text.shell.image_to_svg_title,
     }
     .to_string()
 }

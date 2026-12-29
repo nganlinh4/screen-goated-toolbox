@@ -104,8 +104,8 @@ fn update_local(event_id: u64, settings: &RecorderSettings) {
         .iter()
         .map(|h| crate::config::Hotkey::new(h.code, h.modifiers))
         .collect();
-    app.config.max_screen_record_projects = settings.project_limit;
-    app.config.max_screen_record_recent_uploads = settings.upload_limit;
+    // Retention is reloaded as a unit from disk on UpdateSettings. A
+    // delayed hotkey or window acknowledgement must not overwrite it.
     app.config.screen_record_window_size = settings.window_size;
     *last_applied = event_id;
 }

@@ -37,16 +37,19 @@ def _read_dotenv(root: Path = ROOT) -> dict[str, str]:
 
 
 def _read_saved_config() -> dict:
-    appdata = os.environ.get("APPDATA")
-    if not appdata:
-        return {}
-    cfg = Path(appdata) / "screen-goated-toolbox" / "config.json"
-    if not cfg.is_file():
-        return {}
-    try:
-        return json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
-    except Exception:
-        return {}
+    for env_key in ("LOCALAPPDATA", "APPDATA"):
+        base = os.environ.get(env_key)
+        if not base:
+            continue
+        for name in ("config_v3.json", "config.json"):
+            cfg = Path(base) / "screen-goated-toolbox" / name
+            if not cfg.is_file():
+                continue
+            try:
+                return json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
+            except Exception:
+                continue
+    return {}
 
 
 def resolve_secret(env_name: str, config_field: str, root: Path = ROOT) -> str:

@@ -69,7 +69,7 @@ pub fn start_webview2_runtime_install() -> bool {
     {
         return false;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         if let Err(error) = install_webview2_runtime() {
             crate::log_info!("[WebView2] Install failed: {error:#}");
             let failure = crate::user_failure::UserFailure::from_error(&error);

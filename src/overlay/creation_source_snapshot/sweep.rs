@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn preview_sweep_converges_across_multiple_deterministic_pages() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-preview-sweep-{}-{}",
             std::process::id(),
             crate::overlay::creation_identity::random_id("case-").unwrap()

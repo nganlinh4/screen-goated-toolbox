@@ -423,7 +423,7 @@ mod tests {
 
     #[test]
     fn existing_destination_is_never_selected_for_a_new_dispatch() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-output-assignment-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -439,7 +439,7 @@ mod tests {
     }
 
     fn sweep_root(label: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-staging-sweep-{label}-{}-{}",
             std::process::id(),
             now_ms()

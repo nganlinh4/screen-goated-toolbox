@@ -10,7 +10,7 @@ use windows::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_READ, FILE_GENERI
 fn root() -> std::path::PathBuf {
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).unwrap();
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-handle-rename-{:032x}",
         u128::from_le_bytes(nonce)
     ));

@@ -63,16 +63,14 @@ impl FolderPicker {
             .map_err(|_| "folder picker already active")?;
         let permit = Permit(self.gate.clone());
         let (sender, receiver) = mpsc::channel();
-        std::thread::Builder::new()
-            .name("downloader-folder-picker".into())
-            .spawn(move || {
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(pick))
-                    .unwrap_or_else(|_| Err("folder picker failed".into()));
-                drop(permit);
-                let _ = sender.send((generation, result));
-                wake();
-            })
-            .map_err(|error| format!("could not start folder picker: {error}"))?;
+        crate::bg_thread::spawn_named("downloader-folder-picker".into(), move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(pick))
+                .unwrap_or_else(|_| Err("folder picker failed".into()));
+            drop(permit);
+            let _ = sender.send((generation, result));
+            wake();
+        })
+        .map_err(|error| format!("could not start folder picker: {error}"))?;
         self.next_generation = generation;
         self.active = Some(generation);
         self.receiver = Some(receiver);

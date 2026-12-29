@@ -1,25 +1,23 @@
 //! Canonical application data directories.
 //!
-//! App data is split across OS roots — `%APPDATA%/screen-goated-toolbox` for config +
-//! history ([`app_config_dir`]); `%LOCALAPPDATA%/screen-goated-toolbox`
-//! for caches, recordings and export artifacts ([`app_local_data_dir`]); a legacy
-//! `%LOCALAPPDATA%/SGT` subfolder for logs and the live WebView2 data ([`app_sgt_dir`]);
-//! and `<temp>/screen-goated-toolbox` for short-lived sidecars ([`app_temp_dir`]).
-//! Those roots were derived ad hoc at ~35 call sites, so changing the folder name or
-//! base path meant a wide, error-prone hunt. These helpers are the single source of
-//! truth.
+//! SGT is restricted to three filesystem roots on Windows (enforced by
+//! `AGENTS.md` and `source_contract_tests`):
+//!   1. `%LOCALAPPDATA%/screen-goated-toolbox` — ALL live app data: config,
+//!      history, binaries, components, recordings, logs, crashes, WebView2 data
+//!      ([`app_runtime_config_dir`], [`app_local_data_dir`],
+//!      [`app_runtime_local_data_dir`], [`app_sgt_dir`])
+//!   2. `<temp>/screen-goated-toolbox` — ALL short-lived runtime and unit-test
+//!      scratch ([`app_temp_dir`], [`TestTempDir`])
+//!   3. `%LOCALAPPDATA%/SGT-Development` — developer/build caches, checkpoints,
+//!      and temporary worktrees only (never created by end-user runtime code)
 //!
-//! NOTE: a handful of `Option`-returning call sites (export/cache paths that propagate
-//! a `None` when the OS dir can't be resolved, via `?` / `.map` / `.ok_or_else`) still
-//! derive `%LOCALAPPDATA%/screen-goated-toolbox` inline rather than through
-//! [`app_local_data_dir`], because the helper collapses that `None` to a default. Their
-//! control flow — not the folder name — is what differs, so they are left as-is.
-//!
-//! NOTE: [`app_sgt_dir`] intentionally keeps the legacy `SGT` name rather than the
-//! main `screen-goated-toolbox` folder, to avoid orphaning existing users' logs and
-//! WebView2 session data. Consolidating it needs a one-time data-migration step and
-//! is tracked separately.
+//! Legacy `%LOCALAPPDATA%/SGT` (older logs/WebView2 root) and
+//! `%APPDATA%/screen-goated-toolbox` (older roaming config/history root) are
+//! migrated non-destructively into `%LOCALAPPDATA%/screen-goated-toolbox` once
+//! at startup via [`migrate_legacy_storage_roots`].
 
+#[cfg(any(test, not(feature = "recorder-worker")))]
+use std::path::Path;
 use std::path::PathBuf;
 
 pub(crate) const RUNTIME_STATE_ROOT_ENV: &str = "SGT_RUNTIME_STATE_ROOT";
@@ -29,73 +27,18 @@ pub(crate) fn runtime_state_root() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-fn default_test_runtime_state_root() -> PathBuf {
-    use std::sync::OnceLock;
-    static TEST_ROOT: OnceLock<PathBuf> = OnceLock::new();
-    TEST_ROOT
-        .get_or_init(|| {
-            let base = std::env::temp_dir();
-            prune_stale_test_state_roots(&base);
-            let mut random = [0u8; 8];
-            let _ = getrandom::fill(&mut random);
-            let root = base.join(format!(
-                "sgt-unit-test-state-{}-{:016x}",
-                std::process::id(),
-                u64::from_ne_bytes(random)
-            ));
-            for subdir in [
-                root.join("local-app-data").join("screen-goated-toolbox"),
-                root.join("local-app-data").join("SGT"),
-                root.join("roaming-state").join("screen-goated-toolbox"),
-                root.join("temp").join("screen-goated-toolbox"),
-            ] {
-                let _ = std::fs::create_dir_all(subdir);
-            }
-            root
-        })
-        .clone()
-}
+#[path = "test_storage.rs"]
+mod test_storage;
 
 #[cfg(test)]
-fn prune_stale_test_state_roots(temp_dir: &std::path::Path) {
-    use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    let Ok(entries) = std::fs::read_dir(temp_dir) else {
-        return;
-    };
-    let current_pid = std::process::id();
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        let Some(rest) = name.strip_prefix("sgt-unit-test-state-") else {
-            continue;
-        };
-        let Some((pid_text, _)) = rest.split_once('-') else {
-            continue;
-        };
-        let Ok(pid) = pid_text.parse::<u32>() else {
-            continue;
-        };
-        if pid == current_pid {
-            continue;
-        }
-        let alive = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-            .map(|handle| {
-                let _guard = unsafe { crate::win_raii::own_handle(handle) };
-                true
-            })
-            .unwrap_or(false);
-        if !alive {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
+pub(crate) fn test_scratch_dir() -> PathBuf {
+    test_storage::root().join("t")
 }
 
 pub(crate) fn effective_runtime_state_root() -> Option<PathBuf> {
     #[cfg(test)]
     {
-        runtime_state_root().or_else(|| Some(default_test_runtime_state_root()))
+        runtime_state_root().or_else(|| Some(test_storage::root()))
     }
     #[cfg(not(test))]
     {
@@ -116,28 +59,24 @@ pub(crate) fn runtime_state_root_from(raw: Option<std::ffi::OsString>) -> Option
     Some(path)
 }
 
-/// `%APPDATA%/screen-goated-toolbox` — config and history database live here.
+/// Live root used as a reference when testing runtime isolation.
+#[cfg(test)]
 pub fn app_config_dir() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_default()
-        .join("screen-goated-toolbox")
+    app_local_data_dir()
 }
 
-/// Mutable config-shaped state for an isolated runtime. Normal launches share
-/// [`app_config_dir`]; a run with `SGT_RUNTIME_STATE_ROOT` writes under that
-/// root. Individual stores choose whether any read-only fallback is appropriate.
+/// Mutable config/history state root for an isolated or live runtime.
+/// Consolidated with [`app_runtime_local_data_dir`] so the entire desktop app
+/// lives in one folder.
 pub fn app_runtime_config_dir() -> PathBuf {
-    if let Some(root) = effective_runtime_state_root() {
-        return root.join("roaming-state").join("screen-goated-toolbox");
-    }
-    app_config_dir()
+    app_runtime_local_data_dir()
 }
 
 /// `%LOCALAPPDATA%/screen-goated-toolbox` — caches, recordings, downloaded tools,
 /// assets, export artifacts.
 pub fn app_local_data_dir() -> PathBuf {
     dirs::data_local_dir()
-        .unwrap_or_default()
+        .expect("Windows local application data folder is unavailable")
         .join("screen-goated-toolbox")
 }
 
@@ -159,31 +98,181 @@ pub fn app_runtime_local_data_dir() -> PathBuf {
     app_local_data_dir()
 }
 
-/// `%LOCALAPPDATA%/SGT` — legacy folder for logs and live WebView2 data. Preserved
-/// for backward compatibility; see the module note.
+/// Machine-local runtime data root (`%LOCALAPPDATA%/screen-goated-toolbox`).
+/// Consolidated with [`app_runtime_local_data_dir`] after migrating legacy
+/// `%LOCALAPPDATA%/SGT` into the canonical folder.
 pub fn app_sgt_dir() -> PathBuf {
-    if let Some(root) = effective_runtime_state_root() {
-        return root.join("local-app-data").join("SGT");
-    }
-    dirs::data_local_dir().unwrap_or_default().join("SGT")
-}
-
-/// `<temp>/screen-goated-toolbox` — scratch root for short-lived sidecar artifacts
-/// (TTS wavs, subtitle media renders) under the OS temp directory.
-pub fn app_temp_dir() -> PathBuf {
-    if let Some(root) = effective_runtime_state_root() {
-        return root.join("temp").join("screen-goated-toolbox");
-    }
-    std::env::temp_dir().join("screen-goated-toolbox")
+    app_runtime_local_data_dir()
 }
 
 #[cfg(not(feature = "recorder-worker"))]
-/// Temporary directory passed to child processes. Isolated runs get their own
-/// directory; normal launches keep the operating system's existing TEMP root.
-pub fn child_process_temp_dir() -> std::io::Result<PathBuf> {
-    if runtime_state_root().is_none() {
-        return Ok(std::env::temp_dir());
+/// One-time non-destructive migration of legacy `%LOCALAPPDATA%/SGT` and
+/// `%APPDATA%/screen-goated-toolbox` contents into the single canonical root
+/// `%LOCALAPPDATA%/screen-goated-toolbox`. Runs only for normal non-isolated
+/// launches and never follows reparse points or overwrites newer files.
+pub(crate) fn migrate_legacy_storage_roots() {
+    if effective_runtime_state_root().is_some() {
+        return;
     }
+    let Some(local_base) = dirs::data_local_dir() else {
+        return;
+    };
+    let canonical = local_base.join("screen-goated-toolbox");
+    migrate_directory_into(&local_base.join("SGT"), &canonical);
+    if let Some(roaming_base) = dirs::config_dir() {
+        let legacy_roaming = roaming_base.join("screen-goated-toolbox");
+        if legacy_roaming != canonical {
+            migrate_directory_into(&legacy_roaming, &canonical);
+        }
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+fn migrate_directory_into(legacy: &Path, canonical: &Path) {
+    use crate::overlay::storage_files::{guard_ancestors, mark_for_deletion, open_entry};
+
+    fn merge(source: &Path, destination: &Path, directory: std::fs::File) {
+        let Ok(entries) = std::fs::read_dir(source) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let src = entry.path();
+            let dst = destination.join(entry.file_name());
+            let Ok(file) = open_entry(&src, true) else {
+                continue;
+            };
+            let Ok(meta) = file.metadata() else { continue };
+            if meta.is_dir() {
+                if let Err(error) = std::fs::create_dir(&dst)
+                    && error.kind() != std::io::ErrorKind::AlreadyExists
+                {
+                    continue;
+                }
+                let Ok(guard) = open_entry(&dst, false) else {
+                    continue;
+                };
+                if guard.metadata().is_ok_and(|metadata| metadata.is_dir()) {
+                    merge(&src, &dst, file);
+                }
+            } else if meta.is_file()
+                && let Ok(name) = crate::verbatim_path::wide_for_file_api(&dst)
+            {
+                // The kernel checks for a conflict and moves this exact open
+                // file as one operation. Keep conflicts and busy files in place.
+                let _ = crate::verified_scratch::rename_file_by_handle(&file, &name, false);
+            }
+        }
+        // Windows refuses to remove a directory with any remaining entries.
+        let _ = mark_for_deletion(&directory);
+    }
+
+    let Some(parent) = legacy.parent() else {
+        return;
+    };
+    let Ok(Some(_ancestors)) = guard_ancestors(parent) else {
+        return;
+    };
+    let Ok(source) = open_entry(legacy, true) else {
+        return;
+    };
+    if !source.metadata().is_ok_and(|metadata| metadata.is_dir()) {
+        return;
+    }
+    let Ok(_destinations) = crate::component_registry::ensure_storage_directory(canonical) else {
+        return;
+    };
+    merge(legacy, canonical, source);
+}
+
+fn system_temp_root() -> PathBuf {
+    let base = std::env::temp_dir();
+    // A helper may inherit the scoped TEMP of its parent process.
+    if base
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("screen-goated-toolbox"))
+    {
+        base
+    } else {
+        base.join("screen-goated-toolbox")
+    }
+}
+
+/// Short-lived sidecar artifacts are scoped to the app even outside test runs.
+pub fn app_temp_dir() -> PathBuf {
+    if let Some(root) = runtime_state_root() {
+        return root.join("temp").join("screen-goated-toolbox");
+    }
+    #[cfg(test)]
+    {
+        // Keep the simulated OS temp and application child distinct.
+        test_scratch_dir().join("screen-goated-toolbox")
+    }
+    #[cfg(not(test))]
+    {
+        system_temp_root()
+    }
+}
+
+#[cfg(test)]
+/// RAII scratch directory rooted under `<temp>/screen-goated-toolbox/unit-tests/`.
+/// Always cleans up on drop (including unwinds) so tests never scatter loose
+/// folders directly in `%TEMP%`.
+pub(crate) struct TestTempDir(PathBuf);
+
+#[cfg(test)]
+impl TestTempDir {
+    pub(crate) fn new(label: &str) -> Self {
+        assert!(
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        );
+        let mut random = [0u8; 8];
+        getrandom::fill(&mut random).expect("test directory identity");
+        let dir = test_scratch_dir().join(format!("{label}-{:016x}", u64::from_ne_bytes(random)));
+        std::fs::create_dir(&dir).expect("create private test directory");
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for TestTempDir {
+    type Target = Path;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl AsRef<Path> for TestTempDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestTempDir {
+    fn drop(&mut self) {
+        let parent = test_scratch_dir();
+        if self.0.parent() == Some(&parent)
+            && let Ok(Some(_guards)) = crate::overlay::storage_files::guard_ancestors(&parent)
+            && let (Ok(actual), Ok(base)) = (self.0.canonicalize(), parent.canonicalize())
+            && actual.parent() == Some(&base)
+        {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+#[cfg(not(feature = "recorder-worker"))]
+/// Temporary directory passed to child processes, including normal launches.
+pub fn child_process_temp_dir() -> std::io::Result<PathBuf> {
     let path = app_temp_dir();
     std::fs::create_dir_all(&path)?;
     Ok(path)
@@ -219,10 +308,10 @@ impl ChildEnvironment for crate::process_job::HelperCommand {
 pub(crate) fn configure_isolated_child_environment(
     command: &mut impl ChildEnvironment,
 ) -> std::io::Result<()> {
+    let path = child_process_temp_dir()?;
+    command.set_environment(std::ffi::OsStr::new("TEMP"), path.as_os_str());
+    command.set_environment(std::ffi::OsStr::new("TMP"), path.as_os_str());
     if runtime_state_root().is_some() {
-        let path = child_process_temp_dir()?;
-        command.set_environment(std::ffi::OsStr::new("TEMP"), path.as_os_str());
-        command.set_environment(std::ffi::OsStr::new("TMP"), path.as_os_str());
         for (name, _) in std::env::vars_os() {
             if is_credential_environment_name(&name) {
                 command.remove_environment(&name);
@@ -302,7 +391,92 @@ mod tests {
         let sgt = super::app_sgt_dir();
         assert_ne!(local, super::app_local_data_dir());
         assert_ne!(config, super::app_config_dir());
-        assert_ne!(sgt, dirs::data_local_dir().unwrap_or_default().join("SGT"));
+        assert_eq!(config, local);
+        assert_eq!(sgt, local);
+    }
+
+    #[test]
+    fn test_temp_dir_cleans_up_on_drop() {
+        let dir_path = {
+            let dir = super::TestTempDir::new("raii-drop-check");
+            assert!(dir.path().starts_with(super::test_scratch_dir()));
+            std::fs::write(dir.join("probe.txt"), b"ok").unwrap();
+            dir.path().to_path_buf()
+        };
+        assert!(!dir_path.exists());
+    }
+
+    #[cfg(not(feature = "recorder-worker"))]
+    #[test]
+    fn legacy_local_sgt_migration_merges_without_overwriting() {
+        let root = super::TestTempDir::new("legacy-sgt-migration");
+        let legacy = root.join("SGT");
+        let canonical = root.join("screen-goated-toolbox");
+        std::fs::create_dir_all(legacy.join("logs")).unwrap();
+        std::fs::write(legacy.join("logs").join("old.log"), b"old").unwrap();
+        std::fs::write(legacy.join("cc_orb_pos.json"), b"{}").unwrap();
+        std::fs::create_dir_all(canonical.join("logs")).unwrap();
+        std::fs::write(canonical.join("logs").join("session.log"), b"new").unwrap();
+
+        super::migrate_directory_into(&legacy, &canonical);
+
+        assert!(!legacy.exists());
+        assert_eq!(
+            std::fs::read(canonical.join("logs").join("session.log")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            std::fs::read(canonical.join("logs").join("old.log")).unwrap(),
+            b"old"
+        );
+        assert_eq!(
+            std::fs::read(canonical.join("cc_orb_pos.json")).unwrap(),
+            b"{}"
+        );
+        assert!(root.path().starts_with(super::test_scratch_dir()));
+    }
+
+    #[test]
+    #[should_panic]
+    fn scratch_label_cannot_supply_a_parent_path() {
+        let _ = super::TestTempDir::new("../outside");
+    }
+
+    #[cfg(not(feature = "recorder-worker"))]
+    #[test]
+    fn migration_keeps_collisions_and_never_follows_directory_redirects() {
+        let root = super::TestTempDir::new("migration-guard");
+        let legacy = root.join("old");
+        let canonical = root.join("live");
+        let outside = root.join("outside");
+        std::fs::create_dir_all(legacy.join("data")).unwrap();
+        std::fs::create_dir(&canonical).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(legacy.join("config"), b"previous").unwrap();
+        std::fs::write(canonical.join("config"), b"current").unwrap();
+        std::fs::write(legacy.join("data/kept"), b"kept").unwrap();
+        std::fs::write(outside.join("private"), b"private").unwrap();
+        for link in [canonical.join("data"), legacy.join("linked")] {
+            let shell = crate::system_command::system_executable("cmd.exe").unwrap();
+            assert!(
+                crate::system_command::background_command(shell)
+                    .args(["/d", "/c", "mklink", "/J"])
+                    .args([&link, &outside])
+                    .stdout(std::process::Stdio::null())
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        }
+        super::migrate_directory_into(&legacy, &canonical);
+        assert_eq!(std::fs::read(legacy.join("config")).unwrap(), b"previous");
+        assert_eq!(std::fs::read(canonical.join("config")).unwrap(), b"current");
+        assert!(legacy.join("data/kept").exists());
+        assert!(!outside.join("kept").exists());
+        assert!(outside.join("private").exists());
+        assert!(!canonical.join("linked").exists());
+        std::fs::remove_dir(canonical.join("data")).unwrap();
+        std::fs::remove_dir(legacy.join("linked")).unwrap();
     }
 
     #[test]

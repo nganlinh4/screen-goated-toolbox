@@ -22,6 +22,9 @@ pub(super) fn render_restore_defaults_modal(
     let mut selection_changed = false;
     let mut close_requested = false;
     let mut restore_requested = false;
+    let data_id = ui.make_persistent_id("restore-local-data");
+    let mut selection = config.restore_defaults_selection;
+    selection.local_data = ui.data(|data| data.get_temp::<bool>(data_id).unwrap_or(false));
 
     let modal = crate::gui::widgets::material_modal(
         ui.ctx(),
@@ -55,7 +58,6 @@ pub(super) fn render_restore_defaults_modal(
 
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let selection = &mut config.restore_defaults_selection;
                     if selection.any()
                         && ui
                             .small_button(text.global_settings.restore_defaults_clear_all)
@@ -64,7 +66,7 @@ pub(super) fn render_restore_defaults_modal(
                         selection.set_all(false);
                         selection_changed = true;
                     }
-                    if !selection.all()
+                    if !selection.all_settings()
                         && ui
                             .small_button(text.global_settings.restore_defaults_select_all)
                             .clicked()
@@ -76,7 +78,7 @@ pub(super) fn render_restore_defaults_modal(
             });
             ui.add_space(6.0);
 
-            let selection = &mut config.restore_defaults_selection;
+            let selection = &mut selection;
             selection_changed |= category_row(
                 ui,
                 &theme,
@@ -117,7 +119,7 @@ pub(super) fn render_restore_defaults_modal(
                 text.global_settings.restore_defaults_shortcuts_description,
                 false,
             );
-            selection_changed |= category_row(
+            category_row(
                 ui,
                 &theme,
                 &mut selection.local_data,
@@ -187,7 +189,11 @@ pub(super) fn render_restore_defaults_modal(
                             |ui| {
                                 crate::gui::widgets::filled_button(
                                     ui,
-                                    text.global_settings.restore_defaults_confirm,
+                                    if selection.local_data {
+                                        text.storage().delete_restart
+                                    } else {
+                                        text.global_settings.restore_defaults_confirm
+                                    },
                                     confirm_fill,
                                     theme.on_accent(),
                                     16,
@@ -225,12 +231,22 @@ pub(super) fn render_restore_defaults_modal(
     if modal.should_close() {
         close_requested = true;
     }
+    config.restore_defaults_selection = RestoreDefaultsSelection {
+        local_data: false,
+        ..selection
+    };
+    ui.data_mut(|data| {
+        if !close_requested && !restore_requested && selection.local_data {
+            data.insert_temp(data_id, true);
+        } else {
+            data.remove::<bool>(data_id);
+        }
+    });
     if close_requested {
         *show_modal = false;
     }
 
     if restore_requested {
-        let selection = config.restore_defaults_selection;
         if selection.app_settings && !startup.system_disabled() {
             if !startup.request_restore(config, *run_at_startup, selection, ui.ctx()) {
                 crate::overlay::auto_copy_badge::show_error_notification(
@@ -321,7 +337,10 @@ pub(crate) fn complete_restore(
     let defaults = Config::default();
     let mut app = crate::APP.lock().unwrap();
     let mut restored = app.config.clone();
-    restored.restore_defaults_selection = selection;
+    restored.restore_defaults_selection = RestoreDefaultsSelection {
+        local_data: false,
+        ..selection
+    };
     apply_selected_config_defaults_from(&mut restored, selection, &defaults);
     if let Err(error) = crate::config::try_save_config(&restored) {
         crate::log_info!("[restore-defaults] failed to save settings: {error}");
@@ -341,8 +360,11 @@ pub(crate) fn complete_restore(
     if selection.app_settings {
         *run_at_startup = false;
     }
-    if selection.local_data {
-        crate::overlay::clear_all_app_data();
+    if selection.local_data
+        && let Err(error) = crate::overlay::clear_all_app_data()
+    {
+        let text = LocaleText::get(&config.ui_language);
+        crate::user_failure::notify_local(text.storage().skipped, &error);
     }
 
     crate::gui::app::restart_app();
@@ -360,9 +382,6 @@ fn apply_selected_config_defaults_from(
 
     if selection.app_settings {
         config.theme_mode = defaults.theme_mode.clone();
-        config.max_history_items = defaults.max_history_items;
-        config.max_screen_record_projects = defaults.max_screen_record_projects;
-        config.max_screen_record_recent_uploads = defaults.max_screen_record_recent_uploads;
         config.favorite_overlay_opacity = defaults.favorite_overlay_opacity;
         config.start_in_tray = defaults.start_in_tray;
         config.show_startup_animation = defaults.show_startup_animation;
@@ -399,7 +418,7 @@ fn apply_selected_config_defaults_from(
         config.tts_output_device = defaults.tts_output_device.clone();
         config.tts_language_conditions = defaults.tts_language_conditions.clone();
         config.edge_tts_settings = defaults.edge_tts_settings.clone();
-        config.tts_playground = defaults.tts_playground.clone();
+        reset_playground_preferences(config, defaults.tts_playground.clone());
     }
 
     if selection.shortcuts_and_mini_apps {
@@ -416,7 +435,9 @@ fn apply_selected_config_defaults_from(
         config.live_translate.hotkeys = live_translate_hotkeys;
         let legacy_hotkey = config.translation_gummy.hotkey.clone();
         let hotkeys = config.translation_gummy.hotkeys.clone();
+        let transcript_limit = config.translation_gummy.max_transcript_items;
         config.translation_gummy = defaults.translation_gummy.clone();
+        config.translation_gummy.max_transcript_items = transcript_limit;
         config.translation_gummy.hotkey = legacy_hotkey;
         config.translation_gummy.hotkeys = hotkeys;
     }
@@ -424,6 +445,16 @@ fn apply_selected_config_defaults_from(
     if selection.local_data {
         config.clear_webview_on_startup = true;
     }
+}
+
+pub(super) fn reset_playground_preferences(
+    config: &mut Config,
+    defaults: crate::config::TtsPlaygroundSettings,
+) {
+    let previous = std::mem::replace(&mut config.tts_playground, defaults);
+    config.tts_playground.recent_clip_limit = previous.recent_clip_limit;
+    config.tts_playground.source_audio = previous.source_audio;
+    config.tts_playground.draft_text = previous.draft_text;
 }
 
 #[cfg(test)]

@@ -33,10 +33,10 @@ static STDOUT_RESERVED_FOR_PROTOCOL: LazyLock<bool> =
 
 static LOG_SENDER: LazyLock<Sender<String>> = LazyLock::new(|| {
     let (sender, receiver) = channel();
-    std::thread::Builder::new()
-        .name("sgt-log-writer".to_string())
-        .spawn(move || writer_loop(receiver, &session_log_path()))
-        .expect("failed to start SGT log writer");
+    crate::bg_thread::spawn_named("sgt-log-writer".to_string(), move || {
+        writer_loop(receiver, &session_log_path())
+    })
+    .expect("failed to start SGT log writer");
     sender
 });
 
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn writer_loop_drains_queued_lines_and_exits_when_senders_close() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::paths::test_scratch_dir().join(format!(
             "sgt-debug-log-loop-{}-{:?}",
             std::process::id(),
             std::thread::current().id()

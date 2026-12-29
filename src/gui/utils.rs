@@ -153,15 +153,19 @@ fn personalize_prefers_dark(value_name: &str) -> bool {
 pub const MONO_BASELINE_TWEAK: f32 = 0.183;
 
 pub fn configure_fonts(ctx: &egui::Context) {
+    crate::ui_assets::register_egui_font_refresh(ctx.clone());
     let mut fonts = egui::FontDefinitions::default();
 
     let product_font_name = "google_sans_flex";
-    fonts.font_data.insert(
-        product_font_name.to_owned(),
-        std::sync::Arc::new(egui::FontData::from_static(
-            crate::assets::GOOGLE_SANS_FLEX_EGUI,
-        )),
-    );
+    let has_product_font = if let Some(data) = crate::ui_assets::shell_font_bytes() {
+        fonts.font_data.insert(
+            product_font_name.to_owned(),
+            std::sync::Arc::new(egui::FontData::from_owned(data.to_vec())),
+        );
+        true
+    } else {
+        false
+    };
 
     let viet_font_name = "segoe_ui";
 
@@ -194,11 +198,13 @@ pub fn configure_fonts(ctx: &egui::Context) {
             vec.insert(0, viet_font_name.to_owned());
         }
     }
-    fonts
-        .families
-        .get_mut(&egui::FontFamily::Proportional)
-        .expect("proportional family exists")
-        .insert(0, product_font_name.to_owned());
+    if has_product_font {
+        fonts
+            .families
+            .get_mut(&egui::FontFamily::Proportional)
+            .expect("proportional family exists")
+            .insert(0, product_font_name.to_owned());
+    }
     if let Ok(data) = korean_data {
         fonts.font_data.insert(
             korean_font_name.to_owned(),

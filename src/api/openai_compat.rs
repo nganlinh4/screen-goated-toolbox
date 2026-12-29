@@ -54,9 +54,47 @@ pub fn stream_openai_compat_payload<F, H>(
     on_chunk: &mut F,
 ) -> Result<String>
 where
-    F: FnMut(&str),
+    F: FnMut(&str) + ?Sized,
     H: FnOnce(&HeaderMap),
 {
+    let mut on_headers = Some(on_headers);
+    let mut headers_cb = |headers: &HeaderMap| {
+        if let Some(cb) = on_headers.take() {
+            cb(headers);
+        }
+    };
+    stream_openai_compat_payload_dyn(
+        endpoint,
+        api_key,
+        payload,
+        streaming,
+        reasoning_fallback,
+        ui_language,
+        cancel_token,
+        request_timeout,
+        error_label,
+        credential_provider,
+        &mut headers_cb,
+        &mut |chunk| on_chunk(chunk),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(never)]
+fn stream_openai_compat_payload_dyn(
+    endpoint: &str,
+    api_key: &str,
+    payload: serde_json::Value,
+    streaming: bool,
+    reasoning_fallback: bool,
+    ui_language: &str,
+    cancel_token: &Option<Arc<AtomicBool>>,
+    request_timeout: Option<crate::api::client::RequestTimeouts>,
+    error_label: &str,
+    credential_provider: Option<&'static str>,
+    on_headers: &mut dyn FnMut(&HeaderMap),
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let _deadline = crate::api::client::first_token::FirstTokenGuard::new(
         streaming,
         request_timeout,
@@ -214,7 +252,7 @@ pub fn consume_content_stream<R, F>(
 ) -> Result<String>
 where
     R: BufRead,
-    F: FnMut(&str),
+    F: FnMut(&str) + ?Sized,
 {
     completion::consume_stream(reader, cancel_token, |content, _| {
         if !content.is_empty() {

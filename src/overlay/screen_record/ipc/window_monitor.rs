@@ -189,11 +189,8 @@ pub(super) fn capture_monitor_thumbnail(x: i32, y: i32, width: i32, height: i32)
             chunk[3] = 255;
         }
         let rgba = image::RgbaImage::from_raw(t_w as u32, t_h as u32, pixels)?;
-        let mut jpeg_data = Vec::new();
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg_data, 80);
-        if enc
-            .encode_image(&image::DynamicImage::ImageRgba8(rgba))
-            .is_ok()
+        if let Ok(jpeg_data) =
+            crate::image_decode::encode_jpeg_rgba(rgba.as_raw(), rgba.width(), rgba.height(), 80)
         {
             Some(format!(
                 "data:image/jpeg;base64,{}",

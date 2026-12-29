@@ -40,7 +40,15 @@ The following probes used one development key and isolated synthetic inputs. No 
 | Structured image judgment | 3.1 Flash Lite returned 3/3 expected answers including abstention, in 2.14–3.81 s. Other attempted routes hit quota, overload or timeout. Small samples cannot rank model quality. |
 | Compiled SGT worker chain, one structured text request | Hydrogen, 3.8 Flash, 3.6 Flash and 3 Flash reported quota exhaustion. 3.5 Flash Lite returned the expected result after 1,568 ms total. This verifies recovery for one request. A different key or time can yield a different winner. |
 
-The four-second head start is a tuning choice informed by earlier [catalog timings](../tests/catalog-benchmark/RESULTS-2026-12-22-PROTOCOL18.md). Measure end-to-end success, latency, quota use and concurrent requests before changing it. The catalog's historical `control_stuck` name describes the worker list. It no longer implies waiting for failures in the Windows rewrite.
+The earlier four-second head start was a tuning choice informed by earlier [catalog timings](../tests/catalog-benchmark/RESULTS-2026-12-22-PROTOCOL18.md). Measure end-to-end success, latency, quota use and concurrent requests before changing it. The catalog's historical `control_stuck` name describes the worker list. It no longer implies waiting for failures in the Windows rewrite.
+
+**Windows follow-up, 27 December 2026.** In a 16-round owner-driven run,
+14 selected planning answers came from 3.5 Flash Lite. Across three recovery
+rounds, about 44.6 seconds elapsed before the eventual winners even started.
+Service failures and provider retries also contributed to elapsed time.
+The working chain now stays first during recovery. The seven-second delay
+before a speculative second worker is a tuning choice based on the earlier
+range of ordinary round times. It has no post-change live timing yet.
 
 ## Requested effects and existing state, 23 December 2026
 

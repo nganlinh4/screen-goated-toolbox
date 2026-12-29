@@ -224,8 +224,8 @@ mod tests {
 
     #[test]
     fn prune_keeps_bounded_recent_capture_directories() {
-        let dir =
-            std::env::temp_dir().join(format!("sgt_capture_prune_test_{}", std::process::id()));
+        let dir = crate::paths::test_scratch_dir()
+            .join(format!("sgt_capture_prune_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         for name in [

@@ -8,6 +8,7 @@
     { "file": "breakfast_dining.svg", "variants": ["BreakfastDining"] },
     { "file": "check.svg", "variants": ["Check"] },
     { "file": "check_circle.svg", "variants": ["CheckCircle"] },
+    { "file": "cleaning_services.svg", "variants": ["CleaningServices"] },
     { "file": "close.svg", "variants": ["Close"] },
     { "file": "copy.svg", "variants": ["Copy", "CopySmall", "CopyDisabled"] },
     { "file": "delete.svg", "variants": ["Delete", "DeleteLarge"] },

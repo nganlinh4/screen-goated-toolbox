@@ -127,14 +127,9 @@ pub(super) fn render_component_row(
     operations: RowOperations,
     state: ComponentState<'_>,
 ) -> Option<RowAction> {
-    let mut clicked = None;
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(title).strong());
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            clicked = render_status(ui, text, &operations, &state);
-        });
-    });
-    clicked
+    super::utils::tool_actions(ui, egui::RichText::new(title).strong(), |ui| {
+        render_status(ui, text, &operations, &state)
+    })
 }
 
 fn render_status(
@@ -198,7 +193,9 @@ fn render_status(
             .on_hover_text(*message);
         }
         ComponentState::Partial { installable: true } | ComponentState::Missing => {
-            ui.label(egui::RichText::new(managed.tool_status_missing).color(egui::Color32::GRAY));
+            ui.label(
+                egui::RichText::new(managed.tool_status_missing).color(theme.on_surface_variant()),
+            );
         }
         ComponentState::Partial { installable: false } | ComponentState::Unavailable => {
             ui.label(

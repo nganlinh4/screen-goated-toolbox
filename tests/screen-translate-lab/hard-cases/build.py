@@ -21,6 +21,9 @@ from playwright.async_api import async_playwright
 
 from cases import number_for, write_case
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
+from dev_cache_paths import unit_test_parent
+
 HERE = Path(__file__).resolve().parent
 TRUTH = (HERE / "truth.js").read_text(encoding="utf-8")
 SHOW_ONLY = """async ({name, natives}) => {
@@ -109,7 +112,7 @@ async def main(arguments: list[str]) -> None:
         jobs = [job for job in jobs if not arguments or job[1] in arguments]
         for _, name, _ in jobs:
             number_for(name)
-        with tempfile.TemporaryDirectory() as folder:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as folder:
             natives = draw_native_dialogs(Path(folder))
             for line in await asyncio.gather(*(render(browser, *job, natives) for job in jobs)):
                 print(line)

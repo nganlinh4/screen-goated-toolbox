@@ -148,7 +148,7 @@ pub(crate) fn record_mic_audio_sidecar(
         .play()
         .map_err(|e| format!("Failed to start microphone capture: {e}"))?;
 
-    thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         }

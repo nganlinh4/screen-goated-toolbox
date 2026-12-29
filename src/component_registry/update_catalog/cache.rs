@@ -181,7 +181,7 @@ mod tests {
     use super::{KEPT_CATALOGS, cached_catalogs, store_in};
 
     fn temp_root(label: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-catalog-cache-{label}-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

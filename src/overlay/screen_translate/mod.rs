@@ -72,7 +72,7 @@ pub(crate) fn run_ui_test(image_path: Option<std::path::PathBuf>) {
         capture::start_image(image_path);
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_millis(1_500));
         capture::start_foreground();
     });

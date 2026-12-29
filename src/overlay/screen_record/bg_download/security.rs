@@ -125,11 +125,7 @@ pub(super) fn validate_image_bytes(bytes: &[u8]) -> Result<(u32, u32), String> {
     if bytes.len() as u64 > MAX_BACKGROUND_BYTES {
         return Err("Background image exceeds the 64 MiB limit".to_string());
     }
-    let reader = image::ImageReader::new(std::io::Cursor::new(bytes))
-        .with_guessed_format()
-        .map_err(|error| format!("Detect image format failed: {error}"))?;
-    let (width, height) = reader
-        .into_dimensions()
+    let (width, height) = crate::image_decode::dimensions_from_memory(bytes)
         .map_err(|error| format!("Read image dimensions failed: {error}"))?;
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_BACKGROUND_PIXELS {
         return Err("Background image dimensions exceed the supported limit".to_string());

@@ -160,6 +160,7 @@ pub(super) fn build_host(
         let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;
+        crate::overlay::webview_cache::on_open(&webview);
         // Shared overlay geometry is authored in physical pixels. Browser zoom
         // must not independently scale the scene underneath its native regions.
         controller.SetZoomFactor(1.0)?;

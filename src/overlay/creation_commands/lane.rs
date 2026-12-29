@@ -10,13 +10,11 @@ impl<T: Send + 'static> Lane<T> {
         process: impl Fn(T) + Send + 'static,
     ) -> anyhow::Result<Self> {
         let (sender, receiver) = sync_channel(capacity);
-        std::thread::Builder::new()
-            .name(name.to_string())
-            .spawn(move || {
-                while let Ok(request) = receiver.recv() {
-                    process(request);
-                }
-            })?;
+        crate::bg_thread::spawn_named(name.to_string(), move || {
+            while let Ok(request) = receiver.recv() {
+                process(request);
+            }
+        })?;
         Ok(Self(sender))
     }
 

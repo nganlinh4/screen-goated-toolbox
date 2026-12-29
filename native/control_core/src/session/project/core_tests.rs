@@ -164,21 +164,18 @@ fn the_worker_reads_the_goal_what_was_added_and_every_report() {
     assert!(words.contains("what was said") && words.ends_with("- read => done"));
 }
 
-/// Thinks until someone has enough of it.
-fn endless(enough: &Cancel) -> Result<String> {
-    wait(Duration::from_secs(20), enough).map(|()| "a late thought".to_string())
+fn unexpected_worker(_: &Cancel) -> Result<String> {
+    panic!("a settled or cancelled choice must not start a worker")
 }
 
 #[test]
-fn what_the_judge_is_sure_of_ends_the_thinking() {
-    let started = Instant::now();
+fn conclusive_decision_skips_the_worker() {
     let sure = || Some(quick_choice(Next::Finished("settled".to_string())));
-    let decided = settle_or_think(sure, endless, &Cancel::default()).unwrap();
+    let decided = settle_or_think(sure, unexpected_worker, &Cancel::default()).unwrap();
     assert!(matches!(
         decided,
         Decided::Settled(choice) if matches!(choice.next, Next::Finished(_))
     ));
-    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 #[test]
@@ -197,7 +194,13 @@ fn a_stop_ends_both_and_nothing_is_done() {
         cancel.set();
         Some(quick_choice(Next::Finished("too late".to_string())))
     };
-    assert!(settle_or_think(stops, endless, &cancel).is_err());
+    assert!(settle_or_think(stops, unexpected_worker, &cancel).is_err());
+    let cancel = Cancel::default();
+    let late = |token: &Cancel| {
+        token.set();
+        Ok("late".into())
+    };
+    assert!(settle_or_think(|| None, late, &cancel).is_err());
 }
 
 #[test]

@@ -144,16 +144,37 @@ impl Eyes {
         screen: Screen,
         pointer_px: Option<(i32, i32)>,
     ) -> Result<View> {
+        self.observe(screen, pointer_px, false)
+    }
+
+    /// Keep every screenshot and accessibility pass fresh. Routine follow-ups
+    /// need an additional OCR pass only when the app exposes too little to aim by.
+    pub(super) fn observe(
+        &self,
+        screen: Screen,
+        pointer_px: Option<(i32, i32)>,
+        follow_up: bool,
+    ) -> Result<View> {
         let front_win = front();
         // The names need this thread, the pixels do not.
         let (controls, jpeg, glance, media) = std::thread::scope(|scope| {
             let jpeg = scope.spawn(move || capture::picture_marked(screen, pointer_px));
             let glance = scope.spawn(|| capture::glance(screen));
             let media = scope.spawn(playback::summary);
-            let drawn = scope.spawn(trace::carried(move || drawn::words(screen)));
+            let drawn =
+                (!follow_up).then(|| scope.spawn(trace::carried(move || drawn::words(screen))));
             let mut controls = self.reported(screen, names::Reader::grouped_controls);
-            let drawn = drawn.join().unwrap_or_default();
-            controls.append(&mut drawn::unexplained(drawn, &controls));
+            let labels = match drawn {
+                Some(job) => job.join().unwrap_or_default(),
+                None if needs_labels(&controls) => drawn::words(screen),
+                None => {
+                    sgt_control_core::trace_event!(
+                        "event=drawn_skipped reason=accessible_follow_up"
+                    );
+                    Vec::new()
+                }
+            };
+            controls.append(&mut drawn::unexplained(labels, &controls));
             (controls, jpeg.join(), glance.join(), media.join())
         });
         let failed = |_| anyhow::anyhow!("copying the screen failed");
@@ -334,6 +355,22 @@ impl Eyes {
     }
 }
 
+fn needs_labels(controls: &[Control]) -> bool {
+    // A single named control may just be the frame around a custom surface.
+    controls
+        .iter()
+        .filter(|c| {
+            (c.actionable || c.editable)
+                && c.enabled
+                && !c.is_offscreen
+                && !c.area.is_empty()
+                && !c.name.trim().is_empty()
+        })
+        .take(2)
+        .count()
+        < 2
+}
+
 fn written_in(window: &Window) -> Vec<Control> {
     written::labels(window).unwrap_or_else(|error| {
         crate::log_info!("[Control] could not read the window: {error:#}");
@@ -399,6 +436,18 @@ mod tests {
             enabled: true,
             ..Control::default()
         }
+    }
+
+    #[test]
+    fn sparse_or_hidden_controls_still_request_drawn_labels() {
+        let mut a = control("A", "button", 2, 50);
+        a.actionable = true;
+        let mut b = control("B", "button", 2, 90);
+        b.actionable = true;
+        assert!(needs_labels(&[]));
+        assert!(!needs_labels(&[a.clone(), b.clone()]));
+        b.is_offscreen = true;
+        assert!(needs_labels(&[a, b]));
     }
 
     #[test]

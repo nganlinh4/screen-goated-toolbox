@@ -17,9 +17,9 @@ fn load_tray_icon(is_system_dark: bool) -> Icon {
 
     // FIX: Explicit type annotation &[u8] solves the match error
     let icon_bytes: &[u8] = if is_system_dark {
-        include_bytes!("../assets/tray_icon.png")
+        crate::assets::TRAY_ICON_DARK
     } else {
-        include_bytes!("../assets/tray_icon-light.png")
+        crate::assets::TRAY_ICON_LIGHT
     };
 
     let img = image::load_from_memory(icon_bytes).expect("Failed to load tray icon");
@@ -42,9 +42,9 @@ pub fn get_tray_icon(is_system_dark: bool) -> Icon {
 // Helper to load raw bytes into Window/Taskbar Icon format
 pub fn get_window_icon(is_system_dark: bool) -> egui::IconData {
     let icon_bytes: &[u8] = if is_system_dark {
-        include_bytes!("../assets/app-icon-small.png")
+        crate::assets::APP_ICON_DARK
     } else {
-        include_bytes!("../assets/app-icon-small-light.png")
+        crate::assets::APP_ICON_LIGHT
     };
 
     let img = image::load_from_memory(icon_bytes).expect("Failed to load app icon");

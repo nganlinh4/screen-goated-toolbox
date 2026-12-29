@@ -47,7 +47,7 @@ const MOST_GATHER_ROUNDS: usize = 40;
 const MOST_FAILURES: usize = 6;
 /// A service that refused at once may answer a moment later. One that took
 /// long has used up the user's patience already.
-const MOST_STUMBLES: usize = 2;
+const MOST_STUMBLES: usize = 1;
 const WORTH_ASKING_AGAIN: Duration = Duration::from_secs(12);
 const BETWEEN_STUMBLES: Duration = Duration::from_millis(1_500);
 /// How much of the record the voice model hears about.

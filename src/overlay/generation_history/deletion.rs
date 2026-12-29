@@ -1,5 +1,6 @@
 use super::*;
 
+mod batch;
 pub(super) mod replay;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -100,6 +101,12 @@ pub(super) fn retention_pair(
     Some(pending)
 }
 
+fn confirmed_missing(path: &Path, error: &std::io::Error) -> bool {
+    path.is_absolute()
+        && error.kind() == std::io::ErrorKind::NotFound
+        && path.parent().is_some_and(Path::is_dir)
+}
+
 fn owned_for_delete(
     path: &str,
     size: u64,
@@ -114,12 +121,7 @@ fn owned_for_delete(
         return Err(());
     }
     match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let parent = path.parent().ok_or(())?;
-            return std::fs::metadata(parent)
-                .map_err(|_| ())
-                .and_then(|metadata| if metadata.is_dir() { Ok(None) } else { Err(()) });
-        }
+        Err(error) if confirmed_missing(path, &error) => return Ok(None),
         Err(_) => return Err(()),
         Ok(_) => {}
     }
@@ -204,100 +206,40 @@ pub(super) fn reconcile_pending_deletes_protected(
     changed
 }
 
+#[derive(Default)]
+pub(super) struct Outcome {
+    removed: Vec<String>,
+    failure: Option<CreationError>,
+}
+
+impl Outcome {
+    // The history lock has been released before the caller takes any job locks.
+    // Retire completed results even if a different file changed during replay.
+    pub(super) fn notify(self, mut forget: impl FnMut(&str)) -> Result<usize, CreationError> {
+        for path in &self.removed {
+            forget(path);
+        }
+        match self.failure {
+            Some(error) => Err(error),
+            None => Ok(self.removed.len()),
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) fn delete_at(path: &Path, tool: &str, id: &str) -> Result<(), CreationError> {
-    delete_at_protected(path, tool, id, &protected::ProtectedPaths::default())
+    delete_at_protected(path, tool, Some(id), &protected::ProtectedPaths::default())?
+        .notify(|_| {})
+        .map(|_| ())
 }
 
 pub(super) fn delete_at_protected(
     path: &Path,
     tool: &str,
-    id: &str,
+    id: Option<&str>,
     protected: &protected::ProtectedPaths,
-) -> Result<(), CreationError> {
-    validate_tool(tool)?;
-    let mut store = load_store(path)?;
-    if reconcile_pending_renames(&mut store, protected) {
-        save_store(path, &store)?;
-    }
-    if store
-        .pending_renames
-        .iter()
-        .any(|rename| rename.tool == tool && rename.entry_id == id)
-    {
-        return Err(rename::busy("Result rename is awaiting recovery."));
-    }
-    let index = store
-        .entries
-        .iter()
-        .position(|entry| entry.tool == tool && entry.id == id)
-        .ok_or_else(|| "Result is no longer in history.".to_string())?;
-    if protected.conflicts_entry(&store.entries[index])? {
-        return Err(rename::busy("Result is in use by a pending delivery."));
-    }
-    let has_proof = store.delivery_identities.iter().any(|identity| {
-        identity.tool == tool
-            && identity.entry_id == id
-            && crate::overlay::creation_file_identity::valid(&identity.artifact_file_identity)
-    }) && store.entries[index].artifact_sha256.len() == 64;
-    if !has_proof {
-        store.entries.remove(index);
-        retain_live_delivery_identities(&mut store);
-        return Ok(save_store(path, &store)?);
-    }
-    let identity = store
-        .delivery_identities
-        .iter()
-        .find(|identity| identity.tool == tool && identity.entry_id == id)
-        .unwrap()
-        .artifact_file_identity
-        .clone();
-    let pending = PendingDelete {
-        entry: store.entries[index].clone(),
-        artifact_file_identity: identity,
-    };
-    let reservation = ResultHistoryStore {
-        pending_deletes: vec![pending.clone()],
-        ..Default::default()
-    };
-    if store
-        .entries
-        .iter()
-        .enumerate()
-        .any(|(other_index, other)| {
-            other_index != index
-                && pending_admission(&reservation, &other.output_path, &other.metadata)
-        })
-    {
-        return Err("Result files are shared by another history entry.".into());
-    }
-    // Verify both members before durably accepting the operation.
-    let primary = owned_for_delete(
-        &pending.entry.output_path,
-        pending.entry.artifact_size_bytes,
-        &pending.entry.artifact_sha256,
-        &pending.artifact_file_identity,
-    )
-    .map_err(|_| "Result file is unavailable or changed.".to_string())?;
-    companion::checked_from_entry(&pending.entry)
-        .map_err(|_| "Result companion ownership cannot be verified.".to_string())?;
-    let side = companion::lock_for_entry(&pending.entry)?;
-    drop((primary, side));
-    store.entries.remove(index);
-    store.pending_deletes.push(pending);
-    save_store(path, &store)?;
-    if reconcile_pending_deletes_protected(&mut store, protected) {
-        save_store(path, &store)?;
-    }
-    if store
-        .pending_deletes
-        .iter()
-        .any(|pending| pending.entry.tool == tool && pending.entry.id == id)
-    {
-        Err(rename::busy("Result deletion is awaiting recovery."))
-    } else {
-        Ok(())
-    }
+) -> Result<Outcome, CreationError> {
+    batch::delete(path, tool, id, protected)
 }
 
 pub(super) fn lock_recorded_artifact(
@@ -333,32 +275,11 @@ pub(super) fn lock_recorded_artifact(
 
 #[cfg(test)]
 pub(super) fn delete_all_at(path: &Path, tool: &str) -> Result<usize, CreationError> {
-    delete_all_at_protected(path, tool, &protected::ProtectedPaths::default())
-}
-
-pub(super) fn delete_all_at_protected(
-    path: &Path,
-    tool: &str,
-    protected: &protected::ProtectedPaths,
-) -> Result<usize, CreationError> {
-    validate_tool(tool)?;
-    let store = load_store(path)?;
-    for entry in store.entries.iter().filter(|entry| entry.tool == tool) {
-        if protected.conflicts_entry(entry)? {
-            return Err(rename::busy("A result is in use by a pending delivery."));
-        }
-    }
-    let ids = store
-        .entries
-        .into_iter()
-        .filter(|entry| entry.tool == tool)
-        .map(|entry| entry.id)
-        .collect::<Vec<_>>();
-    for id in &ids {
-        delete_at_protected(path, tool, id, protected)?;
-    }
-    Ok(ids.len())
+    delete_at_protected(path, tool, None, &protected::ProtectedPaths::default())?.notify(|_| {})
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod batch_tests;

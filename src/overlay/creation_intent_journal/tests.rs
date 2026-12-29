@@ -3,7 +3,7 @@ use serde_json::json;
 use std::sync::atomic::Ordering;
 
 fn test_path() -> PathBuf {
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "sgt-creation-intent-{}-{}.json",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)

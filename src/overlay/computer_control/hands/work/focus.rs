@@ -6,8 +6,10 @@ use super::{Patience, Run, Trouble, Window, input};
 use crate::overlay::computer_control::eyes::{Eyes, Tab, front, plain, strip_tab_status, titled};
 use crate::overlay::computer_control::hands::keys::parse_key_sequence;
 use crate::overlay::computer_control::hands::reins::Reins;
+use crate::win_raii::lock_unpoisoned;
 use sgt_control_core::hands_shared::matches_title;
 use sgt_control_core::judge::{Evidence, Judge};
+use sgt_control_core::types::WindowSummary;
 
 const SEARCH_LIMIT: Duration = Duration::from_secs(4);
 const SELECTION_LIMIT: Duration = Duration::from_secs(1);
@@ -17,10 +19,13 @@ const RESOLVE_FROM: f64 = 0.80;
 fn unresolved(reason: &'static str) -> Trouble {
     let what = match reason {
         "multiple_targets" => {
-            "Several existing targets match. Use a more specific displayed title."
+            "Several targets match. Use the listed window reference and a specific tab title if applicable."
         }
         "missing_target" => {
             "No matching existing window or tab was found. Check the listed window and tab titles and try another approach."
+        }
+        "stale_target" => {
+            "This window reference is missing or its identity or title changed. Inspect the current windows."
         }
         "focus_denied" => "The requested window could not be brought forward.",
         "incomplete_inventory" => "The open targets could not all be checked.",
@@ -71,7 +76,11 @@ fn owners(judge: &Judge, windows: Vec<Window>, title: Option<&str>) -> Vec<Windo
         RESOLVE_WITHIN,
     ) && conf >= RESOLVE_FROM
     {
-        return vec![windows[at].clone()];
+        return windows
+            .iter()
+            .filter(|w| w.title == windows[at].title)
+            .cloned()
+            .collect();
     }
     Vec::new()
 }
@@ -241,11 +250,28 @@ fn select(eyes: &Eyes, window: &Window, tab: &Tab, reins: &Reins) -> Result<(), 
     }
 }
 
+fn matches_reference(reference: &str, shown: &[WindowSummary], current: &str, title: &str) -> bool {
+    reference == current
+        && shown
+            .iter()
+            .any(|w| w.reference.as_deref() == Some(reference) && w.title == title)
+}
+
 impl Run<'_> {
-    fn tab_owners(&self, title: Option<&str>) -> Vec<Window> {
-        let found = owners(&self.worker.judge, titled(), title);
-        if !found.is_empty() {
-            return found;
+    fn window_owners(&self, title: Option<&str>, tab: bool) -> Result<Vec<Window>, Trouble> {
+        let windows = titled();
+        if let Some(reference) = title.map(str::trim).filter(|s| s.starts_with("@w")) {
+            let shown = lock_unpoisoned(&self.worker.shown);
+            let shown = shown.as_ref().ok_or_else(|| unresolved("stale_target"))?;
+            let current = windows
+                .into_iter()
+                .find(|w| matches_reference(reference, &shown.windows, &w.reference(), &w.title))
+                .ok_or_else(|| unresolved("stale_target"))?;
+            return Ok(vec![current]);
+        }
+        let found = owners(&self.worker.judge, windows, title);
+        if !found.is_empty() || !tab {
+            return Ok(found);
         }
         // Within a single batch, closing a tab changes the browser window's
         // title; keep addressing the same live window handle for later steps.
@@ -254,9 +280,9 @@ impl Run<'_> {
             && prev_title.eq_ignore_ascii_case(wanted)
             && !prev_window.is_gone()
         {
-            return vec![prev_window.clone()];
+            return Ok(vec![prev_window.clone()]);
         }
-        found
+        Ok(found)
     }
 
     pub(super) fn switch_to(
@@ -264,11 +290,7 @@ impl Run<'_> {
         title: Option<&str>,
         tab: Option<&str>,
     ) -> Result<Option<String>, Trouble> {
-        let windows = if tab.is_some() {
-            self.tab_owners(title)
-        } else {
-            owners(&self.worker.judge, titled(), title)
-        };
+        let windows = self.window_owners(title, tab.is_some())?;
         let (window, item) = match tab {
             Some(name) => {
                 let (owner, tab) =
@@ -317,7 +339,7 @@ impl Run<'_> {
                 let matches = find_tabs(
                     &self.worker.judge,
                     self.eyes,
-                    self.tab_owners(title),
+                    self.window_owners(title, true)?,
                     name,
                     self.reins(),
                 )?;
@@ -337,7 +359,7 @@ impl Run<'_> {
             }
             None => {
                 let window = match title {
-                    Some(title) => unique(self.tab_owners(Some(title)))?,
+                    Some(title) => unique(self.window_owners(Some(title), true)?)?,
                     None => front().ok_or_else(|| unresolved("missing_target"))?,
                 };
                 if window.is_out_of_reach() {
@@ -429,6 +451,20 @@ impl Run<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reference_binds_the_shown_owner_and_title_even_with_duplicates() {
+        let shown = [WindowSummary {
+            title: "same".into(),
+            reference: Some("@w4.7".into()),
+            ..Default::default()
+        }];
+        assert!(matches_reference("@w4.7", &shown, "@w4.7", "same"));
+        assert!(!matches_reference("@w4.7", &shown, "@w5.7", "same"));
+        assert!(!matches_reference("@w4.7", &shown, "@w4.8", "same"));
+        assert!(!matches_reference("@w4.7", &shown, "@w4.7", "changed"));
+        assert!(!matches_reference("@w4.7", &[], "@w4.7", "same"));
+    }
 
     #[test]
     fn duplicate_tab_titles_prefer_closing_an_inactive_copy() {

@@ -10,7 +10,7 @@ use sgt_control_core::eyes_shared::{
     Again, Finding, One, Spot, is_same_name, is_titled_prefix, plain,
 };
 use sgt_control_core::hands_shared::{
-    MeaningQuery, TargetCandidate, by_id_agrees, could_be, is_one_of_several, is_rejected_target,
+    MeaningQuery, TargetCandidate, could_be, is_one_of_several, is_rejected_target,
     is_stale_against, judged, means_the_same, same_thing,
 };
 use sgt_control_core::steps::Target;
@@ -102,21 +102,25 @@ impl Run<'_> {
 
     /// The control `#id` as the model was shown it, provided that it agrees
     /// with any name or point that came with it.
-    pub(super) fn listed(&self, target: &Target) -> Option<ControlSummary> {
-        if self.moved_on {
-            return None;
-        }
-        let shown = lock_unpoisoned(&self.worker.shown).clone()?;
+    pub(super) fn listed(&self, target: &Target) -> Result<Option<ControlSummary>, Trouble> {
+        let shown = lock_unpoisoned(&self.worker.shown);
+        let current = shown
+            .as_ref()
+            .filter(|s| !self.moved_on && s.screen == self.screen);
         let Some(id) = target.id else {
-            let mut controls = shown.controls.into_iter();
-            return controls.find(|known| is_one_of_several(target, known, self.screen));
+            return Ok(current.and_then(|s| {
+                s.controls
+                    .iter()
+                    .find(|known| is_one_of_several(target, known, self.screen))
+                    .cloned()
+            }));
         };
-        let known = shown.controls.into_iter().find(|known| known.id == id)?;
-        let agrees = by_id_agrees(target, &known, self.screen);
-        if !agrees {
-            sgt_control_core::trace_event!("event=id_mismatch id={id}");
-        }
-        agrees.then_some(known)
+        let front = win_front().map(|w| (w.handle_raw(), w.reference()));
+        current
+            .and_then(|s| s.indexed(target, front))
+            .cloned()
+            .map(Some)
+            .ok_or_else(|| stale_id(id))
     }
 
     /// That control, at its place or wherever it moved to. Nothing when only
@@ -159,10 +163,10 @@ impl Run<'_> {
 
     fn locate_resolved_raw(&self, target: &Target) -> Result<ResolvedSpot, Trouble> {
         let model_pt = target.point.map(|(x, y)| (x as f32, y as f32));
-        if target.is_it() {
+        if target.is_it() && target.id.is_none() {
             return Ok(ResolvedSpot::new(self.it_now()?, "batch_item", model_pt));
         }
-        let listed = self.listed(target);
+        let listed = self.listed(target)?;
         if let Some(known) = &listed
             && let Some(mut spot) = self.still_there(known)?
         {
@@ -178,7 +182,10 @@ impl Run<'_> {
             );
             return Ok(ResolvedSpot::new(spot, "id", model_pt));
         }
-        // It may have moved, or be gone. Its name is known in any case.
+        if let Some(id) = target.id {
+            return Err(stale_id(id));
+        }
+        // An unnumbered target may still be found by its name.
         let mut target = target.clone();
         if let (None, Some(known)) = (&target.name, &listed) {
             target.name = Some(known.name.clone());
@@ -432,6 +439,16 @@ impl Run<'_> {
             .and_then(|at| spots.into_iter().nth(at))
             .filter(|spot| !rescue.others.contains(&spot.name)))
     }
+}
+
+pub(super) fn stale_id(id: usize) -> Trouble {
+    sgt_control_core::trace_event!("event=id_mismatch id={id}");
+    Trouble::Problem(
+        "stale_target",
+        format!(
+            "Control #{id} is missing, changed or conflicts with the supplied name or position. Use the current view to identify the target again."
+        ),
+    )
 }
 
 fn is_missing(target: &Target, rescue: &Rescue) -> Trouble {

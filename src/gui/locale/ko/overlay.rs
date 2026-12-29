@@ -1,6 +1,6 @@
 use crate::gui::locale::OverlayLocaleText;
 
-pub(super) fn get() -> OverlayLocaleText {
+pub(super) const fn get() -> OverlayLocaleText {
     OverlayLocaleText {
         audio_preview_unavailable: "이 녹음은 미리 들을 수 없습니다. 처리에는 전체 오디오가 사용됩니다.",
         overlay_copy_tooltip: "복사",

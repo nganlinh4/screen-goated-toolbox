@@ -33,6 +33,15 @@ fn a_scroll_is_over_only_when_the_view_moved() {
 }
 
 #[test]
+fn missing_after_view_is_not_proof_of_scroll() {
+    let mut job = rehearse(vec![scroll(false)]);
+    job.act();
+    job.report(done(), None);
+    job.told();
+    assert!(!job.round(1).is_proven);
+}
+
+#[test]
 fn a_step_with_a_certain_effect_may_end_the_task_at_once() {
     let mut job = rehearse(vec![scroll(true), click()]);
     for _ in 0..2 {
@@ -57,7 +66,7 @@ fn a_step_that_can_miss_is_looked_at_whatever_the_core_expects() {
 }
 
 #[test]
-fn keys_end_the_task_only_after_a_change_that_the_core_expected() {
+fn keys_need_visual_verification_even_when_pixels_change() {
     let keys = |verify_after| step_act(json!({ "action": "press", "text": "f5" }), verify_after);
     let mut job = rehearse(vec![keys(false), keys(true), keys(false)]);
     for shade in [200, 200, 0] {
@@ -66,11 +75,7 @@ fn keys_end_the_task_only_after_a_change_that_the_core_expected() {
     }
     job.told();
     let proven: Vec<bool> = (1..4).map(|at| job.round(at).is_proven).collect();
-    assert_eq!(
-        proven,
-        [true, false, false],
-        "nothing changed the last time"
-    );
+    assert_eq!(proven, [false, false, false]);
     assert!(job.round(1).steps[0].contains("The screen changed"));
 }
 

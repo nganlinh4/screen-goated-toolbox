@@ -253,7 +253,7 @@ fn start_refinement(hwnd: HWND, submission: RefineSubmission, api_cancel: Arc<At
     let ancestor_guard = retire_on_ancestor_cancel(hwnd, chain.as_ref(), &api_cancel);
 
     let hwnd_val = hwnd.0 as usize;
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _ancestor_guard = ancestor_guard;
         let capture_hwnd = HWND(hwnd_val as *mut std::ffi::c_void);
         if api_cancel.load(Ordering::SeqCst) {

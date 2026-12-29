@@ -153,14 +153,15 @@ mod debug {
             let source = state.source_image.clone();
             let candidates = state.candidates.clone();
             let path = state.directory.join("detector.jpg");
-            std::thread::Builder::new()
-                .name("sgt-screen-translate-evidence-detector".to_string())
-                .spawn(move || {
+            crate::bg_thread::spawn_named(
+                "sgt-screen-translate-evidence-detector".to_string(),
+                move || {
                     if let Err(error) = save_detector_preview(&path, &source, &candidates) {
                         crate::log_info!("[Screen Translate] detector evidence failed: {error:#}");
                     }
-                })
-                .ok();
+                },
+            )
+            .ok();
         }
 
         pub(crate) fn units(
@@ -275,9 +276,9 @@ mod debug {
         capture_result: bool,
     ) {
         let status = status.to_string();
-        std::thread::Builder::new()
-            .name("sgt-screen-translate-evidence-finalize".to_string())
-            .spawn(move || {
+        crate::bg_thread::spawn_named(
+            "sgt-screen-translate-evidence-finalize".to_string(),
+            move || {
                 let _guard = FINALIZE_LOCK.lock().unwrap();
                 let result_capture = if capture_result {
                     capture_result_image(&state, rendered_count)
@@ -303,8 +304,9 @@ mod debug {
                 if let Err(error) = prune_runs(&state.runs_root, &state.directory) {
                     crate::log_info!("[Screen Translate] evidence pruning failed: {error:#}");
                 }
-            })
-            .ok();
+            },
+        )
+        .ok();
     }
 
     fn build_record(
@@ -495,14 +497,13 @@ mod debug {
     mod tests {
         use super::*;
         use crate::overlay::screen_translate::contract::NormalizedBounds;
-        use image::{ExtendedColorType, ImageEncoder as _, codecs::jpeg::JpegEncoder};
 
         fn temporary_root(label: &str) -> PathBuf {
             let nonce = std::time::SystemTime::now()
                 .duration_since(std::time::SystemTime::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos();
-            std::env::temp_dir().join(format!(
+            crate::paths::test_scratch_dir().join(format!(
                 "sgt-screen-translate-{label}-{}-{nonce}",
                 std::process::id()
             ))
@@ -513,10 +514,7 @@ mod debug {
             std::fs::create_dir(&root).unwrap();
             let path = root.join("detector.jpg");
             let source = image::RgbImage::from_pixel(80, 60, image::Rgb([240, 240, 240]));
-            let mut jpeg = Vec::new();
-            JpegEncoder::new_with_quality(&mut jpeg, 95)
-                .write_image(source.as_raw(), 80, 60, ExtendedColorType::Rgb8)
-                .unwrap();
+            let jpeg = crate::image_decode::encode_jpeg_rgb(source.as_raw(), 80, 60, 95).unwrap();
             let candidates = [DetectedTextRegion {
                 id: 1,
                 bounds:
@@ -538,7 +536,9 @@ mod debug {
             }];
             // The captured source can be larger than the bounded detector payload.
             save_detector_preview(&path, &jpeg, &candidates).unwrap();
-            let preview = image::open(&path).unwrap().to_rgb8();
+            let preview = crate::image_decode::load_from_file(&path)
+                .unwrap()
+                .to_rgb8();
             let edge = preview.get_pixel(20, 15).0;
             assert!(edge[0] > 180 && edge[1] < 100 && edge[2] < 130);
             std::fs::remove_dir_all(root).unwrap();

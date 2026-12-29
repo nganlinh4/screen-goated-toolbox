@@ -6,7 +6,7 @@ pub fn get(placeholder_text: &str, enable_inline_diff: bool) -> String {
     let placeholder_html_js = crate::overlay::utils::inline_script_json(
         &crate::overlay::utils::js_string_literal(&placeholder_html),
     );
-    format!(
+    sgt_templates::packed_format!(
         r###"        const inlineDiffEnabled = {enable_inline_diff};
         const placeholderHtml = {placeholder_html_js};
 

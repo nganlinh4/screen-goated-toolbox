@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use wry::{Rect, WebViewBuilder};
+use wry::Rect;
 
 use super::html::generate_html;
 use super::script_queue::with_scripts;
@@ -344,7 +344,7 @@ fn show_selector_impl(
         return;
     }
 
-    std::thread::spawn(move || unsafe {
+    crate::bg_thread::spawn(move || unsafe {
         let is_valid = || {
             valid.as_ref().is_none_or(|check| check())
                 && LATEST_REQUEST.load(Ordering::SeqCst) == instance
@@ -454,7 +454,7 @@ fn show_selector_impl(
             let init = crate::overlay::webview_init::acquire("window-selector");
             let result = SELECTOR_WEB_CONTEXT.with(|ctx_cell| {
                 let mut ctx_ref = ctx_cell.borrow_mut();
-                let builder = WebViewBuilder::new_with_web_context(ctx_ref.as_mut().unwrap());
+                let builder = ctx_ref.as_mut().unwrap().builder();
                 builder
                     .with_transparent(true)
                     .with_background_color((0, 0, 0, 0))

@@ -83,11 +83,46 @@ impl Placement {
         )
     }
 
+    /// Clamps `window` so it stays within this placement's monitor bounds.
+    pub(super) fn clamp_window(&self, window: Area) -> Area {
+        let clamp_axis = |pos: i32, size: i32, origin: i32, span: i32| {
+            let edge = origin + span - size;
+            if size <= span {
+                pos.clamp(origin, edge)
+            } else {
+                pos.clamp(edge, origin)
+            }
+        };
+        Area {
+            x: clamp_axis(window.x, window.w, self.monitor.x, self.monitor.w),
+            y: clamp_axis(window.y, window.h, self.monitor.y, self.monitor.h),
+            ..window
+        }
+    }
+
+    /// Shifts `origin` to centre on `window` without reallocating the canvas.
+    pub(super) fn recenter_on(&mut self, window: Area) {
+        let centre = |start: i32, size: i32, from: i32| {
+            ((start - from) as f32 + size as f32 * 0.5) / self.cell as f32
+        };
+        let cx = centre(window.x, window.w, self.monitor.x).round() as i32;
+        let cy = centre(window.y, window.h, self.monitor.y).round() as i32;
+        self.origin = (cx - self.canvas_w as i32 / 2, cy - H as i32 / 2);
+    }
+
     /// Lays the canvas over the shaded monitor. Its border cells reach a little further
     /// out, where the app window may be slightly larger than the canvas.
     pub(super) fn compose(&self, canvas: &[Color32], dusk: Color32, grid: &mut [Color32]) {
         let reach = SHORTFALL as i32;
         let (canvas_w, canvas_h) = (self.canvas_w as i32, H as i32);
+        let grid_w = self.grid.0 as i32;
+        let ox = self.origin.0;
+        let c_left_dusk = (ox - reach).clamp(0, grid_w) as usize;
+        let c_left_clamp = ox.clamp(0, grid_w) as usize;
+        let c_interior = (ox + canvas_w).clamp(0, grid_w) as usize;
+        let c_right_clamp = (ox + canvas_w + reach).clamp(0, grid_w) as usize;
+        let src_x0 = (c_left_clamp as i32 - ox).max(0) as usize;
+        let clear_dusk = dusk.a() == 0;
         for (row, line) in grid.chunks_exact_mut(self.grid.0).enumerate() {
             let y = row as i32 - self.origin.1;
             if !(-reach..canvas_h + reach).contains(&y) {
@@ -96,14 +131,43 @@ impl Placement {
             }
             let start = y.clamp(0, canvas_h - 1) as usize * self.canvas_w;
             let source = &canvas[start..start + self.canvas_w];
-            for (column, out) in line.iter_mut().enumerate() {
-                let x = column as i32 - self.origin.0;
-                *out = if (-reach..canvas_w + reach).contains(&x) {
-                    shaded(source[x.clamp(0, canvas_w - 1) as usize], dusk)
-                } else {
-                    dusk
-                };
+            line[..c_left_dusk].fill(dusk);
+            if c_left_dusk < c_left_clamp {
+                line[c_left_dusk..c_left_clamp].fill(shaded(source[0], dusk));
             }
+            if c_left_clamp < c_interior {
+                let len = c_interior - c_left_clamp;
+                let dst = &mut line[c_left_clamp..c_interior];
+                let src = &source[src_x0..src_x0 + len];
+                if clear_dusk {
+                    dst.copy_from_slice(src);
+                } else {
+                    for i in 0..len {
+                        let cell = src[i];
+                        let a = cell.a();
+                        if a == 255 {
+                            dst[i] = cell;
+                        } else if cell == Color32::TRANSPARENT {
+                            dst[i] = dusk;
+                        } else {
+                            let through = 255 - u32::from(a);
+                            let mul = |c: u8| {
+                                let t = u32::from(c) * through + 128;
+                                (t + (t >> 8)) >> 8
+                            };
+                            let r = (u32::from(cell.r()) + mul(dusk.r())).min(255) as u8;
+                            let g = (u32::from(cell.g()) + mul(dusk.g())).min(255) as u8;
+                            let b = (u32::from(cell.b()) + mul(dusk.b())).min(255) as u8;
+                            let oa = (u32::from(a) + mul(dusk.a())).min(255) as u8;
+                            dst[i] = Color32::from_rgba_premultiplied(r, g, b, oa);
+                        }
+                    }
+                }
+            }
+            if c_interior < c_right_clamp {
+                line[c_interior..c_right_clamp].fill(shaded(source[self.canvas_w - 1], dusk));
+            }
+            line[c_right_clamp..].fill(dusk);
         }
     }
 }
@@ -195,5 +259,55 @@ mod tests {
             })
             .count();
         assert_eq!(covered, rows * p.grid.0);
+    }
+
+    #[test]
+    fn clamp_window_keeps_normal_and_oversized_windows_anchored_to_monitor() {
+        let p = Placement::new(area(0, 0, 1920, 1080), area(460, 156, 1000, 720));
+        assert_eq!(
+            p.clamp_window(area(300, 200, 1000, 720)),
+            area(300, 200, 1000, 720)
+        );
+        assert_eq!(
+            p.clamp_window(area(-50, -30, 1000, 720)),
+            area(0, 0, 1000, 720)
+        );
+        assert_eq!(
+            p.clamp_window(area(1500, 800, 1000, 720)),
+            area(920, 360, 1000, 720)
+        );
+
+        let left = Placement::new(area(-1920, 200, 1920, 1080), area(-1500, 300, 1000, 720));
+        assert_eq!(
+            left.clamp_window(area(-2100, 100, 1000, 720)),
+            area(-1920, 200, 1000, 720)
+        );
+        assert_eq!(
+            left.clamp_window(area(-500, 900, 1000, 720)),
+            area(-1000, 560, 1000, 720)
+        );
+
+        // Oversized window stays spanning the monitor without panicking.
+        assert_eq!(
+            p.clamp_window(area(-500, 40, 2200, 1200)),
+            area(-280, 0, 2200, 1200)
+        );
+        assert_eq!(
+            p.clamp_window(area(40, -500, 2200, 1200)),
+            area(0, -120, 2200, 1200)
+        );
+    }
+
+    #[test]
+    fn recenter_on_moves_origin_so_window_center_maps_to_canvas_center() {
+        let mut p = Placement::new(area(0, 0, 1920, 1080), area(460, 156, 1000, 720));
+        let original = (p.cell, p.grid, p.canvas_w, p.window_half);
+        let moved = area(100, 200, 1000, 720);
+        p.recenter_on(moved);
+        assert_eq!((p.cell, p.grid, p.canvas_w, p.window_half), original);
+        assert_eq!(
+            p.canvas_cell(moved.x + moved.w / 2, moved.y + moved.h / 2),
+            (p.canvas_w as i32 / 2, H as i32 / 2)
+        );
     }
 }

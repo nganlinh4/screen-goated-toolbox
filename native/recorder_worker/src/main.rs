@@ -2,10 +2,14 @@
 #![recursion_limit = "512"]
 
 mod api;
+#[path = "../../../src/assets.rs"]
+mod assets;
 #[path = "../../../src/atomic_json.rs"]
 mod atomic_json;
 #[path = "../../../src/audio_input.rs"]
 mod audio_input;
+#[path = "../../../src/bg_thread.rs"]
+mod bg_thread;
 #[path = "../../../src/com_scope.rs"]
 mod com_scope;
 mod config;
@@ -18,6 +22,8 @@ mod crypto;
 #[path = "../../../src/debug_log.rs"]
 mod debug_log;
 mod gui;
+#[path = "../../../src/image_decode.rs"]
+mod image_decode;
 mod initialization;
 #[path = "../../../src/install_activity.rs"]
 mod install_activity;
@@ -29,6 +35,8 @@ mod loopback_resource;
 mod model_config;
 #[path = "../../../src/model_feed.rs"]
 mod model_feed;
+#[path = "../../../src/mp3_decode.rs"]
+mod mp3_decode;
 #[cfg(windows)]
 #[path = "../../../src/native_file_dialog.rs"]
 mod native_file_dialog;

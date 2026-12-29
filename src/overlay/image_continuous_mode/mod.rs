@@ -192,20 +192,18 @@ fn wake_stopping(thread_id: Option<u32>) {
 fn launch(admission: lifecycle::Admission) {
     match admission {
         lifecycle::Admission::Start(id, request) => {
-            if std::thread::Builder::new()
-                .name("image-continuous".into())
-                .spawn(move || {
-                    let result = std::panic::catch_unwind(|| worker::run(id, request));
-                    // Read before `retire` clears it: whether capture had started.
-                    let started = RUNNING.load(Ordering::SeqCst);
-                    let failure = match result {
-                        Ok(Ok(())) => None,
-                        Ok(Err(step)) => Some(step),
-                        Err(_) => Some("worker panic"),
-                    };
-                    retire(id, failure.map(|step| (step, started)));
-                })
-                .is_err()
+            if crate::bg_thread::spawn_named("image-continuous".into(), move || {
+                let result = std::panic::catch_unwind(|| worker::run(id, request));
+                // Read before `retire` clears it: whether capture had started.
+                let started = RUNNING.load(Ordering::SeqCst);
+                let failure = match result {
+                    Ok(Ok(())) => None,
+                    Ok(Err(step)) => Some(step),
+                    Err(_) => Some("worker panic"),
+                };
+                retire(id, failure.map(|step| (step, started)));
+            })
+            .is_err()
             {
                 retire(id, Some(("worker thread", false)));
             }

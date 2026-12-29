@@ -22,8 +22,9 @@ use crate::types::{PageText, Picture, RejectedTarget, Screen, View};
 use crate::{diary, trace, trace_event};
 
 const PROMPT: &str = include_str!("core_prompt.txt");
+const TOOLS: &str = include_str!("tools.txt");
+const GUI_TOOLS: &str = "Use only GUI interaction and observation. Do not use scripts, command interpreters or programmatic workarounds. Verify changes in the current interface.";
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
-const DECIDED_CHECK: Duration = Duration::from_millis(15);
 /// A step that ran this often before deserves a closer look and more thought.
 const GOES_IN_CIRCLES: usize = 2;
 
@@ -116,6 +117,7 @@ pub(crate) struct CoreOutput {
 }
 
 pub(crate) fn run_round(mut input: CoreInput, cancel: &Cancel) -> CoreOutput {
+    input.judge = input.judge.with_cancel(cancel.clone());
     let given = input.view.take();
     let view = match wait(input.wait_first, cancel) {
         Ok(()) => given.map_or_else(|| look(input.eyes.as_ref(), input.screen), Ok),
@@ -197,11 +199,7 @@ fn decide(input: &CoreInput, view: &View, cancel: &Cancel) -> Result<DecidedCore
         || input.unchanged >= 1
         || input.repeats >= GOES_IN_CIRCLES
         || input.zoom.is_some();
-    let thinkers = match input.failures {
-        2.. => mind::preferred("MEDIUM"),
-        _ if escalate => mind::interactive("MEDIUM"),
-        _ => mind::interactive("LOW"),
-    };
+    let thinkers = mind::interactive(if escalate { "MEDIUM" } else { "LOW" });
     trace::capture_json("core_input", json!({ "situation": situation(input) }));
     let page = OnceLock::new();
     let think = |enough: &Cancel| {
@@ -212,7 +210,7 @@ fn decide(input: &CoreInput, view: &View, cancel: &Cancel) -> Result<DecidedCore
             &input.runtime,
             Value::from(parts(input, view, page.as_ref(), escalate)),
             thinkers,
-            Some(core_schema::schema()),
+            Some(core_schema::for_session(input.runtime.gui_only())),
             enough,
         )
     };
@@ -291,42 +289,24 @@ enum Decided {
     Thought(String),
 }
 
-/// Both start at once. What the judge is sure of ends the thinking.
+/// A settled choice consumes no planner quota. Stop wins over either result.
 fn settle_or_think(
-    settle: impl FnOnce() -> Option<QuickChoice> + Send,
-    think: impl FnOnce(&Cancel) -> Result<String> + Send,
+    settle: impl FnOnce() -> Option<QuickChoice>,
+    think: impl FnOnce(&Cancel) -> Result<String>,
     cancel: &Cancel,
 ) -> Result<Decided> {
-    let enough = Cancel::new();
-    std::thread::scope(|scope| {
-        let thinking = scope.spawn(trace::carried(|| think(&enough)));
-        let settling = scope.spawn(trace::carried(|| {
-            let picked = settle();
-            if picked.is_some() {
-                enough.set();
-            }
-            picked
-        }));
-        while !thinking.is_finished() || !settling.is_finished() {
-            if cancel.is_set() {
-                enough.set();
-            }
-            std::thread::sleep(DECIDED_CHECK);
-        }
-        let settled = settling.join().ok().flatten();
-        let thought = thinking
-            .join()
-            .unwrap_or_else(|_| Err(anyhow!("the thinking broke off")));
-        still_wanted(cancel)?;
-        match settled {
-            Some(picked) => Ok(Decided::Settled(Box::new(picked))),
-            None => thought.map(Decided::Thought),
-        }
-    })
+    still_wanted(cancel)?;
+    let settled = settle();
+    still_wanted(cancel)?;
+    if let Some(choice) = settled {
+        return Ok(Decided::Settled(Box::new(choice)));
+    }
+    let answer = think(cancel)?;
+    still_wanted(cancel)?;
+    Ok(Decided::Thought(answer))
 }
 
-/// The worker that did the job also says that it is done, so visible work gets
-/// one look from someone else. Without an answer the claim stands.
+/// A required review that cannot run leaves the outcome unverified.
 fn second_look(
     input: &CoreInput,
     view: &View,
@@ -356,7 +336,7 @@ fn second_look(
             input
                 .runtime
                 .log(&format!("[Control] no second look: {error:#}"));
-            Next::Finished(claim)
+            Next::Unverified
         }
     }
 }
@@ -379,11 +359,13 @@ fn parts(input: &CoreInput, view: &View, page: Option<&PageText>, escalate: bool
         parts.push(mind::sharp_picture_part(&zoom.jpeg));
     }
     let caps = input.runtime.capabilities();
-    let prompt = if caps.program_tool_notes.trim().is_empty() {
-        PROMPT.replace("\n\n{{PROGRAMS}}\n\n", "\n\n")
+    let gui = input.runtime.gui_only();
+    let prompt = PROMPT.replace("{{TOOLS}}", if gui { GUI_TOOLS } else { TOOLS });
+    let prompt = if gui || caps.program_tool_notes.trim().is_empty() {
+        prompt.replace("\n\n{{PROGRAMS}}\n\n", "\n\n")
     } else {
         let block = format!("PROGRAMS\n{}", caps.program_tool_notes.trim());
-        PROMPT.replace("{{PROGRAMS}}", &block)
+        prompt.replace("{{PROGRAMS}}", &block)
     };
     parts.push(json!({
         "text": format!(

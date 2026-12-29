@@ -8,6 +8,8 @@ use flate2::read::GzDecoder;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+mod cache;
+
 const DELIVERY_RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/help_index_delivery.json"));
 const FORMAT: &str = "json-gzip";
 const SOURCE_FORMAT: &str = "jsonl-gzip";
@@ -61,7 +63,7 @@ struct DeliveryRoot {
     help_index: Delivery,
 }
 
-#[derive(Clone, Deserialize, serde::Serialize)]
+#[derive(Clone, Deserialize, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Delivery {
     id: String,
@@ -83,64 +85,14 @@ struct HelpIndex {
 }
 
 pub(super) fn get_help_index() -> Result<Arc<[ChunkEntry]>, String> {
-    if let Some(entries) = MEMORY_CACHE.lock().unwrap().as_ref() {
+    // Only one question at a time should download and expand a large index.
+    let mut memory = MEMORY_CACHE.lock().unwrap();
+    if let Some(entries) = memory.as_ref() {
         return Ok(entries.clone());
     }
-    let delivery = parse_delivery(DELIVERY_RAW)?;
-    let result: Arc<[_]> = load_selected(&delivery)
-        .or_else(|download_error| {
-            load_last_good().map_err(|cache_error| {
-                format!("Failed to fetch help data: {download_error}; cached copy: {cache_error}")
-            })
-        })?
-        .into();
-    *MEMORY_CACHE.lock().unwrap() = Some(result.clone());
+    let result: Arc<[_]> = cache::load(&cache_root(), DELIVERY_RAW, download)?.into();
+    *memory = Some(result.clone());
     Ok(result)
-}
-
-fn load_selected(delivery: &Delivery) -> Result<Vec<ChunkEntry>, String> {
-    let root = cache_root();
-    let asset_path = root.join(&delivery.asset);
-    if fs::metadata(&asset_path).is_ok_and(|metadata| metadata.len() == delivery.size_bytes)
-        && let Ok(bytes) = fs::read(&asset_path)
-        && let Ok(entries) = verify_and_parse(delivery, &bytes)
-    {
-        return Ok(entries);
-    }
-    let bytes = download(delivery)?;
-    verify_compressed(delivery, &bytes)?;
-    let expanded = expand(delivery, &bytes)?;
-    let entries = parse_delivered(delivery, &expanded)?;
-    fs::create_dir_all(&root).map_err(|error| format!("Help cache unavailable: {error}"))?;
-    atomic_write(&asset_path, &bytes)?;
-    atomic_write(&root.join("last-good.json"), &expanded)?;
-    atomic_write(
-        &root.join("last-good.sha256"),
-        delivery.expanded_sha256.as_bytes(),
-    )?;
-    Ok(entries)
-}
-
-fn load_last_good() -> Result<Vec<ChunkEntry>, String> {
-    let root = cache_root();
-    let path = root.join("last-good.json");
-    let size = fs::metadata(&path)
-        .map_err(|error| format!("Help cache unavailable: {error}"))?
-        .len();
-    if size == 0 || size > SOURCE_EXPANDED_BYTES {
-        return Err("Help cache size is invalid".to_string());
-    }
-    let bytes = fs::read(path).map_err(|error| format!("Help cache unavailable: {error}"))?;
-    let expected = fs::read_to_string(root.join("last-good.sha256"))
-        .map_err(|error| format!("Help cache identity unavailable: {error}"))?;
-    if !valid_sha(&expected) || digest(&bytes) != expected {
-        return Err("Help cache identity is invalid".to_string());
-    }
-    if bytes.starts_with(b"{\"schemaVersion\":2,") {
-        parse_source_index(&bytes, None)
-    } else {
-        parse_index(&bytes, None)
-    }
 }
 
 fn parse_delivery(raw: &str) -> Result<Delivery, String> {
@@ -165,6 +117,7 @@ fn parse_delivery(raw: &str) -> Result<Delivery, String> {
         _ => return Err("Unsupported help delivery schema".to_string()),
     };
     let valid = !root.version.is_empty()
+        && !root.version.contains(['/', '\\', ':', '\0'])
         && delivery.id == "help-index"
         && delivery.format == format
         && identities_are_valid
@@ -189,7 +142,7 @@ fn download(delivery: &Delivery) -> Result<Vec<u8>, String> {
         .header("User-Agent", "ScreenGoatedToolbox-HelpData")
         .call()
         .map_err(|error| error.to_string())?;
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(delivery.size_bytes as usize + cache::MAX_MANIFEST + 4);
     response
         .into_body()
         .into_reader()
@@ -223,7 +176,7 @@ fn parse_delivered(delivery: &Delivery, bytes: &[u8]) -> Result<Vec<ChunkEntry>,
 }
 
 fn expand(delivery: &Delivery, bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut expanded = Vec::new();
+    let mut expanded = Vec::with_capacity(delivery.expanded_size_bytes as usize + 1);
     GzDecoder::new(bytes)
         .take(delivery.expanded_size_bytes + 1)
         .read_to_end(&mut expanded)
@@ -331,8 +284,6 @@ fn cache_root() -> PathBuf {
     crate::paths::app_runtime_local_data_dir().join("help-assistant")
 }
 
-/// Concurrent help questions can download together; the shared writer gives
-/// each write a unique temporary sibling and replaces the target in one rename.
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     crate::atomic_json::write_bytes_atomic(path, bytes).map_err(|error| error.to_string())
 }
@@ -395,16 +346,25 @@ mod tests {
     #[ignore = "requires a local source package via SGT_HELP_TEST_MANIFEST"]
     fn verifies_the_generated_source_candidate() {
         let path = PathBuf::from(std::env::var_os("SGT_HELP_TEST_MANIFEST").unwrap());
-        let delivery = parse_delivery(&fs::read_to_string(&path).unwrap()).unwrap();
+        let raw = fs::read_to_string(&path).unwrap();
+        let delivery = parse_delivery(&raw).unwrap();
         assert_eq!(delivery.format, SOURCE_FORMAT);
         let bytes = fs::read(path.with_file_name(&delivery.asset)).unwrap();
-        let entries = verify_and_parse(&delivery, &bytes).unwrap();
-        assert!(entries.len() > 128);
+        let root = crate::paths::TestTempDir::new("help-source-index");
+        let count = cache::load(&root, &raw, |_| Ok(bytes)).unwrap().len();
+        assert!(count > 128);
+        assert_eq!(
+            cache::load(&root, &raw, |_| panic!("offline"))
+                .unwrap()
+                .len(),
+            count
+        );
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     }
 
     #[test]
     fn concurrent_cache_writes_keep_each_file_whole() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-help-cache-{}-{}",
             std::process::id(),
             std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()

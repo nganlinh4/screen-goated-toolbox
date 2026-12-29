@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from unittest import mock
 
@@ -57,8 +58,17 @@ class VerifiedAssetReuseTest(unittest.TestCase):
 
 
 class OutputDirectoryTest(unittest.TestCase):
+    def test_candidate_selection_is_strict_and_keeps_contract_order(self):
+        identifiers = [key for key, _ in MODULE.COMPONENTS]
+        self.assertEqual(MODULE.selected_components([]), MODULE.COMPONENTS)
+        subset = MODULE.selected_components([identifiers[2], identifiers[1]])
+        self.assertEqual(subset, MODULE.COMPONENTS[1:3])
+        for invalid in (["unknown"], [identifiers[0], identifiers[0]]):
+            with self.assertRaises(ValueError):
+                MODULE.selected_components(invalid)
+
     def test_default_output_is_a_managed_cache_job_not_the_checkout(self):
-        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as repo:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as cache, tempfile.TemporaryDirectory(dir=unit_test_parent()) as repo:
             with mock.patch.dict(os.environ, {"SGT_DEV_CACHE_ROOT": cache}):
                 output = MODULE.resolve_output_dir(Path(repo), None)
             jobs = Path(cache).resolve() / "packages" / "jobs" / "web-assets"
@@ -66,7 +76,7 @@ class OutputDirectoryTest(unittest.TestCase):
             self.assertFalse(output.is_relative_to(Path(repo).resolve()))
 
     def test_explicit_output_is_kept_inside_allowed_roots(self):
-        with tempfile.TemporaryDirectory() as cache, tempfile.TemporaryDirectory() as repo:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as cache, tempfile.TemporaryDirectory(dir=unit_test_parent()) as repo:
             explicit = Path(cache) / "packages" / "release" / "sgt_web_assets"
             with mock.patch.dict(os.environ, {"SGT_DEV_CACHE_ROOT": cache}):
                 self.assertEqual(

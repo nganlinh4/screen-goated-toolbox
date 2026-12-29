@@ -289,11 +289,11 @@ mod tests {
         let tag = format!("{}-{}", std::process::id(), u64::from_ne_bytes(random));
         let video = recordings.join(format!("recording_test-{tag}.mp4"));
         let not_video = recordings.join(format!("notes-{tag}.json"));
-        let outside = std::env::temp_dir().join(format!("config-{tag}.mp4"));
+        let outside = crate::paths::test_scratch_dir().join(format!("config-{tag}.mp4"));
         for path in [&video, &not_video, &outside] {
             fs::write(path, b"data").unwrap();
         }
-        let target = std::env::temp_dir().join(format!("sgt-raw-copy-{tag}"));
+        let target = crate::paths::test_scratch_dir().join(format!("sgt-raw-copy-{tag}"));
 
         assert!(
             save_raw_video_copy(&outside.to_string_lossy(), &target.to_string_lossy()).is_err()
@@ -315,7 +315,7 @@ mod tests {
     fn composition_snapshots_copy_only_recorder_managed_media() {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let outside = std::env::temp_dir().join(format!(
+        let outside = crate::paths::test_scratch_dir().join(format!(
             "sgt-snapshot-source-{}-{}.mp4",
             std::process::id(),
             u64::from_ne_bytes(random)
@@ -334,7 +334,7 @@ mod tests {
     fn moving_a_saved_video_into_its_own_folder_keeps_its_name() {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::paths::test_scratch_dir().join(format!(
             "sgt-raw-move-{}-{}",
             std::process::id(),
             u64::from_ne_bytes(random)

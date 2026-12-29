@@ -83,7 +83,7 @@ fn pending_dependency_is_retained_until_its_user_is_removed() {
         use std::os::windows::fs::OpenOptionsExt as _;
         use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "screen-goated-toolbox-component-removals-{}.json",
             std::process::id()
         ));
@@ -141,8 +141,7 @@ fn failed_pending_removal_does_not_stop_later_entries() {
     let invalid = "test-pending-startup-a-invalid";
     let other = "test-pending-startup-z-valid";
     let initializer = component_registry::acquire("test-pending-startup-initializer").unwrap();
-    let lock_root =
-        std::env::temp_dir().join(format!("sgt-component-leases-test-{}", std::process::id()));
+    let lock_root = component_registry::file_lock::lock_root();
     let unsafe_lock = lock_root.join(format!("{invalid}.lock"));
     std::fs::create_dir(&unsafe_lock).unwrap();
     component_registry::pending::record(invalid).unwrap();
@@ -187,8 +186,7 @@ fn foreground_failure_retries_without_an_explicit_second_request() {
     let mutation = component_registry::acquire_mutation_guard().unwrap();
     let id = "test-pending-foreground-transient";
     let initializer = component_registry::acquire("test-pending-foreground-init").unwrap();
-    let lock_root =
-        std::env::temp_dir().join(format!("sgt-component-leases-test-{}", std::process::id()));
+    let lock_root = component_registry::file_lock::lock_root();
     let obstruction = lock_root.join(format!("{id}.lock"));
     std::fs::create_dir(&obstruction).unwrap();
     assert!(super::request_remove(id).is_err());
@@ -269,7 +267,7 @@ fn inaccessible_pending_store_is_retried_after_it_becomes_available() {
     let mutation = component_registry::acquire_mutation_guard().unwrap();
     let id = "test-pending-store-transient";
     component_registry::pending::record(id).unwrap();
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "screen-goated-toolbox-component-removals-{}.json",
         std::process::id()
     ));

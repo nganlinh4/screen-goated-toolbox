@@ -1,12 +1,12 @@
 //! Downloads that publish bytes only after they match a catalog pin.
 
 use super::super::catalog::PinnedBytes;
+use super::MAX_CURSOR_SOURCE_BYTES;
 use std::fs;
-use std::io::Write as _;
-use std::path::Path;
+use std::io::Seek as _;
+use std::path::{Path, PathBuf};
 
 const USER_AGENT: &str = "screen-goated-toolbox-pointer-gallery";
-const MAX_CURSOR_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Streams `reader` into `output` and reports whether it held exactly the
 /// pinned bytes. Growth past the pin stops the copy at once, so a hostile
@@ -30,29 +30,50 @@ fn matches_pin(
     .map_err(|error| format!("Cursor source does not match its pinned size: {error}"))
 }
 
-/// True when an existing regular file holds exactly the pinned bytes.
-pub(super) fn file_matches_pin(path: &Path, pin: PinnedBytes) -> Result<bool, String> {
-    let file =
-        fs::File::open(path).map_err(|error| format!("Failed to open {:?}: {error}", path))?;
-    Ok(matches_pin(file, &mut std::io::sink(), pin).unwrap_or(false))
+/// Keep the verified file open against replacement throughout extraction.
+fn open_pinned_archive(path: &Path, pin: PinnedBytes) -> Result<Option<fs::File>, String> {
+    let mut file = crate::component_registry::open_regular(path)
+        .map_err(|error| format!("Failed to open {:?}: {error}", path))?;
+    if !matches_pin(&mut file, &mut std::io::sink(), pin)? {
+        return Ok(None);
+    }
+    file.rewind().map_err(|error| error.to_string())?;
+    Ok(Some(file))
 }
 
-/// Reuses a cached archive only while it still matches its pin; anything else
-/// is discarded and fetched again through the verified download.
+/// Prefer either verified file left by a cancelled extraction. Allow one
+/// bounded fallback when an older or edited source occupies the original name.
 pub(super) fn ensure_pinned_archive(
     url: &str,
     path: &Path,
     pin: PinnedBytes,
-) -> Result<(), String> {
-    if fs::symlink_metadata(path).is_ok() {
-        super::validate_archive_file(path)?;
-        if file_matches_pin(path, pin)? {
-            return Ok(());
+) -> Result<(PathBuf, fs::File), String> {
+    let mut empty = None;
+    for candidate in super::archive_locations(path) {
+        match fs::symlink_metadata(&candidate) {
+            Ok(meta) => {
+                if !meta.is_file() || crate::component_registry::is_reparse_point(&meta) {
+                    return Err(format!("Invalid cursor archive path {candidate:?}"));
+                }
+                if meta.len() == pin.size
+                    && let Some(archive) = open_pinned_archive(&candidate, pin)?
+                {
+                    return Ok((candidate, archive));
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                empty.get_or_insert(candidate);
+            }
+            Err(error) => return Err(format!("Failed to inspect {candidate:?}: {error}")),
         }
-        fs::remove_file(path)
-            .map_err(|error| format!("Failed to discard unverified {:?}: {error}", path))?;
     }
-    download_pinned(url, path, pin)
+    let destination = empty.ok_or_else(|| {
+        format!("Both cursor archives have changed. Move them before retrying {path:?}")
+    })?;
+    download_pinned(url, &destination, pin)?;
+    let file = open_pinned_archive(&destination, pin)?
+        .ok_or_else(|| "The downloaded cursor archive changed before extraction".to_string())?;
+    Ok((destination, file))
 }
 
 /// Streams `url` into a private temporary file and renames it into place only
@@ -78,54 +99,14 @@ pub(super) fn download_pinned(
         ));
     }
 
-    let temp_path = destination.with_extension("tmp");
-    prepare_download_temp(&temp_path)?;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(|error| format!("Failed to create temp file {:?}: {error}", temp_path))?;
-    let result = stream_verified(response.into_body().into_reader(), &mut file, pin)
-        .map_err(|error| format!("{url}: {error}"));
-    drop(file);
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temp_path);
-        return Err(error);
-    }
-    fs::rename(&temp_path, destination).map_err(|error| {
-        let _ = fs::remove_file(&temp_path);
-        format!(
-            "Failed to move cursor file into place {:?}: {error}",
-            destination
-        )
+    super::staging::write_file(destination, |output| {
+        if !matches_pin(response.into_body().into_reader(), output, pin)
+            .map_err(|error| format!("{url}: {error}"))?
+        {
+            return Err("Cursor source size or SHA-256 does not match its pin".to_string());
+        }
+        Ok(())
     })
-}
-
-fn stream_verified(
-    reader: impl std::io::Read,
-    file: &mut fs::File,
-    pin: PinnedBytes,
-) -> Result<(), String> {
-    let matched = matches_pin(reader, file, pin)?;
-    file.flush()
-        .map_err(|error| format!("Failed to flush download: {error}"))?;
-    if !matched {
-        return Err("Cursor source size or SHA-256 does not match its pin".to_string());
-    }
-    Ok(())
-}
-
-fn prepare_download_temp(path: &Path) -> Result<(), String> {
-    let Ok(metadata) = fs::symlink_metadata(path) else {
-        return Ok(());
-    };
-    if !metadata.is_file() || crate::component_registry::is_reparse_point(&metadata) {
-        return Err(format!(
-            "Cursor staging path {:?} is not a regular file",
-            path
-        ));
-    }
-    fs::remove_file(path).map_err(|error| format!("Failed to clear {:?}: {error}", path))
 }
 
 #[cfg(test)]

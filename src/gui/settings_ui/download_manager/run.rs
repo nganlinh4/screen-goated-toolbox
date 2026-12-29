@@ -1,6 +1,5 @@
 use eframe::egui;
 use std::sync::atomic::Ordering;
-use std::thread;
 
 use super::DownloadManager;
 use super::types::{DownloadState, InstallStatus};
@@ -16,7 +15,7 @@ impl DownloadManager {
         let ffmpeg = self.ffmpeg_status.clone();
         let deno = self.deno_status.clone();
         let logs = self.install_logs.clone();
-        thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             for (tool, status) in [
                 (ExternalTool::YtDlp, ytdlp),
                 (ExternalTool::Ffmpeg, ffmpeg),

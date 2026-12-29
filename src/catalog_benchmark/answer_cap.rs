@@ -25,7 +25,7 @@ impl AnswerCap {
     fn with_limit(limit: Duration) -> Self {
         let expired = Arc::new(AtomicBool::new(false));
         let answer = Arc::downgrade(&expired);
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             std::thread::sleep(limit);
             if let Some(expired) = answer.upgrade() {
                 expired.store(true, Ordering::Relaxed);

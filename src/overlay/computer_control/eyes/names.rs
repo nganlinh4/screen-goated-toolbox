@@ -374,6 +374,10 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             _ => true,
         };
         let m = mark(element);
+        let password = element.CachedIsPassword().ok().map(|p| p.as_bool());
+        let populated = matches!(kind, "text field" | "number field")
+            && password == Some(false)
+            && cached::has_value(element);
         let href = (kind == "link")
             .then(|| cached::text(element, UIA_ValueValuePropertyId))
             .flatten()
@@ -386,13 +390,15 @@ fn read(element: &IUIAutomationElement) -> Option<Control> {
             enabled: element
                 .CachedIsEnabled()
                 .is_ok_and(|enabled| enabled.as_bool()),
-            password: element
-                .CachedIsPassword()
-                .is_ok_and(|password| password.as_bool()),
+            password: password.unwrap_or(false),
             focused: element
                 .CachedHasKeyboardFocus()
                 .is_ok_and(|focused| focused.as_bool()),
-            state: state.to_string(),
+            state: if populated {
+                format!("{state} (contains text)").trim_start().to_owned()
+            } else {
+                state.to_string()
+            },
             actionable,
             editable: matches!(kind, "text field" | "number field")
                 || has_pattern(UIA_IsValuePatternAvailablePropertyId),

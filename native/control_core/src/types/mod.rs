@@ -75,6 +75,9 @@ impl std::fmt::Debug for ControlSummary {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WindowSummary {
     pub handle: u64,
+    /// Host-issued window identity understood by the host focus executor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
     pub title: String,
     pub program: String,
     pub area: Option<Area>,

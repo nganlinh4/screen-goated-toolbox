@@ -29,7 +29,7 @@ impl DraftSaver {
     fn new(debounce: Duration, save: impl Fn() -> io::Result<()> + Send + 'static) -> Self {
         let shared = Arc::new((Mutex::new(State::default()), Condvar::new()));
         let worker = Arc::clone(&shared);
-        std::thread::spawn(move || run(worker, save));
+        crate::bg_thread::spawn(move || run(worker, save));
         Self { shared, debounce }
     }
 

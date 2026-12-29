@@ -33,7 +33,7 @@ pub(super) fn paired_result(root: &Path) -> (PathBuf, ResultHistoryEntry, PathBu
 }
 
 pub(super) fn paired_root(test: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "sgt-history-{test}-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -256,7 +256,7 @@ fn frontend_metadata_cannot_supply_a_companion_origin_binding() {
 
 #[test]
 fn changed_companion_prevents_deleting_the_primary() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-companion-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -300,7 +300,7 @@ fn changed_companion_prevents_deleting_the_primary() {
 
 #[test]
 fn deleting_a_replaced_result_preserves_the_file_and_history() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-ownership-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -349,7 +349,7 @@ fn deleting_a_replaced_result_preserves_the_file_and_history() {
 
 #[test]
 fn legacy_history_can_be_removed_without_deleting_its_unverified_file() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-legacy-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -376,7 +376,7 @@ fn legacy_history_can_be_removed_without_deleting_its_unverified_file() {
 
 #[test]
 fn dispatch_identity_is_idempotent_without_content_deduplication() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-dispatch-{}-{}",
         std::process::id(),
         now_ms()
@@ -454,7 +454,7 @@ fn dispatch_identity_is_idempotent_without_content_deduplication() {
 
 #[test]
 fn rename_journal_reconciles_crash_after_physical_rename() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-rename-crash-{}-{}",
         std::process::id(),
         now_ms()
@@ -497,7 +497,7 @@ fn rename_journal_reconciles_crash_after_physical_rename() {
 
 #[test]
 fn corrupt_history_index_is_preserved_and_never_overwritten() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-corrupt-{}-{}",
         std::process::id(),
         now_ms()

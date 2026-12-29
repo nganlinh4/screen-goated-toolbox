@@ -110,13 +110,17 @@ fn receipts_and_the_component_catalog_name_the_same_dependencies() {
 fn the_title_states_the_contract_size_in_every_language() {
     let (rt, model) = deliveries().expect("tracked visual grounder delivery");
     let bytes = rt.size_bytes + model.size_bytes;
-    let megabytes = bytes.div_ceil(1024 * 1024).to_string();
+    let size = crate::gui::locale::storage::format_size(bytes);
     for language in ["en", "ko", "vi"] {
         let text = LocaleText::get(language);
         let name = text.auxiliary.managed_tools.tool_visual_grounder;
         let title = title_with_size(&text, bytes);
         assert!(title.starts_with(name), "{language}: {title}");
-        assert!(title.contains(&megabytes), "{language}: {title}");
+        assert!(title.contains(&size), "{language}: {title}");
+        assert_eq!(
+            title_with_size(&text, 1_250_000_000),
+            format!("{name} (1.3 GB)")
+        );
         assert!(!title.contains(['{', '}']), "{language}: {title}");
         assert_eq!(title_with_size(&text, 0), name);
     }

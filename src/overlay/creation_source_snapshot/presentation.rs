@@ -1,6 +1,5 @@
 use std::io::{Cursor, Write as _};
 
-use image::ImageReader;
 use sha2::{Digest as _, Sha256};
 
 use super::{SourceDescriptor, file_sha256, preview_root, record_presentations, validate_sources};
@@ -30,17 +29,18 @@ pub(crate) fn presentation_paths(descriptors: &[SourceDescriptor]) -> Result<Vec
 }
 
 fn prepare_one(source: &SourceDescriptor) -> Result<String, String> {
-    let mut reader = ImageReader::open(&source.path)
-        .map_err(|_| "Creation preview could not be prepared.".to_string())?
-        .with_guessed_format()
+    let source_path = std::path::Path::new(&source.path);
+    let (width, height) = crate::image_decode::dimensions_from_file(source_path)
         .map_err(|_| "Creation preview could not be prepared.".to_string())?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(crate::overlay::creation_source::MAX_SOURCE_DIMENSION);
-    limits.max_image_height = Some(crate::overlay::creation_source::MAX_SOURCE_DIMENSION);
-    limits.max_alloc = Some(256 * 1024 * 1024);
-    reader.limits(limits);
-    let image = reader
-        .decode()
+    if width == 0
+        || height == 0
+        || width > crate::overlay::creation_source::MAX_SOURCE_DIMENSION
+        || height > crate::overlay::creation_source::MAX_SOURCE_DIMENSION
+        || u64::from(width) * u64::from(height) > crate::overlay::creation_source::MAX_SOURCE_PIXELS
+    {
+        return Err("Creation preview could not be prepared.".to_string());
+    }
+    let image = crate::image_decode::load_from_file(source_path)
         .map_err(|_| "Creation preview could not be prepared.".to_string())?
         .thumbnail(MAX_PREVIEW_EDGE, MAX_PREVIEW_EDGE);
     let mut encoded = Cursor::new(Vec::new());

@@ -118,6 +118,7 @@ fn render_confirmation(ctx: &egui::Context, text: &LocaleText, download_manager:
         managed.downloaded_tools_clean_confirm_title,
         managed.downloaded_tools_clean_confirm_body,
     )
+    .warning(Some(managed.downloaded_tools_clean_recovery_warning))
     .labels(
         managed.downloaded_tools_clean_confirm,
         managed.downloaded_tools_clean_cancel,
@@ -143,7 +144,7 @@ fn render_progress(ctx: &egui::Context, text: &LocaleText, completed: usize, ste
         &theme,
         egui::Id::new("downloaded_tools_clean_progress"),
         |ui| {
-            ui.set_min_width(420.0);
+            ui.set_width((ctx.content_rect().width() - 64.0).clamp(220.0, 420.0));
             crate::gui::widgets::dialog_title(
                 ui,
                 &theme,
@@ -165,7 +166,7 @@ fn render_progress(ctx: &egui::Context, text: &LocaleText, completed: usize, ste
             ui.add(
                 egui::ProgressBar::new(cleanup_fraction(completed))
                     .animate(true)
-                    .desired_width(390.0),
+                    .desired_width(ui.available_width()),
             );
         },
     );
@@ -179,12 +180,8 @@ fn render_complete(ctx: &egui::Context, text: &LocaleText, attention_count: usiz
         &theme,
         egui::Id::new("downloaded_tools_clean_complete"),
         |ui| {
-            ui.set_min_width(420.0);
-            crate::gui::widgets::dialog_title(
-                ui,
-                &theme,
-                managed.downloaded_tools_clean_progress_title,
-            );
+            ui.set_width((ctx.content_rect().width() - 64.0).clamp(220.0, 420.0));
+            crate::gui::widgets::dialog_title(ui, &theme, managed.downloaded_tools_title);
             ui.add_space(8.0);
             let message = if attention_count == 0 {
                 managed.downloaded_tools_clean_complete.to_string()
@@ -219,26 +216,22 @@ fn start_cleanup(ctx: egui::Context, targets: StatusTargets) {
         step: CleanupStep::Interfaces,
     });
     let completion = completion::CleanupCompletion::new(ctx.clone(), move || targets.refresh());
-    if let Err(error) = std::thread::Builder::new()
-        .name("sgt-cleanup".into())
-        .spawn(move || {
-            let mut completion = completion;
-            let attention_count =
-                match crate::install_activity::begin_quiescence(std::time::Duration::from_secs(30))
-                {
-                    Ok(quiescence) => {
-                        completion.hold_quiescence(quiescence);
-                        completion.mark_started();
-                        run_cleanup(&ctx)
-                    }
-                    Err(error) => {
-                        crate::log_info!("[Downloaded Tools] could not stop installers: {error:#}");
-                        1
-                    }
-                };
-            completion.finish(attention_count);
-        })
-    {
+    if let Err(error) = crate::bg_thread::spawn_named("sgt-cleanup".into(), move || {
+        let mut completion = completion;
+        let attention_count =
+            match crate::install_activity::begin_quiescence(std::time::Duration::from_secs(30)) {
+                Ok(quiescence) => {
+                    completion.hold_quiescence(quiescence);
+                    completion.mark_started();
+                    run_cleanup(&ctx)
+                }
+                Err(error) => {
+                    crate::log_info!("[Downloaded Tools] could not stop installers: {error:#}");
+                    1
+                }
+            };
+        completion.finish(attention_count);
+    }) {
         crate::log_info!("[Downloaded Tools] could not start cleanup: {error}");
     }
 }
@@ -254,6 +247,16 @@ fn run_cleanup(ctx: &egui::Context) -> usize {
         record_result(
             "TTS Playground interface",
             crate::overlay::tts_playground::remove_web_assets(),
+            &mut attention_count,
+        );
+        record_result(
+            "Translation Gummy interface",
+            crate::overlay::translation_gummy::remove_web_assets(),
+            &mut attention_count,
+        );
+        record_result(
+            "Image to SVG interface",
+            crate::overlay::image_to_svg::remove_web_assets(),
             &mut attention_count,
         );
         record_result(
@@ -346,7 +349,7 @@ fn run_cleanup(ctx: &egui::Context) -> usize {
     run_step(ctx, 3, CleanupStep::Models, || {
         record_result(
             "legacy offline models",
-            crate::component_registry::legacy_offline::remove(),
+            crate::component_registry::legacy_offline::clean_verified(),
             &mut attention_count,
         );
     });

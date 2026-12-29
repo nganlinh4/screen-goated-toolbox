@@ -19,7 +19,8 @@ fn run(bench: &mut Bench, code: &str) -> Value {
 }
 
 fn folder(name: &str) -> std::path::PathBuf {
-    let folder = std::env::temp_dir().join(format!("sgt-program-{name}-{}", std::process::id()));
+    let folder =
+        crate::paths::test_scratch_dir().join(format!("sgt-program-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }

@@ -1,6 +1,6 @@
 use crate::gui::locale::AuxiliaryLocaleText;
 
-pub(super) fn get() -> AuxiliaryLocaleText {
+pub(super) const fn get() -> AuxiliaryLocaleText {
     AuxiliaryLocaleText {
         download: super::download::get(),
         managed_tools: super::managed_tools::get(),

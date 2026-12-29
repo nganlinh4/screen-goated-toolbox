@@ -84,14 +84,12 @@ where
         let guard = OnDrop(Some(move || {
             self.finish(&guard_key, generation, None);
         }));
-        let spawned = std::thread::Builder::new()
-            .name(self.thread_name.into())
-            .spawn(move || {
-                let mut guard = guard;
-                let value = compute();
-                guard.0.take();
-                self.finish(&key, generation, Some(value));
-            });
+        let spawned = crate::bg_thread::spawn_named(self.thread_name.into(), move || {
+            let mut guard = guard;
+            let value = compute();
+            guard.0.take();
+            self.finish(&key, generation, Some(value));
+        });
         if let Err(error) = spawned {
             crate::log_info!(
                 "[DownloadedTools] Could not start {}: {error}",

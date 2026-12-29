@@ -1,3 +1,7 @@
+# Installed per checkout by the development cache manager. Explicit target
+# directories for packaging, release and performance builds take precedence.
+include = [{ path = "sgt-target.local.toml", optional = true }]
+
 [build]
 # Keep release binaries portable across the target architecture.
 rustflags = []

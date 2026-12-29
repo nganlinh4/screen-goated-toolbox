@@ -7,10 +7,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "scripts"))
+from dev_cache_paths import unit_test_parent
 SCRIPT = REPO / "scripts" / "component_release.py"
 CONTRACT = "component-delivery/tests/staging-smoke-v1.json"
 
@@ -26,7 +29,7 @@ def invoke(*arguments: str) -> None:
 def main() -> int:
     if os.environ.get("SGT_RUN_STAGING_SMOKE") != "1":
         raise SystemExit("set SGT_RUN_STAGING_SMOKE=1 for the live GitHub smoke")
-    with tempfile.TemporaryDirectory(prefix="sgt-staging-smoke-") as directory:
+    with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-staging-smoke-") as directory:
         root = Path(directory)
         payload = b"SGT mutable staging smoke\n"
         digest = hashlib.sha256(payload).hexdigest()

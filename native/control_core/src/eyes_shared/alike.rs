@@ -151,8 +151,7 @@ impl One {
     }
 }
 
-/// The control that was shown as `known`, even when it moved since. Only
-/// one of several with the same name needs this.
+/// Recover a moved control only when its stable identity and current attributes agree.
 pub fn marked(controls: &[Control], known: &ControlSummary) -> Again {
     let Some(known_mark) = known.mark.as_deref() else {
         return Again::Unknown;
@@ -161,6 +160,13 @@ pub fn marked(controls: &[Control], known: &ControlSummary) -> Again {
         .iter()
         .find(|control| {
             control.mark.as_deref() == Some(known_mark)
+                && control.enabled
+                && !control.is_offscreen
+                && !control.area.is_empty()
+                && (known.href.is_none() || known.href == control.href)
+                && (control.owner.is_none()
+                    || known.owner.is_none()
+                    || known.owner == control.owner)
                 && control.kind == known.kind
                 && is_same_name(&known.name, &control.name)
         })
@@ -334,6 +340,11 @@ mod tests {
             marked(&now, &known("12")),
             Again::Here(Spot::from_control(&now[2]))
         );
+        now[2].is_offscreen = true;
+        assert_eq!(marked(&now, &known("12")), Again::Gone);
+        now[2].is_offscreen = false;
+        now[2].enabled = false;
+        assert_eq!(marked(&now, &known("12")), Again::Gone);
     }
 
     #[test]

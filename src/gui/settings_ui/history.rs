@@ -1,5 +1,3 @@
-use crate::config::Config;
-use crate::config::types::{MAX_HISTORY_LIMIT, MIN_HISTORY_LIMIT};
 use crate::gui::icons::{Icon, draw_icon_static, icon_button};
 use crate::gui::locale::LocaleText;
 use crate::history::{HistoryItem, HistoryManager};
@@ -7,18 +5,16 @@ use eframe::egui;
 
 pub fn render_history_panel(
     ui: &mut egui::Ui,
-    config: &mut Config,
     history_manager: &HistoryManager,
     search_query: &mut String,
     text: &LocaleText,
     content_bottom: f32,
-) -> bool {
-    let mut changed = false;
-
+) {
     let is_dark = ui.visuals().dark_mode;
     let theme = crate::gui::theme::AppTheme::from_dark(is_dark);
     let card_bg = theme.card_bg();
     let card_stroke = theme.card_stroke();
+    let (content_key, count) = history_manager.content_key_and_count();
 
     // The panel (a native side-panel) already bounds the width; don't force a
     // hardcoded max that exceeds it (that overran the panel and clipped the text).
@@ -31,47 +27,48 @@ pub fn render_history_panel(
         .inner_margin(12.0)
         .corner_radius(10.0)
         .show(ui, |ui| {
-            // Row 1: Title + Max items slider
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 draw_icon_static(ui, Icon::History, Some(crate::gui::icons::ICON_SM));
                 ui.label(
                     egui::RichText::new(text.workspace.history_title)
                         .strong()
                         .size(14.0),
                 );
+                if !history_manager.load_failed() {
+                    ui.label(egui::RichText::new(count.to_string()).weak())
+                        .on_hover_text(text.storage().library_hint);
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let draft_id = ui.make_persistent_id("history_limit_draft");
-                    let mut draft = ui.data(|data| {
-                        data.get_temp::<HistoryLimitDraft>(draft_id)
-                            .unwrap_or(HistoryLimitDraft {
-                                value: config.max_history_items,
-                                dragging: false,
-                            })
-                    });
-                    if !draft.dragging {
-                        draft.value = config.max_history_items;
+                    if !history_manager.load_failed()
+                        && crate::gui::widgets::filled_button(
+                            ui,
+                            text.workspace.clear_all_history_btn,
+                            theme.danger_fill(),
+                            theme.on_accent(),
+                            8,
+                        )
+                        .on_hover_text(text.storage().clear_library_hint)
+                        .clicked()
+                    {
+                        history_manager.clear_all();
+                        crate::overlay::input_history::clear_all();
+                        crate::overlay::computer_control::clear_retained_history();
                     }
-                    let response = ui.add(egui::Slider::new(
-                        &mut draft.value,
-                        MIN_HISTORY_LIMIT..=MAX_HISTORY_LIMIT,
-                    ));
-                    let pointer_down = response.is_pointer_button_down_on();
-                    let commit = draft.update(response.changed(), pointer_down);
-                    ui.data_mut(|data| data.insert_temp(draft_id, draft));
-                    if commit && config.max_history_items != draft.value {
-                        config.max_history_items = draft.value;
-                        history_manager.request_prune(config.max_history_items);
-                        crate::overlay::generation_history::request_prune(config.max_history_items);
-                        crate::overlay::input_history::request_prune(config.max_history_items);
-                        changed = true;
+                    if icon_button(ui, Icon::Folder)
+                        .on_hover_text(text.overlay.history_open_media_folder_tooltip)
+                        .clicked()
+                    {
+                        let config_dir =
+                            crate::paths::app_runtime_config_dir().join("history_media");
+                        let _ = std::fs::create_dir_all(&config_dir);
+                        let _ = open::that(config_dir);
                     }
-                    ui.label(text.workspace.max_items_label);
                 });
             });
 
             ui.add_space(8.0);
 
-            // Row 2: Search + Actions
+            // Keep search reset separate from clearing the collection.
             ui.horizontal(|ui| {
                 ui.scope(|ui| {
                     if !is_dark {
@@ -87,7 +84,7 @@ pub fn render_history_panel(
                     ui.add(
                         egui::TextEdit::singleline(search_query)
                             .hint_text(text.preset_basics.search_placeholder)
-                            .desired_width(220.0),
+                            .desired_width((ui.available_width() - 42.0).max(40.0)),
                     );
                 });
 
@@ -96,41 +93,14 @@ pub fn render_history_panel(
                         .on_hover_text(text.overlay.history_clear_search_tooltip)
                         .clicked()
                 {
-                    *search_query = "".to_string();
+                    search_query.clear();
                 }
-
-                if icon_button(ui, Icon::Folder)
-                    .on_hover_text(text.overlay.history_open_media_folder_tooltip)
-                    .clicked()
-                {
-                    let config_dir = crate::paths::app_runtime_config_dir().join("history_media");
-                    let _ = std::fs::create_dir_all(&config_dir);
-                    let _ = open::that(config_dir);
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // Clear All button — destructive action via the shared Material
-                    // filled-button helper (keeps hover/press state layers).
-                    if crate::gui::widgets::filled_button(
-                        ui,
-                        text.workspace.clear_all_history_btn,
-                        theme.danger_fill(),
-                        theme.on_accent(),
-                        8,
-                    )
-                    .clicked()
-                    {
-                        history_manager.clear_all();
-                        crate::overlay::input_history::clear_all();
-                        crate::overlay::computer_control::clear_retained_history();
-                    }
-                });
             });
         });
 
     ui.add_space(8.0);
 
-    if history_manager.persistence_failed() {
+    if history_manager.persistence_failed() || crate::overlay::input_history::persistence_failed() {
         let message = if history_manager.load_failed() {
             text.workspace.history_load_failed
         } else {
@@ -139,9 +109,8 @@ pub fn render_history_panel(
         ui.colored_label(ui.visuals().error_fg_color, message);
     }
     if history_manager.load_failed() {
-        return changed;
+        return;
     }
-    let content_key = history_manager.content_key();
     let filtered = FILTERED.with_borrow_mut(|cache| {
         cache.get(content_key, search_query, || history_manager.snapshot())
     });
@@ -173,8 +142,6 @@ pub fn render_history_panel(
             });
         });
     }
-
-    changed
 }
 
 thread_local! {
@@ -214,23 +181,9 @@ impl FilteredHistory {
     }
 }
 
-#[derive(Clone, Copy)]
-struct HistoryLimitDraft {
-    value: usize,
-    dragging: bool,
-}
-
-impl HistoryLimitDraft {
-    fn update(&mut self, changed: bool, pointer_down: bool) -> bool {
-        let released = self.dragging && !pointer_down;
-        self.dragging = pointer_down;
-        released || (changed && !pointer_down)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{FilteredHistory, HistoryLimitDraft, MAX_HISTORY_LIMIT, MIN_HISTORY_LIMIT};
+    use super::FilteredHistory;
     use crate::history::{HistoryItem, HistoryType};
 
     fn item(id: i64, text: &str) -> HistoryItem {
@@ -262,21 +215,5 @@ mod tests {
         );
         assert_eq!(snapshots, 3);
         assert_eq!(cache.items[0].item_type, HistoryType::Text);
-    }
-
-    #[test]
-    fn history_limit_drag_commits_only_after_release() {
-        let mut draft = HistoryLimitDraft {
-            value: MAX_HISTORY_LIMIT,
-            dragging: false,
-        };
-        draft.value = MIN_HISTORY_LIMIT;
-        assert!(!draft.update(true, true));
-        draft.value = 150;
-        assert!(!draft.update(true, true));
-        assert!(draft.update(false, false));
-        assert!(!draft.update(false, false));
-        draft.value = 151;
-        assert!(draft.update(true, false));
     }
 }

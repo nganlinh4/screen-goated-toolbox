@@ -14,7 +14,8 @@ impl ExecutableFixture {
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
         let suffix: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
-        let root = std::env::temp_dir().join(format!("sgt-relaunch-{suffix}-é界 & % ! ( ) ^"));
+        let root =
+            crate::paths::test_scratch_dir().join(format!("sgt-relaunch-{suffix}-é界 & % ! ( ) ^"));
         std::fs::create_dir(&root).unwrap();
         let executable = root.join("replacement é界 & % ! ( ) ^.exe");
         let original = std::env::current_exe().unwrap();

@@ -52,7 +52,7 @@ fn the_owner_acknowledges_only_admitted_requests() {
         "a second server must not share the activation pipe"
     );
 
-    let file = std::env::temp_dir().join(unique("activation-file"));
+    let file = crate::paths::test_scratch_dir().join(unique("activation-file"));
     std::fs::write(&file, b"input").unwrap();
     let missing = file.with_extension("missing");
     let timeout = Duration::from_secs(10);

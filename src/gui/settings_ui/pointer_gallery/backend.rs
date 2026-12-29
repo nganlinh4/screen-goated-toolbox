@@ -6,7 +6,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+#[cfg(test)]
+mod archive_inventory_tests;
 mod catalog;
+mod cleanup;
 mod cursor_backup;
 mod registry_values;
 mod scaled;
@@ -16,10 +19,10 @@ mod system;
 pub(super) use catalog::CursorCollectionSpec;
 use catalog::collections as catalog_collections;
 use catalog::{CollectionSource, REGISTRY_FILE_MAP, REQUIRED_FILES};
+use cleanup::delete_all_collections_in;
 use cursor_backup::CursorBackup;
 use scaled::scaled_cursor_file_map_for_size;
 use sources::{preload_missing_from_github, preload_missing_from_rar, preload_missing_from_zip};
-use summary::invalidate_summary_cache;
 #[cfg(target_os = "windows")]
 use system::{refresh_cursor_settings, write_accessibility_cursor_size};
 
@@ -37,7 +40,7 @@ const CURSOR_BASE_SIZE_DEFAULT: u32 = 32;
 const ACCESSIBILITY_CURSOR_SIZE_MIN: u32 = 1;
 const ACCESSIBILITY_CURSOR_SIZE_MAX: u32 = 15;
 
-fn cache_root() -> PathBuf {
+pub(super) fn cache_root() -> PathBuf {
     crate::paths::app_runtime_local_data_dir().join("pointer-gallery")
 }
 
@@ -56,7 +59,6 @@ struct DownloadClaim(&'static str);
 impl Drop for DownloadClaim {
     fn drop(&mut self) {
         downloading_ids().lock().unwrap().remove(self.0);
-        invalidate_summary_cache();
     }
 }
 
@@ -67,7 +69,6 @@ fn claim_download(id: &'static str) -> Option<DownloadClaim> {
             return None;
         }
     }
-    invalidate_summary_cache();
     Some(DownloadClaim(id))
 }
 
@@ -77,7 +78,10 @@ fn is_downloading(id: &str) -> bool {
 
 fn is_collection_complete(spec: CursorCollectionSpec, cache_root: &Path) -> bool {
     let dir = spec.local_dir(cache_root);
-    REQUIRED_FILES.iter().all(|name| dir.join(name).exists())
+    crate::component_registry::lock_ancestors(&dir).is_ok()
+        && REQUIRED_FILES
+            .iter()
+            .all(|name| summary::regular_file(&dir.join(name)).unwrap_or(false))
 }
 
 fn clamp_cursor_base_size(size: u32) -> u32 {
@@ -97,10 +101,6 @@ fn accessibility_cursor_size_from_base(base_size: u32) -> u32 {
     }
     ACCESSIBILITY_CURSOR_SIZE_MIN
         + (clamped.saturating_sub(CURSOR_BASE_SIZE_MIN) * to_span + (from_span / 2)) / from_span
-}
-
-pub(crate) fn pointer_collection_summary() -> PointerCollectionSummary {
-    summary::pointer_collection_summary()
 }
 
 pub(crate) fn scan_downloaded_collections() -> std::io::Result<PointerCollectionSummary> {
@@ -138,7 +138,7 @@ pub(crate) fn start_download_all_missing() -> usize {
         return 0;
     };
     let started = missing.len();
-    thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _activity = activity;
         let (tx, _rx) = mpsc::channel();
         for spec in missing {
@@ -155,33 +155,7 @@ pub(crate) fn start_download_all_missing() -> usize {
 pub(super) const PREVIEW_CACHE_DIR: &str = ".preview-cache";
 
 pub(crate) fn delete_all_downloaded_collections() -> Result<usize, String> {
-    let deleted = delete_all_collections_in(&cache_root())?;
-    if deleted > 0 {
-        invalidate_summary_cache();
-    }
-    Ok(deleted)
-}
-
-fn delete_all_collections_in(root: &Path) -> Result<usize, String> {
-    let mut deleted = 0usize;
-    for spec in catalog_collections().iter().copied() {
-        let mut removed = false;
-        for dir in [spec.local_dir(root), spec.legacy_dir(root)] {
-            if dir.exists() {
-                fs::remove_dir_all(&dir)
-                    .map_err(|error| format!("Failed to delete '{}': {error}", dir.display()))?;
-                removed = true;
-            }
-        }
-        deleted += usize::from(removed);
-    }
-    match fs::remove_dir_all(root.join(PREVIEW_CACHE_DIR)) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(format!("Failed to delete cursor previews: {error}"));
-        }
-        _ => {}
-    }
-    Ok(deleted)
+    delete_all_collections_in(&cache_root()).map_err(|error| error.to_string())
 }
 
 pub(crate) fn delete_original_cursor_backup() -> Result<(), String> {
@@ -194,7 +168,11 @@ pub(crate) fn delete_original_cursor_backup() -> Result<(), String> {
     if !metadata.is_file() || metadata.file_type().is_symlink() {
         return Err("Original cursor backup path is unsafe".to_string());
     }
-    fs::remove_file(path).map_err(|error| error.to_string())
+    match crate::component_registry::recovery::delete_regular(&path, None) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err("Original cursor backup path is unsafe".to_string()),
+        Err(error) => Err(error.to_string()),
+    }
 }
 
 pub(crate) fn has_original_cursor_backup() -> bool {
@@ -242,6 +220,7 @@ pub(super) fn apply_cursor_base_size(size: u32) -> Result<u32, String> {
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
 
+    let _use = super::PACK_USE.read();
     backup_current_cursor_settings_if_needed()?;
 
     let applied_size = clamp_cursor_base_size(size);
@@ -316,6 +295,7 @@ pub(super) fn preload_collection(
         }
         thread::sleep(std::time::Duration::from_millis(50));
     };
+    let _use = super::PACK_USE.read();
     preload_collection_inner(spec, cache_root, tx, stop_signal)
 }
 
@@ -326,16 +306,21 @@ fn preload_collection_inner(
     stop_signal: &AtomicBool,
 ) -> Result<HashMap<String, PathBuf>, String> {
     let local_dir = spec.local_dir(cache_root);
-    fs::create_dir_all(&local_dir)
+    let _guards = crate::component_registry::ensure_storage_directory(&local_dir)
         .map_err(|e| format!("Failed to create local folder for {}: {}", spec.title, e))?;
 
+    let legacy = sources::LegacyPack::open(spec, cache_root);
     let mut files = HashMap::new();
-    for file_name in REQUIRED_FILES {
+    for (index, file_name) in REQUIRED_FILES.into_iter().enumerate() {
         if stop_signal.load(Ordering::Relaxed) {
             return Ok(files);
         }
         let local_path = local_dir.join(file_name);
-        if local_path.exists() {
+        if summary::regular_file(&local_path).map_err(|error| error.to_string())?
+            || legacy
+                .as_ref()
+                .is_some_and(|pack| pack.copy_role(index, &local_path, stop_signal))
+        {
             files.insert(file_name.to_string(), local_path.clone());
             let _ = tx.send(GalleryEvent::FileReady {
                 id: spec.id.to_string(),
@@ -346,6 +331,7 @@ fn preload_collection_inner(
     }
 
     if files.len() == REQUIRED_FILES.len() {
+        cleanup::after_install(spec, cache_root);
         let _ = tx.send(GalleryEvent::Progress {
             id: spec.id.to_string(),
             downloaded: REQUIRED_FILES.len(),
@@ -354,6 +340,12 @@ fn preload_collection_inner(
         return Ok(files);
     }
 
+    if let Some(pack) = legacy {
+        pack.copy_source_if_missing(&local_dir, stop_signal);
+    }
+    if stop_signal.load(Ordering::Relaxed) {
+        return Ok(files);
+    }
     let total = REQUIRED_FILES.len();
     let mut downloaded = files.len();
     let _ = tx.send(GalleryEvent::Progress {
@@ -399,6 +391,9 @@ fn preload_collection_inner(
         )?,
     }
 
+    if is_complete_files(&files) {
+        cleanup::after_install(spec, cache_root);
+    }
     Ok(files)
 }
 
@@ -486,14 +481,19 @@ pub(super) fn apply_downloaded_collection(
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
 
-    backup_current_cursor_settings_if_needed()?;
-
+    let _use = super::PACK_USE.read();
+    let directory = spec.local_dir(&cache_root());
+    let _guards =
+        crate::component_registry::lock_ancestors(&directory).map_err(|error| error.to_string())?;
     for file_name in REQUIRED_FILES {
-        if !files.contains_key(file_name) {
+        let path = directory.join(file_name);
+        if files.get(file_name) != Some(&path)
+            || !summary::regular_file(&path).map_err(|error| error.to_string())?
+        {
             return Err(format!("Cannot apply pack, missing file '{}'", file_name));
         }
     }
-
+    backup_current_cursor_settings_if_needed()?;
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let (cursors_key, _) = hkcu
         .create_subkey("Control Panel\\Cursors")

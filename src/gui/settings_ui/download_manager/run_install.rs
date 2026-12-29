@@ -42,7 +42,7 @@ impl DownloadManager {
             return;
         };
         let logs = self.install_logs.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _activity = activity;
             install_in_background(tool, status, cancel, logs);
         });

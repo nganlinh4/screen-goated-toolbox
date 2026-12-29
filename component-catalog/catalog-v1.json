@@ -90,6 +90,22 @@
       "removable": true
     },
     {
+      "id": "translation-gummy-web",
+      "displayName": "Translation Gummy interface",
+      "kind": "web-assets",
+      "capabilities": ["translation_gummy_ui"],
+      "dependencies": [],
+      "removable": true
+    },
+    {
+      "id": "image-to-svg-web",
+      "displayName": "Image to SVG interface",
+      "kind": "web-assets",
+      "capabilities": ["image_to_svg_ui"],
+      "dependencies": [],
+      "removable": true
+    },
+    {
       "id": "screen-translate-web",
       "displayName": "Legacy Screen Translate interface",
       "kind": "web-assets",

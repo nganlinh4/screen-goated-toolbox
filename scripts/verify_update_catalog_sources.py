@@ -30,6 +30,13 @@ except ModuleNotFoundError:  # imported as `scripts.verify_update_catalog_source
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCES = ROOT / "component-delivery" / "update-catalog-v1.sources.json"
+# Both hosts select these contracts at build time. They still need the same
+# public read-back as assets selected through the signed catalog.
+HOST_UI_CONTRACTS = (
+    "component-delivery/fonts-v1.json",
+    "component-delivery/result-assets-v1.json",
+    "component-delivery/android-web-assets-v1.json",
+)
 RELEASE_API = (
     "https://api.github.com/repos/nganlinh4/screen-goated-toolbox/"
     "releases/tags/sgt-runtime-bundles"
@@ -87,6 +94,23 @@ def hosted_contracts(value: object, source: str) -> list[Contract]:
         for child in value:
             found.extend(hosted_contracts(child, source))
     return found
+
+
+def host_ui_contracts() -> list[Contract]:
+    contracts = []
+    for relative in HOST_UI_CONTRACTS:
+        document = load_json(ROOT / relative)
+        if not isinstance(document, dict) or document.get("schemaVersion") != 1:
+            raise RuntimeError(f"{relative}: invalid UI pack schema")
+        packs = [value for value in document.values() if isinstance(value, dict)]
+        if not packs:
+            raise RuntimeError(f"{relative}: no UI packs found")
+        for pack in packs:
+            entries = hosted_contracts(pack, relative)
+            if len(entries) != 1 or entries[0][0] != pack.get("asset"):
+                raise RuntimeError(f"{relative}: expected an immutable UI pack URL")
+            contracts.extend(entries)
+    return contracts
 
 
 def downloaded_identity(url: str, expected_size: int) -> tuple[int, str]:
@@ -179,7 +203,7 @@ def main() -> None:
     sources = load_json(args.sources)
     if not isinstance(sources, dict) or sources.get("schemaVersion") != 1:
         raise SystemExit("unsupported update-catalog source schema")
-    contracts: list[Contract] = []
+    contracts = host_ui_contracts()
     for source in sources.get("contracts", []):
         if not isinstance(source, dict) or not isinstance(source.get("path"), str):
             raise SystemExit("invalid update-catalog source entry")

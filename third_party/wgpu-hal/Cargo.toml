@@ -64,7 +64,6 @@ dx12 = [
     "dep:range-alloc",
     "dep:windows-core",
     "gpu-allocator/d3d12",
-    "naga/hlsl-out",
     "once_cell/std",
     "windows/Win32_Devices_DeviceAndDriverInstallation",
     "windows/Win32_Devices_Display",
@@ -109,6 +108,7 @@ gles = [
     "windows/Win32_UI_WindowsAndMessaging",
 ]
 internal_error_panic = []
+naga-hlsl-out = ["naga/hlsl-out"]
 metal = [
     "naga/msl-out",
     "dep:arrayvec",

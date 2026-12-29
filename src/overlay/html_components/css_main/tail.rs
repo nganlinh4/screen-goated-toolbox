@@ -22,7 +22,7 @@ pub(super) fn get(colors: TailColors<'_>) -> String {
         ctrl_hover_bg,
         ctrl_hover_text,
     } = colors;
-    format!(
+    sgt_templates::packed_format!(
         r###"        /* Resize handle - visible grip in corner */
         #resize-hint {{
             position: absolute;

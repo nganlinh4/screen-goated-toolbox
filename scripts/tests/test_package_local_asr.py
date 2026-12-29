@@ -2,6 +2,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 
@@ -14,7 +15,7 @@ SPEC.loader.exec_module(MODULE)
 
 class RuntimePackageTests(unittest.TestCase):
     def test_package_is_content_addressed_and_records_every_file(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             source = root / "source"
             source.mkdir()

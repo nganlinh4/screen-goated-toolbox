@@ -30,7 +30,7 @@ git log <PREVIOUS_TAG>..HEAD --oneline
 - For pre-release feature verification across Screen Translate, Live Translate,
   Screen Recorder (host + worker), Speech, Downloads/Delivery, Mini Apps, and
   Presets & Result Windows — excluding Computer Control — run
-  `py -3 scripts/feature_check.py target/feature-check/<date>` for the quick
+  `py -3 scripts/feature_check.py "$env:LOCALAPPDATA/SGT-Development/cache/evidence/feature-check-<date>"` for the quick
   offline unit/contract gate, or add `--live` to run the existing `#[ignore]`
   hardware/GPU/audio/provider tests (see
   [tests/feature-check/README.md](../tests/feature-check/README.md)).
@@ -304,13 +304,13 @@ automation must fail if an upload would overwrite an existing asset.
 
 ### Mandatory Windows mini-app web-pack checkpoint
 
-PromptDJ and TTS Playground interfaces ship as optional,
-removable Windows components rather than bytes embedded in the desktop host.
+PromptDJ, TTS Playground, Translation Gummy and Image to SVG interfaces
+ship as optional, removable Windows components.
 Complete this checkpoint before `build.ps1`:
 
-1. Build both reviewed frontends and create deterministic ZIP packages.
-2. Upload every newly generated, content-addressed ZIP to the existing
-   `sgt-runtime-bundles` release. Never replace or delete an older pack.
+1. Build the four reviewed frontends and create deterministic ZIP packages.
+2. Stage and promote changed packs through the
+   [component delivery workflow](COMPONENT_DELIVERY.md). Keep older packs intact.
 3. Read the release back and generate delivery metadata only after the remote
    names, sizes, and SHA-256 values match the local packages.
 4. Keep the verified delivery manifest at the path below. `build.ps1` rebuilds
@@ -319,7 +319,7 @@ Complete this checkpoint before `build.ps1`:
 ```powershell
 .\scripts\build-web-asset-packs.ps1 `
   -OutputDir (Join-Path $componentPackageRoot "sgt_web_assets")
-# Upload only the new ZIP files listed in the generated packages manifest.
+# Verify the immutable packs after promotion.
 py -3 .\scripts\verify_web_asset_release.py `
   --packages (Join-Path $componentPackageRoot "sgt_web_assets\sgt_web_assets.packages.json") `
   --output (Join-Path $componentPackageRoot "sgt_web_assets\sgt_web_assets.delivery.json")

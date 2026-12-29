@@ -319,7 +319,7 @@ mod tests {
     fn restart_path_is_exact_and_reverified_after_staging() {
         let bytes = b"verified executable";
         let candidate = valid_candidate(bytes);
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::paths::test_scratch_dir().join(format!(
             "sgt-updater-restart-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

@@ -49,7 +49,7 @@ fn a_closer_look_keeps_its_monitor() {
 }
 
 #[test]
-fn a_step_that_had_an_effect_is_no_failure_and_success_ends_a_row_of_them() {
+fn a_screen_change_alone_does_not_validate_an_uncertain_target() {
     let doubtful = json!({ "status": "done", "notes": [
         "step 1: nothing has that name, so the place you gave was used"
     ]});
@@ -60,7 +60,7 @@ fn a_step_that_had_an_effect_is_no_failure_and_success_ends_a_row_of_them() {
     assert_eq!((job.round(1).failures, job.round(1).unchanged), (1, 1));
     job.report(doubtful, Some(sample_view(200)));
     job.act();
-    assert_eq!((job.round(2).failures, job.round(2).unchanged), (0, 0));
+    assert_eq!((job.round(2).failures, job.round(2).unchanged), (2, 0));
 }
 
 #[test]

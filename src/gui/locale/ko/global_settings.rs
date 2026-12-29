@@ -1,6 +1,6 @@
 use crate::gui::locale::GlobalSettingsLocaleText;
 
-pub(super) fn get() -> GlobalSettingsLocaleText {
+pub(super) const fn get() -> GlobalSettingsLocaleText {
     GlobalSettingsLocaleText {
         controller_checkbox_label: "컨트롤러",
         api_keys_header: "",
@@ -21,23 +21,23 @@ pub(super) fn get() -> GlobalSettingsLocaleText {
         ollama_url_label: "Ollama 주소:",
         ollama_url_guide: "올라마 설명서 보기",
         restore_defaults_title: "기본값 복원",
-        restore_defaults_description: "복원할 항목을 선택하세요. SGT는 이 목록을 기억하며 복원이 끝나면 다시 시작합니다.",
-        restore_defaults_select_all: "모두 선택",
+        restore_defaults_description: "다시 시작할 때 복원할 설정을 선택하세요. 보관 한도는 유지됩니다. 로컬 데이터 삭제는 매번 따로 선택해야 합니다.",
+        restore_defaults_select_all: "모든 설정 선택",
         restore_defaults_clear_all: "모두 해제",
         restore_defaults_presets_title: "프리셋 및 프로필",
         restore_defaults_presets_description: "모든 프리셋과 프로필을 기본 제공 세트로 교체합니다.",
         restore_defaults_app_title: "앱 및 화면",
-        restore_defaults_app_description: "테마, 화면, 보관 한도, Windows 시작 및 즐겨찾기 버블을 복원합니다.",
+        restore_defaults_app_description: "테마, 화면, Windows 시작 및 즐겨찾기 버블을 복원합니다.",
         restore_defaults_models_title: "모델 및 재시도 순서",
         restore_defaults_models_description: "재시도 우선순위와 모델 설정을 복원합니다.",
         restore_defaults_audio_title: "실시간 오디오 및 음성",
         restore_defaults_audio_description: "실시간 받아쓰기/번역과 TTS 플레이그라운드를 포함한 모든 TTS 설정을 복원합니다.",
         restore_defaults_shortcuts_title: "녹화 및 미니 앱",
         restore_defaults_shortcuts_description: "화면 녹화 창 크기와 통역 곤약 설정을 복원합니다.",
-        restore_defaults_data_title: "로컬 데이터 및 캐시",
-        restore_defaults_data_description: "기록, 녹화, 내보내기/디버그 캐시, 글꼴, 로그 및 WebView 상태를 지웁니다.",
+        restore_defaults_data_title: "로컬 데이터 삭제",
+        restore_defaults_data_description: "결과 라이브러리, 입력 기록, 녹화 파일과 프로젝트, 브라우저 데이터, 로그 및 로컬 캐시를 삭제합니다.",
         restore_defaults_kept_note: "항상 유지: 언어, API 키, 활성 공급자, Ollama URL, 사용자 모델, 다운로드한 도구/모델, 즐겨찾기 프리셋 및 모든 단축키.",
-        restore_defaults_data_warning: "삭제된 로컬 데이터는 복구할 수 없습니다.",
+        restore_defaults_data_warning: "삭제한 데이터는 복구할 수 없습니다. 캐시만 지우려면 저장 공간을 선택하세요.",
         restore_defaults_empty: "하나 이상의 항목을 선택하세요.",
         restore_defaults_cancel: "취소",
         restore_defaults_confirm: "선택 항목 복원",

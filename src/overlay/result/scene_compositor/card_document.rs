@@ -1,21 +1,32 @@
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 
 use super::html::DOCUMENT;
 
-static COMPOSITOR_DOCUMENT: LazyLock<String> = LazyLock::new(build_compositor_document);
+static COMPOSITOR_DOCUMENT: OnceLock<String> = OnceLock::new();
 
 pub(super) fn compositor_document() -> String {
-    COMPOSITOR_DOCUMENT.clone()
+    if let Some(document) = COMPOSITOR_DOCUMENT.get() {
+        return document.clone();
+    }
+    let complete = crate::ui_assets::result_assets_ready() && super::font::bytes().is_some();
+    if complete {
+        return COMPOSITOR_DOCUMENT
+            .get_or_init(build_compositor_document)
+            .clone();
+    }
+    build_compositor_document()
 }
 
 fn build_compositor_document() -> String {
+    use crate::compressed_assets::{TextAsset, text};
     let scene_runtime = [
-        include_str!("scene_runtime.js"),
-        include_str!("scene_frame_runtime.js"),
-        include_str!("scene_command_helpers.js"),
-        include_str!("scene_batch_runtime.js"),
+        text(TextAsset::SceneRuntime),
+        text(TextAsset::SceneFrameRuntime),
+        text(TextAsset::SceneCommandHelpers),
+        text(TextAsset::SceneBatchRuntime),
     ]
     .concat();
+    let has_results = crate::ui_assets::result_assets_ready();
     let card_css = format!(
         r#"
 :host{{display:block;width:100%;height:100%;overflow:hidden}}
@@ -36,19 +47,28 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
         crate::overlay::html_components::katex::get_layout_css(),
     );
     let card_css_json = serde_json::to_string(&card_css).expect("card CSS must serialize");
-    let direct_runtime = include_str!("direct_runtime.js");
+    let direct_runtime = text(TextAsset::DirectRuntime);
 
     let katex_font_face = crate::overlay::html_components::katex::get_font_face_css("katex-fonts/");
+    let grid_lib_js = has_results
+        .then(crate::overlay::html_components::grid_js::get_lib_js)
+        .unwrap_or_default();
+    let katex_lib_js = has_results
+        .then(crate::overlay::html_components::katex::get_lib_js)
+        .unwrap_or_default();
+    let has_font = super::font::bytes().is_some();
+    let bootstrap_script = if has_font {
+        text(TextAsset::RendererBootstrap).to_string()
+    } else {
+        format!(
+            "window.__SGT_FONT_OPTIONAL__ = true;\n{}",
+            text(TextAsset::RendererBootstrap)
+        )
+    };
 
     DOCUMENT
-        .replace(
-            "__SGT_GRID_RUNTIME__",
-            crate::overlay::html_components::grid_js::get_lib_js(),
-        )
-        .replace(
-            "__SGT_KATEX_RUNTIME__",
-            crate::overlay::html_components::katex::get_lib_js(),
-        )
+        .replace("__SGT_GRID_RUNTIME__", &grid_lib_js)
+        .replace("__SGT_KATEX_RUNTIME__", &katex_lib_js)
         .replace("__SGT_KATEX_FONT_FACE__", &katex_font_face)
         // Inlined first: the scene runtime carries placeholders of its own
         // (`__SGT_CARD_CSS_JSON__`, `__SGT_BOX_RADIUS_PX__`), so it has to be
@@ -57,12 +77,19 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
         .replace(
             "__SGT_SURFACE_RUNTIME__",
             &[
-                include_str!("footprint_runtime.js"),
-                include_str!("surface_runtime.js"),
+                text(TextAsset::FootprintRuntime),
+                text(TextAsset::SurfaceRuntime),
             ]
             .concat(),
         )
-        .replace("__SGT_FONT_FACE__", &super::font::face_css("font.woff2"))
+        .replace(
+            "__SGT_FONT_FACE__",
+            &if has_font {
+                super::font::face_css("font.woff2")
+            } else {
+                String::new()
+            },
+        )
         .replace("__SGT_BUTTON_CSS__", super::control_surface::document_css())
         .replace(
             "__SGT_BUTTON_SCRIPT__",
@@ -70,36 +97,36 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
         )
         .replace(
             "__SGT_BUTTON_SCENE_RUNTIME__",
-            include_str!("button_scene_runtime.js"),
+            text(TextAsset::ButtonSceneRuntime),
         )
         .replace(
             "__SGT_BOX_RADIUS_PX__",
             &crate::overlay::BOX_CORNER_RADIUS_PHYSICAL_PX.to_string(),
         )
         .replace("__SGT_CARD_CSS_JSON__", &card_css_json)
-        .replace("__SGT_SHAPE_RUNTIME__", include_str!("shape_runtime.js"))
+        .replace("__SGT_SHAPE_RUNTIME__", text(TextAsset::ShapeRuntime))
         .replace(
             "__SGT_DOM_PATCH_RUNTIME__",
-            include_str!("dom_patch_runtime.js"),
+            text(TextAsset::DomPatchRuntime),
         )
-        .replace("__SGT_REVEAL_RUNTIME__", include_str!("reveal_runtime.js"))
+        .replace("__SGT_REVEAL_RUNTIME__", text(TextAsset::RevealRuntime))
         .replace("__SGT_DIRECT_RUNTIME__", direct_runtime)
         .replace(
             "__SGT_PROCESSING_RUNTIME__",
             &[
-                include_str!("rectangle_glow.js"),
-                include_str!("contour_field.js"),
-                include_str!("contour_motion.js"),
-                include_str!("contour_gpu.js"),
-                include_str!("contour_runtime.js"),
+                text(TextAsset::RectangleGlow),
+                text(TextAsset::ContourField),
+                text(TextAsset::ContourMotion),
+                text(TextAsset::ContourGpu),
+                text(TextAsset::ContourRuntime),
             ]
             .concat(),
         )
         .replace(
             "__SGT_RESIZE_TYPOGRAPHY_RUNTIME__",
-            include_str!("resize_typography_runtime.js"),
+            text(TextAsset::ResizeTypographyRuntime),
         )
-        .replace("__SGT_RESIZE_RUNTIME__", include_str!("resize_runtime.js"))
+        .replace("__SGT_RESIZE_RUNTIME__", text(TextAsset::ResizeRuntime))
         .replace(
             "__SGT_MIN_WINDOW_WIDTH_PX__",
             &crate::overlay::result::event_handler::MIN_WINDOW_WIDTH.to_string(),
@@ -111,8 +138,8 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
         .replace(
             "__SGT_HOST_COMMAND_RUNTIME__",
             &[
-                include_str!("source_image_runtime.js"),
-                include_str!("host_command_runtime.js"),
+                text(TextAsset::SourceImageRuntime),
+                text(TextAsset::HostCommandRuntime),
             ]
             .concat(),
         )
@@ -123,12 +150,9 @@ text-align:center;padding:12px;font-style:italic;color:#aaa;font-size:16px}}
         )
         .replace(
             "__SGT_SETTLED_REVEAL_RUNTIME__",
-            include_str!("settled_reveal_runtime.js"),
+            text(TextAsset::SettledRevealRuntime),
         )
-        .replace(
-            "__SGT_RENDERER_BOOTSTRAP__",
-            include_str!("renderer_bootstrap.js"),
-        )
+        .replace("__SGT_RENDERER_BOOTSTRAP__", &bootstrap_script)
         .replace(
             "__SGT_FIT_RUNTIME__",
             &crate::overlay::result::markdown_view::fit::runtime_fit_script(),

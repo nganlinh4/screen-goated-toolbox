@@ -1,7 +1,7 @@
 use crate::api::providers::Provider;
 use anyhow::{Result, bail};
 use base64::{Engine as _, engine::general_purpose};
-use image::{ExtendedColorType, ImageBuffer, Rgba, codecs::jpeg::JpegEncoder};
+use image::{ImageBuffer, Rgba};
 use std::io::Cursor;
 
 const MAX_DIMENSION: u32 = 2048;
@@ -178,15 +178,7 @@ fn encode_png(image: &ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<Vec<u8>> {
 }
 
 fn encode_jpeg(image: &ImageBuffer<Rgba<u8>, Vec<u8>>, quality: u8) -> Result<Vec<u8>> {
-    let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-    let mut bytes = Vec::new();
-    JpegEncoder::new_with_quality(&mut bytes, quality).encode(
-        rgb.as_raw(),
-        rgb.width(),
-        rgb.height(),
-        ExtendedColorType::Rgb8,
-    )?;
-    Ok(bytes)
+    crate::image_decode::encode_jpeg_rgba(image.as_raw(), image.width(), image.height(), quality)
 }
 
 /// The original encoded bytes are forwarded unchanged only when they are a

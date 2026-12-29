@@ -13,8 +13,13 @@ pub struct SpeechLanguage {
 }
 
 pub static WHISPER_LANGUAGES: LazyLock<Vec<SpeechLanguage>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../catalog/whisper-languages.json"))
-        .expect("Whisper language catalog must parse")
+    #[cfg(not(feature = "recorder-worker"))]
+    let raw = crate::compressed_assets::text(
+        crate::compressed_assets::TextAsset::WhisperLanguagesCatalog,
+    );
+    #[cfg(feature = "recorder-worker")]
+    let raw = include_str!("../../catalog/whisper-languages.json");
+    serde_json::from_str(raw).expect("Whisper language catalog must parse")
 });
 
 pub fn whisper_language_code(value: Option<&str>) -> Option<&'static str> {

@@ -26,7 +26,6 @@ pub(crate) use companion::validated_companion_path;
 use configuration::results_per_tool_limit;
 #[cfg(test)]
 use deletion::{delete_all_at, delete_at};
-use deletion::{delete_all_at_protected, delete_at_protected};
 pub(crate) use delivery::*;
 pub(crate) use protected::ensure_output_unreserved;
 use rename::*;
@@ -207,8 +206,8 @@ fn load_store(path: &Path) -> Result<ResultHistoryStore, String> {
 }
 
 fn save_store(path: &Path, store: &ResultHistoryStore) -> Result<(), String> {
-    let serialized = serde_json::to_vec_pretty(store)
-        .map_err(|_| "Could not serialize result history.".to_string())?;
+    let serialized =
+        serde_json::to_vec(store).map_err(|_| "Could not serialize result history.".to_string())?;
     if serialized.len() as u64 > MAX_HISTORY_INDEX_BYTES {
         return Err("Result history exceeds its storage limit.".to_string());
     }
@@ -216,7 +215,7 @@ fn save_store(path: &Path, store: &ResultHistoryStore) -> Result<(), String> {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Could not create result history folder: {error}"))?;
     }
-    crate::atomic_json::write_json_atomic(path, store)
+    crate::atomic_json::write_bytes_atomic(path, &serialized)
         .map_err(|error| format!("Could not save result history: {error}"))
 }
 
@@ -515,6 +514,9 @@ fn schedule_maintenance(path: PathBuf) {
             if let Err(error) = result {
                 crate::log_info!("[Creation history] Deferred cleanup could not finish: {error}");
             }
+            if requested != usize::MAX {
+                crate::gui::settings_ui::global::retention_finished();
+            }
             if REQUESTED_RESULTS_PER_TOOL.load(Ordering::Acquire) == usize::MAX {
                 break;
             }
@@ -572,18 +574,11 @@ pub(crate) fn rename(
     )
 }
 
-pub(crate) fn delete(tool: &str, id: &str) -> Result<(), CreationError> {
+fn delete_results(tool: &str, id: Option<&str>) -> Result<deletion::Outcome, CreationError> {
     let _delivery = crate::overlay::creation_lifecycle::acquire_delivery()?;
     let pending = protected::ProtectedPaths::pending()?;
     let _guard = locking::acquire()?;
-    delete_at_protected(&history_path(), tool, id, &pending)
-}
-
-pub(crate) fn delete_all(tool: &str) -> Result<usize, CreationError> {
-    let _delivery = crate::overlay::creation_lifecycle::acquire_delivery()?;
-    let pending = protected::ProtectedPaths::pending()?;
-    let _guard = locking::acquire()?;
-    delete_all_at_protected(&history_path(), tool, &pending)
+    deletion::delete_at_protected(&history_path(), tool, id, &pending)
 }
 
 #[cfg(test)]

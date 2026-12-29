@@ -1,7 +1,8 @@
 //! Persistent refinement editor runtime for the shared result scene compositor.
 
 pub(super) fn get_javascript() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 (function() {
     const editors = new Map();
     let focusMode = false;
@@ -183,4 +184,5 @@ pub(super) fn get_javascript() -> &'static str {
     };
 })();
 "#
+    )
 }

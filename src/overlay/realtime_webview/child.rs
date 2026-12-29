@@ -118,7 +118,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 }
 
 fn start_input_thread() {
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         for line in BufReader::new(std::io::stdin())
             .lines()
             .map_while(Result::ok)
@@ -142,7 +142,7 @@ pub(super) fn renderer_ready() {
     }
     emit_event(ChildEvent::Ready);
     post_host(WM_DRAIN_COMMANDS);
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         let mut last_wake = std::time::Instant::now();
         while HOST_HWND.load(Ordering::SeqCst) != 0 {
             std::thread::sleep(Duration::from_secs(1));

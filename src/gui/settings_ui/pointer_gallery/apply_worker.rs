@@ -11,7 +11,6 @@ use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread;
 
 pub(super) enum ApplyTarget {
     /// `chosen` marks a pack click; a size change re-applies the current pack.
@@ -58,9 +57,9 @@ impl ApplyWorker {
         let shared = Arc::new((Mutex::new(Queue::default()), Condvar::new()));
         let (sender, outcomes) = mpsc::channel();
         let worker_shared = shared.clone();
-        let _ = thread::Builder::new()
-            .name("pointer-apply".to_string())
-            .spawn(move || run(worker_shared, sender));
+        let _ = crate::bg_thread::spawn_named("pointer-apply".to_string(), move || {
+            run(worker_shared, sender)
+        });
         Self { shared, outcomes }
     }
 

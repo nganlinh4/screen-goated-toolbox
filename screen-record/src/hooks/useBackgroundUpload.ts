@@ -18,17 +18,16 @@ function initialUploadLimit() {
   return normalizeRecentUploadLimit((window as any).__SR_INITIAL_UPLOAD_LIMIT__);
 }
 
-function getInitialRecentUploads(): string[] {
+function readRecentUploads() {
   try {
     const raw = localStorage.getItem(RECENT_UPLOADS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((v): v is string => typeof v === "string" && v.length > 0)
-      .slice(0, initialUploadLimit());
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((v): v is string => typeof v === "string" && !!v.trim())) {
+      return null;
+    }
+    return { raw, items: parsed.slice(0, initialUploadLimit()) };
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -58,10 +57,11 @@ export function useBackgroundUpload({
   getUploadTarget,
   applyUploadedBackground,
 }: UseBackgroundUploadParams) {
-  const [recentUploadLimit, setRecentUploadLimitState] = useState(initialUploadLimit);
-  const recentUploadLimitRef = useRef(recentUploadLimit);
+  const [initial] = useState(readRecentUploads);
+  const expectedList = useRef(initial?.raw);
+  const recentUploadLimitRef = useRef(initialUploadLimit());
   const [recentUploads, setRecentUploads, recentUploadsRef] = useSynchronizedState<string[]>(
-    getInitialRecentUploads,
+    () => initial?.items ?? [],
   );
   const [isBackgroundUploadProcessing, setIsBackgroundUploadProcessing] =
     useState(false);
@@ -83,20 +83,23 @@ export function useBackgroundUpload({
   activeProjectBackgroundsRef.current = activeProjectBackgrounds;
 
   useEffect(() => {
-    try {
-      localStorage.setItem(RECENT_UPLOADS_KEY, JSON.stringify(recentUploads));
-    } catch {
-      // ignore persistence failures
-    }
-  }, [recentUploads]);
-
-  useEffect(() => {
     let cancelled = false;
+    const saved = JSON.stringify(recentUploads);
+    try {
+      if (expectedList.current === undefined || localStorage.getItem(RECENT_UPLOADS_KEY) !== expectedList.current) {
+        throw new Error("Background list unreadable or changed in another editor");
+      }
+      if (expectedList.current !== saved) localStorage.setItem(RECENT_UPLOADS_KEY, saved);
+      expectedList.current = saved;
+    } catch (error) {
+      notifyUserError("backgroundListUnavailable", error);
+      return;
+    }
     const reconcile = async () => {
       const projectUrls = await projectManager.getManagedCustomBackgroundUrls();
       if (cancelled) return;
       await enqueueBackgroundIo(async () => {
-        if (cancelled) return;
+        if (cancelled || recentUploadsRef.current !== recentUploads || localStorage.getItem(RECENT_UPLOADS_KEY) !== saved) return;
         const retainedUrls = [...new Set([
           ...recentUploadsRef.current,
           ...projectUrls,
@@ -112,9 +115,9 @@ export function useBackgroundUpload({
   useEffect(() => {
     const applyHostLimit = (event: Event) => {
       const limit = normalizeRecentUploadLimit((event as CustomEvent<number>).detail);
+      if (limit === recentUploadLimitRef.current) return;
       recentUploadLimitRef.current = limit;
-      setRecentUploadLimitState(limit);
-      setRecentUploads((previous) => previous.slice(0, limit));
+      setRecentUploads((previous) => previous.length > limit ? previous.slice(0, limit) : previous);
     };
     window.addEventListener("sr-upload-limit", applyHostLimit);
     return () => window.removeEventListener("sr-upload-limit", applyHostLimit);

@@ -6,12 +6,14 @@ import path from 'node:path';
 import { discoverTests, runTests } from '../test-javascript.mjs';
 
 function fixture(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sgt-javascript-tests-'));
+  const parent = path.join(os.tmpdir(), 'screen-goated-toolbox', 'unit-tests');
+  fs.mkdirSync(parent, { recursive: true });
+  const root = fs.mkdtempSync(path.join(parent, 'sgt-javascript-tests-'));
   const directories = ['src', 'scripts', 'scripts/tests', 'tests', 'src/nested', 'src/dist'];
   for (const directory of directories) fs.mkdirSync(path.join(root, directory));
   const files = new Map();
   t.after(() => {
-    assert.equal(path.dirname(fs.realpathSync(root)), fs.realpathSync(os.tmpdir()));
+    assert.equal(path.dirname(fs.realpathSync(root)), fs.realpathSync(parent));
     for (const [file, content] of files) {
       assert.equal(fs.readFileSync(file, 'utf8'), content);
       fs.unlinkSync(file);

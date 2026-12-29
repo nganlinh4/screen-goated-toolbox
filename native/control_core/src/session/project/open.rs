@@ -232,16 +232,16 @@ impl Open {
         if matches!(status, Some("stopped" | "needs_user" | "unverified")) {
             return Some(After::End(answer));
         }
-        // A step that may have missed is a failure only if nothing happened.
-        let doubtful = is_doubtful(&answer) && has_changed != Some(true);
+        // An unrelated pixel change cannot establish that the intended target was hit.
+        let doubtful = is_doubtful(&answer);
         let worked = status == Some("done") && !doubtful;
         self.count(tool, worked, has_changed);
 
         let extended = std::mem::take(&mut self.extended);
-        self.is_proven = worked && proof.holds(has_changed, !verify_after);
-        let is_in_vain = proof == Proof::Change && has_changed == Some(false);
-        let must_look = verify_after || (is_by_hand(tool) && !proof.can_end());
-        if worked && !must_look && !extended && !is_in_vain {
+        let has_output = self.output.as_deref().is_some_and(|s| !s.trim().is_empty());
+        self.is_proven = worked && proof.holds(has_changed, has_output);
+        let must_look = verify_after || (is_by_hand(tool) && (!proof.can_end() || !self.is_proven));
+        if worked && !must_look && !extended {
             return Some(After::End(json!({
                 "status": "done",
                 "result": record::result(&summary, &answer),
@@ -284,6 +284,7 @@ impl Open {
         let seen = std::mem::take(&mut self.seen);
         let target = AttemptTarget::from_parts(from_url, resolved, model_point);
         let unproductive = !worked || has_changed == Some(false);
+        // Suppress replay of dispatched mutations independently of proof of the whole goal.
         let completed = worked && (!is_by_hand(tool) || has_changed != Some(false));
         self.record.add_with_outcome(
             &seen,

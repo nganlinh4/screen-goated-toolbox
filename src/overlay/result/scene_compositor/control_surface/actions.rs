@@ -138,6 +138,6 @@ fn start_microphone() {
         .iter()
         .position(|preset| preset.id == "preset_transcribe");
     if let Some(index) = preset {
-        std::thread::spawn(move || crate::overlay::recording::show_recording_overlay(index));
+        crate::bg_thread::spawn(move || crate::overlay::recording::show_recording_overlay(index));
     }
 }

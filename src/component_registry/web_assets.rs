@@ -30,13 +30,24 @@ static INSTALL_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub(crate) enum WebAssetComponent {
     PromptDj,
     TtsPlayground,
+    TranslationGummy,
+    ImageToSvg,
 }
 
 impl WebAssetComponent {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::PromptDj,
+        Self::TtsPlayground,
+        Self::TranslationGummy,
+        Self::ImageToSvg,
+    ];
+
     pub(crate) const fn id(self) -> &'static str {
         match self {
             Self::PromptDj => "prompt-dj-web",
             Self::TtsPlayground => "tts-playground-web",
+            Self::TranslationGummy => "translation-gummy-web",
+            Self::ImageToSvg => "image-to-svg-web",
         }
     }
 
@@ -44,12 +55,14 @@ impl WebAssetComponent {
         match self {
             Self::PromptDj => "PromptDJ interface",
             Self::TtsPlayground => "TTS Playground interface",
+            Self::TranslationGummy => "Translation Gummy interface",
+            Self::ImageToSvg => "Image to SVG interface",
         }
     }
 
     const fn dependencies(self) -> &'static [&'static str] {
         match self {
-            Self::PromptDj | Self::TtsPlayground => &[],
+            Self::PromptDj | Self::TtsPlayground | Self::TranslationGummy | Self::ImageToSvg => &[],
         }
     }
 }
@@ -94,6 +107,33 @@ impl WebAssetPack {
         read_verified_file(&path, &owned)
             .context("installed web asset failed integrity verification")
     }
+
+    /// Inline the verified CSS, JS, and local product font rules into one page.
+    pub(crate) fn build_inlined_html(&self) -> Result<String> {
+        let name = self.delivery.component.display_name();
+        let html = String::from_utf8(self.read("index.html")?)
+            .with_context(|| format!("{name} index is not valid UTF-8"))?;
+        let css = String::from_utf8(self.read("assets/index.css")?)
+            .with_context(|| format!("{name} stylesheet is not valid UTF-8"))?;
+        let js = String::from_utf8(self.read("assets/index.js")?)
+            .with_context(|| format!("{name} script is not valid UTF-8"))?;
+        let font_css = crate::overlay::html_components::font_manager::get_font_css();
+        Ok(html
+            .replace(
+                r#"<link rel="stylesheet" crossorigin href="/assets/index.css">"#,
+                &format!("<style>{font_css}\n{css}</style>"),
+            )
+            .replace(
+                r#"<script type="module" crossorigin src="/assets/index.js"></script>"#,
+                &format!("<script type=\"module\">{js}</script>"),
+            ))
+    }
+}
+
+pub(crate) fn open_inlined_html(component: WebAssetComponent) -> Result<(String, WebAssetPack)> {
+    let pack = open(component)?;
+    let html = pack.build_inlined_html()?;
+    Ok((html, pack))
 }
 
 pub(crate) fn open(component: WebAssetComponent) -> Result<WebAssetPack> {

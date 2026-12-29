@@ -245,12 +245,26 @@ fn leap_at(w: usize, u: f32) -> (f32, f32) {
     )
 }
 
+/// Bounding box `(x0, x1, y0, y1)` outside which [`airspace`] is guaranteed to be `0.0`.
+pub(super) fn airspace_bounds(w: usize) -> (usize, usize, usize, usize) {
+    let (goat_x, feet) = leap_at(w, 0.28);
+    let cy = feet - LEAP.len() as f32 * 0.5;
+    let rx = 1.7 * 34.0;
+    let ry = 1.7 * 24.0;
+    (
+        (goat_x - rx).floor().max(0.0) as usize,
+        ((goat_x + rx).ceil() as usize).min(w.saturating_sub(1)),
+        (cy - ry).floor().max(0.0) as usize,
+        ((cy + ry).ceil() as usize).min(super::canvas::H.saturating_sub(1)),
+    )
+}
+
 /// 1 where the goat flies before the wind takes it, falling to 0 around that.
 pub(super) fn airspace(w: usize, x: f32, y: f32) -> f32 {
     let (goat_x, feet) = leap_at(w, 0.28);
-    let dx = (x - goat_x) / 34.0;
-    let dy = (y - feet + LEAP.len() as f32 * 0.5) / 24.0;
-    smooth(1.7, 0.75, dx.hypot(dy))
+    let dx = (x - goat_x) * (1.0 / 34.0);
+    let dy = (y - feet + LEAP.len() as f32 * 0.5) * (1.0 / 24.0);
+    smooth(1.7, 0.75, (dx * dx + dy * dy).sqrt())
 }
 
 /// The lake is drawn afterwards and swallows whatever dips below the waterline.

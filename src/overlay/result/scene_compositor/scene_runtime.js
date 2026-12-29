@@ -1,6 +1,6 @@
 const scene = document.getElementById('scene');
 const cards = new Map();
-const cardStyleText = __SGT_CARD_CSS_JSON__; let currentThemeCss = '';
+let cardStyleText = __SGT_CARD_CSS_JSON__; let currentThemeCss = '';
 let highestStackOrder = 0;
 let activeFit = null; const pendingFits = new Map();
 let fitFrame = null;
@@ -45,6 +45,61 @@ function installCardStyles(shadow) {
   style.textContent = cardStyleText;
   shadow.appendChild(style);
 }
+// A warm renderer can outlive both first-run downloads. Upgrade its existing
+// shadow roots in place so an active card never loses its content or selection.
+function refreshAssetLayout(results) {
+  for (const entry of cards.values()) {
+    if (results && !sharedCardSheet) {
+      const style = entry.directHost.shadowRoot.querySelector('style');
+      if (style) style.textContent = cardStyleText;
+    }
+    if (entry.mode !== 'direct') continue;
+    if (results) {
+      window.__SGT_RENDER_MATH__(entry.bodyElement);
+      if (!entry.streaming) entry.directRuntime.initGrids();
+    }
+    if (entry.visible) queueFit(entry, entry.streaming);
+  }
+}
+window.__SGT_INSTALL_RESULT_CSS__ = function(css) {
+  cardStyleText += '\n' + css;
+  if (sharedCardSheet) sharedCardSheet.replaceSync(cardStyleText);
+  refreshAssetLayout(true);
+};
+let restoringAssets = false;
+window.__SGT_RESTORE_ASSETS__ = function(attempt = 0) {
+  if (restoringAssets) return;
+  const requests = [];
+  if (window.__SGT_FONT_OPTIONAL__ && typeof FontFace !== 'undefined') {
+    const face = new FontFace('Google Sans Flex', 'url(font.woff2)', {
+      weight: '100 1000', stretch: '25% 151%'
+    });
+    requests.push(face.load().then(() => {
+      document.fonts.add(face);
+      window.__SGT_FONT_OPTIONAL__ = false;
+      refreshAssetLayout(false);
+    }));
+  }
+  if (typeof gridjs === 'undefined' || typeof katex === 'undefined') {
+    requests.push(new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'result-assets.js';
+      script.onload = () => { script.remove(); resolve(); };
+      script.onerror = () => { script.remove(); reject(); };
+      document.head.appendChild(script);
+    }));
+  }
+  if (!requests.length) return;
+  restoringAssets = true;
+  Promise.allSettled(requests).then(outcomes => {
+    if (attempt < 6 && outcomes.some(result => result.status === 'rejected')) {
+      setTimeout(() => {
+        restoringAssets = false;
+        window.__SGT_RESTORE_ASSETS__(attempt + 1);
+      }, 500 * (2 ** attempt));
+    } else restoringAssets = false;
+  });
+};
 function publishSelectionCopy(event, id, shadow) {
   const selection = (shadow && typeof shadow.getSelection === 'function' && shadow.getSelection())
     || window.getSelection();
@@ -196,6 +251,7 @@ function cancelActiveFit(entry) {
   scheduleFit();
 }
 function queueFit(entry, streaming) {
+  if (entry.mode !== 'direct' && entry.mode !== 'isolated') return;
   if (!entry.ready || !entry.fontReady || !entry.visible || !String(entry.body || '').trim()) return;
   const key = entry.card.dataset.id;
   const current = pendingFits.get(key);
@@ -298,6 +354,7 @@ function completeFit(entry, refine) {
 }
 function applyDirectContent(entry, message) {
   try {
+    if (message.type === 'finalize') window.__SGT_RESTORE_ASSETS__();
     entry.directRuntime.apply({
       html: message.html,
       runInlineSizing: true,
@@ -472,7 +529,10 @@ function applyContentModel(entry, model, type) {
   const nextDocument = model.document === undefined ? null : model.document;
   if (documentKey(entry.document) !== documentKey(nextDocument)) entry.pendingContent = null;
   const settleBeforeReveal = type === 'finalize' && !entry.streamingEnabled;
-  if (window.__SGT_APPLY_EXTERNAL_SURFACE__(entry, model, nextDocument, becameVisible, activateCard)) return;
+  if (window.__SGT_APPLY_EXTERNAL_SURFACE__(entry, model, nextDocument, becameVisible, activateCard)) {
+    cancelActiveFit(entry);
+    return;
+  }
   if (nextDocument !== null) {
     entry.pendingContent = null;
     entry.contentRevision++;

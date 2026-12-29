@@ -9,6 +9,36 @@
   overflow: hidden;
 }
 
+.queue-rail > .history-clear:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 32px;
+  margin: 4px 8px 8px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: color-mix(in srgb, var(--coral) 64%, var(--text));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.history-clear[hidden] { display: none; }
+.history-clear > span {
+  min-width: 0;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.history-clear > svg { width: 15px; height: 15px; flex: none; }
+.history-clear:hover { background: color-mix(in srgb, var(--coral) 10%, transparent); }
+.history-clear:disabled { opacity: .55; cursor: wait; }
+
 .workspace > :is(.stage, .model-stage, .controls, .control-rail) {
   min-height: 0;
 }

@@ -174,7 +174,8 @@ fn product_font_css_uses_the_embedded_variable_face() {
 #[cfg(not(feature = "recorder-worker"))]
 #[test]
 fn windows_webviews_use_the_full_axis_web_font_bytes() {
-    assert_eq!(PRODUCT_FONT_WOFF2, crate::assets::GOOGLE_SANS_FLEX_WEB);
+    let bytes = crate::ui_assets::web_font_bytes().expect("verified web font fixture");
+    assert!(bytes.starts_with(b"wOF2"));
 }
 
 #[cfg(not(feature = "recorder-worker"))]
@@ -208,7 +209,12 @@ fn child_font_url_is_loopback_and_session_scoped() {
         .unwrap()
         + 4;
     assert!(response.starts_with(b"HTTP/1.1 200 OK\r\n"));
-    assert_eq!(&response[body_offset..], PRODUCT_FONT_WOFF2);
+    let headers = std::str::from_utf8(&response[..body_offset]).unwrap();
+    assert!(headers.lines().any(|h| h == "Cache-Control: no-store"));
+    assert_eq!(
+        &response[body_offset..],
+        crate::ui_assets::web_font_bytes().unwrap().as_ref()
+    );
 }
 
 #[cfg(not(feature = "recorder-worker"))]
@@ -251,6 +257,7 @@ fn hosted_pages_are_idempotent_for_navigation_retries() {
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert!(response.lines().any(|h| h == "Cache-Control: no-store"));
         assert!(response.ends_with("retry-safe"));
     }
 }

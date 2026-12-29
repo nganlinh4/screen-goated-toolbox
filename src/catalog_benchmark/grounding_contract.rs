@@ -1,8 +1,6 @@
 //! The request and image contract of the coordinate benchmark. It must stay as
 //! it is: scores of different benchmark days are compared with each other.
 
-use std::io::Cursor;
-
 use anyhow::{Context, Result};
 
 pub(crate) const CONTROL_VISION_SHORT_EDGE: u32 = 1600;
@@ -179,15 +177,11 @@ pub(crate) fn resize_to_short_edge(
 }
 
 pub(crate) fn encode_jpeg(image: &image::DynamicImage) -> Result<Vec<u8>> {
-    let mut output = Cursor::new(Vec::new());
-    image
-        .write_to(&mut output, image::ImageFormat::Jpeg)
-        .context("jpeg encode")?;
-    Ok(output.into_inner())
+    crate::image_decode::encode_jpeg_image(image, 75).context("jpeg encode")
 }
 
 pub(crate) fn crosshair_crop(jpeg: &[u8], x_1000: f64, y_1000: f64) -> Result<Vec<u8>> {
-    let source = image::load_from_memory(jpeg)?.to_rgb8();
+    let source = crate::image_decode::load_from_memory(jpeg)?.to_rgb8();
     let (width, height) = source.dimensions();
     let target_x = (x_1000 / 1000.0 * f64::from(width)).round() as i64;
     let target_y = (y_1000 / 1000.0 * f64::from(height)).round() as i64;
@@ -396,7 +390,7 @@ mod tests {
             CONTROL_VISION_SHORT_EDGE,
         );
         let bytes = encode_jpeg(&small).unwrap();
-        let decoded = image::load_from_memory(&bytes).unwrap();
+        let decoded = crate::image_decode::load_from_memory(&bytes).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (320, 200));
 
         let large = resize_to_short_edge(
@@ -404,7 +398,7 @@ mod tests {
             CONTROL_VISION_SHORT_EDGE,
         );
         let bytes = encode_jpeg(&large).unwrap();
-        let decoded = image::load_from_memory(&bytes).unwrap();
+        let decoded = crate::image_decode::load_from_memory(&bytes).unwrap();
         assert_eq!((decoded.width(), decoded.height()), (2133, 1600));
     }
 }

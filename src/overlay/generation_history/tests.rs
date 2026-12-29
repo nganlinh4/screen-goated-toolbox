@@ -62,7 +62,7 @@ fn retention_keeps_two_hundred_per_tool_and_newest_managed_result() {
 
 #[test]
 fn delete_all_removes_only_the_requested_tools_results() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-delete-all-{}",
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
     ));
@@ -150,7 +150,7 @@ fn retention_counts_unresolved_cleanup_bytes_against_global_budget() {
 
 #[test]
 fn cleanup_quarantines_exact_bytes_and_restores_modified_artifacts() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-cleanup-{}-{}",
         std::process::id(),
         now_ms()
@@ -227,7 +227,7 @@ fn cleanup_quarantines_exact_bytes_and_restores_modified_artifacts() {
 
 #[test]
 fn cleanup_relinquishes_modified_bytes_when_original_name_is_reused() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-cleanup-collision-{}-{}",
         std::process::id(),
         now_ms()
@@ -282,7 +282,7 @@ fn cleanup_relinquishes_modified_bytes_when_original_name_is_reused() {
 
 #[test]
 fn cleanup_restore_resolution_replays_after_move_before_history_save() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-cleanup-restore-replay-{}-{}",
         std::process::id(),
         now_ms()
@@ -330,7 +330,7 @@ fn cleanup_restore_resolution_replays_after_move_before_history_save() {
 
 #[test]
 fn cleanup_relinquish_resolution_replays_after_move_before_history_save() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-cleanup-relinquish-replay-{}-{}",
         std::process::id(),
         now_ms()
@@ -384,7 +384,7 @@ fn cleanup_relinquish_resolution_replays_after_move_before_history_save() {
 
 #[test]
 fn cleanup_never_adopts_identical_replacement_before_queueing() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-cleanup-replacement-{}-{}",
         std::process::id(),
         now_ms()
@@ -424,7 +424,7 @@ fn cleanup_never_adopts_identical_replacement_before_queueing() {
 
 #[test]
 fn oversized_history_index_is_ignored_without_allocating_its_declared_size() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-oversized-result-history-{}-{}",
         std::process::id(),
         now_ms()
@@ -472,7 +472,7 @@ fn legacy_history_never_claims_unproven_file_ownership() {
 
 #[test]
 fn filters_missing_results_and_renames_and_deletes_real_files() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-result-history-{}-{}",
         std::process::id(),
         now_ms()

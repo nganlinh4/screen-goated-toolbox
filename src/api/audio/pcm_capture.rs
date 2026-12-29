@@ -21,13 +21,26 @@ pub(crate) fn build(
     deliver: impl FnMut(Vec<i16>) + Send + 'static,
     error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream> {
+    build_boxed(device, config, options, Box::new(deliver), Box::new(error))
+}
+
+#[inline(never)]
+fn build_boxed(
+    device: &cpal::Device,
+    config: &cpal::SupportedStreamConfig,
+    options: CaptureOptions,
+    deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
+    error: Box<dyn FnMut(cpal::Error) + Send + 'static>,
+) -> Result<cpal::Stream> {
     options.diagnostics.configure(device, config);
     options
         .diagnostics
         .controls(options.stop.clone(), options.pause.clone());
+    let processor = CaptureProcessor::new(config, options, deliver)?;
+    let error_diagnostics = processor.options.diagnostics.clone();
     macro_rules! format { ($($variant:ident => $ty:ty),* $(,)?) => {
         match config.sample_format() {
-            $(cpal::SampleFormat::$variant => typed::<$ty>(device, config, options, deliver, error),)*
+            $(cpal::SampleFormat::$variant => typed::<$ty>(device, config, processor, error_diagnostics, error),)*
             other => anyhow::bail!("unsupported microphone sample format: {other:?}"),
         }
     }; }
@@ -35,59 +48,124 @@ pub(crate) fn build(
         U8 => u8, U16 => u16, U24 => cpal::U24, U32 => u32, U64 => u64, F32 => f32, F64 => f64)
 }
 
+struct CaptureProcessor {
+    options: CaptureOptions,
+    converter: PcmConverter,
+    deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
+    last_summary: std::time::Instant,
+    frames: u64,
+    active_frames: u64,
+    maximum_rms: f32,
+    activity: super::activity::SpeechActivity,
+    scratch: Vec<f64>,
+}
+
+impl CaptureProcessor {
+    #[inline(never)]
+    fn new(
+        config: &cpal::SupportedStreamConfig,
+        options: CaptureOptions,
+        deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
+    ) -> Result<Self> {
+        let converter = PcmConverter::new(
+            if options.interleaved {
+                1
+            } else {
+                config.channels() as usize
+            },
+            config.sample_rate(),
+            if options.interleaved {
+                config.sample_rate()
+            } else {
+                16000
+            },
+        )?;
+        Ok(Self {
+            options,
+            converter,
+            deliver,
+            last_summary: std::time::Instant::now(),
+            frames: 0,
+            active_frames: 0,
+            maximum_rms: 0.0,
+            activity: super::activity::SpeechActivity::default(),
+            scratch: Vec::new(),
+        })
+    }
+
+    #[inline(never)]
+    fn process_scratch(&mut self) {
+        let callback_started = std::time::Instant::now();
+        let suppressed =
+            self.options.stop.load(Ordering::Relaxed) || self.options.pause.load(Ordering::Relaxed);
+        self.options
+            .diagnostics
+            .raw(self.scratch.iter().copied(), suppressed);
+        if suppressed {
+            self.converter.reset();
+            self.options.diagnostics.callback_finished(callback_started);
+            return;
+        }
+        let pcm = self.converter.push(self.scratch.iter().copied());
+        self.options
+            .diagnostics
+            .delivered(pcm.iter().map(|s| *s as f64 / 32768.0));
+        if !pcm.is_empty() {
+            let rms = crate::api::gemini_transcribe::compute_i16_rms(&pcm);
+            self.frames += 1;
+            self.maximum_rms = self.maximum_rms.max(rms);
+            self.active_frames += u64::from(self.activity.observe(rms, std::time::Instant::now()));
+            if self.last_summary.elapsed() >= crate::debug_log::diagnostics::health_interval() {
+                self.options.diagnostics.event(
+                    "activity",
+                    &format!(
+                        "callback_frames={} active_frames={} max_frame_rms={:.6}",
+                        self.frames, self.active_frames, self.maximum_rms
+                    ),
+                );
+                self.frames = 0;
+                self.active_frames = 0;
+                self.maximum_rms = 0.0;
+                self.last_summary = std::time::Instant::now();
+            }
+            (self.deliver)(pcm);
+        }
+        self.options.diagnostics.callback_finished(callback_started);
+    }
+}
+
+#[inline(never)]
+fn handle_stream_error(
+    error_diagnostics: &CaptureDiagnostics,
+    error: &mut (dyn FnMut(cpal::Error) + Send),
+    err: cpal::Error,
+) {
+    error_diagnostics.event("stream_error", &format!("{err:?}"));
+    error(err);
+}
+
 fn typed<T: cpal::SizedSample>(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
-    options: CaptureOptions,
-    mut deliver: impl FnMut(Vec<i16>) + Send + 'static,
-    mut error: impl FnMut(cpal::Error) + Send + 'static,
+    mut processor: CaptureProcessor,
+    error_diagnostics: CaptureDiagnostics,
+    mut error: Box<dyn FnMut(cpal::Error) + Send + 'static>,
 ) -> Result<cpal::Stream>
 where
     f64: cpal::FromSample<T>,
 {
-    let mut converter = PcmConverter::new(
-        if options.interleaved {
-            1
-        } else {
-            config.channels() as usize
+    Ok(device.build_input_stream(
+        (*config).into(),
+        move |data: &[T], _| {
+            processor.scratch.clear();
+            processor
+                .scratch
+                .extend(data.iter().map(|s| s.to_sample::<f64>()));
+            processor.process_scratch();
         },
-        config.sample_rate(),
-        if options.interleaved {
-            config.sample_rate()
-        } else {
-            16000
-        },
-    )?;
-    let error_diagnostics = options.diagnostics.clone();
-    let mut last_summary = std::time::Instant::now();
-    let mut frames = 0u64;
-    let mut active_frames = 0u64;
-    let mut maximum_rms = 0.0f32;
-    let mut activity = super::activity::SpeechActivity::default();
-    Ok(device.build_input_stream((*config).into(), move |data: &[T], _| {
-        let callback_started = std::time::Instant::now();
-        let suppressed = options.stop.load(Ordering::Relaxed) || options.pause.load(Ordering::Relaxed);
-        options.diagnostics.raw(data.iter().map(|s| s.to_sample::<f64>()), suppressed);
-        if suppressed { converter.reset(); options.diagnostics.callback_finished(callback_started); return; }
-        let pcm = converter.push(data.iter().map(|s| s.to_sample::<f64>()));
-        options.diagnostics.delivered(pcm.iter().map(|s| *s as f64 / 32768.0));
-        if !pcm.is_empty() {
-            let rms = crate::api::gemini_transcribe::compute_i16_rms(&pcm);
-            frames += 1;
-            maximum_rms = maximum_rms.max(rms);
-            active_frames += u64::from(activity.observe(rms, std::time::Instant::now()));
-            if last_summary.elapsed() >= crate::debug_log::diagnostics::health_interval() {
-                options.diagnostics.event("activity", &format!("callback_frames={frames} active_frames={active_frames} max_frame_rms={maximum_rms:.6}"));
-                frames = 0; active_frames = 0; maximum_rms = 0.0;
-                last_summary = std::time::Instant::now();
-            }
-        }
-        if !pcm.is_empty() { deliver(pcm); }
-        options.diagnostics.callback_finished(callback_started);
-    }, move |err| {
-        error_diagnostics.event("stream_error", &format!("{err:?}"));
-        error(err);
-    }, None)?)
+        move |err| handle_stream_error(&error_diagnostics, &mut *error, err),
+        None,
+    )?)
 }
 
 #[cfg(test)]

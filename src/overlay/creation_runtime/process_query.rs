@@ -72,7 +72,7 @@ pub(super) fn run_cancellable(
         let mut stdin = child.take_stdin()?;
         let bytes = input.to_vec();
         let (sent, result) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _ = sent.send(stdin.write_all(&bytes).is_ok());
         });
         Some(result)
@@ -85,7 +85,7 @@ pub(super) fn run_cancellable(
         return None;
     };
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let mut tail = Vec::new();
         let mut truncated = false;
         let mut buffer = [0_u8; 8 * 1024];

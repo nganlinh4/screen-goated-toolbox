@@ -3,8 +3,8 @@ use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
+use wry::DragDropEvent;
 use wry::WebViewBuilderExtWindows;
-use wry::{DragDropEvent, WebViewBuilder};
 
 fn is_supported_image(path: &std::path::Path) -> bool {
     crate::overlay::creation_file_dialogs::is_supported_image_path(path)
@@ -70,7 +70,7 @@ pub(super) fn show() {
     }
     if let Some(generation) = super::WINDOW.try_claim() {
         crate::overlay::creation_close::reset_product("3d");
-        std::thread::spawn(move || unsafe { internal_create_loop(generation) });
+        crate::bg_thread::spawn(move || unsafe { internal_create_loop(generation) });
     }
 }
 
@@ -281,7 +281,7 @@ unsafe fn internal_create_loop(generation: u64) {
             let url = page_url.as_deref().unwrap_or("about:blank");
             let allowed_navigation_url = url.to_string();
             let allowed_ipc_url = url.to_string();
-            let mut builder = WebViewBuilder::new_with_web_context(context_ref.as_mut().unwrap())
+            let mut builder = context_ref.as_mut().unwrap().builder()
                 .with_background_color(background)
                 .with_asynchronous_custom_protocol("sgt3d".to_string(), |_id, request, responder| {
                     super::asset_protocol_async::request(request, responder)

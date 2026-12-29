@@ -10,7 +10,7 @@ param(
     [switch]$UseProductionState,
     [string]$DevCacheRoot,
     [ValidateRange(5, 200)]
-    [int]$DevCacheLimitGiB = 28,
+    [int]$DevCacheLimitGiB = 40,
     [switch]$SkipCacheMaintenance,
     [string]$CargoCommand = "run",
     [string[]]$CargoArgs = @(),
@@ -325,7 +325,7 @@ try {
         $env:SGT_CONTROL_TEXT_DIAGNOSTICS = "1"
     }
     if ($env:SGT_RUNTIME_STATE_ROOT) {
-        $sessionLog = Join-Path $env:SGT_RUNTIME_STATE_ROOT "local-app-data\SGT\logs\session.log"
+        $sessionLog = Join-Path $env:SGT_RUNTIME_STATE_ROOT "local-app-data\screen-goated-toolbox\logs\session.log"
         Write-Host "Session log: $sessionLog" -ForegroundColor Yellow
     }
     $cargoCmdLine = ((@("cargo.exe") + $cargoInvocation) | ForEach-Object { Quote-CmdArg $_ }) -join " "

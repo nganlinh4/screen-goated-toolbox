@@ -76,9 +76,10 @@ class PresetDayTests(unittest.TestCase):
 
     def test_case_steps_require_answer_and_all_rule_bearing_steps(self):
         import tempfile
+        from scripts.dev_cache_paths import unit_test_parent
 
         case = {"id": "qr-wifi", "rules": {"1": {"language": "vi", "keeps": ["b0m;nal,7788"]}}}
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as tmp:
             day = Path(tmp)
             # Adapter-only response fails.
             problems = report.check_case_steps(

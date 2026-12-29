@@ -13,10 +13,7 @@ use crate::overlay::screen_record::mf_audio::MfAudioDecoder;
 #[path = "audio_waveform/store.rs"]
 mod store;
 
-const WAVEFORM_CACHE_MAGIC: &[u8; 5] = b"SGWF1";
-// 2: decoded chunks are placed at their timestamps.
-const WAVEFORM_CACHE_VERSION: u32 = 2;
-const SOURCE_BINS_PER_SECOND: u32 = 240;
+use crate::overlay::screen_record::waveform_cache::SOURCE_BINS_PER_SECOND;
 const MAX_MEMORY_CACHE_ENTRIES: usize = 12;
 
 #[derive(Debug, Deserialize)]

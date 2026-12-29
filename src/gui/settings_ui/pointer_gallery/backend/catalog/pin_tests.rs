@@ -24,6 +24,24 @@ fn assert_immutable_https(id: &str, url: &str) {
 }
 
 #[test]
+fn every_installed_cursor_role_has_an_unambiguous_cleanup_pin() {
+    assert_eq!(
+        collections()
+            .iter()
+            .filter(|spec| spec.archive().is_some())
+            .count(),
+        archive_outputs::ARCHIVES.len()
+    );
+    for &spec in collections() {
+        for index in 0..REQUIRED_FILES.len() {
+            let (size, hash) = spec.output_pin(index).unwrap();
+            assert!((1..=MAX_PINNED_SOURCE_BYTES).contains(&size));
+            assert_eq!(hash.len(), 64);
+        }
+    }
+}
+
+#[test]
 fn every_cursor_source_is_pinned_by_size_and_sha256() {
     for spec in collections() {
         match spec.source {

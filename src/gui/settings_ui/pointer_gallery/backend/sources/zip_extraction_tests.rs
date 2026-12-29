@@ -1,5 +1,5 @@
 use super::*;
-use std::io::Cursor;
+use std::io::{Cursor, Write as _};
 use std::sync::{Arc, Barrier};
 
 struct TestDirectory(std::path::PathBuf);
@@ -8,7 +8,7 @@ impl TestDirectory {
     fn new() -> Self {
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-cursor-zip-test-{:032x}",
             u128::from_le_bytes(nonce)
         ));

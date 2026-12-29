@@ -38,6 +38,7 @@ function harness() {
       remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; },
       setAttribute(name, value) { this.attributes[name] = String(value); },
       getAttribute(name) { return this.attributes[name] ?? null; },
+      querySelector(tag) { return this.children.find(child => child.tagName === tag.toUpperCase()) ?? null; },
       removeAttribute(name) { delete this.attributes[name]; },
       addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); },
       attachShadow() { const shadow = element('#shadow-root'); shadow.parent = this; this.shadowRoot = shadow; return shadow; },
@@ -135,6 +136,27 @@ test('ordinary cards share one direct surface and never create a document', () =
   assert.equal(entry.directHost.hidden, false);
   assert.ok(entry.directHost.shadowRoot, 'direct content lives in an open shadow root');
   assert.deepEqual(h.applied.map(item => item.html), ['<p>hello</p>']);
+});
+
+test('late result assets upgrade live and future shadow roots without replacing content', () => {
+  const h = harness();
+  const rendered = [];
+  h.window.__SGT_RENDER_MATH__ = node => rendered.push(node);
+  h.commands.upsertCard(h.model(1));
+  h.commands.upsertCard(h.model(2, { document: '<p>raw</p>' }));
+  const body = h.entry(1).bodyElement;
+  const original = body.innerHTML;
+  const style = id => h.entry(id).directHost.shadowRoot.querySelector('style').textContent;
+  assert.equal(style(1), '');
+  h.window.__SGT_INSTALL_RESULT_CSS__('.math { color: red; }');
+  assert.deepEqual(rendered, [body]);
+  assert.equal(h.entry(1).bodyElement, body);
+  assert.equal(body.innerHTML, original);
+  assert.match(style(1), /\.math/);
+  h.commands.upsertCard(h.model(2));
+  h.commands.upsertCard(h.model(3));
+  assert.equal(style(2), style(1));
+  assert.equal(style(3), style(1));
 });
 
 test('raw HTML loads into a sandboxed, referrer-free, opaque-origin frame', () => {
@@ -276,6 +298,25 @@ test('external navigation keeps the processing shell until the native page is re
   assert.equal(entry.mode, 'native');
   assert.equal(entry.card.dataset.surface, 'native');
   assert.deepEqual(states, [true, false]);
+});
+
+test('navigation releases the fit queue and ignores late completions from the hidden card', () => {
+  const h = harness();
+  h.commands.upsertCard(h.model(1));
+  h.commands.upsertCard(h.model(2));
+  h.flushFrames();
+  const first = h.fits.at(-1).context;
+  assert.equal(first.body, h.entry(1).bodyElement);
+  h.commands.upsertCard(h.model(1, { navigation_loading: true }));
+  h.flushFrames();
+  assert.equal(first.isCurrent(), false);
+  const second = h.fits.at(-1).context;
+  assert.equal(second.body, h.entry(2).bodyElement);
+  first.complete(false);
+  assert.equal(second.isCurrent(), true);
+  second.complete(false);
+  h.flushFrames();
+  assert.deepEqual(h.diagnostics('final_fit_completed').map(event => event.id), [2]);
 });
 
 test('a stale content command cannot undo the latest interaction order', () => {

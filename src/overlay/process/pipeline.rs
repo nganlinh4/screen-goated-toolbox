@@ -287,7 +287,7 @@ pub fn start_text_processing(
                 // *LAST_RESULT_RECT.lock().unwrap() = None;
 
                 let input_hwnd_send = SendHwnd(input_hwnd);
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     // Create a new cancellation token and chain ID for this chain
                     let new_token = ChainCancelToken::new();
                     let chain_id = generate_chain_id();
@@ -337,7 +337,7 @@ pub fn start_text_processing(
                 let initial_text_clone = (*initial_text).clone();
 
                 // Execute the chain with modified preset
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     execute_chain_pipeline(
                         initial_text_clone,
                         screen_rect,

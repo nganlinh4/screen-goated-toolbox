@@ -57,16 +57,14 @@ impl<T: Clone + Send + 'static> StatusCache<T> {
             generation,
             wake: Box::new(wake),
         };
-        let _ = std::thread::Builder::new()
-            .name("sgt-tool-status".into())
-            .spawn(move || {
-                let result = probe();
-                let mut state = guard.cache.state.lock().unwrap_or_else(|e| e.into_inner());
-                if state.generation == guard.generation {
-                    state.value = Some(result);
-                    state.expires = Instant::now() + ttl;
-                }
-            });
+        let _ = crate::bg_thread::spawn_named("sgt-tool-status".into(), move || {
+            let result = probe();
+            let mut state = guard.cache.state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.generation == guard.generation {
+                state.value = Some(result);
+                state.expires = Instant::now() + ttl;
+            }
+        });
         None
     }
 }

@@ -65,7 +65,6 @@ export interface EditorOverlaysProps {
   projects: Project[];
   onBeginProjectOpen: () => void;
   onLoadProject: (id: string) => Promise<void>;
-  onProjectsChange: () => Promise<void>;
   onClearProjects: () => Promise<void>;
   onDeleteProject: (id: string) => Promise<void>;
   onRenameProject: (id: string, name: string) => Promise<void>;
@@ -113,7 +112,6 @@ export function EditorOverlays({
   projects,
   onBeginProjectOpen,
   onLoadProject,
-  onProjectsChange,
   onClearProjects,
   onDeleteProject,
   onRenameProject,
@@ -159,7 +157,6 @@ export function EditorOverlays({
             projects={projects}
             onBeginProjectOpen={onBeginProjectOpen}
             onLoadProject={onLoadProject}
-            onProjectsChange={onProjectsChange}
             onClearProjects={onClearProjects}
             onDeleteProject={onDeleteProject}
             onRenameProject={onRenameProject}

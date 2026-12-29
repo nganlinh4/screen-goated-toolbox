@@ -136,6 +136,7 @@ export function useProjects(props: UseProjectsProps) {
       finishLoadRef.current = finishLoad ?? null;
       setLoadRevision((revision) => revision + 1);
       let applied = false;
+      const release = projectManager.holdProject(projectId);
       try {
       logProjectLoad("load:start", { projectId });
       const storedProject = await projectManager.loadProject(projectId);
@@ -427,6 +428,7 @@ export function useProjects(props: UseProjectsProps) {
         if (loadRequestSeq !== loadRequestSeqRef.current) return null;
         throw error;
       } finally {
+        release();
         finishLoad?.(applied);
         if (loadRequestSeq === loadRequestSeqRef.current) {
           finishLoadRef.current = null;
@@ -438,7 +440,10 @@ export function useProjects(props: UseProjectsProps) {
   );
 
   useEffect(() => {
-    loadProjects();
+    const refresh = () => { void loadProjects(); };
+    refresh();
+    window.addEventListener("sr-project-retention-changed", refresh);
+    return () => window.removeEventListener("sr-project-retention-changed", refresh);
   }, [loadProjects]);
 
   useEffect(() => () => {

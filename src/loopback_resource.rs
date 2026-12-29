@@ -62,28 +62,26 @@ impl Server {
             let receiver = receiver.clone();
             let handler = handler.clone();
             let stop = stop.clone();
-            match thread::Builder::new()
-                .name(format!("loopback-resource-{index}"))
-                .spawn(move || {
-                    loop {
-                        let pending = receiver
-                            .lock()
-                            .ok()
-                            .and_then(|receiver| receiver.recv().ok());
-                        let Some(pending) = pending else { return };
-                        if stop.load(Ordering::Acquire) {
-                            return;
-                        }
-                        if Instant::now() >= pending.deadline {
-                            continue;
-                        }
-                        handler(&mut Connection {
-                            stream: pending.stream,
-                            deadline: pending.deadline,
-                            stop: stop.clone(),
-                        });
+            match crate::bg_thread::spawn_named(format!("loopback-resource-{index}"), move || {
+                loop {
+                    let pending = receiver
+                        .lock()
+                        .ok()
+                        .and_then(|receiver| receiver.recv().ok());
+                    let Some(pending) = pending else { return };
+                    if stop.load(Ordering::Acquire) {
+                        return;
                     }
-                }) {
+                    if Instant::now() >= pending.deadline {
+                        continue;
+                    }
+                    handler(&mut Connection {
+                        stream: pending.stream,
+                        deadline: pending.deadline,
+                        stop: stop.clone(),
+                    });
+                }
+            }) {
                 Ok(worker) => workers.push(worker),
                 Err(error) => {
                     drop(sender);
@@ -95,9 +93,8 @@ impl Server {
             }
         }
         let accept_stop = stop.clone();
-        let acceptor = thread::Builder::new()
-            .name("loopback-resource-origin".into())
-            .spawn(move || {
+        let acceptor =
+            crate::bg_thread::spawn_named("loopback-resource-origin".into(), move || {
                 accept_loop(
                     || listener.accept().map(|(stream, _)| stream),
                     sender,

@@ -74,7 +74,7 @@ fn pressure_sweep_cannot_delete_a_concurrently_accepted_snapshot() {
         return;
     }
 
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-creation-lifecycle-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -84,7 +84,7 @@ fn pressure_sweep_cannot_delete_a_concurrently_accepted_snapshot() {
     ));
     std::fs::create_dir(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp = std::fs::canonicalize(crate::paths::test_scratch_dir()).unwrap();
     assert!(root.starts_with(&temp) && root != temp);
     image::RgbaImage::new(2, 2)
         .save(root.join("source.png"))

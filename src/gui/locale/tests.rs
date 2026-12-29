@@ -130,7 +130,7 @@ fn locale_root_contains_only_the_twenty_typed_sections() {
 fn locale_leaf_fields_have_one_section_owner() {
     let sections = [
         ("badge", include_str!("badge.rs"), 54),
-        ("workspace", include_str!("workspace.rs"), 28),
+        ("workspace", include_str!("workspace.rs"), 27),
         ("preset_basics", include_str!("preset_basics.rs"), 40),
         ("desktop_settings", include_str!("desktop_settings.rs"), 43),
         ("preset_editor", include_str!("preset_editor.rs"), 51),
@@ -146,13 +146,13 @@ fn locale_leaf_fields_have_one_section_owner() {
         (
             "translation_gummy",
             include_str!("translation_gummy.rs"),
-            30,
+            32,
         ),
         ("tool_runtime", include_str!("tool_runtime.rs"), 2),
         ("overlay", include_str!("overlay.rs"), 49),
         ("auxiliary", include_str!("auxiliary.rs"), 12),
         ("failure", include_str!("failure.rs"), 33),
-        ("computer_control", include_str!("computer_control.rs"), 7),
+        ("computer_control", include_str!("computer_control.rs"), 20),
     ];
     let mut owners = BTreeMap::new();
 
@@ -167,7 +167,9 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 663);
+    assert_eq!(owners.len(), 677);
+    assert_eq!(owners["transcript_load_failed"], "translation_gummy");
+    assert_eq!(owners["transcript_write_failed"], "translation_gummy");
     assert_eq!(owners["history_write_failed"], "workspace");
     assert_eq!(owners["history_load_failed"], "workspace");
     for field in [
@@ -244,7 +246,7 @@ fn templated_notices_keep_their_placeholders_in_every_language() {
 fn downloaded_tools_progress_and_cards_are_localized() {
     assert_eq!(
         public_field_names(include_str!("managed_tools.rs")).len(),
-        117
+        124
     );
     let english = LocaleText::get("en");
     for code in ["en", "ko", "vi"] {
@@ -264,7 +266,20 @@ fn downloaded_tools_progress_and_cards_are_localized() {
             assert!(template.contains("{name}"), "{code}: {template}");
         }
         let managed = &locale.auxiliary.managed_tools;
+        assert!(managed.tool_version_fmt.contains("{version}"));
+        for template in [
+            managed.tool_recovery_removed_fmt,
+            managed.tool_recovery_kept_fmt,
+            managed.downloaded_tools_clean_complete_with_errors_fmt,
+        ] {
+            assert!(template.contains("{count}"), "{code}: {template}");
+        }
         for value in [
+            managed.tool_recovery_details,
+            managed.tool_recovery_unverified,
+            managed.tool_recovery_inventory_error,
+            managed.tool_recovery_cleanup_failed,
+            managed.tool_installed,
             managed.tool_screen_recorder_card,
             managed.tool_screen_translate_card,
             managed.tool_screen_translate_detector,
@@ -272,16 +287,20 @@ fn downloaded_tools_progress_and_cards_are_localized() {
             managed.tool_visual_grounder_card,
             managed.tool_visual_grounder,
             managed.tool_desc_visual_grounder,
+            managed.tool_visual_grounder_details,
             managed.tool_creation_payload,
             managed.tool_desc_creation_product,
             managed.tool_creation_interface,
             managed.tool_prompt_dj_interface,
             managed.tool_tts_playground_interface,
+            managed.tool_desc_first_use_interface,
+            managed.tool_desc_tts_playground_interface,
             managed.tool_legacy_offline_card,
             managed.tool_legacy_offline_files,
             managed.tool_desc_legacy_offline,
             managed.downloaded_tools_clean_confirm_title,
             managed.downloaded_tools_clean_confirm_body,
+            managed.downloaded_tools_clean_recovery_warning,
             managed.downloaded_tools_clean_progress_title,
             managed.downloaded_tools_clean_complete,
             managed.tool_status_unavailable,
@@ -336,6 +355,13 @@ fn downloaded_tools_progress_and_cards_are_localized() {
         assert_ne!(
             localized.auxiliary.managed_tools.tool_desc_visual_grounder,
             english.auxiliary.managed_tools.tool_desc_visual_grounder
+        );
+        assert_ne!(
+            localized
+                .auxiliary
+                .managed_tools
+                .tool_visual_grounder_details,
+            english.auxiliary.managed_tools.tool_visual_grounder_details
         );
     }
 }

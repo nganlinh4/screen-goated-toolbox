@@ -3,7 +3,8 @@
 //! Edits reach the shared in-memory config at once, so overlays and hotkeys
 //! follow a slider while it moves. The fsynced disk write waits until edits
 //! have been idle for `SAVE_IDLE_DELAY`, and is forced when the window closes,
-//! loses focus, or an exit is requested.
+//! loses focus, or an exit is requested. Retention changes bypass the delay.
+//! Only a successful write can authorize pruning.
 
 use std::time::{Duration, Instant};
 
@@ -109,10 +110,19 @@ impl super::SettingsApp {
     }
 
     pub(super) fn flush_config_save_now(&mut self) {
+        if self.config_save.is_pending() {
+            let shared = self.app_state_ref.clone();
+            self.flush_with_state(shared.lock().unwrap());
+        }
+    }
+
+    pub(super) fn flush_with_state(
+        &mut self,
+        mut state: std::sync::MutexGuard<'_, crate::AppState>,
+    ) {
         let Some(pending) = self.config_save.take() else {
             return;
         };
-        let mut state = self.app_state_ref.lock().unwrap();
         let result = persist(
             pending,
             &self.config_baseline,
@@ -124,6 +134,25 @@ impl super::SettingsApp {
             self.config_baseline = state.config.clone();
             drop(state);
             self.config_conflict = Some(*conflict);
+            return;
+        }
+        let previous = state.retention_limits;
+        let saved = crate::app_state::RetentionLimits::from_config(&state.config);
+        state.retention_limits = saved;
+        let history = state.history.clone();
+        drop(state);
+        if previous.library != saved.library {
+            history.request_prune(saved.library);
+            crate::overlay::input_history::request_prune(saved.library);
+        }
+        if previous.creation != saved.creation {
+            crate::overlay::generation_history::request_prune(saved.creation);
+        }
+        if previous.transcripts != saved.transcripts {
+            crate::overlay::translation_gummy::request_prune();
+        }
+        if previous.clips != saved.clips {
+            crate::overlay::tts_playground::request_prune();
         }
     }
 }
@@ -231,8 +260,15 @@ mod tests {
 
     #[test]
     fn failed_write_withdraws_unsaved_edits_and_keeps_the_draft_for_retry() {
+        use crate::app_state::RetentionLimits;
         let base = Config::default();
-        let draft = edited(&base);
+        let mut draft = edited(&base);
+        draft.max_creation_items = 34;
+        draft.tts_playground.recent_clip_limit = 7;
+        draft.translation_gummy.max_transcript_items = 24;
+        draft.max_screen_record_projects = 12;
+        draft.max_screen_record_recent_uploads = 9;
+        draft.auto_delete_recorded_projects = true;
         let mut current = draft.clone();
         current.tts_playground.draft_text = "saved elsewhere".into();
         let mut queue = ConfigSaveQueue::default();
@@ -246,10 +282,19 @@ mod tests {
         assert_eq!(conflict.edited.max_history_items, draft.max_history_items);
         assert_eq!(current.max_history_items, base.max_history_items);
         assert_eq!(current.tts_playground.draft_text, "saved elsewhere");
+        assert_eq!(
+            RetentionLimits::from_config(&current),
+            RetentionLimits::from_config(&base)
+        );
+        assert!(!current.auto_delete_recorded_projects);
 
         // Retry: the draft merges back onto the latest settings and is written.
         let retried = merge_config(&conflict.base, &conflict.edited, &current).unwrap();
         assert_eq!(retried.max_history_items, draft.max_history_items);
         assert_eq!(retried.tts_playground.draft_text, "saved elsewhere");
+        assert_eq!(
+            RetentionLimits::from_config(&retried),
+            RetentionLimits::from_config(&draft)
+        );
     }
 }

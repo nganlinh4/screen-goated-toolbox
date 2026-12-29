@@ -33,6 +33,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def fetch_release_assets() -> dict[str, dict]:
+    release = json.loads(request_bytes(API_URL))
+    release_id = release["id"]
+    assets: dict[str, dict] = {}
+    page = 1
+    while True:
+        url = (
+            f"https://api.github.com/repos/nganlinh4/screen-goated-toolbox/"
+            f"releases/{release_id}/assets?per_page=100&page={page}"
+        )
+        batch = json.loads(request_bytes(url))
+        if not batch:
+            break
+        for asset in batch:
+            assets[asset["name"]] = asset
+        if len(batch) < 100:
+            break
+        page += 1
+    return assets
+
+
 def main() -> int:
     args = build_parser().parse_args()
     repo = Path(__file__).resolve().parents[1]
@@ -44,8 +65,7 @@ def main() -> int:
     )
     descriptor = json.loads(packages_path.read_text(encoding="utf-8"))
 
-    release = json.loads(request_bytes(API_URL))
-    remote_assets = {asset["name"]: asset for asset in release.get("assets", [])}
+    remote_assets = fetch_release_assets()
     delivered = []
     for component in descriptor["windows"]["components"]:
         asset_name = component["asset"]

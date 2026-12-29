@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 from scripts.development_check_scope import requires_checks
@@ -9,7 +10,7 @@ from scripts.development_check_scope import requires_checks
 
 class DevelopmentCheckScopeTests(unittest.TestCase):
     def test_committed_docs_skip_but_source_removal_and_missing_history_do_not(self):
-        with tempfile.TemporaryDirectory(prefix="sgt-check-scope-") as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-check-scope-") as directory:
             repo = Path(directory)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             hooks = repo / "empty-hooks"

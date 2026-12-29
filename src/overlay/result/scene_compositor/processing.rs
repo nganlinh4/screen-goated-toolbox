@@ -116,7 +116,7 @@ impl ProcessingGlow {
         publish();
         // The renderer acknowledges its animated exit. This upper bound also
         // removes an effect whose renderer vanished before acknowledging it.
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             std::thread::sleep(Duration::from_secs(2));
             finished(id);
         });

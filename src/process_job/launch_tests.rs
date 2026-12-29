@@ -85,7 +85,7 @@ fn scratch() -> PathBuf {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-process-launch-{}-{nonce} space",
         std::process::id()
     ));

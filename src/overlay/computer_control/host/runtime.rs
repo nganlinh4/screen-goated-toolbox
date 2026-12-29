@@ -17,7 +17,7 @@ use crate::model_config::{
     CONTROL_LIVE_API_MODEL, CONTROL_PAINTING_MODEL_CHAIN_IDS, CONTROL_STUCK_MODEL_CHAIN_IDS,
     CONTROL_THINKING_MODEL_CHAIN_IDS, CONTROL_WORKING_MODEL_CHAIN_IDS, get_model_by_id,
 };
-use crate::overlay::computer_control::{grounder, hands, notice};
+use crate::overlay::computer_control::{grounder, hands, notice, stage};
 use crate::win_raii::lock_unpoisoned;
 
 const DECISION_MODEL: &str = "gemini-decision-2";
@@ -25,13 +25,19 @@ const GROQ_SEARCH_API_MODEL: &str = "openai/gpt-oss-120b";
 const GEMINI_SEARCH_API_MODEL: &str = "gemini-robotics-er-2-preview";
 
 pub(in crate::overlay::computer_control) struct WindowsHostRuntime {
+    gui_only: bool,
     capabilities: HostCapabilities,
     catalog: ModelCatalog,
 }
 
 impl WindowsHostRuntime {
     pub(in crate::overlay::computer_control) fn new() -> Self {
+        Self::for_session(false)
+    }
+
+    pub(super) fn for_session(gui_only: bool) -> Self {
         Self {
+            gui_only,
             capabilities: windows_capabilities(),
             catalog: windows_catalog(),
         }
@@ -166,6 +172,10 @@ pub(super) fn begin_capture_session() -> Option<capture::Guard> {
 }
 
 impl HostRuntime for WindowsHostRuntime {
+    fn gui_only(&self) -> bool {
+        self.gui_only
+    }
+
     fn capabilities(&self) -> &HostCapabilities {
         &self.capabilities
     }
@@ -242,6 +252,12 @@ impl HostRuntime for WindowsHostRuntime {
         notes: Option<&str>,
     ) {
         capture::record_frame(turn, elapsed_ms, batch, source, jpeg, notes);
+    }
+
+    fn notify_task_finished(&self, goal_id: Option<u64>, status: &str, summary: &str) {
+        if let Some(id) = goal_id {
+            stage::finish_command(id, status, summary);
+        }
     }
 
     fn notify_user(&self, level: &str, message: &str) {

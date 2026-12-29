@@ -3,7 +3,6 @@
 use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose};
 use image::DynamicImage;
-use image::codecs::jpeg::JpegEncoder;
 use std::time::Duration;
 
 use super::ready_session::ReadyLiveSession;
@@ -107,11 +106,11 @@ pub fn send_live_content(session: &mut ReadyLiveSession, content: &LiveInputCont
 }
 
 fn build_live_still_frame(image_data: &[u8], mime_type: &str) -> (Vec<u8>, String) {
-    if let Ok(dynamic) = image::load_from_memory(image_data) {
+    if let Ok(dynamic) = crate::image_decode::load_from_memory(image_data) {
         let resized = downscale_live_frame(dynamic);
-        let mut jpeg_bytes = Vec::new();
-        let mut encoder = JpegEncoder::new_with_quality(&mut jpeg_bytes, STILL_FRAME_JPEG_QUALITY);
-        if encoder.encode_image(&resized).is_ok() {
+        if let Ok(jpeg_bytes) =
+            crate::image_decode::encode_jpeg_image(&resized, STILL_FRAME_JPEG_QUALITY)
+        {
             return (jpeg_bytes, "image/jpeg".to_string());
         }
     }

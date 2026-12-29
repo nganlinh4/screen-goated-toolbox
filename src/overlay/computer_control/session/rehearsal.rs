@@ -137,7 +137,7 @@ fn control_rehearsal() {
     crate::initialization::set_process_dpi_awareness();
     let stop = Arc::new(AtomicBool::new(false));
     orb::show_orb();
-    let built = host::build_host(Arc::clone(&stop), true, true);
+    let built = host::build_host(Arc::clone(&stop), host::SessionMode::Voice);
     let handle = SessionHandle::start(built.host, SessionInputs::default());
     std::thread::sleep(Duration::from_secs(4));
     for line in script.split('|') {

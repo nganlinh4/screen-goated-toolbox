@@ -12,6 +12,8 @@ import sys
 import tempfile
 from typing import Any, Iterator
 
+from dev_cache_paths import package_job_parent
+
 from component_release_github import (
     download_asset,
     ensure_staging_release,
@@ -184,7 +186,7 @@ def load_staging_index(repository: str) -> dict[str, Any]:
     assets = existing_release_assets(repository, STAGING_TAG)
     if assets is None or INDEX_ASSET not in assets:
         return empty_index(repository)
-    with tempfile.TemporaryDirectory(prefix="sgt-staging-index-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-staging-index-") as directory:
         path = Path(directory, INDEX_ASSET)
         download_asset(repository, STAGING_TAG, INDEX_ASSET, path)
         index = read_json(path)
@@ -210,7 +212,7 @@ def upload_missing(repository: str, tag: str, asset: dict[str, Any]) -> None:
         )
         return
     source = Path(asset["path"])
-    with tempfile.TemporaryDirectory(prefix="sgt-release-upload-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-release-upload-") as directory:
         upload = Path(directory, asset["asset"])
         shutil.copyfile(source, upload)
         gh("release", "upload", tag, str(upload), "--repo", repository)
@@ -258,7 +260,7 @@ def stage(args: argparse.Namespace) -> int:
         "sourceCommit": git_commit(Path(args.repo_root).resolve()),
     }
     contract_path = cache_root(args) / "staging" / "contracts" / relative
-    with tempfile.TemporaryDirectory(prefix="sgt-staging-publish-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-staging-publish-") as directory:
         index_path = Path(directory, INDEX_ASSET)
         write_json(index_path, index)
         gh(
@@ -335,7 +337,7 @@ def promote(args: argparse.Namespace) -> int:
     names = {asset["asset"] for asset in assets}
     validate_preserved_assets(base, names, selected)
     rewrite_urls(manifest, names, PRODUCTION_TAG, repository)
-    with tempfile.TemporaryDirectory(prefix="sgt-promote-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-promote-") as directory:
         for asset in assets:
             name = asset["asset"]
             path = Path(directory, name)
@@ -353,7 +355,7 @@ def promote(args: argparse.Namespace) -> int:
     if args.clean_staging:
         previous = copy.deepcopy(index)
         del index["contracts"][relative]
-        with tempfile.TemporaryDirectory(prefix="sgt-staging-clean-") as directory:
+        with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-staging-clean-") as directory:
             index_path = Path(directory, INDEX_ASSET)
             write_json(index_path, index)
             gh(
@@ -402,7 +404,7 @@ def discard(args: argparse.Namespace) -> int:
         raise ValueError(f"staging has no candidate for {relative}")
     previous = copy.deepcopy(index)
     del index["contracts"][relative]
-    with tempfile.TemporaryDirectory(prefix="sgt-staging-discard-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-staging-discard-") as directory:
         index_path = Path(directory, INDEX_ASSET)
         write_json(index_path, index)
         gh(

@@ -13,8 +13,8 @@ pub(in super::super) fn start(session: Arc<Session>) {
     crate::overlay::result::scene_compositor::exclude_from_capture(true);
     drop(view);
     let translator = Arc::clone(&session);
-    std::thread::spawn(move || super::super::pipeline::run(translator));
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || super::super::pipeline::run(translator));
+    crate::bg_thread::spawn(move || {
         let result = super::observe(&session);
         // observe owns Capture: its Close calls must finish before stop can return.
         drop(completion);

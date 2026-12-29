@@ -3,7 +3,6 @@ use crate::win_types::{HwndWrapper, SendHwnd};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
-use wry::WebViewBuilder;
 
 use super::{
     PDJ_ASSET_PACK, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS, WM_APP_SHOW,
@@ -207,7 +206,10 @@ pub(super) unsafe fn internal_create_pdj_loop() {
                 let mut ctx_ref = ctx.borrow_mut();
                 let ipc_page = page.clone();
                 let navigation_page = page.clone();
-                let builder = WebViewBuilder::new_with_web_context(ctx_ref.as_mut().unwrap())
+                let builder = ctx_ref
+                    .as_mut()
+                    .unwrap()
+                    .builder()
                     .with_initialization_script(&init_script)
                     .with_ipc_handler(move |msg: wry::http::Request<String>| {
                         if !ipc_page.allow_ipc(&msg.uri().to_string()) {

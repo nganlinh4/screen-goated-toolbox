@@ -12,13 +12,6 @@ vi.mock("@/hooks/useSettings", () => ({
 // The export dialog pulls in canvas background painting that jsdom cannot run.
 vi.mock("@/components/dialogs/ExportDialog", () => ({ ExportDialog: () => null }));
 
-vi.mock("@/lib/projectManager", () => ({
-  projectManager: {
-    getLimit: () => 50,
-    setLimit: vi.fn(async () => undefined),
-  },
-}));
-
 function postDiagnostics(diagnostics: Record<string, unknown>) {
   act(() => {
     window.dispatchEvent(new MessageEvent("message", { data: { type: "sr-export-diagnostics", diagnostics } }));
@@ -54,7 +47,6 @@ describe("localized status strings", () => {
       <ProjectsView
         projects={[project]}
         onLoadProject={() => undefined}
-        onProjectsChange={() => undefined}
         onClearProjects={async () => undefined}
         onDeleteProject={async () => undefined}
         onRenameProject={async () => undefined}

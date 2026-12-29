@@ -26,7 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
-use wry::{Rect, WebViewBuilder};
+use wry::Rect;
 
 struct WheelThreadLifecycle;
 
@@ -149,11 +149,13 @@ pub(crate) fn internal_create_window_loop() {
             let init = crate::overlay::webview_init::acquire("preset-wheel");
             let build_res = WHEEL_WEB_CONTEXT.with(|ctx| {
                 let mut ctx_ref = ctx.borrow_mut();
-                let builder = if let Some(web_ctx) = ctx_ref.as_mut() {
-                    WebViewBuilder::new_with_web_context(web_ctx)
-                } else {
-                    WebViewBuilder::new()
-                };
+                let builder = ctx_ref
+                    .get_or_insert_with(|| {
+                        crate::overlay::webview_runtime::create_context(
+                            crate::overlay::webview_runtime::Profile::Common,
+                        )
+                    })
+                    .builder();
 
                 let ui_language = crate::APP
                     .lock()

@@ -66,7 +66,7 @@ pub fn get_editor_css(is_dark: bool) -> String {
         "#
     };
 
-    format!(
+    sgt_templates::packed_format!(
         r#"
     {vars}
 
@@ -351,7 +351,7 @@ pub fn get_editor_html(placeholder: &str, is_dark: bool, initial_title: &str) ->
         }
     };
 
-    format!(
+    sgt_templates::packed_format!(
         r#"<!DOCTYPE html>
 <html {theme_attr}>
 <head>

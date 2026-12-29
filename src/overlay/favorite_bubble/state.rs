@@ -82,8 +82,8 @@ thread_local! {
 }
 
 // App icon embedded at compile time
-const ICON_PNG_BYTES: &[u8] = include_bytes!("../../../assets/app-icon-small.png");
-const ICON_LIGHT_PNG_BYTES: &[u8] = include_bytes!("../../../assets/app-icon-small-light.png");
+const ICON_PNG_BYTES: &[u8] = crate::assets::APP_ICON_DARK;
+const ICON_LIGHT_PNG_BYTES: &[u8] = crate::assets::APP_ICON_LIGHT;
 
 // Cached decoded RGBA pixels - Removed lazy_static to support dynamic sizing
 

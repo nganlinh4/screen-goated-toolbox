@@ -198,12 +198,6 @@ fn is_not_found(error: &anyhow::Error) -> bool {
 }
 
 fn key_path() -> PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir().join(format!(
-        "sgt-component-recovery-key-{}.bin",
-        std::process::id()
-    ));
-    #[cfg(not(test))]
     crate::paths::app_runtime_local_data_dir().join("component-recovery-key.bin")
 }
 

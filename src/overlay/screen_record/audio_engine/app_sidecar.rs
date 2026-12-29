@@ -32,7 +32,7 @@ pub(crate) fn record_app_audio_sidecar(
 
     finished_signal.store(false, Ordering::SeqCst);
     let (ready_tx, ready_rx) = sync_channel(1);
-    thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _finished = FinishedSignal(finished_signal);
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);

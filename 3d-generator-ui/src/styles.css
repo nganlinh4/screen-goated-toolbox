@@ -239,7 +239,7 @@ body.file-dragging .drop-overlay { opacity: 1; visibility: visible; }
 
 .queue-rail {
   display: grid;
-  grid-template-rows: 42px minmax(0, 1fr) 30px;
+  grid-template-rows: 42px minmax(0, 1fr) 30px auto;
   border-right: 1px solid var(--border);
 }
 
@@ -251,7 +251,6 @@ body.file-dragging .drop-overlay { opacity: 1; visibility: visible; }
   border-bottom: 1px solid var(--border);
 }
 
-.rail-actions { display: flex; align-items: center; gap: 2px; }
 
 .control-label,
 .control-heading label {

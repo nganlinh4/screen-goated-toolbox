@@ -5,21 +5,19 @@ use std::sync::LazyLock;
 
 static EVENT_TX: LazyLock<std::sync::mpsc::SyncSender<ChildEvent>> = LazyLock::new(|| {
     let (tx, rx) = std::sync::mpsc::sync_channel::<ChildEvent>(512);
-    std::thread::Builder::new()
-        .name("result-child-events".to_string())
-        .spawn(move || {
-            let mut stdout = std::io::stdout();
-            while let Ok(event) = rx.recv() {
-                if let Ok(line) = serde_json::to_string(&event)
-                    && writeln!(stdout, "{line}")
-                        .and_then(|_| stdout.flush())
-                        .is_err()
-                {
-                    crate::crash_report::exit(1, "renderer-event-output-failed");
-                }
+    crate::bg_thread::spawn_named("result-child-events".to_string(), move || {
+        let mut stdout = std::io::stdout();
+        while let Ok(event) = rx.recv() {
+            if let Ok(line) = serde_json::to_string(&event)
+                && writeln!(stdout, "{line}")
+                    .and_then(|_| stdout.flush())
+                    .is_err()
+            {
+                crate::crash_report::exit(1, "renderer-event-output-failed");
             }
-        })
-        .expect("event thread spawn");
+        }
+    })
+    .expect("event thread spawn");
     tx
 });
 

@@ -164,9 +164,7 @@ impl Drop for OwnedProcess {
 pub(super) fn ensure_reaper() -> Result<()> {
     REAPER
         .get_or_init(|| {
-            std::thread::Builder::new()
-                .name("sgt-process-reaper".into())
-                .spawn(reap)
+            crate::bg_thread::spawn_named("sgt-process-reaper".into(), reap)
                 .map(|_| ())
                 .map_err(|error| error.to_string())
         })

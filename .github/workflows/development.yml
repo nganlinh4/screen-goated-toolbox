@@ -268,13 +268,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: sgt
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: nganlinh4/youtubedl-android
-          ref: 77a8628467bffaf3ff818926319627dcbf1e4c32
-          path: youtubedl-android
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
@@ -287,9 +280,8 @@ jobs:
             21
           cache: gradle
           cache-dependency-path: |
-            sgt/mobile/**/*.gradle.kts
-            sgt/mobile/gradle/**
-            youtubedl-android/**/*.gradle*
+            mobile/**/*.gradle.kts
+            mobile/gradle/**
       - name: Install project SDK inputs
         run: |
           py -3 --version
@@ -300,7 +292,7 @@ jobs:
           & $manager 'platforms;android-36' 'build-tools;36.1.0' 'ndk;28.2.13676358' 'cmake;3.22.1'
           if ($LASTEXITCODE -ne 0) { throw 'Android SDK input installation failed' }
       - name: Full and Play JVM tests
-        working-directory: sgt/mobile
+        working-directory: mobile
         run: ./gradlew.bat :androidApp:testFullDebugUnitTest :androidApp:testPlayDebugUnitTest '-Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64' --no-daemon --no-parallel --max-workers=1 --console=plain
 
   gate:

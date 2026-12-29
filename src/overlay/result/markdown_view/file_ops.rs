@@ -139,13 +139,11 @@ fn start_save_job(
     run: impl FnOnce(String) + Send + 'static,
 ) -> Result<std::thread::JoinHandle<()>, StartError> {
     let slot = gate.start()?;
-    std::thread::Builder::new()
-        .name("result-save-html".to_string())
-        .spawn(move || {
-            let _slot = slot;
-            run(text);
-        })
-        .map_err(|_| StartError::Spawn)
+    crate::bg_thread::spawn_named("result-save-html".to_string(), move || {
+        let _slot = slot;
+        run(text);
+    })
+    .map_err(|_| StartError::Spawn)
 }
 
 fn save_text() -> crate::gui::locale::OverlayLocaleText {
@@ -177,14 +175,12 @@ fn bounded_filename_with(
     let cancel = Arc::new(AtomicBool::new(false));
     let worker_cancel = cancel.clone();
     let (tx, rx) = mpsc::sync_channel(1);
-    if std::thread::Builder::new()
-        .name("result-filename".to_string())
-        .spawn(move || {
-            let _slot = slot;
-            let filename = generate(&input, worker_cancel);
-            let _ = tx.send(filename);
-        })
-        .is_err()
+    if crate::bg_thread::spawn_named("result-filename".to_string(), move || {
+        let _slot = slot;
+        let filename = generate(&input, worker_cancel);
+        let _ = tx.send(filename);
+    })
+    .is_err()
     {
         return DEFAULT_NAME.to_string();
     }

@@ -41,6 +41,22 @@ pub(crate) fn rename_file_by_handle(
     }
 }
 
+/// Marks the open object for deletion; its name goes when the handle closes.
+pub(crate) fn delete_through(file: &File) -> std::io::Result<()> {
+    use std::io;
+    use windows::Win32::Storage::FileSystem::{FILE_DISPOSITION_INFO, FileDispositionInfo};
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    unsafe {
+        SetFileInformationByHandle(
+            HANDLE(file.as_raw_handle()),
+            FileDispositionInfo,
+            std::ptr::from_ref(&disposition).cast(),
+            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
+        )
+    }
+    .map_err(io::Error::other)
+}
+
 #[cfg(test)]
 #[path = "verified_scratch_tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 use crate::gui::locale::TranslationGummyLocaleText;
 
-pub(super) fn get() -> TranslationGummyLocaleText {
+pub(super) const fn get() -> TranslationGummyLocaleText {
     TranslationGummyLocaleText {
         translation_gummy_btn: "Translation Gummy",
         translation_gummy_title: "Translation Gummy",
@@ -19,6 +19,8 @@ pub(super) fn get() -> TranslationGummyLocaleText {
         translation_gummy_input_chip: "Input",
         translation_gummy_output_chip: "Output",
         translation_gummy_no_transcript_yet: "No transcript yet.",
+        transcript_load_failed: "Couldn’t load the transcript. Close and reopen the app to try again.",
+        transcript_write_failed: "Couldn’t save the transcript. Check your free space and try again.",
         translation_gummy_status_not_configured: "Not configured",
         translation_gummy_status_connecting: "Connecting",
         translation_gummy_status_ready: "Ready",

@@ -349,7 +349,7 @@ fn spawn_card(
     processing_acceptance: bool,
 ) -> Option<(HWND, std::thread::JoinHandle<()>)> {
     let (sender, receiver) = std::sync::mpsc::channel();
-    let thread = std::thread::spawn(move || {
+    let thread = crate::bg_thread::spawn(move || {
         let _com = crate::com_scope::ComScope::enter(
             windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
         );

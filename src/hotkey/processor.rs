@@ -328,7 +328,7 @@ fn handle_audio_preset(preset_idx: usize) {
     if overlay::is_recording_overlay_active() {
         overlay::stop_recording_and_submit();
     } else {
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             overlay::show_recording_overlay(preset_idx);
         });
     }
@@ -359,7 +359,7 @@ fn handle_text_select_mode(preset_idx: usize, hotkey_name: &str, just_activated_
             if cm_active {
                 let is_proc = overlay::text_selection::is_processing();
                 if !is_proc {
-                    std::thread::spawn(move || {
+                    crate::bg_thread::spawn(move || {
                         let success = overlay::text_selection::try_instant_process(preset_idx);
                         if !success {
                             crate::log_info!(
@@ -429,7 +429,7 @@ fn handle_text_select_mode(preset_idx: usize, hotkey_name: &str, just_activated_
             return;
         }
 
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             overlay::show_text_selection_tag(preset_idx);
             let success = overlay::text_selection::try_instant_process(preset_idx);
 
@@ -458,7 +458,7 @@ fn handle_text_type_mode(preset_idx: usize, hotkey_name: &str) {
         drop(app);
         let auto_paste_destination =
             overlay::process::chain::AutoPasteDestination::capture(external);
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             overlay::process::start_text_processing(
                 String::new(),
                 center_rect,
@@ -486,7 +486,7 @@ fn handle_image_capture_target(
     let destination = overlay::process::chain::AutoPasteDestination::capture_current();
     target.prepare();
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let mut capture_attempt = 0usize;
         let diag_enabled = capture_diag_enabled();
         loop {

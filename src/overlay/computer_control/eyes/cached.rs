@@ -17,6 +17,15 @@ pub(super) fn flag(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) ->
     bool::try_from(&value).ok()
 }
 
+/// The planner can distinguish a populated field without receiving the cached contents.
+pub(super) fn has_value(element: &IUIAutomationElement) -> bool {
+    let value = unsafe { element.GetCachedPropertyValueEx(UIA_ValueValuePropertyId, true) };
+    value
+        .ok()
+        .and_then(|v| BSTR::try_from(&v).ok())
+        .is_some_and(|s| !s.is_empty())
+}
+
 /// On one line, and nothing when it is empty.
 pub(super) fn text(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Option<String> {
     let value = unsafe { element.GetCachedPropertyValueEx(property, true) }.ok()?;

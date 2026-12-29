@@ -1,6 +1,6 @@
 export interface ProjectDeletionActions {
   closeProject: () => Promise<boolean>;
-  deleteProject: (projectId: string) => Promise<void>;
+  deleteProjects: (projectIds: readonly string[]) => Promise<void>;
   reloadProjects: () => Promise<unknown>;
 }
 
@@ -12,9 +12,7 @@ export async function deleteProjectAfterClosingActive(
   if (projectId === activeProjectId && !(await actions.closeProject())) {
     return false;
   }
-  await actions.deleteProject(projectId);
-  await actions.reloadProjects();
-  return true;
+  return deleteAndRefresh([projectId], actions);
 }
 
 export async function clearProjectsAfterClosingActive(
@@ -23,9 +21,14 @@ export async function clearProjectsAfterClosingActive(
   actions: ProjectDeletionActions,
 ): Promise<boolean> {
   if (activeProjectId && !(await actions.closeProject())) return false;
-  for (const projectId of projectIds) {
-    await actions.deleteProject(projectId);
+  return deleteAndRefresh(projectIds, actions);
+}
+
+async function deleteAndRefresh(ids: readonly string[], actions: ProjectDeletionActions) {
+  try {
+    await actions.deleteProjects(ids);
+    return true;
+  } finally {
+    await actions.reloadProjects();
   }
-  await actions.reloadProjects();
-  return true;
 }

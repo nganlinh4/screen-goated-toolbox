@@ -1,6 +1,6 @@
 use crate::gui::locale::TtsAdvancedLocaleText;
 
-pub(super) fn get() -> TtsAdvancedLocaleText {
+pub(super) const fn get() -> TtsAdvancedLocaleText {
     TtsAdvancedLocaleText {
         tts_reference_voice_label: "Giọng tham chiếu:",
         tts_reference_stop_mic: "Dừng mic",

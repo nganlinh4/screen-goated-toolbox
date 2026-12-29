@@ -14,10 +14,14 @@
   byte counts and SHA-256 identities before parsing it.
   The delivery contract owns the current asset identity. The parity fixture
   records behavior across index revisions.
-- Cache the verified compressed asset persistently. Reuse the selected cached
-  asset without a network request, and retain it as the offline copy when a
-  replacement download fails. Never read a mutable branch or staging URL from a
-  production build.
+- Keep one persistent compressed copy. `index-v1.cache` holds a four-byte
+  big-endian manifest length, the selected delivery JSON (at most 16 KiB)
+  and the exact gzip bytes. Publish the complete file atomically only after
+  verification and parsing. Do not persist expanded text or add a file per
+  version. Reuse a verified match offline. On update failure, check the
+  previous copy against its embedded contract without fetching its URL.
+  Preserve compatibility with the original selected gzip and last-good pair.
+  Never read a mutable branch or staging URL from a production build.
 - Build the source index from a committed revision of the whole repository.
   Clip each source chunk at a bounded length and skip local credentials,
   generated output, vendor dependencies, and binary assets. Store the

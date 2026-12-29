@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 from scripts.check_native import discover_crates, needs_egui_checkouts, select_crates
@@ -9,7 +10,7 @@ from scripts.check_native import discover_crates, needs_egui_checkouts, select_c
 
 class NativeCheckDiscoveryTests(unittest.TestCase):
     def test_new_packages_are_discovered_but_independent_ignored_checkouts_are_not(self):
-        with tempfile.TemporaryDirectory(prefix="sgt-native-discovery-") as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-native-discovery-") as directory:
             repo = Path(directory)
             environment = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
             subprocess.run(["git", "init", "--quiet"], cwd=repo, env=environment, check=True)
@@ -46,7 +47,7 @@ class NativeCheckDiscoveryTests(unittest.TestCase):
     def test_empty_selection_and_unreviewed_nested_layout_fail(self):
         with self.assertRaises(ValueError):
             select_crates({}, None)
-        with tempfile.TemporaryDirectory(prefix="sgt-native-layout-") as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-native-layout-") as directory:
             repo = Path(directory)
             subprocess.run(["git", "init", "--quiet"], cwd=repo, check=True)
             with self.assertRaises(ValueError):
@@ -61,7 +62,7 @@ class NativeCheckDiscoveryTests(unittest.TestCase):
         repo = Path(__file__).resolve().parents[2]
         crates = {"recorder_worker": "native/recorder_worker/Cargo.toml"}
         self.assertFalse(needs_egui_checkouts(repo, crates, ["recorder_worker"]))
-        with tempfile.TemporaryDirectory(prefix="sgt-native-egui-") as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-native-egui-") as directory:
             fixture = Path(directory)
             manifest = fixture / "native" / "ui" / "Cargo.toml"
             manifest.parent.mkdir(parents=True)

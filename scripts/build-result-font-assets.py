@@ -16,12 +16,8 @@ BOLD_OUTPUT = ROOT / "assets" / "GoogleSansFlex-Bold.woff"
 UI_VARIABLE_OUTPUT = ROOT / "assets" / "GoogleSansFlex-UI.woff"
 SHELL_OUTPUT = ROOT / "assets" / "GoogleSansFlex-Shell.ttf"
 WEB_OUTPUT = ROOT / "assets" / "GoogleSansFlex-Web.woff2"
-ANDROID_COMPOSE_OUTPUT = (
-    ROOT / "mobile" / "androidApp" / "src" / "main" / "res" / "font" / "google_sans_flex.ttf"
-)
-ANDROID_WEB_OUTPUT = (
-    ROOT / "mobile" / "androidApp" / "src" / "main" / "assets" / "GoogleSansFlex.woff"
-)
+ANDROID_COMPOSE_OUTPUT = ROOT / "assets" / "GoogleSansFlex-Android.ttf"
+ANDROID_WEB_OUTPUT = UI_VARIABLE_OUTPUT
 PINNED_FONTTOOLS = "4.61.1"
 PINNED_BROTLI = "1.1.0"
 # Result fitting animates only width and weight. Pin the remaining axes to the
@@ -96,11 +92,6 @@ def build_product_ui() -> None:
         raise SystemExit(f"unexpected product UI axes: {actual_axes}")
     save_ttf(font, ANDROID_COMPOSE_OUTPUT)
     save_woff(font, UI_VARIABLE_OUTPUT)
-    ANDROID_WEB_OUTPUT.write_bytes(UI_VARIABLE_OUTPUT.read_bytes())
-    print(
-        f"Wrote {ANDROID_WEB_OUTPUT.relative_to(ROOT)} "
-        f"({ANDROID_WEB_OUTPUT.stat().st_size} bytes)"
-    )
 
 
 def build_shell() -> None:

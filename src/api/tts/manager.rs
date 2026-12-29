@@ -292,7 +292,7 @@ impl TtsManager {
         }
         self.playback_signal.notify_one();
 
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let samples = pcm_samples.get(start_sample..).unwrap_or(&[]);
             let mut chunks_sent = 0usize;
             for chunk in samples.chunks(SOURCE_SAMPLE_RATE as usize) {

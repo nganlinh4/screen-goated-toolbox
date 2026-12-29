@@ -298,7 +298,8 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
     let font_css = crate::overlay::html_components::font_manager::get_font_css();
     let ipc_bootstrap = if let Some(role) = compositor_role {
         let role = serde_json::to_string(role).unwrap_or_else(|_| "\"transcription\"".to_string());
-        include_str!("realtime_webview/card_session.js").replace("__SGT_REALTIME_ROLE__", &role)
+        crate::compressed_assets::text(crate::compressed_assets::TextAsset::RealtimeCardSession)
+            .replace("__SGT_REALTIME_ROLE__", &role)
     } else {
         "window.REALTIME_COMPOSITOR_ROLE=null;window.realtimePostMessage=function(message){window.ipc.postMessage(message);};".to_string()
     };
@@ -314,7 +315,7 @@ pub fn get_realtime_html(options: RealtimeHtmlOptions<'_>) -> String {
         )
     };
 
-    format!(
+    sgt_templates::packed_format!(
         r#"<!DOCTYPE html>
 <html>
 <head>

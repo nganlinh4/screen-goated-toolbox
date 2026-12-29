@@ -1,7 +1,8 @@
 //! Pointer-drag JavaScript for controls rendered by the shared result scene compositor.
 
 pub fn get_javascript() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 let activeResultDragPreview = null;
 let settlingResultDragTargets = new Set();
 
@@ -157,4 +158,5 @@ window.cancelResultDragForCard = function(id) {
     window.__SGT_BUTTON_SCENE__?.setDragActive(false, drag.gestureId);
 };
 "#
+    )
 }

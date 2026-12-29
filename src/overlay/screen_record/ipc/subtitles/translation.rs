@@ -75,7 +75,7 @@ pub fn handle_start_subtitle_translation(
     drop(jobs);
 
     let thread_job_id = job_id.clone();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         run_subtitle_translation(&thread_job_id, request, snapshot, cancelled)
     });
 

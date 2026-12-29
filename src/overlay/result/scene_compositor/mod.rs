@@ -62,7 +62,9 @@ pub(crate) const CHILD_FLAG: &str = "--internal-result-compositor";
 const OFFSCREEN_ACCEPTANCE_ENV: &str = "SGT_RESULT_COMPOSITOR_ACCEPTANCE_OFFSCREEN";
 
 pub(crate) fn acceptance_offscreen() -> bool {
-    std::env::var(OFFSCREEN_ACCEPTANCE_ENV).as_deref() == Ok("1")
+    static OFFSCREEN: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var(OFFSCREEN_ACCEPTANCE_ENV).as_deref() == Ok("1"));
+    *OFFSCREEN
 }
 
 pub(crate) fn compositor_host_x(virtual_x: i32, width: i32) -> i32 {
@@ -77,6 +79,23 @@ fn host_x_for_mode(virtual_x: i32, width: i32, offscreen: bool) -> i32 {
     }
 }
 
+/// The off-screen host and its native proxy windows are parked together.
+/// The scene protocol always carries virtual desktop coordinates, including
+/// when a snapshot is replayed after a renderer restart.
+fn desktop_window_rect(
+    mut rect: windows::Win32::Foundation::RECT,
+    desktop_x: i32,
+    width: i32,
+) -> windows::Win32::Foundation::RECT {
+    let parked_x = host_x_for_mode(desktop_x, width, true);
+    if rect.right > parked_x && rect.left < parked_x.saturating_add(width) {
+        let offset = desktop_x.saturating_sub(parked_x);
+        rect.left = rect.left.saturating_add(offset);
+        rect.right = rect.right.saturating_add(offset);
+    }
+    rect
+}
+
 pub(crate) fn is_child_process() -> bool {
     std::env::args_os().any(|arg| arg == CHILD_FLAG)
 }
@@ -87,7 +106,24 @@ pub(crate) fn run_child() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::host_x_for_mode;
+    use super::{desktop_window_rect, host_x_for_mode};
+    use windows::Win32::Foundation::RECT;
+
+    #[test]
+    fn parked_windows_reach_the_same_scene_position_as_desktop_windows() {
+        for (x, width) in [(0, 2560), (-1920, 4480)] {
+            let window = |origin| RECT {
+                left: origin + 80,
+                right: origin + 700,
+                top: 70,
+                bottom: 280,
+            };
+            let parked = window(host_x_for_mode(x, width, true));
+            let scene = desktop_window_rect(parked, x, width);
+            assert_eq!(scene, window(x));
+            assert_eq!(desktop_window_rect(scene, x, width), scene);
+        }
+    }
 
     #[test]
     fn acceptance_renderer_is_placed_beyond_the_virtual_desktop() {

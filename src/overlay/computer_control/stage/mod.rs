@@ -12,6 +12,7 @@
 
 mod artist;
 mod board;
+mod commands;
 mod painter;
 mod windows_place;
 mod windows_ties;
@@ -31,7 +32,7 @@ use sgt_control_core::trace;
 use super::{eyes, orb, session};
 use crate::win_raii::lock_unpoisoned;
 use artist::{Claim, Order, Reply};
-pub(super) use board::replay;
+pub(super) use board::{begin_command, end_commands, finish_command, replay, text_only};
 
 static JOB: Mutex<Option<String>> = Mutex::new(None);
 
@@ -171,9 +172,12 @@ pub(super) fn hush(milliseconds: u32) {
 }
 
 pub(super) fn switches(voice_on: bool, ear_on: bool) {
-    let resting = script_json(&super::notice::words().resting.into());
+    let words = super::notice::words();
+    let resting = script_json(&words.resting.into());
+    let stop = script_json(&words.stop_task.into());
+    let end = script_json(&words.end_session.into());
     board::set_controls(format!(
-        "Stage.resting({resting});Stage.switches({voice_on},{ear_on});"
+        "Stage.resting({resting});Stage.switches({voice_on},{ear_on});Stage.labels({stop},{end});"
     ));
 }
 
@@ -185,6 +189,7 @@ pub(super) fn pressed(kind: &str, message: &Value) {
     let id = message.get("id").and_then(Value::as_str).unwrap_or("");
     match kind {
         "stop" => session::stop_acting(),
+        "endSession" => super::stop_overlay(),
         "voice" => session::toggle_voice(),
         "ear" => session::toggle_ear(),
         "askTyping" => orb::post_orb_script("window.cc.openCmd();".to_string()),

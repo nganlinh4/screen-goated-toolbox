@@ -1,6 +1,6 @@
 use crate::gui::locale::RealtimeLocaleText;
 
-pub(super) fn get() -> RealtimeLocaleText {
+pub(super) const fn get() -> RealtimeLocaleText {
     RealtimeLocaleText {
         realtime_audio_gap: "연결이 끊겨 일부 오디오가 누락되었을 수 있습니다.",
         realtime_device_reconnecting: "오디오 장치에 다시 연결하는 중…",

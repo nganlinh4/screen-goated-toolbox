@@ -1,6 +1,19 @@
 /// What Computer Control writes on the screen by itself, and its notices that
 /// the shared failure kinds do not word. Each pair is a badge title and hint.
 pub struct ComputerControlLocaleText {
+    pub start_text_only: &'static str,
+    pub gui_only: &'static str,
+    pub gui_only_hint: &'static str,
+    pub stop_task: &'static str,
+    pub end_session: &'static str,
+    pub text_only_mode: &'static str,
+    pub text_ready: &'static str,
+    pub command_running: &'static str,
+    pub command_done: &'static str,
+    pub command_needs_user: &'static str,
+    pub command_problem: &'static str,
+    pub command_stopped: &'static str,
+    pub command_unverified: &'static str,
     pub orb_unavailable_title: &'static str,
     /// Added after the microphone hint: typed commands still work.
     pub microphone_typing_hint: &'static str,

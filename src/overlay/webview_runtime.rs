@@ -9,7 +9,20 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Instant;
 
-use wry::WebContext;
+use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows};
+
+// WebView2 hints per browser profile. These do not limit IndexedDB, local
+// storage, GPU code caches or the size of the entire profile.
+pub(crate) const CACHE_ARGS: [&str; 2] =
+    ["--disk-cache-size=33554432", "--media-cache-size=16777216"];
+
+pub(crate) fn wry_browser_args() -> String {
+    // Supplying additional arguments replaces WRY's Windows defaults.
+    format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {}",
+        CACHE_ARGS.join(" ")
+    )
+}
 
 static CONTEXTS_CREATED: AtomicU64 = AtomicU64::new(0);
 static CONTEXTS_ACTIVE: AtomicUsize = AtomicUsize::new(0);
@@ -68,6 +81,11 @@ pub(crate) struct ManagedContext {
 }
 
 impl ManagedContext {
+    pub(crate) fn builder(&mut self) -> WebViewBuilder<'_> {
+        WebViewBuilder::new_with_web_context(&mut self.inner)
+            .with_additional_browser_args(wry_browser_args())
+    }
+
     pub(crate) fn profile(&self) -> Profile {
         self.profile
     }
@@ -141,7 +159,10 @@ pub(crate) fn creation_debug_browser_args() -> Option<(u16, String)> {
         .filter(|port| *port > 0)?;
     Some((
         port,
-        format!("--remote-debugging-port={port} --remote-debugging-address=127.0.0.1"),
+        format!(
+            "{} --remote-debugging-port={port} --remote-debugging-address=127.0.0.1",
+            wry_browser_args()
+        ),
     ))
 }
 

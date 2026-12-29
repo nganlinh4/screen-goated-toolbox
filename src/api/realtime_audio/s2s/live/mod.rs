@@ -100,7 +100,7 @@ pub fn run_gemini_live_s2s(
     let coordinator_context = context_memory.clone();
     let coordinator_backlog = backlog.clone();
     let mode = settings.mode;
-    let coordinator = std::thread::spawn(move || {
+    let coordinator = crate::bg_thread::spawn(move || {
         coordinate_output(
             event_rx,
             coordinator_stop,
@@ -147,7 +147,7 @@ pub fn run_gemini_live_s2s(
             adaptive_vad: adaptive_vad.clone(),
         };
         let worker_failures = failures.clone();
-        run.workers.push(std::thread::spawn(move || {
+        run.workers.push(crate::bg_thread::spawn(move || {
             session_worker(session_index, segment_rx, resources, worker_failures);
         }));
     }

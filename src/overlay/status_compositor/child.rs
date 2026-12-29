@@ -275,7 +275,11 @@ fn poll_heartbeat() {
             .is_some_and(|host| host.activity.heartbeat_due())
     });
     if due {
-        execute_script("window.statusHeartbeat();");
+        execute_script(if crate::ui_assets::web_font_loaded() {
+            "window.statusHeartbeat(true);"
+        } else {
+            "window.statusHeartbeat(false);"
+        });
     }
 }
 

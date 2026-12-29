@@ -46,18 +46,12 @@ fn delete_command(
     hooks: &ResultPathHooks,
 ) -> Result<Value, CreationError> {
     let id = required(args, "id")?;
-    let previous = listed(tool, id)?;
-    delete(tool, id)?;
-    (hooks.forget)(&previous.output_path);
+    delete_results(tool, Some(id))?.notify(hooks.forget)?;
     Ok(Value::Null)
 }
 
 fn delete_all_command(tool: &str, hooks: &ResultPathHooks) -> Result<Value, CreationError> {
-    let previous = list(tool)?;
-    let deleted = delete_all(tool)?;
-    for entry in previous {
-        (hooks.forget)(&entry.output_path);
-    }
+    let deleted = delete_results(tool, None)?.notify(hooks.forget)?;
     Ok(Value::from(deleted as u64))
 }
 

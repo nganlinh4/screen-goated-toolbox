@@ -19,6 +19,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -27,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import catalog_benchmark_evidence as evidence  # noqa: E402
 from catalog_benchmark_shards import SUITE_ORDER, build_shards, csv_values  # noqa: E402
 from catalog_model_discovery import read_dotenv  # noqa: E402
+from dev_cache_paths import evidence_directory  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "catalog" / "model_catalog.json"
@@ -50,6 +52,24 @@ def day_catalog(day: Path) -> Path:
     return provisional if provisional.is_file() else CATALOG
 
 
+def benchmark_binary(day: Path) -> Path:
+    # A checkpoint can outlive a large debug executable. Hash the resolved
+    # directory so equal day names in different worktrees never share a build.
+    key = hashlib.sha256(os.fsencode(os.path.normcase(day.resolve()))).hexdigest()[:24]
+    return evidence_directory(f"catalog-tests-{key}") / BINARY
+
+
+def publish_binary(day: Path, source: Path) -> None:
+    binary = benchmark_binary(day)
+    with tempfile.TemporaryDirectory(dir=binary.parent, prefix="copy-") as scratch:
+        candidate = Path(scratch) / BINARY
+        shutil.copyfile(source, candidate)
+        with candidate.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+        candidate.replace(binary)
+    print(f"{binary} sha256:{digest}")
+
+
 def build(day: Path, cargo_jobs: int | None) -> None:
     environment = os.environ.copy()
     if day_catalog(day) != CATALOG:
@@ -65,9 +85,7 @@ def build(day: Path, cargo_jobs: int | None) -> None:
     ]
     if not executables:
         raise SystemExit("cargo emitted no benchmark test executable")
-    binary = day / BINARY
-    shutil.copy2(executables[-1], binary)
-    print(f"{binary} sha256:{hashlib.sha256(binary.read_bytes()).hexdigest()}")
+    publish_binary(day, Path(executables[-1]))
 
 
 def dotenv_path() -> Path:
@@ -91,7 +109,10 @@ def benchmark_environment(extra: dict[str, str]) -> dict[str, str]:
 
 
 def run_test(day: Path, test: str, log: Path, extra: dict[str, str]) -> int:
-    command = [str(day / BINARY), f"catalog_benchmark::{test}", "--exact", "--ignored", "--nocapture"]
+    binary = benchmark_binary(day)
+    if not binary.is_file() or binary.is_symlink():
+        raise SystemExit(f"No cached test binary. Run catalog_benchmark_day.py build \"{day}\" first.")
+    command = [str(binary), f"catalog_benchmark::{test}", "--exact", "--ignored", "--nocapture"]
     with log.open("wb") as output:
         return subprocess.call(
             command, cwd=ROOT, env=benchmark_environment(extra), stdout=output, stderr=subprocess.STDOUT
@@ -218,7 +239,7 @@ def finish(day: Path, reviewer: str) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("build", "run", "recover", "status", "packets", "finish"))
-    parser.add_argument("day", type=Path, help="evidence folder, e.g. target/catalog-benchmark/day-2026-01-31")
+    parser.add_argument("day", type=Path, help="dated evidence folder under SGT-Development/checkpoints/catalog-benchmark")
     parser.add_argument("--models", default="", help="run/recover: comma-separated IDs; omit for every enabled model")
     parser.add_argument("--providers", default="", help="run/recover: comma-separated providers")
     parser.add_argument("--suites", default=",".join(SUITE_ORDER), help="run/recover: comma-separated suites")
@@ -228,6 +249,10 @@ def main() -> None:
     parser.add_argument("--reviewer", help="finish: who judged the answers; say so when it was an agent")
     args = parser.parse_args()
     day = args.day.resolve()
+    if args.command in {"run", "recover", "finish"}:
+        binary = benchmark_binary(day)
+        if binary.is_file() and not binary.is_symlink():
+            os.utime(binary)
     if args.command == "build":
         day.mkdir(parents=True, exist_ok=True)
         build(day, args.cargo_jobs)

@@ -11,7 +11,8 @@ fn retired_generation_modes_are_refused_by_source_validation() {
         "../../../parity-fixtures/image-to-3d/input-contract.json"
     ))
     .unwrap();
-    let root = std::env::temp_dir().join(format!("sgt-3d-retired-mode-{}", std::process::id()));
+    let root = crate::paths::test_scratch_dir()
+        .join(format!("sgt-3d-retired-mode-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     for (index, case) in fixture["retiredModes"]
         .as_array()

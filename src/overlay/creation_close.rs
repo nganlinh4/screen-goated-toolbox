@@ -64,7 +64,7 @@ pub(crate) fn schedule(hwnd: HWND) {
         state.pending.insert(key, token);
         (delay, token)
     };
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         std::thread::sleep(delay);
         let hwnd = HWND(key as *mut c_void);
         unsafe {

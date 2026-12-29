@@ -1,6 +1,6 @@
 use crate::gui::locale::ScreenTranslateLocaleText;
 
-pub(super) fn get() -> ScreenTranslateLocaleText {
+pub(super) const fn get() -> ScreenTranslateLocaleText {
     ScreenTranslateLocaleText {
         screen_translate_subtitle_mode: "영화/게임 자막 번역 모드",
         screen_translate_subtitle_description: "이 영역에 나타나는 글자를 자동으로 번역합니다.",

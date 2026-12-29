@@ -10,13 +10,9 @@ mod server;
 use crate::loopback_resource::Connection;
 use page_store::PageStore;
 use sha2::{Digest, Sha256};
-#[cfg(not(feature = "recorder-worker"))]
-use std::io::Write;
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
-#[cfg(not(feature = "recorder-worker"))]
-static PRODUCT_FONT_WOFF2: &[u8] = crate::assets::GOOGLE_SANS_FLEX_WEB;
 #[cfg(not(feature = "recorder-worker"))]
 static FONT_ROUTE_TOKEN: LazyLock<Option<String>> = LazyLock::new(|| {
     let mut bytes = [0u8; 16];
@@ -47,30 +43,17 @@ static SERVER_URL: LazyLock<Mutex<Option<server::PageServer>>> = LazyLock::new(|
 static PAGES: LazyLock<Mutex<PageStore>> = LazyLock::new(|| Mutex::new(PageStore::default()));
 
 #[cfg(not(feature = "recorder-worker"))]
-fn serve_product_font(
-    stream: &mut Connection,
-    method: &str,
-    path: &str,
-    cors_headers: &str,
-) -> std::io::Result<bool> {
+fn serve_product_font(stream: &mut Connection, method: &str, path: &str) -> std::io::Result<bool> {
     let font_path = FONT_ROUTE_TOKEN
         .as_ref()
         .map(|token| format!("/font/{token}/GoogleSansFlex.ttf"));
     if font_path.as_deref() != Some(path) {
         return Ok(false);
     }
-    let headers = format!(
-        "HTTP/1.1 200 OK\r\n\
-         Content-Type: font/woff2\r\n\
-         Content-Length: {}\r\n\
-         {cors_headers}\
-         Cache-Control: max-age=3600\r\n\
-         Connection: close\r\n\r\n",
-        PRODUCT_FONT_WOFF2.len()
-    );
-    stream.write_all(headers.as_bytes())?;
-    if method != "HEAD" {
-        stream.write_all(PRODUCT_FONT_WOFF2)?;
+    if let Some(bytes) = crate::ui_assets::web_font_bytes() {
+        server::write_response(stream, method, 200, "font/woff2", &bytes)?;
+    } else {
+        server::write_response(stream, method, 404, "text/plain", b"Not Found")?;
     }
     Ok(true)
 }
@@ -80,7 +63,6 @@ fn serve_product_font(
     _stream: &mut Connection,
     _method: &str,
     _path: &str,
-    _cors_headers: &str,
 ) -> std::io::Result<bool> {
     Ok(false)
 }

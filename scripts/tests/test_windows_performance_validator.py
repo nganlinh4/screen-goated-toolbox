@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ class WindowsPerformanceValidatorTests(unittest.TestCase):
         self.powershell = shutil.which("pwsh") or shutil.which("powershell")
         if self.powershell is None:
             self.skipTest("PowerShell is unavailable")
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.root = Path(self.temp_dir.name)
         self.report = self.root / "report.json"
         self.contract = self.root / "contract.json"

@@ -4,7 +4,7 @@ use super::*;
 fn silent_or_missing_clip_keeps_its_duration_before_audible_clip() {
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).unwrap();
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::paths::test_scratch_dir().join(format!(
         "sgt-audio-download-timeline-{}-{}",
         std::process::id(),
         u64::from_ne_bytes(random)

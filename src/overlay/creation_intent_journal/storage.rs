@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn missing_journal_with_recovery_candidate_fails_closed() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-intent-recovery-{}-{}",
             std::process::id(),
             TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -189,7 +189,7 @@ mod tests {
     #[test]
     fn ambiguous_replacement_failures_keep_the_only_new_copy() {
         for code in [1176, 1177] {
-            let root = std::env::temp_dir().join(format!(
+            let root = crate::paths::test_scratch_dir().join(format!(
                 "sgt-intent-replace-{}-{}",
                 std::process::id(),
                 TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn temporary_name_collision_preserves_existing_file() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-intent-collision-{}-{}",
             std::process::id(),
             TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)

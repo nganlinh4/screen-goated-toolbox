@@ -19,9 +19,9 @@ const MAX_TREE_DEPTH: usize = 48;
 
 /// Components whose installers stamp working paths with the owning PID and
 /// never resume a previous attempt.
-const ONE_SHOT_COMPONENT_IDS: [&str; 11] = [
+const ONE_SHOT_COMPONENT_IDS: [&str; 13] = [
     "creation-windows",
-    "vc14-x64-runtime",
+    super::vc_runtime::COMPONENT_ID,
     "onnx-directml-runtime",
     "screen-text-detector",
     "llama-vulkan-runtime",
@@ -31,6 +31,8 @@ const ONE_SHOT_COMPONENT_IDS: [&str; 11] = [
     "recorder-worker",
     "prompt-dj-web",
     "tts-playground-web",
+    "translation-gummy-web",
+    "image-to-svg-web",
 ];
 
 /// Components of earlier versions whose work is now built into the app.
@@ -43,31 +45,29 @@ struct ReconcileReport {
 }
 
 pub(crate) fn reconcile_interrupted_installs_in_background() {
-    let spawned = std::thread::Builder::new()
-        .name("sgt-component-reconcile".into())
-        .spawn(|| {
-            let result = super::acquire_mutation_guard().and_then(|_guard| {
-                reconcile_working_root(
-                    &crate::paths::app_runtime_local_data_dir(),
-                    std::process::id(),
-                    process_may_be_running,
-                )
-            });
-            match result {
-                Ok(report) if report != ReconcileReport::default() => crate::log_info!(
-                    "[Components] Removed interrupted installs: stages={} downloads={}",
-                    report.stages_removed,
-                    report.downloads_removed
-                ),
-                Ok(_) => {}
-                Err(error) => {
-                    crate::log_info!("[Components] Interrupted-install maintenance failed: {error}")
-                }
-            }
-            // Prunes of superseded versions that a crash or exit interrupted.
-            super::prune::resume_recorded();
-            remove_retired();
+    let spawned = crate::bg_thread::spawn_named("sgt-component-reconcile".into(), || {
+        let result = super::acquire_mutation_guard().and_then(|_guard| {
+            reconcile_working_root(
+                &crate::paths::app_runtime_local_data_dir(),
+                std::process::id(),
+                process_may_be_running,
+            )
         });
+        match result {
+            Ok(report) if report != ReconcileReport::default() => crate::log_info!(
+                "[Components] Removed interrupted installs: stages={} downloads={}",
+                report.stages_removed,
+                report.downloads_removed
+            ),
+            Ok(_) => {}
+            Err(error) => {
+                crate::log_info!("[Components] Interrupted-install maintenance failed: {error}")
+            }
+        }
+        // Prunes of superseded versions that a crash or exit interrupted.
+        super::prune::resume_recorded();
+        remove_retired();
+    });
     if let Err(error) = spawned {
         crate::log_info!("[Components] Interrupted-install maintenance did not start: {error}");
     }
@@ -112,7 +112,7 @@ fn reconcile_working_root(
         };
         if metadata.is_file()
             && owner_pid(name, ".download").is_some_and(&abandoned)
-            && std::fs::remove_file(&path).is_ok()
+            && super::recovery::delete_regular(&path, None).unwrap_or(false)
         {
             report.downloads_removed += 1;
         }
@@ -122,17 +122,9 @@ fn reconcile_working_root(
 
 /// Lists a working directory's direct entries, skipping reparse points.
 fn parent_entries(parent: &Path) -> Result<Vec<(PathBuf, std::fs::Metadata)>> {
-    let metadata = match std::fs::symlink_metadata(parent) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
+    let Some(_guards) = crate::overlay::storage_files::guard_ancestors(parent)? else {
+        return Ok(Vec::new());
     };
-    if !metadata.is_dir() || super::receipt::is_reparse_point(&metadata) {
-        bail!(
-            "component working directory is unsafe: {}",
-            parent.display()
-        );
-    }
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(parent)?.take(MAX_PARENT_ENTRIES) {
         let path = entry?.path();
@@ -147,19 +139,33 @@ fn parent_entries(parent: &Path) -> Result<Vec<(PathBuf, std::fs::Metadata)>> {
 /// Returns the owning PID of a one-shot working path named
 /// `{id}-...-{pid}-{seq}{suffix}`, or `None` for anything else.
 fn owner_pid(name: &str, suffix: &str) -> Option<u32> {
+    working_pid(name, suffix, &ONE_SHOT_COMPONENT_IDS)
+}
+
+pub(super) fn working_pid(name: &str, suffix: &str, ids: &[&str]) -> Option<u32> {
     let stem = name.strip_suffix(suffix)?;
-    let id = ONE_SHOT_COMPONENT_IDS
+    let (id, body) = ids
         .iter()
-        .filter(|id| stem.starts_with(&format!("{id}-")))
-        .max_by_key(|id| id.len())?;
-    let mut tail = stem[id.len() + 1..].rsplitn(3, '-');
+        .filter_map(|&id| Some((id, stem.strip_prefix(id)?.strip_prefix('-')?)))
+        .min_by_key(|(_, body)| body.len())?;
+    let mut tail = body.rsplitn(3, '-');
     let sequence = tail.next()?;
     let pid = tail.next()?;
-    let all_digits = |value: &str| !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit());
-    if !all_digits(sequence) || !all_digits(pid) {
+    if let Some(version) = tail.next() {
+        let adoption =
+            id == super::vc_runtime::COMPONENT_ID && suffix.is_empty() && version == "adopt";
+        if !adoption
+            && (!version.bytes().any(|b| b.is_ascii_digit())
+                || super::catalog::validate_identifier(version).is_err())
+        {
+            return None;
+        }
+    } else if suffix.is_empty() {
         return None;
     }
-    pid.parse().ok()
+    let owner = pid.parse::<u32>().ok()?;
+    (owner > 0 && owner.to_string() == pid && sequence.parse::<u64>().ok()?.to_string() == sequence)
+        .then_some(owner)
 }
 
 /// Removes a staging tree bottom-up without following reparse points. A tree
@@ -172,8 +178,9 @@ pub(super) fn remove_tree(root: &Path) -> Result<()> {
         if depth > MAX_TREE_DEPTH {
             bail!("staging tree is too deep");
         }
+        let _guard = super::lock_ancestors(&directory)?;
         for entry in std::fs::read_dir(&directory)? {
-            if files.len() + directories.len() > MAX_TREE_ENTRIES {
+            if files.len() + directories.len() >= MAX_TREE_ENTRIES {
                 bail!("staging tree has too many entries");
             }
             let path = entry?.path();
@@ -192,18 +199,21 @@ pub(super) fn remove_tree(root: &Path) -> Result<()> {
         }
     }
     for file in files {
-        std::fs::remove_file(file)?;
+        anyhow::ensure!(
+            super::recovery::delete_regular(&file, None)?,
+            "staging file changed"
+        );
     }
-    directories.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
-    for directory in directories {
-        std::fs::remove_dir(directory)?;
+    // Parents were recorded before their children.
+    for directory in directories.into_iter().rev() {
+        super::recovery::delete_empty_directory(&directory)?;
     }
     Ok(())
 }
 
 /// True unless Windows reports that no process has this PID. Access denied
 /// and any other uncertainty keep the staging tree.
-fn process_may_be_running(pid: u32) -> bool {
+pub(crate) fn process_may_be_running(pid: u32) -> bool {
     use windows::Win32::Foundation::{HANDLE, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -226,7 +236,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-interrupted-installs-{name}-{}",
             std::process::id()
         ));
@@ -299,6 +309,19 @@ mod tests {
         assert_eq!(owner_pid("yt-dlp-x64-1.0-512-0", ""), None);
         assert_eq!(owner_pid("onnx-directml-runtime-512", ""), None);
         assert_eq!(owner_pid("recorder-web-1.0-512-0", ".download"), None);
+        assert_eq!(owner_pid("recorder-web-512-0", ""), None);
+        assert_eq!(owner_pid("recorder-web--512-0", ""), None);
+        assert_eq!(owner_pid("recorder-web-notes-512-0", ""), None);
+        assert_eq!(owner_pid("recorder-web-1.0.-512-0", ""), None);
+        assert_eq!(owner_pid("recorder-web-V1+notes-512-0", ""), None);
+        assert_eq!(owner_pid("vc14-x64-runtime-adopt-512-0", ""), Some(512));
+        assert_eq!(owner_pid("recorder-web-adopt-512-0", ""), None);
+        assert_eq!(
+            owner_pid("vc14-x64-runtime-adopt-512-0.download", ".download"),
+            None
+        );
+        assert_eq!(owner_pid("recorder-web-1.0-0-0", ""), None);
+        assert_eq!(owner_pid("recorder-web-1.0-512-001", ""), None);
     }
 
     #[test]

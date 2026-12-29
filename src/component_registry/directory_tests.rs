@@ -8,7 +8,8 @@ fn root() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("sgt-directory-{}-{unique}", std::process::id()));
+    let root = crate::paths::test_scratch_dir()
+        .join(format!("sgt-directory-{}-{unique}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     root
 }

@@ -52,7 +52,7 @@ fn failed_segmentation_keeps_the_published_base_model_visible() {
 
 #[test]
 fn fresh_dispatch_uses_immutable_snapshot_when_original_changes() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-3d-source-freeze-{}-{}",
         std::process::id(),
         super::now_ms()

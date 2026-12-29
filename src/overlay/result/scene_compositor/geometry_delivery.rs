@@ -8,7 +8,7 @@ use std::sync::{LazyLock, Mutex};
 static PENDING: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static SIGNAL: LazyLock<SyncSender<()>> = LazyLock::new(|| {
     let (sender, receiver) = sync_channel(1);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         while receiver.recv().is_ok() {
             while receiver.try_recv().is_ok() {}
             // Snapshot and enqueue under the same lock used by visibility updates

@@ -167,3 +167,73 @@ fn migrated_background_jobs_stay_on_the_bounded_runtime() {
         );
     }
 }
+
+#[test]
+fn storage_roots_stay_within_canonical_locations() {
+    assert_eq!(
+        crate::paths::app_config_dir(),
+        crate::paths::app_local_data_dir(),
+        "app_config_dir must stay consolidated with app_local_data_dir"
+    );
+    assert_eq!(
+        crate::paths::app_runtime_config_dir(),
+        crate::paths::app_runtime_local_data_dir(),
+        "app_runtime_config_dir must stay consolidated with app_runtime_local_data_dir"
+    );
+    assert_eq!(
+        crate::paths::app_sgt_dir(),
+        crate::paths::app_runtime_local_data_dir(),
+        "app_sgt_dir must stay consolidated with app_runtime_local_data_dir"
+    );
+
+    let settings_window = read_source("src/app_entry/settings_window.rs");
+    assert!(
+        settings_window.contains("persist_window: false")
+            && settings_window.contains("persistence_path: None"),
+        "eframe persistence must stay disabled so it never creates an extra Roaming folder"
+    );
+
+    let mut sources = Vec::new();
+    rust_sources_below(&manifest_path("src"), &mut sources);
+    let paths_owner = manifest_path("src/paths.rs");
+    rust_sources_below(&manifest_path("native/recorder_worker/src"), &mut sources);
+    rust_sources_below(&manifest_path("tests"), &mut sources);
+    let self_file = manifest_path("src/source_contract_tests.rs");
+    let banned_joins = [
+        ".join(\"ScreenGoatedToolbox\")",
+        ".join(\"SGT-Checkpoints\")",
+        ".join(\"Screen Goated Toolbox",
+    ];
+    for path in sources {
+        if path == self_file {
+            continue;
+        }
+        let source = fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
+        for banned in banned_joins {
+            assert!(
+                !source.contains(banned),
+                "{} constructs banned storage root `{banned}`",
+                path.display()
+            );
+        }
+        if path != paths_owner {
+            assert!(
+                !source.contains(".join(\"SGT\")") && !source.contains("dirs::config_dir()"),
+                "{} constructs a legacy or Roaming root outside paths.rs migration",
+                path.display()
+            );
+            assert!(
+                !source.contains("env::temp_dir(") && !source.contains("use std::env::temp_dir"),
+                "{} uses raw process temp. Use crate::paths::app_temp_dir() or a private test directory",
+                path.display()
+            );
+        } else {
+            assert_eq!(
+                source.matches("env::temp_dir(").count(),
+                1,
+                "one owner for OS temp"
+            );
+        }
+    }
+}

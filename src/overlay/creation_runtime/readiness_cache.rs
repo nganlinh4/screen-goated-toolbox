@@ -21,7 +21,7 @@ pub(super) fn read(tool: &str) -> String {
     {
         entry.active = true;
         let tool = tool.to_string();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let value = super::query_readiness(&tool);
             let mut cache = CACHE.lock().unwrap_or_else(|error| error.into_inner());
             let entry = cache.entry(tool).or_default();

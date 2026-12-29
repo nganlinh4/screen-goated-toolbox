@@ -38,10 +38,24 @@ pub(in crate::overlay::computer_control) struct Text {
     /// of a long document. Not every program tells.
     pub before_cursor: Option<String>,
     /// Whether the next key would replace all of it. Not every program tells.
-    pub is_all_selected: bool,
+    pub is_all_selected: Option<bool>,
 }
 
 impl Text {
+    /// An extra UTF-16 unit distinguishes an exact value from a bounded prefix.
+    pub(in crate::overlay::computer_control) fn complete(&self) -> Option<&str> {
+        (self.start.encode_utf16().count() <= MOST_CHARS as usize).then_some(self.start.as_str())
+    }
+
+    pub(in crate::overlay::computer_control) fn can_check_insertion(&self, added: &str) -> bool {
+        self.start
+            .encode_utf16()
+            .chain(added.encode_utf16())
+            .take(MOST_CHARS as usize + 1)
+            .count()
+            <= MOST_CHARS as usize
+    }
+
     /// Nothing but line ends counts as empty.
     pub(in crate::overlay::computer_control) fn is_empty(&self) -> bool {
         self.start.trim().is_empty()
@@ -62,20 +76,20 @@ pub(super) unsafe fn text_of(element: &IUIAutomationElement) -> Option<Text> {
         if let Ok(pattern) =
             element.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
         {
-            let start = pattern.DocumentRange().ok()?.GetText(MOST_CHARS).ok()?;
+            let start = pattern.DocumentRange().ok()?.GetText(MOST_CHARS + 1).ok()?;
             return Some(Text {
                 start: start.to_string(),
                 before_cursor: before_cursor(&pattern),
-                is_all_selected: is_all_selected(&pattern).unwrap_or(false),
+                is_all_selected: is_all_selected(&pattern),
             });
         }
         let value: IUIAutomationValuePattern =
             element.GetCurrentPatternAs(UIA_ValuePatternId).ok()?;
         let whole = value.CurrentValue().ok()?.to_string();
         Some(Text {
-            start: whole.chars().take(MOST_CHARS as usize).collect(),
+            start: whole.chars().take(MOST_CHARS as usize + 1).collect(),
             before_cursor: None,
-            is_all_selected: false,
+            is_all_selected: None,
         })
     }
 }
@@ -126,7 +140,7 @@ mod tests {
             text: text.map(|start| Text {
                 start: start.to_string(),
                 before_cursor: None,
-                is_all_selected: false,
+                is_all_selected: None,
             }),
         };
         assert!(!focus("list item", None).takes_text());
@@ -141,7 +155,7 @@ mod tests {
         let text = |before: Option<&str>| Text {
             start: "Chapter 1".to_string(),
             before_cursor: before.map(str::to_string),
-            is_all_selected: false,
+            is_all_selected: None,
         };
         assert_eq!(text(Some("the end\r")).latest(), "the end");
         assert_eq!(text(Some("")).latest(), "Chapter 1");
@@ -149,11 +163,24 @@ mod tests {
     }
 
     #[test]
+    fn a_bounded_prefix_is_never_an_exact_value() {
+        let mut text = Text {
+            start: "a".repeat(MOST_CHARS as usize),
+            before_cursor: None,
+            is_all_selected: None,
+        };
+        assert!(text.complete().is_some());
+        assert!(!text.can_check_insertion("b"));
+        text.start.push('b');
+        assert!(text.complete().is_none());
+    }
+
+    #[test]
     fn a_document_of_empty_lines_is_empty() {
         let text = Text {
             start: "\r\r".to_string(),
             before_cursor: None,
-            is_all_selected: false,
+            is_all_selected: None,
         };
         assert!(text.is_empty());
     }

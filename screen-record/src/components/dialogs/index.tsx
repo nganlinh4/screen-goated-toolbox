@@ -175,13 +175,14 @@ interface ConfirmDialogProps {
   show: boolean;
   title: string;
   message: string;
+  details?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
   /** Label of the destructive action button. */
   confirmLabel: string;
 }
 
-export function ConfirmDialog({ show, title, message, onConfirm, onCancel, confirmLabel }: ConfirmDialogProps) {
+export function ConfirmDialog({ show, title, message, details, onConfirm, onCancel, confirmLabel }: ConfirmDialogProps) {
   const { t } = useSettings();
 
   return (
@@ -189,9 +190,10 @@ export function ConfirmDialog({ show, title, message, onConfirm, onCancel, confi
       <DialogContent size="max-w-sm">
         <DialogTitle className="sr-only">{title}</DialogTitle>
         <DialogBody>
-          <h3 className="text-sm font-semibold text-[var(--on-surface)] mb-2">{title}</h3>
-          <p className="text-xs text-[var(--on-surface-variant)] mb-5">{message}</p>
-          <div className="flex justify-end gap-2">
+          <h3 className="confirm-dialog-title text-sm font-semibold text-[var(--on-surface)] mb-2">{title}</h3>
+          <p className="confirm-dialog-message text-xs text-[var(--on-surface-variant)] mb-5">{message}</p>
+          {details}
+          <div className="confirm-dialog-actions flex justify-end gap-2">
             <Button variant="outline" onClick={onCancel} className="h-8 rounded-lg text-xs">
               {t.cancel}
             </Button>

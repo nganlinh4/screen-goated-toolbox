@@ -47,6 +47,10 @@ pub(crate) fn resolve(
         return Next::Finished(said_or_seen());
     }
     let tool = answer["tool"].as_str().unwrap_or("do");
+    // Enforce the session policy before resolving any tool with immediate effects.
+    if runtime.gui_only() && !super::core_schema::GUI_TOOLS.contains(&tool) {
+        return Next::Unusable("Only GUI actions and observations are available.".into());
+    }
     let choice = Choice {
         answer,
         job: text(answer, "job"),
@@ -92,6 +96,14 @@ pub(crate) fn resolve(
         "search" => choice.search(transport, runtime, cancel),
         other => Err(format!("there is no tool {other:?}")),
     };
+    if runtime.gui_only()
+        && let Ok(Next::Act { work, .. }) = &next
+        && !gui_work(work)
+    {
+        return Next::Unusable(
+            "Use visible controls to navigate. Direct launch is unavailable.".into(),
+        );
+    }
     match next {
         // The end came together with a step. One that already succeeded with the
         // same structured request was only mentioned again. One that never
@@ -106,6 +118,24 @@ pub(crate) fn resolve(
         Err(_) if is_end && !has_tool_args(answer, tool) => Next::Finished(said_or_seen()),
         Ok(next) => next,
         Err(problem) => Next::Unusable(format!("{tool}: {problem}")),
+    }
+}
+
+fn gui_work(work: &Work) -> bool {
+    use crate::steps::{Action, Passes, Step};
+    let allowed = |steps: &[Step]| {
+        steps
+            .iter()
+            .all(|s| !matches!(s.action, Action::Open { .. }))
+    };
+    match work {
+        Work::Steps(plan) => allowed(&plan.steps),
+        Work::Batch(batch) => match &batch.passes {
+            Passes::Rows(rows) => rows.iter().all(|row| allowed(&row.steps)),
+            Passes::Every { steps, .. } => allowed(steps),
+        },
+        Work::Look(_) | Work::Read(_) => true,
+        _ => false,
     }
 }
 
@@ -288,10 +318,14 @@ mod tests {
     }
 
     struct StubRuntime {
+        gui: bool,
         caps: HostCapabilities,
         catalog: ModelCatalog,
     }
     impl HostRuntime for StubRuntime {
+        fn gui_only(&self) -> bool {
+            self.gui
+        }
         fn capabilities(&self) -> &HostCapabilities {
             &self.caps
         }
@@ -308,8 +342,13 @@ mod tests {
     }
 
     fn resolved(answer: Value, completed: &[u128]) -> Next {
+        resolve_for(answer, completed, false)
+    }
+
+    fn resolve_for(answer: Value, completed: &[u128], gui: bool) -> Next {
         let transport: Arc<dyn HostTransport> = Arc::new(NoNet);
         let runtime: Arc<dyn HostRuntime> = Arc::new(StubRuntime {
+            gui,
             caps: HostCapabilities::default(),
             catalog: ModelCatalog::default(),
         });
@@ -322,6 +361,30 @@ mod tests {
             completed,
             &Cancel::new(),
         )
+    }
+
+    #[test]
+    fn gui_session_rejects_programs_and_direct_launches_even_if_schema_is_ignored() {
+        for tool in [
+            "run_program",
+            "native",
+            "system",
+            "playback",
+            "search",
+            "open_url",
+            "show",
+        ] {
+            assert!(matches!(
+                resolve_for(json!({"state":"act","tool":tool}), &[], true),
+                Next::Unusable(_)
+            ));
+        }
+        let answer = json!({"state":"act","tool":"do","steps":[{"action":"open","text":"A"}]});
+        assert!(matches!(resolved(answer.clone(), &[]), Next::Act { .. }));
+        assert!(matches!(resolve_for(answer, &[], true), Next::Unusable(_)));
+        let step =
+            json!({"state":"act","tool":"do","steps":[{"action":"switch_to","text":"@w1.1"}]});
+        assert!(matches!(resolve_for(step, &[], true), Next::Act { .. }));
     }
 
     fn verifies(answer: Value) -> bool {

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::thread;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub enum HistoryType {
@@ -34,7 +33,7 @@ impl HistoryItem {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-struct MediaProof {
+pub(crate) struct MediaProof {
     file_identity: String,
     bytes: u64,
     sha256: String,
@@ -79,7 +78,7 @@ enum HistoryAction {
     Delete {
         item: HistoryItem,
     },
-    ClearAll,
+    ClearAll(Option<Sender<bool>>),
     Prune(usize),
 }
 
@@ -138,6 +137,11 @@ impl HistoryManager {
         Self::new_with_paths(max_items, db_path, media_dir)
     }
 
+    #[cfg(test)]
+    pub(crate) fn for_preview(root: &crate::paths::TestTempDir) -> Self {
+        Self::new_with_paths(50, root.join("history.json"), root.join("history_media"))
+    }
+
     fn new_with_paths(max_items: usize, db_path: PathBuf, media_dir: PathBuf) -> Self {
         let (tx, rx) = channel();
         let (initial_items, load_failed) = match load_items(&db_path) {
@@ -156,7 +160,7 @@ impl HistoryManager {
             let worker_items = items.clone();
             let worker_epoch = clear_epoch.clone();
             let worker_failed = persistence_failed.clone();
-            thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 worker::process_queue(
                     rx,
                     worker_items,
@@ -180,7 +184,7 @@ impl HistoryManager {
 
     /// Identifies the published list without copying it, so a view can reuse
     /// what it derived from the last snapshot until the list changes.
-    pub(crate) fn content_key(&self) -> u64 {
+    pub(crate) fn content_key_and_count(&self) -> (u64, usize) {
         use std::hash::{Hash, Hasher};
         let items = self.items.lock().unwrap_or_else(|error| error.into_inner());
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -188,7 +192,7 @@ impl HistoryManager {
         for item in items.iter() {
             (item.id, item.text.len(), item.media_path.len()).hash(&mut hasher);
         }
-        hasher.finish()
+        (hasher.finish(), items.len())
     }
 
     pub fn snapshot(&self) -> Vec<HistoryItem> {
@@ -322,6 +326,18 @@ impl HistoryManager {
     }
 
     pub fn clear_all(&self) {
+        self.request_clear(None);
+    }
+
+    /// A restart must not overtake a committed clear or its media cleanup.
+    pub(crate) fn clear_for_reset(&self) -> bool {
+        let (tx, rx) = channel();
+        self.request_clear(Some(tx));
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap_or(false)
+    }
+
+    fn request_clear(&self, completion: Option<Sender<bool>>) {
         let _submission = self
             .submission
             .lock()
@@ -332,7 +348,7 @@ impl HistoryManager {
             notify_ui();
             return;
         };
-        if self.tx.send(HistoryAction::ClearAll).is_ok() {
+        if self.tx.send(HistoryAction::ClearAll(completion)).is_ok() {
             self.clear_epoch.store(next, Ordering::Release);
         } else {
             self.persistence_failed.store(true, Ordering::Release);
@@ -489,7 +505,7 @@ mod cancellation_tests {
             rx.recv().unwrap(),
             HistoryAction::SaveAudio { clear_epoch: 0, .. }
         ));
-        assert!(matches!(rx.recv().unwrap(), HistoryAction::ClearAll));
+        assert!(matches!(rx.recv().unwrap(), HistoryAction::ClearAll(None)));
         assert!(matches!(
             rx.recv().unwrap(),
             HistoryAction::SaveAudio { clear_epoch: 1, .. }

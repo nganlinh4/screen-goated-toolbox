@@ -15,13 +15,15 @@ foreach ($contract in $contracts) {
         }
         Remove-Item -LiteralPath $destination
     }
-    $work = Join-Path ([System.IO.Path]::GetTempPath()) `
+    $scratchRoot = & (Join-Path $PSScriptRoot "development-scratch.ps1")
+    $work = Join-Path $scratchRoot `
         ("sgt-$($contract.Name)-" + [guid]::NewGuid().ToString("N"))
     $archive = Join-Path $work "$($contract.Name).crate"
     $extract = Join-Path $work "extract"
-    New-Item -ItemType Directory -Path $extract -Force | Out-Null
+    New-Item -ItemType Directory -Path $work | Out-Null
 
     try {
+        New-Item -ItemType Directory -Path $extract | Out-Null
         $url = "https://static.crates.io/crates/$($contract.Name)/$($contract.Name)-$($contract.Version).crate"
         Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
         $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -53,7 +55,12 @@ foreach ($contract in $contracts) {
     }
     finally {
         if (Test-Path -LiteralPath $work) {
-            Remove-Item -LiteralPath $work -Recurse -Force
+            $owned = Get-Item -LiteralPath $work -Force
+            if ($owned.Parent.FullName -ne $scratchRoot -or
+                $owned.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Refusing cleanup of unverified crate scratch: $work"
+            }
+            Remove-Item -LiteralPath $owned.FullName -Recurse -Force
         }
     }
 }

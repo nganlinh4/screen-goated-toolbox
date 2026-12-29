@@ -306,7 +306,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-readonly-guard-{}-{unique}",
             std::process::id()
         ));
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn large_receipt_is_readable_and_locked_through_removal() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-large-receipt-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -371,8 +371,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("sgt-removal-guard-{}-{unique}", std::process::id()));
+        let root = crate::paths::test_scratch_dir()
+            .join(format!("sgt-removal-guard-{}-{unique}", std::process::id()));
         let managed = root.join("managed");
         let renamed = root.join("renamed");
         let file = managed.join("data");
@@ -399,8 +399,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("sgt-receipt-guard-{}-{unique}", std::process::id()));
+        let root = crate::paths::test_scratch_dir()
+            .join(format!("sgt-receipt-guard-{}-{unique}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let receipt = root.join("receipt.json");
         std::fs::write(&receipt, b"changed").unwrap();
@@ -416,8 +416,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("sgt-owned-guard-{}-{unique}", std::process::id()));
+        let root = crate::paths::test_scratch_dir()
+            .join(format!("sgt-owned-guard-{}-{unique}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
         let path = root.join("data");
         std::fs::write(&path, b"altered").unwrap();

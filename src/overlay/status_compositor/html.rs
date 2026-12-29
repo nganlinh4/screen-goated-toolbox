@@ -52,7 +52,9 @@ pub(super) fn document() -> String {
         .to_string(),
     );
 
-    format!(
+    let font_url = crate::overlay::html_components::font_manager::product_font_url();
+    use crate::compressed_assets::{TextAsset, text};
+    sgt_templates::packed_format!(
         r#"<!doctype html>
 <html><head><meta charset="utf-8"><style>
 * {{ box-sizing: border-box; }}
@@ -245,7 +247,12 @@ window.statusDisplayChanged = display => {{
   for (const [name, rect] of Object.entries(frameRects)) place(name, rect);
 }};
 window.statusFirstFrame = request => window.__sgtAfterPresent(() => post({{type:'scene_painted',request}}));
-window.statusHeartbeat = () => post({{type:'heartbeat'}});
+{frame_fonts}
+const statusFonts = prepareStatusFonts(frames, {font_url});
+window.statusHeartbeat = fontLoaded => {{
+  post({{type:'heartbeat'}});
+  if (fontLoaded) statusFonts.restore();
+}};
 window.setStatusRecordingPointer = (target, active) => {{
   const pause = frameWindow('recording')?.document.querySelector('#btn-pause');
   const cancel = frameWindow('recording')?.document.querySelector('.btn-close');
@@ -291,15 +298,14 @@ const rehearsal = createRehearsal({{
 window.statusRehearse = () => rehearsal.run();
 Promise.all(Object.entries(frames).map(([name, frame]) => new Promise(resolve => {{
   frame.addEventListener('load', resolve, {{once:true}}); frame.srcdoc = documents[name];
-}}))).then(() => Promise.all(Object.values(frames).map(frame =>
-  // A frame that is not displayed never requests its font, so load it by name
-  // here instead of during the first reveal.
-  frame.contentDocument.fonts.load("400 16px 'Google Sans Flex'")
-))).then(() => post({{type:'ready'}})).catch(error => post({{type:'renderer_error',source:'bootstrap',error:String(error)}}));
+}}))).then(statusFonts.warm).then(() => post({{type:'ready'}}))
+  .catch(error => post({{type:'renderer_error',source:'bootstrap',error:String(error)}}));
 </script></body></html>"#,
         documents = documents,
-        rehearsal = include_str!("rehearsal.js"),
-        frame_placement = include_str!("frame_placement.js"),
+        font_url = serde_json::json!(font_url),
+        frame_fonts = text(TextAsset::StatusFonts),
+        rehearsal = text(TextAsset::StatusRehearsal),
+        frame_placement = text(TextAsset::StatusPlacement),
         recording_width = crate::overlay::recording::layout::WIDTH,
         recording_height = crate::overlay::recording::layout::HEIGHT,
         badge_width = crate::overlay::text_selection::BADGE_WIDTH,
@@ -353,7 +359,10 @@ mod tests {
     #[test]
     fn a_sleeping_page_is_probed_by_its_host() {
         let html = document();
-        assert!(html.contains("window.statusHeartbeat = () => post({type:'heartbeat'})"));
+        assert!(html.contains("window.statusHeartbeat = fontLoaded => {"));
+        assert!(html.contains("post({type:'heartbeat'});"));
+        assert!(html.contains(".then(statusFonts.warm).then(() => post({type:'ready'}))"));
+        assert!(html.contains("if (fontLoaded) statusFonts.restore();"));
         assert!(!html.contains("setInterval(() => post({type:'heartbeat'})"));
     }
 }

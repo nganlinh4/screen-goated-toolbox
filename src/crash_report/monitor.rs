@@ -1,4 +1,5 @@
 use super::{storage, wide};
+mod shared;
 use anyhow::{Context, Result, bail};
 use std::fs::OpenOptions;
 use std::os::windows::fs::FileExt;
@@ -27,6 +28,7 @@ pub(super) const PANIC_DUMP: &str = "panic.dmp";
 pub(super) const LATEST_PANIC_DUMP: &str = "panic-latest.dmp";
 
 pub(super) struct Client {
+    renderers: Option<shared::Sender>,
     request: OwnedHandle,
     done: OwnedHandle,
     /// Opened at startup: the exception filter may run with a corrupted heap,
@@ -86,33 +88,14 @@ pub(super) fn start(identity: &storage::Identity, directory: &Path) -> Result<Cl
     let session = identity.session();
     let request = event(&session, "request", true)?;
     let done = event(&session, "done", true)?;
-    let mut command = Command::new(std::env::current_exe()?);
-    #[cfg(not(test))]
-    command.arg(FLAG).arg(&session);
-    #[cfg(test)]
-    command
-        .args([
-            "--exact",
-            "crash_report::tests::monitor_child",
-            "--ignored",
-            "--nocapture",
-        ])
-        .env("SGT_TEST_MONITOR_SESSION", &session);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = spawn_outside_job(&mut command).context("start diagnostic observer")?;
-    if let Err(error) = await_acknowledgement(&done, &child, SNAPSHOT_TIMEOUT_MS) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(error);
-    }
-    // Dropping Child keeps the independent observer alive. It owns a real
-    // process handle before startup completes, so PID reuse cannot misattribute
-    // an exit. No inherited protocol handles keep renderer pipes open.
-    drop(child);
+    let host = identity.role == "host";
+    let renderers = if !host && shared::attach(&session, &done) {
+        None
+    } else {
+        start_observer(&session, &done, host)?
+    };
     Ok(Client {
+        renderers,
         request,
         done,
         request_file: OpenOptions::new()
@@ -125,6 +108,35 @@ pub(super) fn start(identity: &storage::Identity, directory: &Path) -> Result<Cl
         native_dumped: AtomicBool::new(false),
         busy: std::sync::Mutex::new(()),
     })
+}
+
+fn start_observer(session: &str, done: &OwnedHandle, host: bool) -> Result<Option<shared::Sender>> {
+    let mut command = Command::new(std::env::current_exe()?);
+    #[cfg(not(test))]
+    command.arg(FLAG).arg(session);
+    #[cfg(test)]
+    command
+        .args([
+            "--exact",
+            "crash_report::tests::monitor_child",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("SGT_TEST_MONITOR_SESSION", session);
+    command
+        .stdin(if host { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = spawn_outside_job(&mut command).context("start diagnostic observer")?;
+    if let Err(error) = await_acknowledgement(done, &child, SNAPSHOT_TIMEOUT_MS) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error);
+    }
+    // Dropping Child keeps the independent observer alive. It owns a real
+    // process handle before startup completes, so PID reuse cannot misattribute
+    // an exit. No inherited protocol handles keep renderer pipes open.
+    Ok(child.stdin.take().and_then(shared::Sender::start))
 }
 
 /// Startup continues only once the observer holds this process's handle, so
@@ -190,6 +202,10 @@ pub(crate) fn run_if_requested() -> Option<i32> {
 }
 
 pub(super) fn run(session: &str) -> Result<()> {
+    observe(session, false)
+}
+
+fn observe(session: &str, renderer: bool) -> Result<()> {
     if !session.starts_with("sgt-")
         || !session
             .bytes()
@@ -201,6 +217,15 @@ pub(super) fn run(session: &str) -> Result<()> {
     let identity = storage::read_identity(&directory)?;
     if identity.session() != session {
         bail!("diagnostic session identity mismatch");
+    }
+    if renderer
+        && (identity.executable != std::env::current_exe()?
+            || !matches!(
+                identity.role.as_str(),
+                "result-compositor" | "status-compositor" | "realtime-compositor"
+            ))
+    {
+        bail!("expected a renderer of this host");
     }
     // Hold an OS-enforced completion lock for the observer's full lifetime so
     // concurrent retention passes never delete or race against this directory
@@ -218,13 +243,14 @@ pub(super) fn run(session: &str) -> Result<()> {
     let dump_process = open_process(identity.pid, PROCESS_QUERY_INFORMATION | PROCESS_VM_READ).ok();
     let request = event(session, "request", false)?;
     let done = event(session, "done", false)?;
+    let _renderers = (identity.role == "host").then(shared::Group::start);
     unsafe {
         SetEvent(handle(&done))?;
     }
     // Hashed only after startup is acknowledged, off the observed process's
     // critical path, and concurrently with any snapshot request.
     let executable = identity.executable.clone();
-    let image_hash = std::thread::spawn(move || storage::image_sha256(&executable));
+    let image_hash = std::thread::spawn(move || image_digest(&executable));
     loop {
         match unsafe {
             WaitForMultipleObjects(&[handle(&process), handle(&request)], false, INFINITE)
@@ -251,19 +277,18 @@ pub(super) fn run(session: &str) -> Result<()> {
     unsafe {
         GetExitCodeProcess(handle(&process), &mut code)?;
     }
-    let sha256 = match image_hash.join() {
-        Ok(Ok(hash)) => hash,
-        Ok(Err(error)) => format!("unavailable ({error:#})"),
-        Err(_) => "unavailable (hash thread panicked)".to_owned(),
-    };
+    let sha256 = image_hash
+        .join()
+        .unwrap_or_else(|_| "unavailable (hash thread panicked)".to_owned());
     let intended = directory.join("exit-intent.txt").exists();
     let report = format!(
-        "{}\npid={} role={} version={} sha256={}\nexit_code=0x{code:08X}\nexit_intent_recorded={intended}\n{}\n",
+        "{}\npid={} role={} version={} sha256={}\nexit_code=0x{code:08X}\nexit_intent_recorded={intended}\nobserver_pid={}\n{}\n",
         chrono::Local::now().to_rfc3339(),
         identity.pid,
         identity.role,
         identity.version,
         sha256,
+        std::process::id(),
         if intended {
             "Exit intent is recorded separately; compare it with the observed status."
         } else {
@@ -279,20 +304,26 @@ pub(super) fn run(session: &str) -> Result<()> {
             directory.display()
         ),
     );
-    // Keep the newest evidence; only old verified, inactive sessions are pruned.
-    if let Err(error) = storage::prune(&storage::root()) {
-        let _ = storage::append_event(&directory, &format!("retention deferred: {error:#}"));
+    super::retention::finish_session(&directory, &report, observer_lock)
+}
+
+fn image_digest(executable: &Path) -> String {
+    static HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let digest = || {
+        storage::image_sha256(executable).unwrap_or_else(|error| format!("unavailable ({error:#})"))
+    };
+    // The running observer pins this image for the lifetime of the group.
+    if std::env::current_exe().is_ok_and(|current| current == executable) {
+        HASH.get_or_init(digest).clone()
+    } else {
+        digest()
     }
-    // Publish exit.txt atomically last: readers may release or remove isolated
-    // state as soon as the complete exit record is visible. Release the
-    // observer lock only after publication completes so retention never races.
-    storage::write_report_atomic(&directory.join("exit.txt"), &report)?;
-    drop(observer_lock);
-    let _ = std::fs::remove_file(directory.join(storage::OBSERVER_LOCK));
-    Ok(())
 }
 
 fn snapshot(process: HANDLE, pid: u32, directory: &Path) -> Result<()> {
+    // DbgHelp calls must be serialized across every session in one observer.
+    static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _writer = WRITER.lock().unwrap_or_else(|error| error.into_inner());
     let (thread, pointer) = parse_request(&std::fs::read_to_string(directory.join(REQUEST_FILE))?)?;
     let path = if pointer == 0 {
         panic_dump_path(directory)?

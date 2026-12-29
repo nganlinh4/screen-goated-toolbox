@@ -223,10 +223,11 @@ fn contract_from(
 
 fn embedded_catalog_sequence() -> u64 {
     static SEQUENCE: LazyLock<u64> = LazyLock::new(|| {
-        let baseline: EmbeddedCatalogBaseline = serde_json::from_str(include_str!(
-            "../../component-delivery/update-catalog-v1.sources.json"
-        ))
-        .expect("tracked component catalog source must be valid JSON");
+        let baseline: EmbeddedCatalogBaseline =
+            serde_json::from_str(crate::compressed_assets::text(
+                crate::compressed_assets::TextAsset::UpdateCatalogSourcesV1,
+            ))
+            .expect("tracked component catalog source must be valid JSON");
         assert_eq!(baseline.schema_version, 1);
         assert!(baseline.sequence > 0);
         baseline.sequence

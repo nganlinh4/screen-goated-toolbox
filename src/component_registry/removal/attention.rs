@@ -31,12 +31,6 @@ impl Default for Notices {
 }
 
 fn path() -> std::path::PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir().join(format!(
-        "sgt-component-removal-notices-{}.json",
-        std::process::id()
-    ));
-    #[cfg(not(test))]
     crate::paths::app_runtime_local_data_dir().join("component-removal-notices.json")
 }
 
@@ -107,8 +101,8 @@ mod tests {
 
     #[test]
     fn preserved_outcome_survives_reload_and_success_clears_only_that_component() {
-        let root =
-            std::env::temp_dir().join(format!("sgt-removal-attention-test-{}", std::process::id()));
+        let root = crate::paths::app_temp_dir().join("removal-attention-test");
+        let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let file = root.join("notices.json");
         set_at(&file, "test-runtime-notice", true).unwrap();

@@ -9,7 +9,7 @@ fn temp_root(name: &str) -> PathBuf {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let root = std::env::temp_dir().join(format!("sgt-owned-tree-{name}-{suffix}"));
+    let root = crate::paths::test_scratch_dir().join(format!("sgt-owned-tree-{name}-{suffix}"));
     std::fs::create_dir(&root).unwrap();
     root
 }

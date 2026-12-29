@@ -2,7 +2,7 @@
 //!
 //! Those engines are gone (see `docs/OFFLINE-ENGINES.md`), but their models,
 //! runtimes and working files can remain on disk. This module lists only their
-//! exact known folders under the app data roots, so Downloaded Tools can show
+//! exact known folders under the app data root, so Downloaded Tools can show
 //! their size and remove them when the user asks.
 
 use std::path::{Path, PathBuf};
@@ -33,12 +33,14 @@ const WORKING_DIRECTORIES: [&str; 3] = [
     "component-partials",
 ];
 
-/// Folders under the roaming app data root.
-const ROAMING_FOLDERS: [&str; 18] = [
+/// Former Local and Roaming paths share the same root after migration.
+const RETIRED_FOLDERS: [&str; 26] = [
     "models/kokoro_v1",
     "models/supertonic_3",
     "models/voxtral_tts_2603",
     "models/magpie_multilingual_357m",
+    "models/moonshine_tiny_streaming_en",
+    "models/nemotron-speech-streaming-en-0-6b",
     "models/step_audio_editx",
     "models/parakeet",
     "models/parakeet_tdt_0_6b_v3",
@@ -53,12 +55,6 @@ const ROAMING_FOLDERS: [&str; 18] = [
     "models/streaming-zipformer-small-ru-vosk",
     "models/streaming-zipformer-multilingual-8lang",
     "bin/qwen3_asr_reference",
-];
-
-/// Folders under the local app data root.
-const LOCAL_FOLDERS: [&str; 8] = [
-    "models/magpie_multilingual_357m",
-    "models/step_audio_editx",
     "bin/x64/sherpa-onnx",
     "bin/step_audio_runtime",
     "bin/magpie_runtime",
@@ -73,44 +69,49 @@ const MAX_SIZE_ENTRIES: usize = 500_000;
 /// Legacy folders and files present on disk, with their combined size.
 pub(crate) struct LegacyFolders {
     pub(crate) paths: Vec<PathBuf>,
-    pub(crate) total_bytes: u64,
 }
 
-struct Roots {
-    roaming: PathBuf,
-    local: PathBuf,
-}
-
-impl Roots {
-    fn current() -> Self {
-        Self {
-            roaming: crate::paths::app_runtime_config_dir(),
-            local: crate::paths::app_runtime_local_data_dir(),
-        }
+impl LegacyFolders {
+    pub(crate) fn total_bytes(&self) -> u64 {
+        self.paths.iter().map(|path| entry_size(path)).sum()
     }
 }
 
 pub(crate) fn scan() -> Result<LegacyFolders> {
-    scan_roots(&Roots::current())
+    scan_root(&crate::paths::app_runtime_local_data_dir())
 }
 
-/// Removes every present legacy folder. Anything reached through a reparse
-/// point, or outside the known list, is left untouched.
+/// Only the dedicated row explicitly removes old standalone model folders.
 pub(crate) fn remove() -> Result<()> {
     let _guard = super::acquire_mutation_guard()?;
-    remove_roots(&Roots::current())
+    remove_root(
+        &crate::paths::app_runtime_local_data_dir(),
+        Scope::IncludeStandalone,
+    )
 }
 
-fn scan_roots(roots: &Roots) -> Result<LegacyFolders> {
-    let paths = present_paths(roots)?;
-    let total_bytes = paths.iter().map(|path| entry_size(path)).sum();
-    Ok(LegacyFolders { paths, total_bytes })
+/// Bulk cleanup has no evidence of the former contents of standalone folders.
+pub(crate) fn clean_verified() -> Result<()> {
+    let _guard = super::acquire_mutation_guard()?;
+    remove_root(&crate::paths::app_runtime_local_data_dir(), Scope::Verified)
 }
 
-fn remove_roots(roots: &Roots) -> Result<()> {
+#[derive(Clone, Copy)]
+enum Scope {
+    Verified,
+    IncludeStandalone,
+}
+
+fn scan_root(root: &Path) -> Result<LegacyFolders> {
+    Ok(LegacyFolders {
+        paths: present_paths(root)?,
+    })
+}
+
+fn remove_root(root: &Path, scope: Scope) -> Result<()> {
     let mut failures = 0;
-    for path in present_paths(roots)? {
-        if let Err(error) = remove_entry(&path) {
+    for path in present_paths(root)? {
+        if let Err(error) = remove_entry(root, &path, scope) {
             failures += 1;
             crate::log_info!(
                 "[Components] Kept legacy offline entry {}: {error:#}",
@@ -124,62 +125,75 @@ fn remove_roots(roots: &Roots) -> Result<()> {
     Ok(())
 }
 
-fn present_paths(roots: &Roots) -> Result<Vec<PathBuf>> {
-    let mut candidates: Vec<(&Path, PathBuf)> = Vec::new();
-    candidates.extend(
-        ROAMING_FOLDERS
-            .iter()
-            .map(|path| (roots.roaming.as_path(), PathBuf::from(path))),
-    );
-    candidates.extend(
-        LOCAL_FOLDERS
-            .iter()
-            .map(|path| (roots.local.as_path(), PathBuf::from(path))),
-    );
-    candidates.extend(
+fn present_paths(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut present = Vec::new();
+    let folders = RETIRED_FOLDERS.iter().map(PathBuf::from).chain(
         COMPONENT_IDS
             .iter()
-            .map(|id| (roots.local.as_path(), Path::new("components").join(id))),
+            .map(|id| Path::new("components").join(id)),
     );
-    for directory in WORKING_DIRECTORIES {
-        for name in owned_working_entries(&roots.local, directory)? {
-            candidates.push((roots.local.as_path(), Path::new(directory).join(name)));
-        }
-    }
-    let mut present = Vec::new();
-    for (root, relative) in candidates {
+    for relative in folders {
         if !regular_parents(root, &relative)? {
             continue;
         }
-        let target = root.join(&relative);
-        match std::fs::symlink_metadata(&target) {
-            Ok(metadata) if !super::is_reparse_point(&metadata) => present.push(target),
+        let path = root.join(relative);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_dir() && !super::is_reparse_point(&meta) => present.push(path),
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
     }
+    for directory in WORKING_DIRECTORIES {
+        let parent = root.join(directory);
+        let Some(_guards) = crate::overlay::storage_files::guard_ancestors(&parent)? else {
+            continue;
+        };
+        for entry in std::fs::read_dir(&parent)?.take(MAX_WORKING_ENTRIES) {
+            let entry = entry?;
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            let is_stage = directory == "component-staging";
+            if !owned_working_entry(directory, &name) {
+                continue;
+            }
+            let meta = std::fs::symlink_metadata(entry.path())?;
+            if !super::is_reparse_point(&meta)
+                && if is_stage {
+                    meta.is_dir()
+                } else {
+                    meta.is_file()
+                }
+            {
+                present.push(entry.path());
+            }
+        }
+    }
     Ok(present)
 }
 
-/// Names in one registry working directory that belong to a removed engine.
-fn owned_working_entries(root: &Path, directory: &str) -> Result<Vec<String>> {
-    if !regular_parents(root, &Path::new(directory).join("entry"))? {
-        return Ok(Vec::new());
+fn owned_working_entry(directory: &str, name: &str) -> bool {
+    if directory == "component-partials" {
+        return COMPONENT_IDS.iter().any(|id| {
+            name.strip_prefix(id)
+                .and_then(|tail| tail.strip_prefix('-'))
+                .and_then(|tail| {
+                    tail.strip_suffix(".part")
+                        .or_else(|| tail.strip_suffix(".part.json"))
+                })
+                .is_some_and(|digest| {
+                    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+        });
     }
-    let mut names = Vec::new();
-    for entry in std::fs::read_dir(root.join(directory))?.take(MAX_WORKING_ENTRIES) {
-        let Ok(name) = entry?.file_name().into_string() else {
-            continue;
-        };
-        if COMPONENT_IDS
-            .iter()
-            .any(|id| name.starts_with(&format!("{id}-")))
-        {
-            names.push(name);
-        }
-    }
-    Ok(names)
+    let suffix = if directory == "component-staging" {
+        ""
+    } else {
+        ".download"
+    };
+    super::interrupted_installs::working_pid(name, suffix, &COMPONENT_IDS)
+        .is_some_and(|pid| !super::interrupted_installs::process_may_be_running(pid))
 }
 
 /// True when `root` and every directory between it and `relative` exist as
@@ -204,18 +218,40 @@ fn regular_parents(root: &Path, relative: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn remove_entry(path: &Path) -> Result<()> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    if super::is_reparse_point(&metadata) {
-        bail!("legacy entry is a reparse point");
+fn remove_entry(root: &Path, path: &Path, scope: Scope) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("missing parent"))?;
+    if parent == root.join("components") {
+        let id = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| COMPONENT_IDS.contains(name))
+            .ok_or_else(|| anyhow::anyhow!("unknown component"))?;
+        let _lease = super::lease::reserve_exclusive_mutation(id)?;
+        let guards = super::lock_ancestors(path)?;
+        let (versions, truncated) =
+            super::removal::directories_up_to(path, super::removal::MAX_VERSIONS_PER_REMOVAL)?;
+        let mut kept = truncated;
+        for version in versions {
+            kept |= !super::removal::remove_superseded_version(id, &version)?.is_empty();
+        }
+        drop(guards);
+        anyhow::ensure!(!kept, "retained modified or unverified component files");
+        return super::recovery::delete_empty_directory(path);
     }
-    if metadata.is_dir() {
-        super::interrupted_installs::remove_tree(path)
-    } else if metadata.is_file() {
-        Ok(std::fs::remove_file(path)?)
-    } else {
-        bail!("legacy entry is not a regular file or directory")
+    if parent == root.join("component-downloads") || parent == root.join("component-partials") {
+        anyhow::ensure!(
+            super::recovery::delete_regular(path, None)?,
+            "download changed"
+        );
+        return Ok(());
     }
+    anyhow::ensure!(
+        parent == root.join("component-staging") || matches!(scope, Scope::IncludeStandalone),
+        "standalone models can only be removed from the legacy model row"
+    );
+    super::interrupted_installs::remove_tree(path)
 }
 
 /// Bytes under `path`, without following reparse points and stopping after a
@@ -235,6 +271,9 @@ fn entry_size(path: &Path) -> u64 {
             total += metadata.len();
             continue;
         }
+        let Ok(Some(_guards)) = crate::overlay::storage_files::guard_ancestors(&current) else {
+            continue;
+        };
         let Ok(entries) = std::fs::read_dir(&current) else {
             continue;
         };

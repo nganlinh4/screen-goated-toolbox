@@ -2,6 +2,19 @@ use crate::gui::locale::ComputerControlLocaleText;
 
 pub(super) fn get() -> ComputerControlLocaleText {
     ComputerControlLocaleText {
+        start_text_only: "Chỉ dùng văn bản",
+        gui_only: "Thử GUI",
+        gui_only_hint: "Chỉ nhập văn bản. Dùng giao diện mà không chạy chương trình do AI tạo.",
+        stop_task: "Dừng tác vụ",
+        end_session: "Kết thúc phiên",
+        text_only_mode: "Chỉ văn bản",
+        text_ready: "Nhấp vào quả cầu để gõ lệnh",
+        command_running: "Đang chạy",
+        command_done: "Hoàn tất",
+        command_needs_user: "Cần phản hồi",
+        command_problem: "Thất bại",
+        command_stopped: "Đã dừng",
+        command_unverified: "Chưa xác minh",
         orb_unavailable_title: "Không thể hiển thị quả cầu Điều khiển máy tính",
         microphone_typing_hint: "Bạn vẫn có thể gõ lệnh: nhấp vào quả cầu.",
         audio_text_only_hint: "Câu trả lời chỉ hiển thị dạng văn bản.",

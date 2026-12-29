@@ -29,7 +29,7 @@ pub fn init_tts() {
     #[cfg(not(feature = "recorder-worker"))]
     {
         let manager = TTS_MANAGER.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             player::run_player_thread(manager);
         });
     }
@@ -37,14 +37,14 @@ pub fn init_tts() {
     // Spawn 2 Socket Worker Threads (Parallel Fetching)
     for _ in 0..2 {
         let manager = TTS_MANAGER.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             worker::run_socket_worker(manager);
         });
     }
 
     // Pre-connect Gemini TTS WebSocket for instant first use
     if automatic_warmup_enabled(crate::paths::runtime_state_root().is_some()) {
-        std::thread::spawn(|| {
+        crate::bg_thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_secs(2)); // let app settle first
             if let Ok(app) = crate::APP.lock() {
                 let key = app.config.gemini_api_key.clone();

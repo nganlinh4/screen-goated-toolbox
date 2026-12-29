@@ -44,14 +44,12 @@ impl BrowserDiscovery {
         match std::mem::replace(&mut self.state, State::Complete) {
             State::NotStarted => {
                 let (sender, receiver) = mpsc::sync_channel(1);
-                std::thread::Builder::new()
-                    .name("downloader-browser-discovery".into())
-                    .spawn(move || {
-                        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(detect))
-                            .map_err(|_| anyhow!("browser discovery worker panicked"));
-                        let _ = sender.send(result);
-                        wake();
-                    })?;
+                crate::bg_thread::spawn_named("downloader-browser-discovery".into(), move || {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(detect))
+                        .map_err(|_| anyhow!("browser discovery worker panicked"));
+                    let _ = sender.send(result);
+                    wake();
+                })?;
                 self.state = State::Running(receiver);
             }
             State::Running(receiver) => match receiver.try_recv() {

@@ -425,7 +425,7 @@ impl SettingsApp {
     fn render_app_icon(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, is_dark: bool) {
         let icon_handle = if is_dark {
             if self.icon_dark.is_none() {
-                let bytes = include_bytes!("../../../../assets/app-icon-small.png");
+                let bytes = crate::assets::APP_ICON_DARK;
                 if let Ok(image) = image::load_from_memory(bytes) {
                     let resized = image.resize(128, 20, image::imageops::FilterType::Lanczos3);
                     let image_buffer = resized.to_rgba8();
@@ -439,7 +439,7 @@ impl SettingsApp {
             self.icon_dark.as_ref()
         } else {
             if self.icon_light.is_none() {
-                let bytes = include_bytes!("../../../../assets/app-icon-small-light.png");
+                let bytes = crate::assets::APP_ICON_LIGHT;
                 if let Ok(image) = image::load_from_memory(bytes) {
                     let resized = image.resize(128, 20, image::imageops::FilterType::Lanczos3);
                     let image_buffer = resized.to_rgba8();

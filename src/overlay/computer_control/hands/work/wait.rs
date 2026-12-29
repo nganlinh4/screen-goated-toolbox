@@ -31,12 +31,15 @@ impl Run<'_> {
     /// reject the scroll as a stale target. Says so when the pane that was asked
     /// for is not the one that gets scrolled.
     pub(super) fn aim_wheel(&self, target: &Target) -> Result<Option<String>, Trouble> {
-        let listed = self.listed(target);
+        let listed = self.listed(target)?;
         if let Some(known) = &listed
             && let Ok(Some(spot)) = self.still_there(known)
         {
             input::glide_to(spot.area.center(), self.reins())?;
             return Ok(None);
+        }
+        if let Some(id) = target.id {
+            return Err(super::aim::stale_id(id));
         }
         let place = target.point.filter(|_| !self.moved_on);
         let point = place.map(|(x, y)| self.screen.to_pixels(x, y));

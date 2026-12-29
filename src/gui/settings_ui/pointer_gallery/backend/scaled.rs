@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const SCALE_CACHE_VERSION: &str = "v4-crisp-upscale";
+pub(super) const SCALE_CACHE_VERSION: &str = "v4-crisp-upscale";
 const CURSOR_RENDER_MIN: u32 = 16;
 const CURSOR_RENDER_MAX: u32 = 256;
 const UPSCALE_OVERSAMPLE_FACTOR: u32 = 3;

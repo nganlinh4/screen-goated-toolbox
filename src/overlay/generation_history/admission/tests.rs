@@ -99,7 +99,7 @@ fn entry(id: &str, tool: &str, created_at_ms: u64, output_path: &Path) -> Result
 
 #[test]
 fn reclamation_protects_the_newest_result_even_when_entries_are_appended() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-reclaim-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -177,7 +177,7 @@ fn insufficient_reclaim_budget_preserves_candidates() {
 
 #[test]
 fn companion_reclaim_bytes_require_managed_scan_and_matching_identity() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-reclaim-pair-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -257,7 +257,7 @@ fn pressure_watermarks_prune_to_low_without_weakening_hard_limits() {
 
 #[test]
 fn managed_scan_counts_hardlinks_once_by_physical_identity() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-managed-scan-{}-{}",
         std::process::id(),
         crate::overlay::creation_identity::random_id("case-").unwrap()

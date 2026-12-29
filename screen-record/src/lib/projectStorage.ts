@@ -220,16 +220,6 @@ export async function idbGet<T>(
   });
 }
 
-export async function idbHasKey(storeName: string, key: IDBValidKey): Promise<boolean> {
-  const db = await openProjectDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, "readonly");
-    const request = tx.objectStore(storeName).getKey(key);
-    request.onsuccess = () => resolve(request.result !== undefined);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 export async function idbCount(storeName: string): Promise<number> {
   const db = await openProjectDB();
   return new Promise((resolve, reject) => {
@@ -272,7 +262,7 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   });
 }
 
-function requestResult<T>(request: IDBRequest<T>): Promise<T> {
+export function requestResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -526,12 +516,17 @@ export async function idbDeleteProjectBundle(
   project: Pick<StoredProjectRecord, "composition"> | null | undefined,
   canCommit?: () => boolean,
   onInvalidated?: (listener: () => void) => () => void,
-): Promise<void> {
+  shouldRemove?: (transaction: IDBTransaction) => Promise<boolean>,
+): Promise<boolean> {
   const db = await openProjectDB();
   const transaction = db.transaction([...PROJECT_DELETE_STORES], "readwrite");
   const done = transactionDone(transaction);
   const unsubscribe = onInvalidated?.(() => { try { transaction.abort(); } catch { /* Already settled. */ } });
   try {
+    if (shouldRemove && !await shouldRemove(transaction)) {
+      await done;
+      return false;
+    }
     if (canCommit && !canCommit()) throw new Error('Project write is no longer current');
     for (const storeName of PROJECT_BUNDLE_STORES) {
       transaction.objectStore(storeName).delete(id);
@@ -554,8 +549,9 @@ export async function idbDeleteProjectBundle(
       }
     }
     await done;
+    return true;
   } catch (error) {
-    await abortFailedTransaction(transaction, done, error);
+    return abortFailedTransaction(transaction, done, error);
   } finally {
     unsubscribe?.();
   }

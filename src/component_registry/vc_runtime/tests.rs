@@ -36,7 +36,7 @@ fn temp_root(label: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    std::env::temp_dir().join(format!("sgt-vc-{label}-{}-{nonce}", std::process::id()))
+    crate::paths::test_scratch_dir().join(format!("sgt-vc-{label}-{}-{nonce}", std::process::id()))
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn staging_rejects_a_file_in_the_parent_chain() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-vc-staging-parent-{}-{nonce}",
         std::process::id()
     ));

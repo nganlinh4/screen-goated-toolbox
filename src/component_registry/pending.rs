@@ -142,7 +142,7 @@ fn partition(
 
 fn path() -> std::path::PathBuf {
     #[cfg(test)]
-    return std::env::temp_dir().join(format!(
+    return crate::paths::test_scratch_dir().join(format!(
         "screen-goated-toolbox-component-removals-{}.json",
         std::process::id()
     ));

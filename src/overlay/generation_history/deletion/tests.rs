@@ -1,7 +1,7 @@
 use super::*;
 
 fn pair() -> (PathBuf, PendingDelete) {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-delete-journal-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)

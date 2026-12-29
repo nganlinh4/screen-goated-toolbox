@@ -119,10 +119,7 @@ fn lock_directory_tree(root: &Path) -> Result<Vec<File>> {
     Ok(directories)
 }
 
-fn lock_root() -> PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir().join(format!("sgt-component-leases-test-{}", std::process::id()));
-    #[cfg(not(test))]
+pub(super) fn lock_root() -> PathBuf {
     super::components_root()
         .parent()
         .expect("component root has a parent")
@@ -164,7 +161,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-cross-process-lease-{}-{unique}",
             std::process::id()
         ));

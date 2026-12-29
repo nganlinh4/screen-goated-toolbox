@@ -99,14 +99,56 @@ pub(super) fn observer_is_active(directory: &Path) -> bool {
 // Only completed, verified SGT session directories are disposable. Running or
 // uncertain state, active observers, and unfamiliar files are preserved.
 pub(super) fn prune(root: &Path) -> Result<()> {
+    let Some(_pins) = crate::overlay::storage_files::guard_ancestors(root)? else {
+        return Ok(());
+    };
     let canonical_root = root.canonicalize()?;
-    let _mutex = acquire_retention_mutex(&canonical_root);
+    let _mutex = acquire_retention_mutex(&canonical_root).context("diagnostic retention busy")?;
+    prune_locked(root, &canonical_root, None)
+}
+
+/// Count the pending report in the same pass that retires old sessions. Keep
+/// the retention lock through publication so two observers cannot both claim
+/// the last slot. Observing an exit takes priority over a failed cleanup.
+pub(super) fn finish_session(directory: &Path, report: &str, observer: File) -> Result<()> {
+    let root = directory.parent().context("missing diagnostic root")?;
+    let pins = crate::overlay::storage_files::guard_ancestors(root)
+        .ok()
+        .flatten();
+    let canonical = pins.as_ref().and_then(|_| root.canonicalize().ok());
+    let mutex = canonical.as_deref().and_then(acquire_retention_mutex);
+    if let (Some(_), Some(canonical)) = (&mutex, &canonical)
+        && let Err(error) = prune_locked(root, canonical, Some((directory, report)))
+    {
+        let _ = super::storage::append_event(directory, &format!("retention deferred: {error:#}"));
+    }
+    super::storage::write_report_atomic(&directory.join("exit.txt"), report)?;
+    drop(observer);
+    let _ = std::fs::remove_file(directory.join(OBSERVER_LOCK));
+    Ok(())
+}
+
+fn prune_locked(root: &Path, canonical_root: &Path, closing: Option<(&Path, &str)>) -> Result<()> {
     let mut sessions = Vec::new();
     let mut first_error = None;
+    // The ordinary scan always skips sessions with an active observer lock.
+    if let Some((path, exit)) = closing
+        && let Some((bytes, _, has_panic)) = owned_files(path)?
+    {
+        let identity = read_identity(path)?;
+        let intent = std::fs::read_to_string(path.join("exit-intent.txt")).unwrap_or_default();
+        sessions.push((
+            is_incident(&identity.role, has_panic, exit, &intent),
+            std::time::SystemTime::now(),
+            identity.created,
+            path.to_owned(),
+            bytes.saturating_add(exit.len() as u64),
+        ));
+    }
     for entry in std::fs::read_dir(root)? {
         // Another process may be pruning the same root: an entry that vanishes
         // or cannot be read is skipped instead of abandoning the whole pass.
-        match scan_session(entry, &canonical_root) {
+        match scan_session(entry, canonical_root) {
             Ok(Some(session)) => sessions.push(session),
             Ok(None) => {}
             Err(error) => {
@@ -127,7 +169,10 @@ pub(super) fn prune(root: &Path) -> Result<()> {
             total = total.saturating_add(bytes);
             continue;
         }
-        if let Err(error) = remove_session(&path, &canonical_root) {
+        if closing.is_some_and(|(current, _)| current == path) {
+            continue;
+        }
+        if let Err(error) = remove_session(&path, canonical_root) {
             first_error.get_or_insert(error);
         }
     }
@@ -138,12 +183,15 @@ pub(super) fn prune(root: &Path) -> Result<()> {
 /// bootstrap logs. Sessions of running processes (this one included) and
 /// anything this module did not write are preserved.
 pub(super) fn purge_finished(root: &Path) -> Result<()> {
+    let Some(_pins) = crate::overlay::storage_files::guard_ancestors(root)? else {
+        return Ok(());
+    };
     let canonical_root = match root.canonicalize() {
         Ok(path) => path,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error.into()),
     };
-    let _mutex = acquire_retention_mutex(&canonical_root);
+    let _mutex = acquire_retention_mutex(&canonical_root).context("diagnostic retention busy")?;
     let own_bootstrap = format!("bootstrap-{}", std::process::id());
     let mut first_error = None;
     for entry in std::fs::read_dir(root)? {

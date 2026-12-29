@@ -15,6 +15,8 @@ mod preset_names;
 mod realtime;
 mod screen_translate;
 mod shell;
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod storage;
 mod text;
 mod tips;
 mod tool_runtime;

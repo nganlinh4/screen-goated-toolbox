@@ -54,6 +54,8 @@ const ko: Translations = {
   reloadRecorder: '화면 녹화기 다시 불러오기',
   projectRenameFailed: '프로젝트 이름을 바꿀 수 없습니다.',
   projectDeleteFailed: '프로젝트를 삭제할 수 없습니다.',
+  projectMediaDeleteFailed: '프로젝트를 삭제했지만 일부 미디어 파일을 지울 수 없습니다.',
+  backgroundListUnavailable: '최근 배경을 저장할 수 없어 배경 자동 정리를 일시 중지했습니다.',
   projectClearFailed: '모든 프로젝트를 삭제할 수 없습니다.',
   projectSaveFailed: '현재 프로젝트를 저장할 수 없습니다.',
   exportUnknownFailure: '예기치 않은 문제로 내보내기가 중단되었습니다. 자세한 내용은 앱 로그에 기록되었습니다. 다시 시도하고, 계속 실패하면 앱을 다시 시작해 주세요.',

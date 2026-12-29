@@ -77,9 +77,9 @@ pub fn show_tray_popup() {
             placement.physical_size[1]
         );
     } else {
-        std::thread::spawn(move || reveal_when_ready(generation));
+        crate::bg_thread::spawn(move || reveal_when_ready(generation));
     }
-    std::thread::spawn(move || monitor_focus(generation));
+    crate::bg_thread::spawn(move || monitor_focus(generation));
 }
 
 fn reveal_when_ready(generation: u64) {

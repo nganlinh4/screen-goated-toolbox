@@ -10,13 +10,16 @@ recorder-worker = ["wgpu/wgsl"]
 
 [build-dependencies]
 winres = "0.1"
-image = { version = "0.25", default-features = false, features = ["png", "bmp"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
 resvg = { version = "0.48", default-features = false }
 serde_json = "1.0"
+flate2 = "1.1"
 
 [dependencies]
+sgt-templates = { path = "build_support/templates" }
+
 # Network & Serialization
-ureq = { version = "3.2", default-features = false, features = ["json", "native-tls", "gzip"] }
+ureq = { version = "3.6.1", default-features = false, features = ["json", "native-tls-no-default", "gzip"] }
 tungstenite = { version = "0.29", features = ["native-tls"] }
 native-tls = "0.2"
 sha2 = "0.10"
@@ -30,8 +33,8 @@ zip = { version = "9.0", default-features = false, features = ["deflate-flate2"]
 flate2 = "1.1"
 quick-xml = "0.41"
 
-# Image Processing
-image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg", "webp"] }
+# Image Processing (PNG in Rust; JPEG/WebP/BMP/GIF via Windows WIC in image_decode.rs)
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Time
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
@@ -49,7 +52,6 @@ urlencoding = "2.1"
 isolang = { package = "sgt-language-catalog", path = "native/language_catalog" }
 unicode-normalization = "0.1"
 unicode-segmentation = "1.12"
-encoding_rs = "0.8"
 
 # GUI & Media
 eframe = { version = "0.36", default-features = false, features = ["wgpu_no_default_features"] }
@@ -58,7 +60,6 @@ tray-icon = "0.24.1"
 cpal = "0.18"
 hound = "3.5"
 wasapi = "0.23"
-symphonia = { version = "0.6", default-features = false, features = ["mp3"] }
 # Markdown Rendering
 pulldown-cmark = { version = "0.13.5", default-features = false, features = ["html"] }
 wry = "0.56"
@@ -183,6 +184,8 @@ opt-level = 3
 egui-wgpu = { path = "third_party/egui-wgpu" }
 epaint = { path = "libs/epaint" }
 egui-scale = { path = "libs/egui-scale" }
+wgpu = { path = "libs/wgpu" }
+wgpu-core = { path = "libs/wgpu-core" }
 wgpu-hal = { path = "third_party/wgpu-hal" }
 wry = { path = "third_party/wry" }
 

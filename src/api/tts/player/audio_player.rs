@@ -70,7 +70,7 @@ impl AudioPlayer {
         let deck_ready = Arc::new(Condvar::new());
         let deck_ready_clone = deck_ready.clone();
 
-        let thread = std::thread::spawn(move || {
+        let thread = crate::bg_thread::spawn(move || {
             crate::log_info!("[TTS Player] WASAPI thread starting...");
             if wasapi::initialize_mta().is_err() {
                 crate::log_info!("[TTS Player] ERROR: Failed to initialize COM for WASAPI thread");

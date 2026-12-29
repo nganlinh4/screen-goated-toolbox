@@ -8,7 +8,7 @@ use super::*;
 /// the SVG editor's save path: replace the file, then re-pin the proof.
 #[test]
 fn in_place_edit_is_manageable_after_the_proof_is_refreshed() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-refresh-{}-{}",
         std::process::id(),
         HISTORY_SEQUENCE.fetch_add(1, Ordering::Relaxed)

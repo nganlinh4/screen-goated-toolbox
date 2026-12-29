@@ -456,10 +456,15 @@ pub fn output_dir() -> PathBuf {
 }
 
 pub fn history_root() -> PathBuf {
-    std::env::var_os("CATALOG_BENCH_HISTORY_ROOT").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/catalog-benchmark"),
-        PathBuf::from,
-    )
+    std::env::var_os("CATALOG_BENCH_HISTORY_ROOT")
+        .filter(|path| !path.is_empty())
+        .map_or_else(default_history_root, PathBuf::from)
+}
+
+pub(super) fn default_history_root() -> PathBuf {
+    dirs::data_local_dir()
+        .expect("local application data directory")
+        .join("SGT-Development/checkpoints/catalog-benchmark")
 }
 
 #[cfg(test)]

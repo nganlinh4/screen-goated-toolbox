@@ -1,4 +1,5 @@
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ def write(path: Path, text: str = "") -> Path:
 
 class CheckUnusedDependenciesTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.scratch = tempfile.TemporaryDirectory()
+        self.scratch = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.repo = Path(self.scratch.name) / "repo"
         write(self.repo / "Cargo.toml", "[package]\nname = 'root'\n")
         write(self.repo / "src/main.rs", "mod own;\n")

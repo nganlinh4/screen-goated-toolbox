@@ -1,5 +1,5 @@
 import { expect, test, chromium, type BrowserContext, type Page } from "@playwright/test";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,6 +10,7 @@ const cdpUrl = process.env.SGT_WEBVIEW2_CDP_URL ?? `http://127.0.0.1:${cdpPort}`
 let launchedApp: ChildProcess | null = null;
 let launchError: string | null = null;
 let isolatedStateRoot: string | null = null;
+let ownedParent: string | null = null;
 
 const coldFirstUseTimeoutMs = 240_000;
 
@@ -51,9 +52,14 @@ async function ensureDebugAppLaunched() {
     return;
   }
 
+  const metadata = JSON.parse(execFileSync(
+    "cargo",
+    ["metadata", "--locked", "--no-deps", "--format-version", "1"],
+    { cwd: repoRoot, encoding: "utf8", windowsHide: true },
+  )) as { target_directory: string };
   const exePath = path.join(
-    repoRoot,
-    "target",
+    metadata.target_directory,
+    process.env.CARGO_BUILD_TARGET ?? "",
     "debug",
     "screen-goated-toolbox.exe",
   );
@@ -62,9 +68,13 @@ async function ensureDebugAppLaunched() {
     return;
   }
 
-  isolatedStateRoot =
-    process.env.SGT_RUNTIME_STATE_ROOT ||
-    fs.mkdtempSync(path.join(os.tmpdir(), `sgt-wry-smoke-${cdpPort}-`));
+  isolatedStateRoot = process.env.SGT_RUNTIME_STATE_ROOT || null;
+  if (!isolatedStateRoot) {
+    const parent = path.join(os.tmpdir(), "screen-goated-toolbox", "unit-tests");
+    fs.mkdirSync(parent, { recursive: true });
+    ownedParent = fs.realpathSync(parent);
+    isolatedStateRoot = fs.mkdtempSync(path.join(ownedParent, `sgt-wry-smoke-${cdpPort}-`));
+  }
   const webviewDataDir =
     process.env.SGT_SCREEN_RECORD_WEBVIEW2_DATA_DIR ||
     path.join(isolatedStateRoot, "wry-smoke-webview2", String(cdpPort));
@@ -111,11 +121,16 @@ test.afterAll(async () => {
       }
     }
   }
-  if (isolatedStateRoot && !process.env.SGT_RUNTIME_STATE_ROOT) {
+  if (isolatedStateRoot && ownedParent) {
+    const scratch = isolatedStateRoot;
+    const parent = ownedParent;
     // WebView2 and the worker can still be flushing files after host exit.
     // Wait for their handles to close before removing our disposable profile.
     await expect(async () => {
-      await fs.promises.rm(isolatedStateRoot!, { recursive: true, force: true });
+      if (!fs.existsSync(scratch)) return;
+      expect(path.dirname(fs.realpathSync(scratch))).toBe(parent);
+      expect(fs.lstatSync(scratch).isSymbolicLink()).toBe(false);
+      await fs.promises.rm(scratch, { recursive: true, force: true });
     }).toPass({ timeout: 20_000, intervals: [250, 500, 1000] });
   }
 });
@@ -149,6 +164,20 @@ test("connects to the real Wry WebView2 shell over CDP", async () => {
       await expect(page!.locator(".timeline-scroll-viewport")).toBeVisible();
       await page!.locator(".header-export-button").click();
       await expect(page!.locator(".export-confirm-btn")).toBeInViewport({ ratio: 1 });
+      await page!.keyboard.press("Escape");
+      await expect(page!.locator(".export-confirm-btn")).toHaveCount(0);
+      await page!.locator(".projects-button").click();
+      const projects = page!.locator(".projects-view");
+      await expect(projects.locator(".projects-count")).toHaveText("1");
+      await expect(projects.locator('[role="slider"], input[type="range"]')).toHaveCount(0);
+      await projects.screenshot({ path: test.info().outputPath("projects.png"), animations: "disabled" });
+      // Only the test-created profile can contain the synthetic import.
+      expect(ownedParent).toBeTruthy();
+      await projects.locator(".projects-clear-btn").click();
+      await expect(projects.locator(".projects-empty-state")).toBeVisible();
+      await expect(projects.locator(".projects-count")).toHaveText("0");
+      await expect(projects.locator(".projects-clear-btn")).toHaveCount(0);
+      expect(fs.existsSync(clip)).toBe(true);
     }
     await expect.poll(() => page!.evaluate(() => Boolean((window as { isWry?: boolean }).isWry))).toBe(true);
     await expect.poll(() => page!.evaluate(async () => {

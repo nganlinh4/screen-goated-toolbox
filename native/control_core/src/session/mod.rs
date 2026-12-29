@@ -48,6 +48,8 @@ pub const fn ear_rate() -> u32 {
 /// Parameters configuring one Control session run.
 #[derive(Clone, Debug)]
 pub struct SessionInputs {
+    /// Send typed commands directly to the Action Core. Never inferred from mute state.
+    pub text_only: bool,
     pub voice: String,
     pub voice_enabled: bool,
     pub mic_enabled: bool,
@@ -57,6 +59,7 @@ pub struct SessionInputs {
 impl Default for SessionInputs {
     fn default() -> Self {
         Self {
+            text_only: false,
             voice: String::new(),
             voice_enabled: true,
             mic_enabled: true,
@@ -275,6 +278,18 @@ fn converse(
         .api_key("google")
         .filter(|k| !k.trim().is_empty())
         .ok_or_else(|| anyhow::Error::new(LiveTransportError::NoApiKey))?;
+    if inputs.text_only {
+        let silent = SessionInputs {
+            voice_enabled: false,
+            mic_enabled: false,
+            ..inputs
+        };
+        let mut talk = Talk::new(host.clone(), key, &silent, shown);
+        talk.run_text(&notes, &cancel);
+        talk.retire(Stopped::Withdrawn);
+        lifecycle::reset_stage(host.stage.as_ref(), host.orb_audio.as_ref());
+        return Ok(());
+    }
     if host.runtime.catalog().live_api_model.trim().is_empty() {
         bail!("live_api_model is empty in ModelCatalog");
     }

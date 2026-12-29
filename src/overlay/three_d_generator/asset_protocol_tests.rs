@@ -9,7 +9,7 @@ fn generated_viewer_fixture_passes_committed_artifact_validation() {
 
 #[test]
 fn glb_header_length_must_match_the_committed_file() {
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "sgt-invalid-glb-{}-{}.glb",
         std::process::id(),
         std::time::SystemTime::now()
@@ -27,7 +27,7 @@ fn glb_header_length_must_match_the_committed_file() {
 
 #[test]
 fn chunk_table_and_external_uris_are_rejected() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-glb-validation-{}-{}",
         std::process::id(),
         TOKEN_SEQUENCE.fetch_add(1, Ordering::Relaxed)

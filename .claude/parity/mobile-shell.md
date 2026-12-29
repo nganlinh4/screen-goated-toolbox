@@ -7,9 +7,50 @@
 - Windows locale string bundles: [src/gui/locale/mod.rs](../../src/gui/locale/mod.rs), [src/gui/locale/en.rs](../../src/gui/locale/en.rs), [src/gui/locale/vi.rs](../../src/gui/locale/vi.rs), [src/gui/locale/ko.rs](../../src/gui/locale/ko.rs)
 - Windows TTS settings preview behavior: [src/gui/settings_ui/global/tts_settings.rs](../../src/gui/settings_ui/global/tts_settings.rs)
 - Windows credential card/toggle/field order: [src/gui/settings_ui/global/api_keys.rs](../../src/gui/settings_ui/global/api_keys.rs)
+- Windows settings shortcuts and storage dialog: [global settings](../../src/gui/settings_ui/global/mod.rs) and [storage](../../src/gui/settings_ui/global/storage.rs)
 - Windows app/tray icon assets: [assets/app-icon-small.png](../../assets/app-icon-small.png), [assets/app-icon-small-light.png](../../assets/app-icon-small-light.png), [assets/tray_icon.png](../../assets/tray_icon.png), [assets/tray_icon-light.png](../../assets/tray_icon-light.png)
 
 ## Behavior Contract
+- Settings has a localized Storage button beside the other settings shortcuts.
+  Windows orders these as Models, Tools, Voice, Storage and Help. Android
+  groups the shortcut with its native settings actions. There is no inline
+  storage panel. The button opens Storage & cleanup directly in a dialog.
+  Keep its close button visible while the content scrolls. Dismissal returns
+  to the same settings position. Opening and closing never edit a limit.
+  On Windows, Manage tools replaces the dialog with the tools view.
+- Measure file lengths off the UI thread on opening and on refresh. Keep the
+  controls stationary during measurement. Show the largest categories first
+  and mark incomplete results. Android measures private app files plus
+  app-specific history and diagnostic folders. Never scan exports.
+  Storage & cleanup owns the only sliders for Library, creation history and
+  Translation Gummy transcripts. Show them first or alongside the breakdown
+  when space allows. The small thumb keeps a full hit area. While dragging,
+  show the selected count immediately and leave the saved count and files
+  untouched. Release saves a changed value once without a review. A cancelled
+  gesture never saves. Refresh measured sizes after the owning writer finishes
+  cleanup, even if a scan was already running. Never guess bytes from counts.
+  The note above the sliders explains when changes take effect, that lowering
+  a limit can immediately delete older items and attachments, and that exports
+  stay. Use the local screen name (Result Library on Windows, History on
+  Android). Name 3D and SVG separately from transcripts, and keep the
+  translated tool name with the explanation about paired translations.
+  Manage tools takes the user directly from the breakdown to the
+  existing downloaded tools dialog. Close Storage first and leave limits
+  unchanged. The shortcut stays available when a scan finds no tools.
+  Each collection still owns its persistence and cleanup. Never clear an
+  entire browser profile, Android cache or clipboard to satisfy a slider.
+- Android supplies its private app directory. System aliases above that
+  directory are outside the app's control. Check the directory itself and
+  every component below it without following links. Never use a child path
+  or a cache record to select the boundary. Other paths still require
+  full ancestor checks. Measurement, cache writes and history use the same
+  rule in `parity-fixtures/mobile-shell/ui-language-theme.json`.
+- After verifying a downloaded UI pack, keep the selected version and one
+  previously verified version for that pack. A failed install cannot retire
+  the last good copy. Require installer ownership, exact contents and regular
+  files before removing older versions. Leave unrecorded, changed, redirected
+  and busy data alone. The Android installer stores its own receipts in
+  private app storage.
 - Mobile keeps the same top-level UI language choices as Windows:
   - `en`
   - `vi`
@@ -48,7 +89,7 @@
   - tools uses a page-scoped footer for preset actions; its preset rows scroll independently beneath that footer instead of owning the footer position
   - nested horizontal carousels in apps/tools own touch gestures for the full gesture whenever they have horizontal scroll available; the shell tab pager must not compete for drags that start inside a scrollable inner carousel
 - Mobile may keep Android-native rendering, but the language/theme state model and localized preview text source must match Windows.
-- Reset defaults follows the Windows restore_defaults.rs app and audio scope with every category selected: presets, theme, result overlay opacity, preset runtime, history limits, and every global TTS field (method, Gemini model, voice, speed, language conditions, Edge settings). It also resets the Live Translate part of the audio scope (translation and transcription models, custom vocabulary, transcription and target languages, audio source, pane font sizes) and keeps Android display-mode and notification settings. It keeps the UI language and API keys. Deliberate deviation: Android has no category picker and always applies the Windows default selection (every category), because the shortcut, mini-app and local-data categories have no Android settings to choose between.
+- Reset defaults follows the Windows settings selection for presets, theme, result overlay opacity, preset runtime, global TTS settings and Live Translate audio settings. Both platforms preserve retention limits, UI language, API keys and saved results. Android also keeps display-mode and notification settings. Windows local data deletion is a separate, one-time choice. Android has no category picker or local data deletion step in settings reset.
 
 ## Android Implementation Guard
 - The Android root owns `localeCode` plus `shell`, `history`, `help`,

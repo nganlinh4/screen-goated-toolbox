@@ -277,7 +277,8 @@ impl Manifest {
         let mut representative_coordinate_cases = 0;
         for case in &self.coordinate_cases {
             let path = self.image_path(&case.image);
-            let image = image::open(&path).with_context(|| format!("decode {}", path.display()))?;
+            let image = crate::image_decode::load_from_file(&path)
+                .with_context(|| format!("decode {}", path.display()))?;
             if image.width().max(image.height()) <= latency_policy.max_edge_px {
                 representative_coordinate_cases += 1;
             }
@@ -305,7 +306,8 @@ impl Manifest {
         let mut original_file_cases = 0;
         for case in &self.ocr_cases {
             let path = self.image_path(&case.image);
-            let image = image::open(&path).with_context(|| format!("decode {}", path.display()))?;
+            let image = crate::image_decode::load_from_file(&path)
+                .with_context(|| format!("decode {}", path.display()))?;
             ensure!(
                 case.input_mode != OcrInputMode::OriginalFile || case.crop_px.is_none(),
                 "{} cannot crop an original-file input; app crops are screen-crop PNG inputs",
@@ -349,7 +351,8 @@ impl Manifest {
         }
         for case in &self.localization_cases {
             let path = self.image_path(&case.image);
-            let image = image::open(&path).with_context(|| format!("decode {}", path.display()))?;
+            let image = crate::image_decode::load_from_file(&path)
+                .with_context(|| format!("decode {}", path.display()))?;
             ensure!(
                 !case.target_language.trim().is_empty(),
                 "{} has no target language",

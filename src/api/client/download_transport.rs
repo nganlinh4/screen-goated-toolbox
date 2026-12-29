@@ -7,18 +7,16 @@ pub(super) fn build(
     response_start_timeout: Duration,
     progress_idle_timeout: Duration,
 ) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .user_agent(user_agent)
         .timeout_connect(Some(Duration::from_secs(30)))
-        // ureq carries a completed phase's deadline into the next phase. Bound
-        // header receipt with the completed request deadline, not RecvResponse:
-        // that deadline would also cap the entire otherwise-progressing body.
-        .timeout_send_request(Some(response_start_timeout))
-        .timeout_recv_response(None)
-        .timeout_recv_body(Some(progress_idle_timeout))
+        .timeout_send_request(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(response_start_timeout))
+        .timeout_recv_body(None)
+        .timeout_per_read(Some(progress_idle_timeout))
         .tls_config(tls)
-        .build()
-        .into()
+        .build();
+    super::token_transport::agent(config)
 }
 
 #[cfg(test)]
@@ -95,6 +93,28 @@ mod tests {
             .unwrap_err();
         server.join().unwrap();
         assert!(matches!(error, ureq::Error::Timeout(_)), "{error:?}");
+    }
+
+    #[test]
+    fn slow_response_headers_within_response_start_outlive_body_idle_timeout() {
+        let (url, server) = server(|stream| {
+            std::thread::sleep(Duration::from_millis(120));
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                .unwrap();
+        });
+        let response = agent(Duration::from_secs(2), Duration::from_millis(40))
+            .get(url)
+            .call()
+            .unwrap();
+        let mut text = String::new();
+        response
+            .into_body()
+            .into_reader()
+            .read_to_string(&mut text)
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(text, "ok");
     }
 
     #[test]

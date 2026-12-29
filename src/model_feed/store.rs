@@ -227,7 +227,7 @@ fn accept_refresh(
 /// optimisation, and the configured chain works without it.
 #[cfg(not(feature = "recorder-worker"))]
 pub fn refresh_in_background() {
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         loop {
             refresh_if_stale();
             std::thread::sleep(REFRESH_INTERVAL);

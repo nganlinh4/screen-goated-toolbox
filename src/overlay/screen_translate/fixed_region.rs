@@ -126,7 +126,7 @@ pub(crate) fn translate() {
     if !crate::overlay::try_claim_capture() {
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         let result = (|| -> Result<()> {
             let saved = crate::APP
                 .lock()
@@ -171,7 +171,7 @@ pub(crate) fn edit(
     ctx: eframe::egui::Context,
 ) -> RegionEditReceiver {
     let (send, receive) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let result = (|| -> Result<Option<ScreenTranslateRegion>> {
             ensure!(crate::overlay::try_claim_capture(), Stage::SelectionBusy);
             let result = (|| {

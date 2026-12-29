@@ -223,6 +223,14 @@ pub(super) fn refresh(
     std::fs::create_dir_all(root).with_context(|| format!("create {}", root.display()))?;
     let fingerprint = fixture_fingerprint(manifest)?;
     let mut paths = metadata_paths(root)?;
+    // Existing evidence is read-only. New checkpoints remain usable across
+    // clean builds and do not depend on copying old test programs.
+    if root == crate::catalog_benchmark::setup::default_history_root() {
+        let legacy = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/catalog-benchmark");
+        if let Ok(Some(_parents)) = crate::overlay::storage_files::guard_ancestors(&legacy) {
+            paths.extend(metadata_paths(&legacy)?);
+        }
+    }
     if let Some(path) = extra_output.map(|path| path.join("run.json"))
         && path.exists()
         && !paths.contains(&path)
@@ -387,6 +395,9 @@ fn load_compatible_run(
 }
 
 fn metadata_paths(root: &Path) -> Result<Vec<PathBuf>> {
+    use std::os::windows::fs::MetadataExt;
+    use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+
     let mut found = Vec::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
@@ -395,7 +406,7 @@ fn metadata_paths(root: &Path) -> Result<Vec<PathBuf>> {
         {
             let entry = entry?;
             let file_type = entry.file_type()?;
-            if file_type.is_symlink() {
+            if entry.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                 continue;
             }
             if file_type.is_dir() {

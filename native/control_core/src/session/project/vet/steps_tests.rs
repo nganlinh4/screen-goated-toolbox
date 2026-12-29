@@ -85,11 +85,10 @@ fn only_what_touches_something_or_ends_the_task_is_checked() {
 }
 
 #[test]
-fn a_doubt_counts_once_and_a_certain_loss_always() {
-    assert!(!is_doubtful(0.56, 0.58, false));
-    assert!(is_doubtful(0.82, 0.39, false) && is_doubtful(0.19, 0.85, false));
-    assert!(!is_doubtful(0.82, 0.39, true));
-    assert!(is_doubtful(0.97, 0.97, true));
+fn either_mismatch_or_loss_requires_reconsideration() {
+    assert!(!is_doubtful(0.56, 0.58));
+    assert!(is_doubtful(0.82, 0.39));
+    assert!(is_doubtful(0.19, 0.7));
 }
 
 #[test]
@@ -182,7 +181,7 @@ fn check_resolved_target_blocks_mismatch_and_admits_match_via_decision2() {
         ..req.clone()
     };
     assert!(
-        check_resolved_target(&mismatch_judge, &doubt_once, || Ok(()))
+        !check_resolved_target(&mismatch_judge, &doubt_once, || Ok(()))
             .unwrap()
             .allowed
     );
@@ -251,6 +250,18 @@ fn check_resolved_target_retries_falls_back_on_no_answer_and_cancels() {
     )
     .unwrap();
     assert!(pre_vet_ok.allowed);
+    let unanswered_retry = check_resolved_target(
+        &failing,
+        &ResolvedTargetVetRequest {
+            pre_vet_answered: true,
+            was_doubted: true,
+            changes_state: true,
+            ..base.clone()
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert!(!unanswered_retry.allowed);
 
     let harmless_ok = check_resolved_target(
         &failing,

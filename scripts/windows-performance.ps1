@@ -110,7 +110,7 @@ function Save-SmokeFailure {
     $failureId = [guid]::NewGuid().ToString("N").Substring(0, 8)
     $failureRoot = Join-Path $performanceRoot "failures\$failureId"
     New-Item -ItemType Directory -Path $failureRoot -Force | Out-Null
-    $sessionLog = Join-Path $StateRoot "local-app-data\SGT\logs\session.log"
+    $sessionLog = Join-Path $StateRoot "local-app-data\screen-goated-toolbox\logs\session.log"
     if (Test-Path -LiteralPath $sessionLog -PathType Leaf) {
         Copy-Item -LiteralPath $sessionLog -Destination (Join-Path $failureRoot "session.log")
     }
@@ -195,7 +195,7 @@ function Measure-Smoke {
             throw "$Build $Flag failed with exit code $($process.ExitCode)."
         }
         Start-Sleep -Milliseconds 200
-        $sessionLog = Join-Path $stateRoot "local-app-data\SGT\logs\session.log"
+        $sessionLog = Join-Path $stateRoot "local-app-data\screen-goated-toolbox\logs\session.log"
         $firstPaintValues = @()
         $finalFitValues = @()
         if (Test-Path -LiteralPath $sessionLog -PathType Leaf) {
@@ -443,7 +443,12 @@ try {
         Invoke-CargoBuild -Profile release-perf -TargetDirectory $compareTarget
         Assert-SourceFingerprint -Expected $sourceFingerprint -Phase "the performance build"
     }
-    $artifactRoot = if ($compareTarget) { $compareTarget } else { Join-Path $repoRoot "target" }
+    $artifactRoot = $compareTarget
+    if (-not $artifactRoot) {
+        $metadata = cargo metadata --format-version 1 --no-deps --locked
+        if ($LASTEXITCODE -ne 0) { throw "Could not resolve the Cargo target directory" }
+        $artifactRoot = ($metadata | ConvertFrom-Json).target_directory
+    }
     $compactExe = Join-Path $artifactRoot `
         "$targetTriple\release-compact\screen-goated-toolbox.exe"
     $balancedExe = Join-Path $artifactRoot `

@@ -1,5 +1,6 @@
 pub fn get_css() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
     /* --- Grid.js Theme-Adaptive Compact Styling --- */
     /* Uses CSS variables from markdown_view.rs theme system */
 
@@ -134,10 +135,12 @@ pub fn get_css() -> &'static str {
         display: none !important;
     }
     "#
+    )
 }
 
 pub fn get_init_script() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
     (function() {
         var processTimeout;
 
@@ -248,19 +251,15 @@ pub fn get_init_script() -> &'static str {
         observer.observe(document.body, { childList: true, subtree: true });
     })();
     "#
-}
-
-pub fn get_lib_js() -> &'static str {
-    concat!(
-        "/*\n",
-        include_str!("../result/scene_compositor/vendor/GRIDJS-LICENSE.txt"),
-        "\n",
-        include_str!("../result/scene_compositor/vendor/PREACT-LICENSE.txt"),
-        "\n*/\n",
-        include_str!("../result/scene_compositor/vendor/gridjs-6.2.0.min.js")
     )
 }
 
-pub fn get_lib_css() -> &'static str {
-    include_str!("../result/scene_compositor/vendor/gridjs-6.2.0.min.css")
+pub fn get_lib_js() -> std::sync::Arc<str> {
+    crate::ui_assets::result_asset_text(crate::ui_assets::GRIDJS_JS_PATH)
+        .unwrap_or_else(|| std::sync::Arc::from(""))
+}
+
+pub fn get_lib_css() -> std::sync::Arc<str> {
+    crate::ui_assets::result_asset_text(crate::ui_assets::GRIDJS_CSS_PATH)
+        .unwrap_or_else(|| std::sync::Arc::from(""))
 }

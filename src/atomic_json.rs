@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn concurrent_writes_publish_complete_documents_and_remove_temporary_files() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-atomic-json-{}-{}",
             std::process::id(),
             super::TEMP_SEQUENCE.fetch_add(1, super::Ordering::Relaxed)

@@ -1,5 +1,6 @@
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -20,7 +21,7 @@ def quoted(value: object) -> str:
 
 class PinnedCheckoutTests(unittest.TestCase):
     def setUp(self):
-        sandbox = tempfile.TemporaryDirectory()
+        sandbox = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.addCleanup(sandbox.cleanup)
         self.root = Path(sandbox.name)
         self.upstream = self.root / "upstream"

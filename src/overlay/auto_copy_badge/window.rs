@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::core::*;
-use wry::{Rect, WebViewBuilder};
+use wry::Rect;
 
 pub fn warmup() {
     // Prevent multiple warmup threads from spawning (like preset_wheel)
@@ -17,7 +17,7 @@ pub fn warmup() {
     {
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         internal_create_window_loop();
     });
 }
@@ -94,11 +94,13 @@ fn internal_create_window_loop() {
             let init = crate::overlay::webview_init::acquire("recorder-copy-badge");
             let build_res = BADGE_WEB_CONTEXT.with(|ctx| {
                 let mut ctx_ref = ctx.borrow_mut();
-                let builder = if let Some(web_ctx) = ctx_ref.as_mut() {
-                    WebViewBuilder::new_with_web_context(web_ctx)
-                } else {
-                    WebViewBuilder::new()
-                };
+                let builder = ctx_ref
+                    .get_or_insert_with(|| {
+                        crate::overlay::webview_runtime::create_context(
+                            crate::overlay::webview_runtime::Profile::Common,
+                        )
+                    })
+                    .builder();
 
                 // Store HTML in font server and get URL for same-origin font loading
                 let badge_html = super::html::get_badge_html();

@@ -12,12 +12,16 @@ fn background_helpers_keep_pipes_arguments_environment_directory_and_exit_status
     );
     const CHILD: &str = "SGT_BACKGROUND_COMMAND_TEST";
     const VALUE: &str = "SGT_BACKGROUND_COMMAND_VALUE";
+    const DIRECTORY: &str = "SGT_BACKGROUND_COMMAND_DIRECTORY";
     const ARGUMENT: &str = "argument with spaces";
     if std::env::var(CHILD).as_deref() == Ok(test_name.as_str()) {
         assert!(unsafe { GetConsoleWindow() }.0.is_null());
         assert!(std::env::args().any(|argument| argument == ARGUMENT));
         assert_eq!(std::env::var(VALUE).unwrap(), "environment value");
-        assert_eq!(std::env::current_dir().unwrap(), std::env::temp_dir());
+        assert_eq!(
+            std::env::current_dir().unwrap(),
+            std::path::PathBuf::from(std::env::var_os(DIRECTORY).unwrap())
+        );
         let mut input = String::new();
         std::io::stdin().read_to_string(&mut input).unwrap();
         assert_eq!(input, "pipe input");
@@ -25,11 +29,13 @@ fn background_helpers_keep_pipes_arguments_environment_directory_and_exit_status
         eprintln!("background-helper-diagnostic");
         std::process::exit(7);
     }
+    let working = crate::paths::TestTempDir::new("helper-directory");
     let mut child = super::background_command(std::env::current_exe().unwrap())
         .args(["--exact", &test_name, "--nocapture", ARGUMENT])
         .env(CHILD, &test_name)
         .env(VALUE, "environment value")
-        .current_dir(std::env::temp_dir())
+        .env(DIRECTORY, working.path())
+        .current_dir(working.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

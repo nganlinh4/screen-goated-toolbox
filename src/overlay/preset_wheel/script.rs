@@ -1,5 +1,6 @@
 pub(crate) fn get_js() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 let currentRequestId = '';
 let heartbeatTimer = null;
 function stopHeartbeat() {
@@ -223,4 +224,5 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') dismiss();
 });
     "#
+    )
 }

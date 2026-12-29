@@ -4,9 +4,15 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
-const DEFAULT_HISTORY_SIZE: usize = 50;
+static STORAGE_FAILED: AtomicBool = AtomicBool::new(false);
+
+pub fn persistence_failed() -> bool {
+    STORAGE_FAILED.load(Ordering::Acquire)
+}
+
 const MAX_HISTORY_SIZE: usize = 200;
 const MAX_STORED_ENTRY_CHARS: usize = 65_536;
 
@@ -27,6 +33,8 @@ pub struct InputHistory {
     /// Temporary storage for current input when navigating
     #[serde(skip)]
     current_draft: String,
+    #[serde(skip)]
+    read_failed: bool,
 }
 
 impl InputHistory {
@@ -39,21 +47,42 @@ impl InputHistory {
 
     /// Load history from disk
     pub fn load() -> Self {
-        let path = Self::history_path();
-        if path.exists()
-            && let Ok(data) = fs::read_to_string(&path)
-            && let Ok(mut history) = serde_json::from_str::<InputHistory>(&data)
-        {
+        let history = Self::load_at(&Self::history_path());
+        STORAGE_FAILED.store(history.read_failed, Ordering::Release);
+        history
+    }
+
+    fn load_at(path: &std::path::Path) -> Self {
+        let read = || -> std::io::Result<Self> {
+            match fs::symlink_metadata(path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    return Ok(Self::default());
+                }
+                Ok(metadata)
+                    if metadata.is_file()
+                        && !crate::component_registry::is_reparse_point(&metadata)
+                        && metadata.len() <= 80 * 1024 * 1024 => {}
+                _ => return Err(std::io::ErrorKind::InvalidData.into()),
+            }
+            let mut history: Self = serde_json::from_slice(&fs::read(path)?)?;
             history.prune(MAX_HISTORY_SIZE);
-            return history;
-        }
-        Self::default()
+            Ok(history)
+        };
+        read().unwrap_or_else(|_| Self {
+            read_failed: true,
+            ..Self::default()
+        })
     }
 
     /// Save history to disk
-    fn save(&self) {
-        let path = Self::history_path();
-        let _ = crate::atomic_json::write_json_atomic(&path, self);
+    fn save(&self) -> bool {
+        let saved = self.save_at(&Self::history_path());
+        STORAGE_FAILED.store(!saved, Ordering::Release);
+        saved
+    }
+
+    fn save_at(&self, path: &std::path::Path) -> bool {
+        !self.read_failed && crate::atomic_json::write_json_atomic(path, self).is_ok()
     }
 
     /// Add a new entry to history (called on submit)
@@ -131,10 +160,16 @@ impl InputHistory {
         }
     }
 
-    fn clear(&mut self) {
-        self.entries.clear();
-        self.reset_navigation();
-        self.save();
+    fn clear(&mut self) -> bool {
+        let empty = Self {
+            read_failed: self.read_failed,
+            ..Self::default()
+        };
+        if !empty.save() {
+            return false;
+        }
+        *self = empty;
+        true
     }
 }
 
@@ -145,8 +180,8 @@ fn normalized_entry(text: &str) -> String {
 fn configured_limit() -> usize {
     crate::APP
         .lock()
-        .map(|app| app.config.max_history_items.clamp(10, MAX_HISTORY_SIZE))
-        .unwrap_or(DEFAULT_HISTORY_SIZE)
+        .map(|app| app.retention_limits.library)
+        .unwrap_or(MAX_HISTORY_SIZE)
 }
 
 /// Convenience function to add entry to global history
@@ -179,15 +214,18 @@ pub fn navigate_history_down(current_text: &str) -> Option<String> {
 
 pub fn request_prune(limit: usize) {
     if let Ok(mut history) = INPUT_HISTORY.lock() {
-        history.prune(limit);
-        history.save();
+        let mut trimmed = history.clone();
+        trimmed.prune(limit);
+        if trimmed.entries.len() != history.entries.len() && trimmed.save() {
+            *history = trimmed;
+        }
     }
 }
 
-pub fn clear_all() {
-    if let Ok(mut history) = INPUT_HISTORY.lock() {
-        history.clear();
-    }
+pub fn clear_all() -> bool {
+    INPUT_HISTORY
+        .lock()
+        .is_ok_and(|mut history| history.clear())
 }
 
 /// Reset history navigation
@@ -200,6 +238,17 @@ pub fn reset_history_navigation() {
 #[cfg(test)]
 mod tests {
     use super::{InputHistory, MAX_STORED_ENTRY_CHARS, normalized_entry};
+
+    #[test]
+    fn unreadable_input_history_cannot_be_replaced_by_a_trimmed_empty_list() {
+        let temp = crate::paths::TestTempDir::new("input-history");
+        let path = temp.join("input_history.json");
+        std::fs::write(&path, b"{malformed").unwrap();
+        let mut history = InputHistory::load_at(&path);
+        history.prune(10);
+        assert!(!history.save_at(&path));
+        assert_eq!(std::fs::read(path).unwrap(), b"{malformed");
+    }
 
     #[test]
     fn input_history_uses_the_shared_limit_and_bounds_each_entry() {

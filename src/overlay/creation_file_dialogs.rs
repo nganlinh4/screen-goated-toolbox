@@ -142,7 +142,7 @@ mod tests {
 
     #[test]
     fn admission_counts_duplicate_occurrences_toward_the_aggregate_limit() {
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-admission-aggregate-{}.png",
             std::process::id()
         ));

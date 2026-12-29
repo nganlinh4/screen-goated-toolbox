@@ -15,17 +15,12 @@ pub(super) fn pick_source_audio() -> Result<Option<String>, String> {
     match file_dialogs::pick_audio_file_dialog()? {
         Some(path) => {
             let path_str = path.display().to_string();
-            if let Ok(mut app) = crate::APP.lock() {
-                let previous = app
-                    .config
-                    .tts_playground
-                    .source_audio
-                    .source_audio_path
-                    .clone();
-                app.config.tts_playground.source_audio.source_audio_path = path_str.clone();
-                crate::config::save_config(&app.config);
-                super::library::delete_replaced_managed_audio(&previous, &path);
-            }
+            super::runtime_library::select_source(&path).map_err(|error| {
+                local_failure_line(
+                    playground_text().tts_playground_save_failed,
+                    &error.to_string(),
+                )
+            })?;
             state::sync_to_webview();
             Ok(Some(path_str))
         }
@@ -101,42 +96,17 @@ pub(super) fn stop_mic_recording() {
         state::sync_to_webview();
         return;
     }
-    let path = match super::library::encode_managed_wav("mic", &samples, 16_000) {
-        Ok(path) => path,
-        Err(err) => {
-            let message = local_failure_line(
-                playground_text().tts_playground_mic_save_failed,
-                &format!("{err:#}"),
-            );
-            state::with_state(|s| {
-                s.is_mic_recording = false;
-                s.error = Some(message);
-            });
-            state::sync_to_webview();
-            return;
-        }
-    };
-    if !path.exists() {
+    if let Err(error) = super::runtime_library::save_microphone(&samples) {
+        let message = local_failure_line(
+            playground_text().tts_playground_mic_save_failed,
+            &format!("{error:#}"),
+        );
         state::with_state(|s| {
             s.is_mic_recording = false;
-            s.error = Some(local_failure_line(
-                playground_text().tts_playground_mic_save_failed,
-                "the saved clip is missing",
-            ));
+            s.error = Some(message);
         });
         state::sync_to_webview();
         return;
-    }
-    if let Ok(mut app) = crate::APP.lock() {
-        let previous = app
-            .config
-            .tts_playground
-            .source_audio
-            .source_audio_path
-            .clone();
-        app.config.tts_playground.source_audio.source_audio_path = path.display().to_string();
-        crate::config::save_config(&app.config);
-        super::library::delete_replaced_managed_audio(&previous, &path);
     }
     let duration_sec = samples.len() as f32 / 16_000.0;
     state::with_state(|s| {

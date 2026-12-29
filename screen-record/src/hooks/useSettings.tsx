@@ -66,7 +66,8 @@ export function useSettingsProvider(): SettingsState {
           setT(getTranslations(e.data.lang));
         }
         if (typeof e.data.projectLimit === 'number') {
-          projectManager.applyHostLimit(e.data.projectLimit);
+          void projectManager.applyHostLimit(e.data.projectLimit, e.data.includeRecordedProjects === true)
+            .catch((error) => console.error("Failed to load project settings", error));
         }
         if (typeof e.data.uploadLimit === 'number') {
           window.dispatchEvent(new CustomEvent('sr-upload-limit', { detail: e.data.uploadLimit }));

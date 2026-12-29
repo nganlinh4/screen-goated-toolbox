@@ -18,6 +18,8 @@ from pathlib import Path
 COMPONENTS = (
     ("prompt-dj-web", "src/overlay/prompt_dj/dist"),
     ("tts-playground-web", "src/overlay/tts_playground/dist"),
+    ("translation-gummy-web", "src/overlay/translation_gummy/dist"),
+    ("image-to-svg-web", "src/overlay/image_to_svg/dist"),
 )
 EXPECTED_FILES = ("assets/index.css", "assets/index.js", "index.html")
 FIXED_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
@@ -146,12 +148,25 @@ def resolve_output_dir(repo: Path, requested: str | None) -> Path:
     )
 
 
+def selected_components(selection: list[str] | None) -> tuple[tuple[str, str], ...]:
+    if not selection:
+        return COMPONENTS
+    requested = set(selection)
+    if len(requested) != len(selection) or requested.difference(dict(COMPONENTS)):
+        raise ValueError("Expected distinct known web component identifiers")
+    return tuple(item for item in COMPONENTS if item[0] in requested)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--version")
     parser.add_argument("--output-dir")
     parser.add_argument("--require-delivery", action="store_true")
+    parser.add_argument("--select", action="append", choices=tuple(dict(COMPONENTS)))
     args = parser.parse_args()
+    if args.select and args.require_delivery:
+        parser.error("Release verification requires the complete web delivery contract")
+    selected = selected_components(args.select)
 
     repo = Path(__file__).resolve().parents[1]
     version = args.version or cargo_version(repo)
@@ -162,7 +177,7 @@ def main() -> int:
 
     entries = [
         package_component(repo, output, component_id, source, version)
-        for component_id, source in COMPONENTS
+        for component_id, source in selected
     ]
     descriptor = {
         "schemaVersion": 1,

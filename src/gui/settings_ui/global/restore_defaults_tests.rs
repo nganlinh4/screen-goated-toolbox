@@ -20,6 +20,11 @@ const ALWAYS_KEPT: &[&str] = &[
     "ollama_base_url",
     "custom_models",
     "restore_defaults_selection",
+    "max_history_items",
+    "max_creation_items",
+    "max_screen_record_projects",
+    "auto_delete_recorded_projects",
+    "max_screen_record_recent_uploads",
     "pending_preset_model_update",
     "recommendation_baseline",
     // Startup bookkeeping: which built-ins were already offered, so a deleted
@@ -37,9 +42,6 @@ const PRESETS: &[&str] = &[
 ];
 const APP: &[&str] = &[
     "theme_mode",
-    "max_history_items",
-    "max_screen_record_projects",
-    "max_screen_record_recent_uploads",
     "favorite_overlay_opacity",
     "start_in_tray",
     "show_startup_animation",
@@ -117,7 +119,7 @@ fn every_config_field_has_one_restore_policy() {
 }
 
 #[test]
-fn configs_without_saved_checklist_default_to_all_selected() {
+fn configs_without_saved_checklist_default_to_settings_only() {
     let mut serialized = serde_json::to_value(Config::default()).unwrap();
     serialized
         .as_object_mut()
@@ -125,107 +127,57 @@ fn configs_without_saved_checklist_default_to_all_selected() {
         .remove("restore_defaults_selection");
 
     let restored: Config = serde_json::from_value(serialized).unwrap();
-    assert!(restored.restore_defaults_selection.all());
+    assert!(restored.restore_defaults_selection.all_settings());
+    assert!(!restored.restore_defaults_selection.local_data);
 }
 
-#[test]
-fn modal_fits_the_minimum_window_in_every_supported_locale() {
-    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1245.0, 660.0));
-
-    for language in ["en", "vi", "ko"] {
-        let context = egui::Context::default();
-        crate::gui::configure_fonts(&context);
-        crate::gui::theme::AppTheme::apply_global_style(&context, false);
-        let mut config = Config::default();
-        let text = LocaleText::get(language);
-        let mut show_modal = true;
-        let mut run_at_startup = false;
-        let mut startup = Startup::disabled();
-        let mut observed_rects = Vec::new();
-
-        // Anchored egui Areas learn their content size in the first frame and
-        // use it for exact centering from the second frame onward.
-        for frame in 0..2 {
-            let _ = crate::gui::test_support::run_ui(
-                &context,
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    time: Some(frame as f64 / 60.0),
-                    ..Default::default()
-                },
-                |ui| {
-                    egui::CentralPanel::default().show(ui, |ui| {
-                        assert!(!render_restore_defaults_modal(
-                            ui,
-                            &mut config,
-                            &text,
-                            &mut show_modal,
-                            &mut run_at_startup,
-                            &mut startup,
-                        ));
-                    });
-                },
-            );
-            observed_rects.push(
-                context
-                    .data(|data| {
-                        data.get_temp::<egui::Rect>(egui::Id::new(
-                            "restore_defaults_modal_test_rect",
-                        ))
-                    })
-                    .expect("modal rect should be captured"),
-            );
-        }
-
-        let modal_rect = *observed_rects.last().unwrap();
-        assert!(
-            screen.contains_rect(modal_rect),
-            "{language} modal overflowed minimum viewport: {observed_rects:?}"
-        );
-        assert!(
-            modal_rect.height() <= screen.height() - 40.0,
-            "{language} modal left too little vertical breathing room: {observed_rects:?}"
-        );
-    }
-}
+#[path = "restore_defaults_ui_tests.rs"]
+mod ui;
 
 #[test]
-fn restore_copy_uses_the_supported_locale_feature_names() {
-    let vi = LocaleText::get("vi");
+fn reset_never_reduces_retention_or_discards_playground_sources() {
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../parity-fixtures/mobile-shell/ui-language-theme.json"
+    ))
+    .unwrap();
+    let reset = &fixture["restoreDefaults"];
+    let selection = RestoreDefaultsSelection::default();
+    assert_eq!(reset["deleteLocalDataByDefault"], selection.local_data);
+    assert_eq!(reset["preserveRetention"], true);
+    let mut config = non_default_config();
+    let before = config.clone();
+    apply_selected_config_defaults_from(&mut config, selection, &Config::default());
+    assert_eq!(config.max_history_items, before.max_history_items);
+    assert_eq!(config.max_creation_items, before.max_creation_items);
     assert_eq!(
-        vi.global_settings.restore_defaults_models_description,
-        "Khôi phục thứ tự ưu tiên và các tuỳ chỉnh mô hình."
-    );
-    assert!(
-        vi.global_settings
-            .restore_defaults_audio_description
-            .contains("Sân chơi TTS")
-    );
-    assert!(
-        vi.global_settings
-            .restore_defaults_shortcuts_description
-            .contains("Quay MH")
-    );
-    assert!(
-        vi.global_settings
-            .restore_defaults_shortcuts_description
-            .contains("Bánh mỳ chuyển ngữ")
+        config.max_screen_record_projects,
+        before.max_screen_record_projects
     );
     assert_eq!(
-        vi.global_settings.restore_defaults_kept_note,
-        "Luôn giữ lại: ngôn ngữ, mã API, nhà cung cấp đang bật, URL Ollama, mô hình tùy chỉnh và công cụ/mô hình đã tải, các preset yêu thích và toàn bộ phím tắt."
+        config.auto_delete_recorded_projects,
+        before.auto_delete_recorded_projects
     );
-    let ko = LocaleText::get("ko");
-    assert!(
-        ko.global_settings
-            .restore_defaults_audio_description
-            .contains("TTS 플레이그라운드")
+    assert_eq!(
+        config.max_screen_record_recent_uploads,
+        before.max_screen_record_recent_uploads
     );
-    assert!(
-        ko.global_settings
-            .restore_defaults_shortcuts_description
-            .contains("통역 곤약")
+    assert_eq!(
+        config.tts_playground.source_audio,
+        before.tts_playground.source_audio
     );
+    assert_eq!(
+        config.tts_playground.draft_text,
+        before.tts_playground.draft_text
+    );
+    assert_eq!(
+        config.tts_playground.recent_clip_limit,
+        before.tts_playground.recent_clip_limit
+    );
+    assert_eq!(
+        config.translation_gummy.max_transcript_items,
+        before.translation_gummy.max_transcript_items
+    );
+    assert!(!config.clear_webview_on_startup);
 }
 
 #[test]
@@ -268,8 +220,20 @@ fn each_category_resets_only_its_owned_fields() {
             .flatten()
         {
             let expected = if selected_keys.contains(key) {
+                if *key == "tts_playground" {
+                    let mut expected = expected_defaults[*key].clone();
+                    for kept in ["source_audio", "recent_clip_limit", "draft_text"] {
+                        expected[kept] = before[*key][kept].clone();
+                    }
+                    assert_eq!(&actual[*key], &expected);
+                    continue;
+                }
                 if *key == "translation_gummy" {
                     let mut expected_gummy = defaults.translation_gummy.clone();
+                    expected_gummy.max_transcript_items =
+                        before["translation_gummy"]["max_transcript_items"]
+                            .as_u64()
+                            .unwrap() as usize;
                     expected_gummy.hotkey = config.translation_gummy.hotkey.clone();
                     expected_gummy.hotkeys = config.translation_gummy.hotkeys.clone();
                     assert_eq!(
@@ -360,7 +324,10 @@ fn selecting_every_category_keeps_hotkeys_and_favorite_stars() {
 
     apply_selected_config_defaults_from(
         &mut config,
-        RestoreDefaultsSelection::default(),
+        RestoreDefaultsSelection {
+            local_data: true,
+            ..Default::default()
+        },
         &defaults,
     );
 
@@ -379,8 +346,11 @@ fn selecting_every_category_keeps_hotkeys_and_favorite_stars() {
         before.translation_gummy.hotkeys
     );
     let actual = serde_json::to_value(&config).unwrap();
-    let expected_defaults = serde_json::to_value(&defaults).unwrap();
+    let mut expected_defaults = serde_json::to_value(&defaults).unwrap();
     let before_json = serde_json::to_value(&before).unwrap();
+    for kept in ["source_audio", "recent_clip_limit", "draft_text"] {
+        expected_defaults["tts_playground"][kept] = before_json["tts_playground"][kept].clone();
+    }
     for key in [APP, MODELS, AUDIO].into_iter().flatten() {
         assert_eq!(&actual[*key], &expected_defaults[*key], "{key} not reset");
     }
@@ -470,7 +440,9 @@ fn non_default_config() -> Config {
         theme_mode: ThemeMode::Dark,
         ui_language: "test-locale".to_string(),
         max_history_items: defaults.max_history_items + 1,
+        max_creation_items: defaults.max_creation_items + 1,
         max_screen_record_projects: defaults.max_screen_record_projects + 1,
+        auto_delete_recorded_projects: !defaults.auto_delete_recorded_projects,
         max_screen_record_recent_uploads: defaults.max_screen_record_recent_uploads + 1,
         favorite_overlay_opacity: 42,
         pending_preset_model_update: Some(PendingPresetModelUpdate {
@@ -530,6 +502,10 @@ fn non_default_config() -> Config {
         .exclude("changed-text-model");
     config.edge_tts_settings.pitch = 10;
     config.tts_playground.draft_text = "changed draft".to_string();
+    config.tts_playground.recent_clip_limit = 34;
+    config.tts_playground.source_audio.source_audio_path = "source.wav".to_string();
+    config.tts_playground.google_speed = "Fast".to_string();
+    config.translation_gummy.max_transcript_items = 122;
     config.translation_gummy.hotkey = Some(Hotkey::new(5, 6));
     config.translation_gummy.hotkeys = vec![Hotkey::new(7, 8)];
     config.translation_gummy.guide_seen = true;

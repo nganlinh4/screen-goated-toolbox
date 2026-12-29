@@ -2,6 +2,15 @@
 .window-actions { flex-shrink: 0; }
 .identity > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+@media (max-width: 900px) {
+  .queue-rail > .history-clear:not([hidden]) {
+    flex-direction: column;
+    gap: 3px;
+    margin-inline: 4px;
+    padding-inline: 2px;
+  }
+}
+
 @media (max-width: 700px) {
   .app-shell > .workspace {
     grid-template-columns: 78px minmax(240px, 1fr) 244px;

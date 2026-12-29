@@ -139,7 +139,7 @@ impl Retry {
         {
             return;
         }
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _worker = Worker(self);
             loop {
                 std::thread::sleep(RETRY_DELAY);

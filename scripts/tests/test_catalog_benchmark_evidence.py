@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,7 +46,7 @@ def ten_cases(model, latency=1000, **changes):
 
 class CatalogBenchmarkEvidenceTests(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        folder = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.addCleanup(folder.cleanup)
         self.day = Path(folder.name)
 

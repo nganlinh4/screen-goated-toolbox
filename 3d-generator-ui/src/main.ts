@@ -5,7 +5,7 @@ import { refreshCapabilities } from "./capabilities-refresh";
 import "./stage.css";
 import "../../ui-shared/creation-shell-layout.css";
 import "./compact-layout.css";
-import { confirmDestructive } from "../../ui-shared/destructive-confirmation";
+import { bindHistoryClear } from "../../ui-shared/creation-history-clear";
 import { CoalescedTask } from "../../ui-shared/coalesced-task";
 import { creationErrorMessageKey } from "../../ui-shared/creation-error-code";
 import { setLocale, t } from "./i18n";
@@ -80,6 +80,7 @@ if (!app) throw new Error("App root not found");
 app.innerHTML = appMarkup();
 if (window.invoke) new CapacityVerification(invoke);
 const nodes = collectNodes();
+const showHistoryClear = bindHistoryClear(deleteAllHistory, refreshHistory);
 const viewer = new ModelViewer(nodes.canvas, nodes.stage);
 const modelDisplay = new ModelDisplayLane(viewer, invoke);
 const imagePreviews = new ImagePreviewCache(invoke);
@@ -230,6 +231,7 @@ presentation = new ModelPresentation({
 modelDisplay.onFpsUpdate((fps) => presentation.setFps(fps));
 
 function updateUi() {
+  showHistoryClear(state.items.some(item => item.historyId));
   presentation.updateUi();
 }
 
@@ -265,12 +267,6 @@ async function deleteHistoryItem(item: QueueItem) {
 }
 
 async function deleteAllHistory() {
-  if (!await confirmDestructive({
-    message: t("deleteAllConfirm"),
-    confirmLabel: t("deleteAll"),
-    cancelLabel: t("cancel"),
-    cancelClass: "secondary-action",
-  })) return;
   try {
     await invoke("delete_all_history_results");
     state.items = state.items.filter((item) => !item.historyId);
@@ -558,8 +554,6 @@ bindControls({
   addImagePaths,
   closeReferencePreview, notify: showToast,
 });
-document.querySelector("#deleteAllHistory")
-  ?.addEventListener("click", () => void deleteAllHistory());
 
 async function refreshGenerationCapabilities() {
   await refreshCapabilities(state, invoke, updateUi);

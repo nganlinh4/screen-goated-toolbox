@@ -31,7 +31,7 @@ pub fn build_prompt_dj_init_script(
     let close_icon = js_string(include_str!(
         "../../../ui-shared/material-symbols/close.svg"
     ));
-    format!(
+    sgt_templates::packed_format!(
         r#"
         window.addEventListener('DOMContentLoaded', () => {{
             const style = document.createElement('style');

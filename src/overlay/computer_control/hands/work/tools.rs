@@ -130,7 +130,10 @@ impl Worker {
             }
         };
         let from_url = eyes.front_url();
-        let tabs_before = front().and_then(|w| owned_tab_count(eyes, &w));
+        let tabs_before = from_url
+            .as_ref()
+            .and_then(|_| front())
+            .and_then(|w| owned_tab_count(eyes, &w));
         let started = Instant::now();
         let mut served = self.serve_seen(eyes, bench, &job);
         let acted = started.elapsed();
@@ -147,7 +150,12 @@ impl Worker {
         } else {
             view = match served.picture {
                 Picture::Part(view) => Some(*view),
-                Picture::Now(screen) => self.fresh_view(eyes, screen, served.pointer_mark),
+                Picture::Now(screen) => {
+                    let follow_up = !matches!(job.work, Work::Look(_))
+                        && served.body["status"] == "done"
+                        && !sgt_control_core::hands_shared::is_doubtful(&served.body);
+                    self.fresh_view(eyes, screen, served.pointer_mark, follow_up)
+                }
                 Picture::None | Picture::AtRest(_) => None,
             };
         }
@@ -156,9 +164,15 @@ impl Worker {
         }
         let to_url = view
             .as_ref()
-            .and_then(|v| v.snapshot.url.clone())
-            .or_else(|| eyes.front_url());
-        let tabs_after = front().and_then(|w| owned_tab_count(eyes, &w));
+            .map_or_else(|| eyes.front_url(), |v| v.snapshot.url.clone());
+        let tabs_after = tabs_before
+            .and_then(|_| front())
+            .and_then(|w| owned_tab_count(eyes, &w));
+        sgt_control_core::trace_event!(
+            "event=tool_timing acted_ms={} observation_ms={}",
+            acted.as_millis(),
+            started.elapsed().saturating_sub(acted).as_millis()
+        );
         let new_tab =
             matches!((tabs_before, tabs_after), (Some(before), Some(after)) if after > before);
         crate::log_info!(
@@ -296,9 +310,10 @@ impl Worker {
         eyes: &Eyes,
         wanted: Option<Screen>,
         pointer_mark: Option<(i32, i32)>,
+        follow_up: bool,
     ) -> Option<View> {
         let screen = wanted.map_or_else(screen_in_use, Ok);
-        match screen.and_then(|screen| eyes.look_marked(screen, pointer_mark)) {
+        match screen.and_then(|screen| eyes.observe(screen, pointer_mark, follow_up)) {
             Ok(view) => {
                 let mut shown = lock_unpoisoned(&self.shown);
                 if self.reins.is_stopped() {

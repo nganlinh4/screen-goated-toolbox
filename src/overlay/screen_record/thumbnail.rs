@@ -107,10 +107,13 @@ pub(crate) fn capture_window_thumbnail(hwnd: HWND) -> Option<String> {
             pixel[3] = 255;
         }
         let image = image::RgbaImage::from_raw(target_width as u32, target_height as u32, pixels)?;
-        let mut jpeg = Vec::new();
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 75)
-            .encode_image(&image::DynamicImage::ImageRgba8(image))
-            .ok()?;
+        let jpeg = crate::image_decode::encode_jpeg_rgba(
+            image.as_raw(),
+            image.width(),
+            image.height(),
+            75,
+        )
+        .ok()?;
         Some(format!(
             "data:image/jpeg;base64,{}",
             base64::engine::general_purpose::STANDARD.encode(jpeg)

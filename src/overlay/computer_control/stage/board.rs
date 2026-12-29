@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::commands::Command;
 use super::run;
 use crate::win_raii::lock_unpoisoned;
 use sgt_control_core::stage_shared::{
@@ -21,6 +22,7 @@ struct Board {
     map: Value,
     /// What was last said about each part around the orb, as a script.
     controls: String,
+    command: Option<Command>,
     job: String,
     watching: String,
     words: String,
@@ -33,6 +35,7 @@ impl Board {
         items: Inventory::new(),
         map: Value::Null,
         controls: String::new(),
+        command: None,
         job: String::new(),
         watching: String::new(),
         words: String::new(),
@@ -42,6 +45,7 @@ impl Board {
     fn replay(&mut self, now: Instant) -> String {
         self.items.prune(now);
         let mut script = String::from("Stage.clear();");
+        script.push_str(&Command::script(self.command.as_ref()));
         for part in [&self.controls, &self.job, &self.watching, &self.words] {
             script.push_str(part);
         }
@@ -187,6 +191,38 @@ pub(super) fn picture(id: &str) -> Option<String> {
 
 // ---- around the orb ----
 
+pub(in crate::overlay::computer_control) fn text_only(enabled: bool, gui_only: bool) {
+    let mut board = lock_unpoisoned(&BOARD);
+    board.command = enabled.then(|| Command::new(gui_only));
+    run(&Command::script(board.command.as_ref()));
+}
+
+pub(in crate::overlay::computer_control) fn begin_command() -> Option<u64> {
+    let mut board = lock_unpoisoned(&BOARD);
+    let command = board.command.as_mut()?;
+    let id = command.begin();
+    run(&Command::script(Some(command)));
+    Some(id)
+}
+
+pub(in crate::overlay::computer_control) fn finish_command(id: u64, status: &str, summary: &str) {
+    let mut board = lock_unpoisoned(&BOARD);
+    if let Some(command) = &mut board.command
+        && command.finish(id, status, summary)
+    {
+        run(&Command::script(Some(command)));
+    }
+}
+
+pub(in crate::overlay::computer_control) fn end_commands(failed: bool) {
+    let mut board = lock_unpoisoned(&BOARD);
+    if let Some(mut command) = board.command.take()
+        && command.end(failed)
+    {
+        run(&Command::script(Some(&command)));
+    }
+}
+
 pub(super) fn set_controls(script: String) {
     set(|board| &mut board.controls, script);
 }
@@ -219,6 +255,24 @@ fn set(part: fn(&mut Board) -> &mut String, script: String) {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn command_status_survives_caption_and_job_changes_and_replay() {
+        let mut board = Board::EMPTY;
+        assert!(board.replay(Instant::now()).contains("Stage.command(null)"));
+        let command = board.command.insert(Command::default());
+        let id = command.begin();
+        let running = board.replay(Instant::now());
+        assert!(running.contains(r#""state":"running""#));
+        assert!(board.command.as_mut().unwrap().finish(id, "done", "result"));
+        board.job = "Stage.job(null);".into();
+        board.words.clear();
+        let replay = board.replay(Instant::now());
+        assert!(replay.contains(r#""state":"done""#));
+        assert!(replay.contains(r#""id":1"#));
+        assert!(replay.contains(r#""detail":"result""#));
+        assert!(!replay.contains("running"));
+    }
 
     #[test]
     fn a_new_page_gets_all_that_the_old_one_showed() {

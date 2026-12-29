@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "version": "1",
+  "windows": {
+    "id": "product-fonts-windows",
+    "asset": "sgt-fonts-windows-v1-ffb2df7e91630605.zip",
+    "sizeBytes": 1932029,
+    "sha256": "ffb2df7e91630605f7a5951f8c6c4354f31af5c023af67a599246ddec364e053",
+    "unpackedSizeBytes": 2012520,
+    "files": [
+      {
+        "path": "GoogleSansFlex-Shell.ttf",
+        "sizeBytes": 124340,
+        "sha256": "a2cc26a97adebc8df1811107d7cb2b5d2c59aff11d8caa76e783701e8ab96043"
+      },
+      {
+        "path": "GoogleSansFlex-Web.woff2",
+        "sizeBytes": 1888180,
+        "sha256": "8b0c0443091eccb161dca5c37ddd3da7ee7839b0641580040ab947529d96ddc8"
+      }
+    ],
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-fonts-windows-v1-ffb2df7e91630605.zip"
+  },
+  "android": {
+    "id": "product-fonts-android",
+    "asset": "sgt-fonts-android-v1-c3be200b1f098b10.zip",
+    "sizeBytes": 911120,
+    "sha256": "c3be200b1f098b1061fcfe02a90be8a5ae7dee81b7f2af80968a2cd7577eb7be",
+    "unpackedSizeBytes": 1278812,
+    "files": [
+      {
+        "path": "GoogleSansFlex.woff",
+        "sizeBytes": 455560,
+        "sha256": "bcf58a7a98435b819ab3fd97ddc79610603b0e26f9374b8bec71f5b9dc7855d5"
+      },
+      {
+        "path": "google_sans_flex.ttf",
+        "sizeBytes": 823252,
+        "sha256": "296a7a4af2e7d6d27479d387585620f948cd90c2aea3b256cb52503e904c9bde"
+      }
+    ],
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-fonts-android-v1-c3be200b1f098b10.zip"
+  }
+}

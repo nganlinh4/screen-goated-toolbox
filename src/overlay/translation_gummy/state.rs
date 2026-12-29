@@ -95,7 +95,6 @@ struct WebPayload {
     hotkey_error: Option<String>,
     last_error: Option<String>,
     transcripts: Vec<TranslationGummyTranscriptItem>,
-    transcript_limit: usize,
     guide_seen: bool,
     volume_percent: u32,
     volume_restore_percent: u32,
@@ -126,7 +125,6 @@ struct WebStrings {
     guide: String,
     guide_ok: String,
     chat_history: String,
-    max_items: String,
     clear_all: String,
     delete_item: String,
     current_model: String,
@@ -147,6 +145,9 @@ pub(super) fn refresh_from_config() {
         state.applied = super::current_settings();
         if !state.dirty {
             state.draft = state.applied.clone();
+        } else {
+            // The language editor never owns the retention policy.
+            state.draft.max_transcript_items = state.applied.max_transcript_items;
         }
         state.normalize();
     });
@@ -269,59 +270,46 @@ pub(super) fn finalize_transcripts() -> Vec<(u64, String)> {
     })
 }
 
-pub(super) fn set_transcript_limit(limit: usize) {
-    let limit = limit.clamp(
-        crate::config::types::MIN_TRANSCRIPT_ITEMS,
-        crate::config::types::MAX_TRANSCRIPT_ITEMS,
-    );
-    if let Ok(mut app) = crate::APP.lock() {
-        app.config.translation_gummy.max_transcript_items = limit;
-        crate::config::save_config(&app.config);
-    }
-    with_state(|state| {
-        state.applied.max_transcript_items = limit;
-        state.draft.max_transcript_items = limit;
-        prune_transcripts(&mut state.transcripts, limit);
+pub(crate) fn request_prune() {
+    use crate::task_runtime::{TaskClass, spawn_detached};
+    spawn_detached(TaskClass::Maintenance, "transcript-retention", || {
+        persistence::trim_to_saved_limit();
+        crate::gui::settings_ui::global::retention_finished();
+        request_sync();
     });
-    persist_transcripts();
-    sync_to_webview();
 }
 
 pub(super) fn clear_transcripts() {
-    with_state(|state| state.transcripts.clear());
-    persist_transcripts();
+    persistence::edit(Vec::clear);
     sync_to_webview();
 }
 
 pub(super) fn delete_transcript_group(id: u64) {
-    with_state(|state| {
-        let Some(index) = state.transcripts.iter().position(|item| item.id == id) else {
-            return;
-        };
-        let role = state.transcripts[index].role;
-        let (start, end) = if role == "input"
-            && state.transcripts.get(index + 1).map(|item| item.role) == Some("output")
-        {
-            (index, index + 2)
-        } else if role == "output" && index > 0 && state.transcripts[index - 1].role == "input" {
-            (index - 1, index + 1)
-        } else {
-            (index, index + 1)
-        };
-        state.transcripts.drain(start..end);
-        collapse_separators(&mut state.transcripts);
-    });
-    persist_transcripts();
+    persistence::edit(|rows| remove_group(rows, id));
     sync_to_webview();
+}
+
+fn remove_group(items: &mut Vec<TranslationGummyTranscriptItem>, id: u64) {
+    let Some(index) = items.iter().position(|item| item.id == id) else {
+        return;
+    };
+    let start = index - usize::from(split_pair(items, index));
+    let end = index + 1 + usize::from(split_pair(items, index + 1));
+    items.drain(start..end);
+    collapse_separators(items);
+}
+
+fn split_pair(items: &[TranslationGummyTranscriptItem], boundary: usize) -> bool {
+    boundary > 0
+        && items.get(boundary).is_some_and(|row| row.role == "output")
+        && items[boundary - 1].role == "input"
 }
 
 fn prune_transcripts(items: &mut Vec<TranslationGummyTranscriptItem>, limit: usize) {
     let overflow = items.len().saturating_sub(limit);
     if overflow > 0 {
-        items.drain(0..overflow);
-        if items.first().map(|item| item.role) == Some("output") {
-            items.remove(0);
-        }
+        let start = overflow + usize::from(split_pair(items, overflow));
+        items.drain(0..start);
         collapse_separators(items);
     }
 }
@@ -361,9 +349,8 @@ pub(super) fn payload_json() -> Option<String> {
         draft: state.draft.clone(),
         hotkeys: state.draft.hotkeys.clone(),
         hotkey_error: state.hotkey_error.clone(),
-        last_error: state.last_error.clone(),
+        last_error: persistence::failure(&text).or_else(|| state.last_error.clone()),
         transcripts: state.transcripts.clone(),
-        transcript_limit: state.applied.max_transcript_items,
         guide_seen: crate::APP
             .lock()
             .map(|a| a.config.translation_gummy.guide_seen)
@@ -440,7 +427,6 @@ pub(super) fn payload_json() -> Option<String> {
                 .translation_gummy
                 .translation_gummy_chat_history
                 .to_string(),
-            max_items: text.workspace.max_items_label.to_string(),
             clear_all: text.workspace.clear_all_history_btn.to_string(),
             delete_item: text.overlay.history_delete_tooltip.to_string(),
             current_model: text

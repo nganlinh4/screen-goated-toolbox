@@ -1,10 +1,109 @@
 //! Procedural seeding helpers for static and ambient splash scenery layers.
 
-use super::canvas::{BASE_W, CY, HY, R_DISC, Rng, SKY_LIFT, blend_px, lerp, mix_rgb, smooth};
+use super::canvas::{
+    BASE_W, CY, HY, R_DISC, Rng, SKY_LIFT, bayer, blend_px, blend_ramp, lerp, mix_rgb, shared,
+    smooth,
+};
 use super::eclipse::Plume;
+use super::goat;
+use super::outline::Outline;
 use super::palette::{AuroraStyle, Palette, WHITE, hex};
+use super::scene::Stage;
 use super::sky_day::{Cirrus, CloudLobe};
+use super::stage_cache::SkyPolar;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
+
+pub(super) struct Layers {
+    pub sky_polar: Arc<SkyPolar>,
+    pub sky: Vec<u32>,
+    pub stars: Vec<Star>,
+    pub motes: Vec<AmbientMote>,
+    pub plumes: Vec<Plume>,
+    pub cirrus: Vec<Cirrus>,
+    pub cloud_back: Vec<CloudLobe>,
+    pub cloud_front: Vec<CloudLobe>,
+    pub birds: Vec<Bird>,
+    pub ridge_far: Vec<usize>,
+    pub ridge_near: Vec<usize>,
+    pub crag: Vec<usize>,
+    pub in_wisps: Vec<InWisp>,
+    pub outline: Outline,
+}
+
+pub(super) fn build_layers(pal: &Palette, stage: Stage, sky_polar: Arc<SkyPolar>) -> Layers {
+    let w = stage.w;
+    let cx = w as f32 * 0.5;
+    let mut rng = Rng::new(pal.seed);
+    let mut sky = vec![0u32; w * HY];
+    for y in 0..HY {
+        let warped = (y as f32 / (HY - 1) as f32).powf(1.12);
+        let row = y * w;
+        // Dither only where bands meet; repeat the 4 Bayer columns across the row.
+        let cols = [
+            blend_ramp(
+                &pal.sky,
+                (warped * 20.0 + (bayer(0, y) - 0.5) * 0.52).floor() / 20.0,
+            ),
+            blend_ramp(
+                &pal.sky,
+                (warped * 20.0 + (bayer(1, y) - 0.5) * 0.52).floor() / 20.0,
+            ),
+            blend_ramp(
+                &pal.sky,
+                (warped * 20.0 + (bayer(2, y) - 0.5) * 0.52).floor() / 20.0,
+            ),
+            blend_ramp(
+                &pal.sky,
+                (warped * 20.0 + (bayer(3, y) - 0.5) * 0.52).floor() / 20.0,
+            ),
+        ];
+        for (x, slot) in sky[row..row + w].iter_mut().enumerate() {
+            *slot = cols[x & 3];
+        }
+    }
+    let (stars, motes, plumes) = if pal.is_night {
+        (
+            build_stars(w, pal, &mut rng, &mut sky),
+            build_night_motes(w, pal, &mut rng),
+            build_plumes(&mut rng),
+        )
+    } else {
+        (Vec::new(), build_day_motes(w, pal, &mut rng), Vec::new())
+    };
+    let (cirrus, cloud_back, cloud_front, birds) = if pal.is_night {
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
+    } else {
+        build_day_scenery(w, pal, &mut rng)
+    };
+    let (ridge_far, ridge_near) = build_ridges(w, &mut rng);
+    let wisp_max = (cx - 21.0).max(60.0);
+    let in_wisps = (0..24)
+        .map(|i| InWisp {
+            x0: cx + if i % 2 == 0 { 1.0 } else { -1.0 } * rng.range(28.0, wisp_max),
+            y0: CY + rng.range(-36.0, 36.0),
+            ctrl_y: CY + rng.range(-24.0, 24.0),
+            delay: rng.range(0.0, 0.11),
+            tail: rng.range(0.14, 0.26),
+        })
+        .collect();
+    Layers {
+        sky_polar,
+        sky,
+        stars,
+        motes,
+        plumes,
+        cirrus,
+        cloud_back,
+        cloud_front,
+        birds,
+        ridge_far,
+        ridge_near,
+        crag: goat::build_crag(w, pal.seed),
+        in_wisps,
+        outline: Outline::new(w, stage.window_half, pal, shared()),
+    }
+}
 
 pub(super) struct Star {
     pub x: usize,

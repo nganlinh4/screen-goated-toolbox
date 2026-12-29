@@ -1,6 +1,6 @@
 use crate::gui::locale::DownloadLocaleText;
 
-pub(super) fn get() -> DownloadLocaleText {
+pub(super) const fn get() -> DownloadLocaleText {
     DownloadLocaleText {
         download_new_tab_tooltip: "New tab",
         download_feature_btn: "Download Video",

@@ -38,10 +38,11 @@ Windows.
 
 ```powershell
 # Quick offline unit/contract gate (host + recorder worker + JS)
-py -3 scripts/feature_check.py target/feature-check/2026-MM-DD
+$evidence = "$env:LOCALAPPDATA/SGT-Development/cache/evidence"
+py -3 scripts/feature_check.py "$evidence/feature-check-2026-MM-DD"
 
 # Quick gate + real hardware/GPU/audio/provider acceptance tests
-py -3 scripts/feature_check.py target/feature-check/2026-MM-DD-live --live
+py -3 scripts/feature_check.py "$evidence/feature-check-2026-MM-DD-live" --live
 ```
 
 Useful options:
@@ -49,7 +50,7 @@ Useful options:
 - `--only screen-translate recorder` — run selected features only.
 - `--tier failure` — run only one quick tier (`normal`, `hard`, or `failure`).
 - `--live` — also run real `#[ignore]` hardware, GPU, audio, delivery, and provider tests sequentially.
-- `--against target/feature-check/<earlier>` — show status changes (`FAIL -> PASS`, `PASS -> FAIL`, `SKIPPED -> PASS`, `NEW`) and timing deltas on `report.html` and stdout.
+- `--against "$evidence/feature-check-<earlier>"` — show status changes (`FAIL -> PASS`, `PASS -> FAIL`, `SKIPPED -> PASS`, `NEW`) and timing deltas on `report.html` and stdout.
 - `--binary path/to/host-test.exe` / `--worker-binary path/to/worker-test.exe` — reuse prebuilt test executables.
 
 Every Rust filter must execute at least one passing test: a filter matching zero

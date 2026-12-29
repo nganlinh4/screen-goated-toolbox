@@ -29,16 +29,16 @@ fn adopt_renamed_fields(object: &mut Map<String, Value>) {
     }
 }
 
-fn replace_field<T, E>(object: &mut Map<String, Value>, name: &str, target: &mut T) -> Result<(), E>
-where
-    T: DeserializeOwned,
-    E: serde::de::Error,
-{
+fn replace_field<T: DeserializeOwned>(
+    object: &mut Map<String, Value>,
+    name: &str,
+    target: &mut T,
+) -> Result<(), String> {
     let Some(value) = object.remove(name) else {
         return Ok(());
     };
     *target = serde_json::from_value(value)
-        .map_err(|error| E::custom(format!("invalid config field `{name}`: {error}")))?;
+        .map_err(|error| format!("invalid config field `{name}`: {error}"))?;
     Ok(())
 }
 
@@ -47,86 +47,98 @@ impl<'de> Deserialize<'de> for Config {
     where
         D: Deserializer<'de>,
     {
-        let mut object = Map::<String, Value>::deserialize(deserializer)?;
-        adopt_renamed_fields(&mut object);
-        let mut config = Self::default();
-
-        macro_rules! field {
-            ($name:ident) => {
-                replace_field::<_, D::Error>(&mut object, stringify!($name), &mut config.$name)?;
-            };
-        }
-
-        field!(api_key);
-        field!(gemini_api_key);
-        field!(openrouter_api_key);
-        field!(nvidia_api_key);
-        field!(presets);
-        field!(active_preset_idx);
-        field!(preset_profiles);
-        field!(active_preset_profile_idx);
-        field!(offered_builtin_preset_ids);
-        field!(theme_mode);
-        field!(ui_language);
-        field!(max_history_items);
-        field!(max_screen_record_projects);
-        field!(max_screen_record_recent_uploads);
-        field!(favorite_overlay_opacity);
-        field!(result_controls_discovery_pulse_count);
-        field!(restore_defaults_selection);
-        field!(pending_preset_model_update);
-        if object.contains_key("recommendation_baseline") {
-            field!(recommendation_baseline);
-        } else {
-            config.recommendation_baseline = None;
-        }
-        field!(start_in_tray);
-        field!(show_startup_animation);
-        field!(run_as_admin_on_startup);
-        field!(run_at_startup);
-        field!(authorized_startup_path);
-        field!(use_groq);
-        field!(use_gemini);
-        field!(use_openrouter);
-        field!(use_nvidia);
-        field!(use_ollama);
-        field!(model_priority_chains);
-        field!(adaptive_model_priority);
-        field!(ollama_base_url);
-        field!(ollama_vision_model);
-        field!(ollama_text_model);
-        field!(custom_models);
-        field!(realtime_translation_model);
-        field!(realtime_transcription_model);
-        field!(realtime_custom_vocabulary);
-        field!(realtime_transcription_language);
-        field!(realtime_font_size);
-        field!(realtime_transcription_size);
-        field!(realtime_translation_size);
-        field!(realtime_audio_source);
-        field!(realtime_target_language);
-        field!(tts_method);
-        field!(tts_voice);
-        field!(tts_speed);
-        field!(tts_gemini_live_model);
-        field!(tts_output_device);
-        field!(tts_language_conditions);
-        field!(edge_tts_settings);
-        field!(tts_playground);
-        field!(show_favorite_bubble);
-        field!(favorite_bubble_position);
-        field!(favorites_keep_open);
-        field!(favorite_bubble_size);
-        field!(clear_webview_on_startup);
-        field!(screen_record_hotkeys);
-        field!(computer_control_hotkeys);
-        field!(screen_record_window_size);
-        field!(translation_gummy);
-        field!(screen_translate);
-        field!(live_translate);
-
-        Ok(config)
+        let object = Map::<String, Value>::deserialize(deserializer)?;
+        decode_config_map(object).map_err(serde::de::Error::custom)
     }
+}
+
+#[inline(never)]
+fn decode_config_map(mut object: Map<String, Value>) -> Result<Config, String> {
+    adopt_renamed_fields(&mut object);
+    let mut config = Config::default();
+
+    macro_rules! field {
+        ($name:ident) => {
+            replace_field(&mut object, stringify!($name), &mut config.$name)?;
+        };
+    }
+
+    field!(api_key);
+    field!(gemini_api_key);
+    field!(openrouter_api_key);
+    field!(nvidia_api_key);
+    field!(presets);
+    field!(active_preset_idx);
+    field!(preset_profiles);
+    field!(active_preset_profile_idx);
+    field!(offered_builtin_preset_ids);
+    field!(theme_mode);
+    field!(ui_language);
+    field!(max_history_items);
+    #[cfg(not(feature = "recorder-worker"))]
+    {
+        // In older files this single preference governed both collections.
+        config.max_creation_items = config.max_history_items;
+        field!(max_creation_items);
+    }
+    field!(max_screen_record_projects);
+    field!(auto_delete_recorded_projects);
+    field!(max_screen_record_recent_uploads);
+    field!(favorite_overlay_opacity);
+    field!(result_controls_discovery_pulse_count);
+    field!(restore_defaults_selection);
+    field!(pending_preset_model_update);
+    if object.contains_key("recommendation_baseline") {
+        field!(recommendation_baseline);
+    } else {
+        config.recommendation_baseline = None;
+    }
+    field!(start_in_tray);
+    field!(show_startup_animation);
+    field!(run_as_admin_on_startup);
+    field!(run_at_startup);
+    field!(authorized_startup_path);
+    field!(use_groq);
+    field!(use_gemini);
+    field!(use_openrouter);
+    field!(use_nvidia);
+    field!(use_ollama);
+    field!(model_priority_chains);
+    field!(adaptive_model_priority);
+    field!(ollama_base_url);
+    field!(ollama_vision_model);
+    field!(ollama_text_model);
+    field!(custom_models);
+    field!(realtime_translation_model);
+    field!(realtime_transcription_model);
+    field!(realtime_custom_vocabulary);
+    field!(realtime_transcription_language);
+    field!(realtime_font_size);
+    field!(realtime_transcription_size);
+    field!(realtime_translation_size);
+    field!(realtime_audio_source);
+    field!(realtime_target_language);
+    field!(tts_method);
+    field!(tts_voice);
+    field!(tts_speed);
+    field!(tts_gemini_live_model);
+    field!(tts_output_device);
+    field!(tts_language_conditions);
+    field!(edge_tts_settings);
+    field!(tts_playground);
+    field!(show_favorite_bubble);
+    field!(favorite_bubble_position);
+    field!(favorites_keep_open);
+    field!(favorite_bubble_size);
+    field!(clear_webview_on_startup);
+    field!(screen_record_hotkeys);
+    field!(computer_control_hotkeys);
+    field!(screen_record_window_size);
+    field!(translation_gummy);
+    field!(screen_translate);
+    field!(live_translate);
+
+    Ok(config)
 }
 
 #[cfg(test)]

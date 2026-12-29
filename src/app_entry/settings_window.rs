@@ -8,6 +8,8 @@ fn native_options_for_wgpu(viewport: eframe::egui::ViewportBuilder) -> eframe::N
     let mut options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Wgpu,
+        persist_window: false,
+        persistence_path: None,
         ..Default::default()
     };
 
@@ -82,14 +84,14 @@ pub(super) fn run(
             gui::utils::update_window_icon_native(effective_dark);
 
             if screen_record_wry_smoke {
-                std::thread::spawn(|| {
+                crate::bg_thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     crate::log_info!("[WrySmoke] Opening SGT Record window");
                     crate::overlay::screen_record::show_screen_record();
                 });
             }
             if let Some(app) = creation_ui_test {
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     crate::log_info!("[CreationUiTest] Opening creation window");
                     match app {
@@ -101,7 +103,7 @@ pub(super) fn run(
                 });
             }
             if screen_translate_ui_test {
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(500));
                     crate::log_info!("[ScreenTranslateUiTest] Running Screen Translate");
                     crate::overlay::screen_translate::run_ui_test(screen_translate_ui_test_image);

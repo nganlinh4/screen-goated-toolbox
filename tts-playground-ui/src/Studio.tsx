@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { useTtsState } from "./state";
+import { RecentControls } from "./RecentControls";
 import { ttsApi } from "./ipc";
 import { Button } from "./components";
 import { useDragHold } from "./useDragHold";
@@ -8,7 +9,7 @@ import { MaterialSymbol } from "./MaterialSymbol";
 export function Studio() {
   const s = useTtsState();
   return (
-    <div className="tts-studio-panels flex h-full flex-col gap-3">
+    <div className="tts-studio-panels flex min-h-0 h-full flex-col gap-3 overflow-y-auto">
       {s.mode === "SpeechToSpeech" ? <SpeechToSpeechInput /> : <TextInput />}
       <Player />
       <RecentClips />
@@ -68,7 +69,7 @@ function TextInput() {
         value={s.draftText}
         onChange={(e) => void ttsApi.setDraftText(e.target.value)}
         placeholder={s.strings.textHint}
-        className="tts-text-area min-h-[120px] resize-none rounded-md bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg outline-none transition focus:ring-2 focus:ring-accent/25"
+        className="tts-text-area h-[120px] resize-none rounded-md bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg outline-none transition focus:ring-2 focus:ring-accent/25"
       />
       <div className="tts-text-footer flex items-center justify-between gap-2">
         <span className="tts-char-count text-xs text-muted tabular-nums">
@@ -181,34 +182,9 @@ function Player() {
 function RecentClips() {
   const s = useTtsState();
   return (
-    <div className="tts-recent flex min-h-0 flex-1 flex-col gap-2 rounded-lg bg-surface-soft p-3.5 shadow-elevation-2">
-      <div className="tts-recent-toolbar flex items-center gap-2">
-        <div className="tts-recent-title mr-auto text-xs font-semibold uppercase tracking-wide text-muted">
-          {s.strings.recent}
-        </div>
-        <label className="tts-recent-limit flex items-center gap-1.5 text-2xs text-muted">
-          <span>{s.strings.recentLimit}</span>
-          <input
-            className="w-16 accent-primary"
-            type="range"
-            min="5"
-            max="50"
-            step="5"
-            value={s.recentLimit}
-            onChange={(event) => void ttsApi.setRecentLimit(Number(event.target.value))}
-          />
-          <span className="w-5 tabular-nums text-fg">{s.recentLimit}</span>
-        </label>
-        <button
-          type="button"
-          className="tts-recent-clear text-2xs text-muted transition hover:text-danger disabled:opacity-40"
-          disabled={s.player.recent.length === 0}
-          onClick={() => void ttsApi.clearRecent()}
-        >
-          {s.strings.clearRecent}
-        </button>
-      </div>
-      <ul className="tts-recent-list flex flex-col gap-0.5 overflow-y-auto">
+    <div className="tts-recent flex flex-auto flex-col gap-2 rounded-lg bg-surface-soft p-3.5 shadow-elevation-2">
+      <RecentControls />
+      <ul className="tts-recent-list flex h-0 grow flex-col gap-0.5 overflow-y-auto">
         {s.player.recent.map((clip) => (
           <li
             key={clip.id}
@@ -233,7 +209,7 @@ function RecentClips() {
                 e.stopPropagation();
                 void ttsApi.deleteRecent(clip.id);
               }}
-              className="tts-recent-delete shrink-0 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+              className="tts-recent-delete shrink-0 rounded p-0.5 text-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100 focus-visible:opacity-100"
               aria-label={s.strings.deleteRecent}
               title={s.strings.deleteRecent}
             >

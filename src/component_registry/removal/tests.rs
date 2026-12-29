@@ -215,7 +215,7 @@ fn isolated_pending_replay_and_clean_all_delete_recorded_bytes_and_preserve_unkn
 
 #[test]
 fn unrelated_registry_state_does_not_block_dependency_checks() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-dependents-under-{}-{:?}",
         std::process::id(),
         std::thread::current().id()

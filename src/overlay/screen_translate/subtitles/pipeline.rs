@@ -316,7 +316,7 @@ fn publish(
         Ok(overlay) => {
             track.motion = Some(overlay.motion());
             let reported = Arc::clone(&session.renderer_failure_reported);
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 let result = overlay
                     .complete(TranslationDocument {
                         regions: vec![translation],

@@ -73,13 +73,10 @@ fn apply(
     let mut next = config.clone();
     let changed = match change {
         SettingsChange::Snapshot | SettingsChange::BindingCapture(_) => false,
-        SettingsChange::ProjectLimit(limit) if (10..=100).contains(limit) => {
-            next.max_screen_record_projects = *limit;
-            true
-        }
-        SettingsChange::UploadLimit(limit) if (4..=24).contains(limit) => {
-            next.max_screen_record_recent_uploads = *limit;
-            true
+        // Older workers can still decode the snapshot, but only Storage
+        // settings may change an automatic deletion policy.
+        SettingsChange::ProjectLimit(_) | SettingsChange::UploadLimit(_) => {
+            return Err("Manage retention in Storage settings".to_owned());
         }
         SettingsChange::WindowSize((width, height)) if *width >= 800 && *height >= 500 => {
             next.screen_record_window_size = (*width, *height);
@@ -219,21 +216,39 @@ mod tests {
     fn updates_only_owned_fields_and_preserves_unrelated_changes() {
         let mut config = crate::config::Config::default();
         config.tts_playground.draft_text = "recent edit".into();
-        let settings = apply(&mut config, &SettingsChange::ProjectLimit(72), |_| Ok(())).unwrap();
+        config.max_screen_record_projects = 72;
+        let settings = apply(&mut config, &SettingsChange::WindowSize((911, 533)), |_| {
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(settings.window_size, (911, 533));
         assert_eq!(settings.project_limit, 72);
         assert_eq!(config.tts_playground.draft_text, "recent edit");
     }
     #[test]
+    fn legacy_workers_cannot_replace_storage_settings() {
+        let mut config = crate::config::Config::default();
+        let before = snapshot(&config);
+        for command in [
+            SettingsChange::ProjectLimit(10),
+            SettingsChange::UploadLimit(4),
+        ] {
+            assert!(apply(&mut config, &command, |_| panic!("unexpected save")).is_err());
+        }
+        assert_eq!(config.max_screen_record_projects, before.project_limit);
+        assert_eq!(config.max_screen_record_recent_uploads, before.upload_limit);
+    }
+    #[test]
     fn failed_persistence_leaves_memory_unchanged() {
         let mut config = crate::config::Config::default();
-        let before = config.max_screen_record_projects;
+        let before = config.screen_record_window_size;
         assert!(
-            apply(&mut config, &SettingsChange::ProjectLimit(72), |_| Err(
-                std::io::Error::other("disk full")
-            ))
+            apply(&mut config, &SettingsChange::WindowSize((911, 533)), |_| {
+                Err(std::io::Error::other("disk full"))
+            })
             .is_err()
         );
-        assert_eq!(config.max_screen_record_projects, before);
+        assert_eq!(config.screen_record_window_size, before);
     }
     #[test]
     fn repeated_requests_after_lost_ack_are_idempotent() {

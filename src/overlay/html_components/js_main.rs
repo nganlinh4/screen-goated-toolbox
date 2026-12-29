@@ -1,9 +1,10 @@
 mod tail;
 
 pub fn get(font_size: u32) -> String {
-    let drag_runtime = include_str!("js_main/drag_runtime.js");
-    let vocabulary_editor = include_str!("js_main/vocabulary_editor.js");
-    format!(
+    use crate::compressed_assets::{TextAsset, text};
+    let drag_runtime = text(TextAsset::RealtimeDragRuntime);
+    let vocabulary_editor = text(TextAsset::RealtimeVocabularyEditor);
+    sgt_templates::packed_format!(
         r###"        {vocabulary_editor}
 
         const container = document.getElementById('container');

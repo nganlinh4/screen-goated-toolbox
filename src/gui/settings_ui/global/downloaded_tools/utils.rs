@@ -1,3 +1,4 @@
+pub(super) use super::super::format_size;
 use super::keyed_cache::{KeyedCache, OnDrop};
 use crate::gui::theme::AppTheme;
 use eframe::egui::{self, CornerRadius, Frame, Margin};
@@ -23,6 +24,50 @@ pub(super) fn tool_card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::
     tool_card_frame(&theme).show(ui, add_contents);
 }
 
+/// Keep a translated title beside the controls only when both have room.
+pub(super) fn tool_actions<R>(
+    ui: &mut egui::Ui,
+    title: impl Into<egui::WidgetText>,
+    actions: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let title = title.into();
+    let width = title
+        .clone()
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Body,
+        )
+        .size()
+        .x;
+    let layout = egui::Layout::right_to_left(egui::Align::Center).with_main_wrap(true);
+    if ui.available_width() - width < 208.0 {
+        ui.add(egui::Label::new(title).wrap());
+        ui.horizontal(|ui| ui.with_layout(layout, actions).inner)
+            .inner
+    } else {
+        ui.horizontal(|ui| {
+            ui.label(title);
+            ui.with_layout(layout, actions).inner
+        })
+        .inner
+    }
+}
+
+pub(super) fn tool_description(
+    ui: &mut egui::Ui,
+    text: &crate::gui::locale::ManagedToolsLocaleText,
+    description: &str,
+    version: impl FnOnce() -> Option<String>,
+) {
+    ui.label(description).on_hover_ui(|ui| {
+        if let Some(version) = version() {
+            ui.label(text.tool_version_fmt.replace("{version}", &version));
+        }
+    });
+}
+
 pub(super) fn render_install_progress(
     ui: &mut egui::Ui,
     text: &crate::gui::locale::LocaleText,
@@ -42,12 +87,10 @@ pub(super) fn start_install(key: &'static str, install: impl FnOnce() + Send + '
     let Some(guard) = crate::install_progress::try_begin(key) else {
         return;
     };
-    let result = std::thread::Builder::new()
-        .name("sgt-tool-install".into())
-        .spawn(move || {
-            let _guard = guard;
-            install();
-        });
+    let result = crate::bg_thread::spawn_named("sgt-tool-install".into(), move || {
+        let _guard = guard;
+        install();
+    });
     if let Err(error) = result {
         crate::log_info!("[DownloadedTools] Could not start installation: {error}");
     }
@@ -117,13 +160,11 @@ fn spawn_removal(key: &'static str, job: impl FnOnce() + Send + 'static) -> std:
             .remove(key);
         request_gui_repaint();
     }));
-    std::thread::Builder::new()
-        .name("sgt-tool-removal".into())
-        .spawn(move || {
-            let _guard = guard;
-            job();
-        })
-        .map(|_| ())
+    crate::bg_thread::spawn_named("sgt-tool-removal".into(), move || {
+        let _guard = guard;
+        job();
+    })
+    .map(|_| ())
 }
 
 fn show_removal_started(name: &str) {
@@ -223,11 +264,6 @@ fn compute_dir_size(path: &Path) -> u64 {
         }
     }
     total_size
-}
-
-pub(super) fn format_size(bytes: u64) -> String {
-    let mb = bytes as f64 / 1024.0 / 1024.0;
-    format!("{:.1} MB", mb)
 }
 
 #[cfg(test)]

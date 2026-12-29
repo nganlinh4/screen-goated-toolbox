@@ -34,13 +34,12 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
         ui.heading(text.auxiliary.managed_tools.tool_downloadable_backgrounds);
         ui.add_space(4.0);
 
-        ui.horizontal(|ui| {
-            ui.label(
-                text.auxiliary
-                    .managed_tools
-                    .tool_desc_downloadable_backgrounds,
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        super::utils::tool_actions(
+            ui,
+            text.auxiliary
+                .managed_tools
+                .tool_desc_downloadable_backgrounds,
+            |ui| {
                 if removal_in_progress(REMOVE_BACKGROUNDS) {
                     ui.spinner();
                     ui.label(text.auxiliary.managed_tools.tool_status_removing);
@@ -68,7 +67,7 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
                 if summary.total_count == 0 {
                     ui.label(
                         egui::RichText::new(text.auxiliary.managed_tools.tool_status_missing)
-                            .color(egui::Color32::GRAY),
+                            .color(theme.on_surface_variant()),
                     );
                     return;
                 }
@@ -109,8 +108,8 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
                 {
                     start_background_removal(text);
                 }
-            });
-        });
+            },
+        );
 
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -131,7 +130,7 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
                     } else if summary.downloaded_count > 0 {
                         theme.warning()
                     } else {
-                        egui::Color32::GRAY
+                        theme.on_surface_variant()
                     };
                 ui.label(egui::RichText::new(count_text).color(color));
             });
@@ -169,7 +168,7 @@ fn start_missing_with_badge(text: &LocaleText) {
         .managed_tools
         .tool_downloadable_backgrounds
         .to_string();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(&name);
         loop {
             let summary = bg_download::downloadable_background_summary();

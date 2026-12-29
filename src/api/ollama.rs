@@ -183,19 +183,17 @@ fn generate_agent(streaming: bool) -> &'static ureq::Agent {
     }
 }
 
-fn read_generate_response<F>(
+#[inline(never)]
+fn read_generate_response(
     resp: ureq::http::Response<ureq::Body>,
     streaming: bool,
     ui_language: &str,
     cancel_token: Option<&AtomicBool>,
-    on_chunk: &mut F,
-) -> Result<String>
-where
-    F: FnMut(&str),
-{
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let full_content = if streaming {
         read_generate_stream(
-            BufReader::new(resp.into_body().into_reader()),
+            &mut BufReader::new(resp.into_body().into_reader()),
             ui_language,
             cancel_token,
             on_chunk,
@@ -217,15 +215,12 @@ where
 /// succeeds; an `error` line, an undecodable line or an early end is a
 /// provider failure so the retry chain can fall back instead of keeping a
 /// partial answer.
-fn read_generate_stream<F>(
-    reader: impl BufRead,
+fn read_generate_stream(
+    reader: &mut dyn BufRead,
     ui_language: &str,
     cancel_token: Option<&AtomicBool>,
-    on_chunk: &mut F,
-) -> Result<String>
-where
-    F: FnMut(&str),
-{
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let locale = LocaleText::get(ui_language);
     let mut full_content = String::new();
     let mut thinking_shown = false;
@@ -379,7 +374,8 @@ mod tests {
 
     fn read(body: &str) -> (anyhow::Result<String>, Vec<String>) {
         let mut chunks = Vec::new();
-        let result = read_generate_stream(body.as_bytes(), "en", None, &mut |chunk: &str| {
+        let mut slice = body.as_bytes();
+        let result = read_generate_stream(&mut slice, "en", None, &mut |chunk: &str| {
             chunks.push(chunk.to_string())
         });
         (result, chunks)

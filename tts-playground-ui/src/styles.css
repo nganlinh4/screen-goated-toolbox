@@ -79,6 +79,24 @@ body,
   overflow: hidden;
 }
 
+/* The editor, player and exports keep their natural height. Reserve the
+ * confirmation and one clip row before sharing spare space with the list. */
+.tts-studio-panels > * { flex-shrink: 0; }
+.tts-recent-list:not(:empty) { min-height: 32px; }
+.tts-retention-impact { text-wrap: pretty; }
+.tts-recent-slider { accent-color: rgb(var(--accent)); }
+
+@media (max-height: 640px) {
+  .tts-studio-panels { gap: 8px; }
+  .tts-studio-panels :is(.tts-text-input, .tts-player, .tts-s2s-input, .tts-recent) {
+    padding-block: 10px;
+    gap: 6px;
+  }
+  .tts-studio-panels:has(.tts-exports) .tts-text-area {
+    height: clamp(64px, calc(100vh - 480px), 120px);
+  }
+}
+
 /* Thin, auto-hiding scrollbars. `overflow: auto` hides them when content fits;
  * the thumb is transparent at rest and only fades in while the scroll area is
  * hovered, so it never adds visual noise. */

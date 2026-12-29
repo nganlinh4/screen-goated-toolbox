@@ -27,19 +27,24 @@
 mod ambient;
 mod audio;
 mod aurora;
+mod aurora_styles;
 mod canvas;
 mod curtain;
+mod drag;
 mod dusk;
 mod eclipse;
 mod goat;
 mod host;
 mod hud;
 mod lake;
+mod lake_grid;
 mod link;
 mod mood_switch;
+mod noise;
 mod outline;
 mod palette;
 mod palette_day;
+mod perf;
 mod pixel;
 mod placement;
 mod presenter;
@@ -48,6 +53,7 @@ mod scene_init;
 mod show;
 mod sky_day;
 mod sparks;
+mod stage_cache;
 mod veil;
 mod wordmark;
 
@@ -64,13 +70,13 @@ const STUCK_AFTER: Duration = Duration::from_secs(4);
 /// The app window is not kept waiting for a startup that takes longer than this.
 const STARTUP_LIMIT: Duration = Duration::from_secs(12);
 /// Frames until the interface painted beneath the scene has certainly been presented.
-const INTERFACE_FRAMES: u32 = 3;
+const INTERFACE_FRAMES: u32 = 1;
 
 /// Warms the shared tiled fractal noise tables and embedded splash MP3 clips off the UI thread.
 fn prewarm() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        std::thread::spawn(|| {
+        crate::bg_thread::spawn(|| {
             let _ = canvas::shared();
             audio::prewarm();
         });
@@ -187,5 +193,7 @@ fn start(link: Arc<Link>, prompt: &'static str) {
     }
 }
 
+#[cfg(test)]
+mod stress_tests;
 #[cfg(test)]
 mod tests;

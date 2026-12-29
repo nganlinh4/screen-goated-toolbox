@@ -177,7 +177,7 @@ fn title_with_size(text: &LocaleText, bytes: u64) -> String {
     managed
         .tool_download_title_fmt
         .replace("{name}", managed.tool_visual_grounder)
-        .replace("{size}", &bytes.div_ceil(1024 * 1024).to_string())
+        .replace("{size}", &crate::gui::locale::storage::format_size(bytes))
 }
 
 fn locale() -> LocaleText {

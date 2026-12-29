@@ -16,6 +16,7 @@ window.__SGT_SOURCE_IMAGE__ = (function() {
     });
   }
   function embeddedFont() {
+    if (window.__SGT_FONT_OPTIONAL__) return Promise.resolve('');
     if (!font) font = fetch('font.woff2').then(response => {
       if (!response.ok) throw new Error('export font unavailable');
       return response.blob();

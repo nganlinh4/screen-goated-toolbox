@@ -19,14 +19,14 @@ allowed-tools: Bash, Read, Edit, Write, Glob, Grep
 ## Workflow
 
 1. Check `git status --short` and preserve unrelated work.
-2. Prepare and run a baseline or candidate day (outputs live under ignored
-   `target/preset-day/<day>`):
+2. Prepare and run a baseline or candidate day in the managed evidence folder.
 
 ```powershell
-$day = "target/preset-day/2026-MM-DD"
+$evidence = "$env:LOCALAPPDATA/SGT-Development/cache/evidence"
+$day = "$evidence/preset-day-2026-MM-DD"
 py -3 scripts/preset_day.py prepare $day
 py -3 scripts/preset_day.py run     $day
-py -3 scripts/preset_day.py report  $day --against target/preset-day/<earlier-day>
+py -3 scripts/preset_day.py report  $day --against "$evidence/preset-day-<earlier-day>"
 ```
 
 3. Because free-tier limits on the default model are small, run a second day

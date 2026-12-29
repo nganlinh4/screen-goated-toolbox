@@ -1,10 +1,20 @@
 param(
-    [string]$Executable = "target\debug\screen-goated-toolbox.exe",
+    [string]$Executable,
     [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+if (-not $Executable) {
+    Push-Location $repoRoot
+    try {
+        $metadata = cargo metadata --format-version 1 --no-deps --locked
+        if ($LASTEXITCODE -ne 0) { throw "Could not resolve the Cargo target directory" }
+    } finally {
+        Pop-Location
+    }
+    $Executable = Join-Path ($metadata | ConvertFrom-Json).target_directory "debug\screen-goated-toolbox.exe"
+}
 $resolvedExecutable = if ([System.IO.Path]::IsPathRooted($Executable)) {
     $Executable
 } else {

@@ -123,7 +123,7 @@ fn run_case(
     output: &std::path::Path,
 ) -> (Attempt, Option<review::ReviewEntry>) {
     let image_path = manifest.image_path(&case.image);
-    let image = match image::open(&image_path) {
+    let image = match crate::image_decode::load_from_file(&image_path) {
         Ok(image) => image.to_rgba8(),
         Err(error) => {
             return (

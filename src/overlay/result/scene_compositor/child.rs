@@ -177,7 +177,7 @@ pub(super) fn create_host_window() -> anyhow::Result<HWND> {
 }
 
 fn start_input_thread() {
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         for line in BufReader::new(std::io::stdin())
             .lines()
             .map_while(Result::ok)
@@ -480,10 +480,10 @@ pub(super) fn handle_renderer_event(body: &str) {
                     | ChildEvent::FontReady { .. }
                     | ChildEvent::StateAcknowledged { .. }
                     | ChildEvent::CommandError { .. } => {
-                        if let ChildEvent::CardDiagnostic { phase, .. } = &event
+                        if let ChildEvent::CardDiagnostic { id, phase, .. } = &event
                             && phase == "final_fit_completed"
                         {
-                            click_acceptance_link();
+                            click_acceptance_link(*id);
                         }
                         emit_event(event);
                     }
@@ -501,13 +501,22 @@ pub(super) fn handle_renderer_event(body: &str) {
     }
 }
 
-fn click_acceptance_link() {
+fn click_acceptance_link(id: isize) {
     if !super::acceptance_offscreen() {
         return;
     }
-    evaluate_script(
-        "if(!window.__SGT_ACCEPTANCE_LINK_CLICKED__){for(const host of document.querySelectorAll('.result-card .direct-host')){const anchor=host.shadowRoot?.querySelector('a[href]');if(anchor){window.__SGT_ACCEPTANCE_LINK_CLICKED__=true;anchor.click();break;}}}",
-    );
+    // An unrelated card can finish first. Navigating a pending card hides
+    // its document before the fitter can measure and acknowledge it.
+    evaluate_script(&format!(
+        r#"if (!window.__SGT_ACCEPTANCE_LINK_CLICKED__) {{
+            const host = document.querySelector('.result-card[data-id="{id}"] .direct-host');
+            const anchor = host?.shadowRoot?.querySelector('a[href]');
+            if (anchor && !host.hidden) {{
+                window.__SGT_ACCEPTANCE_LINK_CLICKED__ = true;
+                anchor.click();
+            }}
+        }}"#
+    ));
 }
 
 fn poll_compositor_cursor() {

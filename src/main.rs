@@ -11,10 +11,12 @@ mod app_state;
 mod assets;
 mod atomic_json;
 mod audio_input;
+mod bg_thread;
 #[cfg(test)]
 mod catalog_benchmark;
 mod com_scope;
 mod component_registry;
+mod compressed_assets;
 mod config;
 mod crash_report;
 mod creation_feature_availability;
@@ -33,6 +35,7 @@ pub mod lang_detect;
 mod loopback_resource;
 mod model_config;
 mod model_feed;
+mod mp3_decode;
 #[cfg(windows)]
 mod native_file_dialog;
 mod overlay;
@@ -42,13 +45,16 @@ mod preset_day;
 mod process_job;
 mod registry_integration;
 mod retry_model_chain;
+mod runtime_scratch;
 mod runtime_support;
 mod screen_capture;
 #[cfg(test)]
 mod source_contract_tests;
 mod startup_launch;
+mod storage_usage;
 mod system_command;
 mod task_runtime;
+mod ui_assets;
 mod unpack_dlls;
 mod updater;
 mod usage_stats;

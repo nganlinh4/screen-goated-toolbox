@@ -7,7 +7,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
-    $OutputPath = Join-Path $env:TEMP ("sgt-desktop-input-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $evidence = & (Join-Path $PSScriptRoot "development-scratch.ps1") -Kind Evidence
+    $OutputPath = Join-Path $evidence ("sgt-desktop-input-{0}.json" -f (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 if (Test-Path -LiteralPath $OutputPath) {

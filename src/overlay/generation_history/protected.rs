@@ -222,7 +222,7 @@ mod tests {
     }
 
     fn root() -> PathBuf {
-        let root = std::env::temp_dir()
+        let root = crate::paths::test_scratch_dir()
             .join(crate::overlay::creation_identity::random_id("history-protection-").unwrap());
         std::fs::create_dir(&root).unwrap();
         root
@@ -298,8 +298,10 @@ mod tests {
         .unwrap();
         let protected = ProtectedPaths::from_paths([alias.clone()]).unwrap();
         assert!(rename_at_protected(&index, "image", &entry.id, "other", 200, &protected).is_err());
-        assert!(delete_at_protected(&index, "image", &entry.id, &protected).is_err());
-        assert!(delete_all_at_protected(&index, "image", &protected).is_err());
+        assert!(
+            deletion::delete_at_protected(&index, "image", Some(&entry.id), &protected).is_err()
+        );
+        assert!(deletion::delete_at_protected(&index, "image", None, &protected).is_err());
         assert_eq!(std::fs::read(&output).unwrap(), b"original");
         assert_eq!(load_store(&index).unwrap().entries.len(), 1);
         std::fs::remove_file(index).unwrap();

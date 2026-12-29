@@ -146,7 +146,7 @@ pub fn warmup() {
 
     TAG_HWND.store(0, Ordering::SeqCst);
     IS_WARMED_UP.store(false, Ordering::SeqCst);
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         window::internal_create_tag_thread();
     });
 }

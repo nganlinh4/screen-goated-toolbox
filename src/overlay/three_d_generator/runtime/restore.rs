@@ -480,7 +480,7 @@ mod recovery_gate_tests {
 
     #[test]
     fn unavailable_directory_is_deferred_but_relative_path_is_invalid() {
-        let missing = std::env::temp_dir().join(format!(
+        let missing = crate::paths::test_scratch_dir().join(format!(
             "sgt-recovery-missing-{}-{}",
             std::process::id(),
             super::super::now_ms()

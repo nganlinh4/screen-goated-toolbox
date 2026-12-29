@@ -3,11 +3,12 @@
 use std::time::{Duration, Instant};
 
 use super::{Run, Trouble, input, window_title};
-use crate::overlay::computer_control::eyes::{FineLook, Focus, Patience, screen_fine_look};
+use crate::overlay::computer_control::eyes::{FineLook, Focus, Patience, front, screen_fine_look};
 use crate::overlay::computer_control::hands::keys::parse_key_sequence;
 use crate::overlay::utils::clipboard::lend_clipboard;
 use sgt_control_core::diary;
 use sgt_control_core::steps::Step;
+use sgt_control_core::types::Control;
 
 const MOST_ECHO_CHARS: usize = 120;
 const NOTHING_APPEARED: &str = "the text did not appear anywhere: the keyboard was not in a place that \
@@ -32,18 +33,37 @@ impl Run<'_> {
         replace: bool,
     ) -> Result<Option<String>, Trouble> {
         let target = &step.target;
-        if target.is_given() {
+        let destination = if target.is_given() {
             let resolved = self.locate_resolved(target)?;
             let spot = &resolved.spot;
             if spot.password {
                 return Err(Trouble::Problem("password_field", PASSWORD.to_string()));
             }
+            self.vet_before_click(step, &resolved)?;
             self.record_resolved(self.target_info(&resolved));
             self.go_to(spot)?;
             input::click(input::Button::Left, 1, self.reins())?;
             self.rest(Patience::STEP)?;
-        }
+            Some(resolved.spot)
+        } else {
+            None
+        };
+        let owner = front();
         let focus = self.wait_for_a_field()?;
+        if let Some(spot) = &destination
+            && !focus.as_ref().is_some_and(|field| {
+                let control = &field.control;
+                match (&spot.mark, &control.mark) {
+                    (Some(a), Some(b)) if control.kind == spot.kind => a == b,
+                    _ => control.area.with_margin().contains(spot.area.center()),
+                }
+            })
+        {
+            return Err(Trouble::Problem(
+                "stale_target",
+                "The requested field did not receive focus. No text was sent.".into(),
+            ));
+        }
         if focus.as_ref().is_some_and(|focus| focus.control.password) {
             return Err(Trouble::Problem("password_field", PASSWORD.to_string()));
         }
@@ -53,8 +73,43 @@ impl Run<'_> {
             || focus
                 .as_ref()
                 .is_some_and(|focus| focus.control.kind == "number field" && !self.types_on);
-        if replace && focus.as_ref().is_none_or(has_text_to_select) {
-            input::press_chords(&parse_key_sequence("ctrl+a")?, self.reins())?;
+        if replace {
+            let field = focus
+                .as_ref()
+                .filter(|f| f.is_text_field() || f.control.editable)
+                .ok_or_else(|| {
+                    Trouble::Problem(
+                        "not_editable",
+                        "No editable field could be identified. No text was sent.".into(),
+                    )
+                })?;
+            if owner.as_ref().is_none_or(|w| !w.is_in_front()) {
+                return Err(focus_changed());
+            }
+            if exact_value(field) == Some(text) {
+                return Ok(Some("The field already contains the exact value.".into()));
+            }
+            if has_text_to_select(field) {
+                input::press_chords(&parse_key_sequence("ctrl+a")?, self.reins())?;
+                self.reins().pause(LOOK_AGAIN)?;
+                let selected = self.eyes.focused();
+                if !same_field(field, selected.as_ref())
+                    || owner.as_ref().is_none_or(|w| !w.is_in_front())
+                {
+                    return Err(focus_changed());
+                }
+                if selected
+                    .as_ref()
+                    .and_then(|f| f.text.as_ref())
+                    .and_then(|t| t.is_all_selected)
+                    == Some(false)
+                {
+                    return Err(Trouble::Problem(
+                        "selection_failed",
+                        "The field did not select its full value. No replacement was sent.".into(),
+                    ));
+                }
+            }
         }
         let is_field = focus.as_ref().is_some_and(Focus::is_text_field);
         let is_risky = !is_field && would_be_shortcuts(text);
@@ -67,10 +122,59 @@ impl Run<'_> {
             }
             input::type_text(text, self.reins())?;
         }
-        if replace {
-            self.make_sure_it_is_replaced(text)?;
-        }
         self.rest_after_keys()?;
+        if let (Some(before), Some(window)) = (&focus, &owner)
+            && (replace || check_insertion(before, text))
+        {
+            let started = Instant::now();
+            loop {
+                self.reins().check()?;
+                let now = self.eyes.focused();
+                if !window.is_in_front() || !same_field(before, now.as_ref()) {
+                    return Err(focus_changed());
+                }
+                let actual = now.as_ref().and_then(exact_value);
+                let verified = if replace {
+                    actual == Some(text)
+                } else {
+                    exact_value(before)
+                        .zip(actual)
+                        .is_some_and(|(old, new)| inserted(old, new, text))
+                };
+                if verified {
+                    sgt_control_core::trace_event!(
+                        "event=text_effect verified=true replace={replace}"
+                    );
+                    let note = if replace {
+                        "Verified the exact value in the same field."
+                    } else {
+                        "Verified the insertion in the same field."
+                    };
+                    return Ok(Some(note.into()));
+                }
+                if started.elapsed() >= FOCUS_COMES_WITHIN {
+                    sgt_control_core::trace_event!(
+                        "event=text_effect verified=false readable={}",
+                        actual.is_some()
+                    );
+                    let detail = actual.map_or_else(
+                        || "no complete value was available".into(),
+                        |value| format!("the field reads {:?}", ending(value)),
+                    );
+                    return Err(Trouble::Problem(
+                        if replace {
+                            "replace_unverified"
+                        } else {
+                            "insert_unverified"
+                        },
+                        format!(
+                            "Input was sent once but the requested value was not verified: {detail}. Inspect before further changes."
+                        ),
+                    ));
+                }
+                self.reins().pause(LOOK_AGAIN)?;
+            }
+        }
         if self.keys_go_on {
             return Ok(None);
         }
@@ -79,34 +183,6 @@ impl Run<'_> {
             let name = focus.control.name;
             Some(format!("{name:?} now reads {:?}", ending(text.latest())))
         }))
-    }
-
-    /// Some fields do not know ctrl+a, so the new text ends up behind the old.
-    fn make_sure_it_is_replaced(&self, text: &str) -> Result<(), Trouble> {
-        if self.left_in_front_of(text)?.is_none() {
-            return Ok(());
-        }
-        input::press_chords(&parse_key_sequence("end,shift+home")?, self.reins())?;
-        input::type_text(text, self.reins())?;
-        match self.left_in_front_of(text)? {
-            None => Ok(()),
-            Some(whole) => Err(Trouble::Problem(
-                "replace_failed",
-                format!(
-                    "the old text did not go away; the field now reads {:?}. Clear it first",
-                    ending(&whole)
-                ),
-            )),
-        }
-    }
-
-    /// What the field reads when there is still something before `text`.
-    fn left_in_front_of(&self, text: &str) -> Result<Option<String>, Trouble> {
-        self.reins().pause(LOOK_AGAIN)?;
-        let field = self.eyes.focused().and_then(|focus| focus.text);
-        Ok(field
-            .map(|field| field.start)
-            .filter(|whole| has_more_in_front(whole, text)))
     }
 
     /// A click or a new dialog moves the focus a moment later.
@@ -198,7 +274,11 @@ impl Run<'_> {
 /// Typing into a cell of a table replaces it anyway. There, and where nothing
 /// is written yet, "select all" would take hold of everything around.
 fn has_text_to_select(focus: &Focus) -> bool {
-    focus.control.kind != "row" && focus.text.as_ref().is_none_or(|text| !text.is_empty())
+    focus.control.kind != "row"
+        && focus
+            .text
+            .as_ref()
+            .is_none_or(|text| !text.start.is_empty() && text.is_all_selected != Some(true))
 }
 
 fn ends_up_in(text: &str, value: &str) -> bool {
@@ -209,9 +289,54 @@ fn ends_up_in(text: &str, value: &str) -> bool {
     letters(value).contains(&end)
 }
 
-fn has_more_in_front(whole: &str, text: &str) -> bool {
-    let (whole, text) = (whole.trim_end(), text.trim_end());
-    !text.is_empty() && !whole.contains(['\r', '\n']) && whole != text && whole.ends_with(text)
+fn check_insertion(field: &Focus, text: &str) -> bool {
+    matches!(field.control.kind.as_str(), "text field" | "number field")
+        && !text.contains(['\r', '\n'])
+        && field
+            .text
+            .as_ref()
+            .is_some_and(|value| value.can_check_insertion(text))
+}
+
+/// The inserted text must explain the change at a single caret or selection.
+/// Finding that text somewhere in a pre-existing value proves nothing.
+fn inserted(old: &str, new: &str, text: &str) -> bool {
+    !text.is_empty()
+        && old != new
+        && new.char_indices().any(|(at, _)| {
+            let (prefix, rest) = new.split_at(at);
+            rest.strip_prefix(text).is_some_and(|suffix| {
+                old.strip_prefix(prefix)
+                    .is_some_and(|tail| tail.ends_with(suffix))
+            })
+        })
+}
+
+fn focus_changed() -> Trouble {
+    Trouble::Problem(
+        "focus_changed",
+        "The focused field changed. Check the value before further input.".into(),
+    )
+}
+
+fn exact_value(field: &Focus) -> Option<&str> {
+    field.text.as_ref()?.complete()
+}
+
+fn same_field(before: &Focus, after: Option<&Focus>) -> bool {
+    after.is_some_and(|f| same_control(&before.control, &f.control))
+}
+
+fn same_control(before: &Control, after: &Control) -> bool {
+    !after.password
+        && before.kind == after.kind
+        && match (&before.mark, &after.mark) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => {
+                !before.area.is_empty() && before.area == after.area && before.owner == after.owner
+            }
+            _ => false,
+        }
 }
 
 /// The last part of a field, which is where new text appears.
@@ -251,12 +376,28 @@ mod tests {
     }
 
     #[test]
-    fn old_text_before_the_new_one_is_noticed() {
-        assert!(has_more_in_front("old=A1:B6", "=A1:B6"));
-        assert!(!has_more_in_front("=A1:B6", "=A1:B6"));
-        // Completed by the program, which is what the user would see too.
-        assert!(!has_more_in_front("example.com/start", "example.com"));
-        assert!(!has_more_in_front("first line\rlast", "last"));
+    fn insertion_requires_a_change_explained_by_the_supplied_text() {
+        assert!(inserted("abc", "aβbc", "β"));
+        assert!(inserted("abc", "aβc", "β"));
+        assert!(inserted("aa", "aaa", "a"));
+        assert!(!inserted("abc", "abc", "b"));
+        assert!(!inserted("abc", "xbc", "b"));
+        assert!(!inserted("a", "ab", "bc"));
+    }
+
+    #[test]
+    fn same_geometry_does_not_override_a_different_field_identity() {
+        let before = Control {
+            mark: Some("a".into()),
+            ..Control::default()
+        };
+        let mut now = before.clone();
+        assert!(same_control(&before, &now));
+        now.mark = Some("b".into());
+        assert!(!same_control(&before, &now));
+        now.mark.clone_from(&before.mark);
+        now.password = true;
+        assert!(!same_control(&before, &now));
     }
 
     #[test]

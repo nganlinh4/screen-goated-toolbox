@@ -31,10 +31,10 @@ static PENDING: LazyLock<Mutex<PendingDelivery>> =
     LazyLock::new(|| Mutex::new(PendingDelivery::default()));
 static SIGNAL: LazyLock<SyncSender<()>> = LazyLock::new(|| {
     let (sender, receiver) = sync_channel(1);
-    std::thread::Builder::new()
-        .name("sgt-realtime-delivery".to_string())
-        .spawn(move || delivery_loop(receiver))
-        .expect("failed to start realtime compositor delivery thread");
+    crate::bg_thread::spawn_named("sgt-realtime-delivery".to_string(), move || {
+        delivery_loop(receiver)
+    })
+    .expect("failed to start realtime compositor delivery thread");
     sender
 });
 

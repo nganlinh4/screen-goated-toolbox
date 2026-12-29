@@ -113,7 +113,7 @@ pub fn warmup_recording_overlay() {
         .is_ok()
     {
         RECORDING_HWND_VAL.store(0, Ordering::SeqCst);
-        std::thread::spawn(|| {
+        crate::bg_thread::spawn(|| {
             window::internal_create_recording_window();
         });
     }
@@ -139,7 +139,7 @@ pub fn show_recording_overlay(preset_idx: usize) {
         crate::overlay::auto_copy_badge::show_notification(locale.shell.recording_loading);
 
         // Spawn a thread to wait for warmup completion and then trigger show
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             // Poll for up to 5 seconds
             for _ in 0..50 {
                 std::thread::sleep(std::time::Duration::from_millis(100));

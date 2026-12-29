@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use super::super::project::{Move, Task, Told, keep_end};
+use super::super::project::{Move, Round, Task, Told, keep_end};
 use super::super::{ear_rate, wire};
 use super::{Event, PROJECT, PendingReflex, REFLEX, ReflexInput, Talk};
 use crate::host::{HostLiveSocket, LiveFunctionCall};
@@ -314,25 +314,30 @@ impl Talk {
         Ok(())
     }
 
+    pub(super) fn record_report(&mut self, report: &Report) -> String {
+        diary::note("did", || report.answer.to_string());
+        if let Some(view) = &report.view {
+            self.last_view = Some(view.clone());
+        }
+        let (win, url) = self.current_context_meta();
+        let outcome = wire::outcome(&report.answer);
+        self.memory.record_event(
+            self.host.runtime.now_hhmmss(),
+            "tool",
+            &format!("{}: {outcome}", report.tool),
+            &win,
+            url.as_deref(),
+        );
+        outcome
+    }
+
     pub(crate) fn pass_on_reports(&mut self, live: &mut dyn HostLiveSocket) -> Result<()> {
         if self.steering() {
             self.project.reports_wait();
             return Ok(());
         }
         while let Some(report) = self.host.hands.next_report() {
-            diary::note("did", || report.answer.to_string());
-            if let Some(view) = &report.view {
-                self.last_view = Some(view.clone());
-            }
-            let (win, url) = self.current_context_meta();
-            let outcome = wire::outcome(&report.answer);
-            self.memory.record_event(
-                self.host.runtime.now_hhmmss(),
-                "tool",
-                &format!("{}: {outcome}", report.tool),
-                &win,
-                url.as_deref(),
-            );
+            let outcome = self.record_report(&report);
             if report.tool == REFLEX {
                 if let Some(reflex) = self.pending_reflex.take() {
                     self.finish_reflex(live, reflex, report)?;
@@ -416,33 +421,70 @@ impl Talk {
         }
     }
 
+    pub(super) fn dispatch_round(&mut self, round: Round) {
+        if let Some(view) = round.view {
+            self.now_shown(&view);
+        }
+        if matches!(
+            round.work,
+            Work::Steps(_) | Work::Batch(_) | Work::OpenUrl(_) | Work::System(_)
+        ) {
+            self.host.stage.clear_marks();
+        }
+        self.name_job(Some(&round.job));
+        trace_event!("event=core_dispatch tool={}", round.tool);
+        self.host.hands.submit(Job {
+            call: PROJECT.to_string(),
+            tool: PROJECT.to_string(),
+            goal: round.goal,
+            work: round.work,
+            rejected_targets: round.rejected_targets,
+            pre_vet_answered: round.pre_vet_answered,
+            changes_state: round.changes_state,
+            resolved_doubted: round.resolved_doubted,
+        });
+    }
+
+    pub(super) fn record_result(&mut self, told: &Told, show_result: bool) {
+        trace_event!(
+            "event=project_result status={}",
+            trace::status(&told.answer)
+        );
+        diary::note("project", || told.answer.to_string());
+        if told.answer["status"] == "done"
+            && told.answer["gathered"] == true
+            && let Some(result) = told.answer["result"].as_str()
+        {
+            self.host.stage.set_result(result);
+            trace_event!("event=answer_queued chars={}", result.chars().count());
+        }
+        if let Some(view) = &told.view {
+            self.last_view = Some(view.clone());
+        }
+        let status = told.answer["status"].as_str().unwrap_or("unknown");
+        let outcome = told.answer["result"]
+            .as_str()
+            .filter(|value| show_result && status == "done" && !value.trim().is_empty())
+            .map_or_else(|| wire::outcome(&told.answer), str::to_owned);
+        let goal_id = self.running_goal_id.take();
+        let was_superseded = std::mem::take(&mut self.running_goal_superseded);
+        if goal_id.is_some() || !was_superseded {
+            self.host
+                .runtime
+                .notify_task_finished(goal_id, status, &outcome);
+        }
+        self.requests
+            .worked(self.job.as_deref().unwrap_or_default(), &outcome);
+        self.requests.note_act_summary(&outcome);
+    }
+
     pub(crate) fn pass_on_project(&mut self, live: &mut dyn HostLiveSocket) -> Result<()> {
         if self.steering() || (self.utterance.open && !self.utterance.for_us) {
             return Ok(());
         }
         match self.project.next() {
             Some(Move::Act(round)) => {
-                if let Some(view) = round.view {
-                    self.now_shown(&view);
-                }
-                if matches!(
-                    round.work,
-                    Work::Steps(_) | Work::Batch(_) | Work::OpenUrl(_) | Work::System(_)
-                ) {
-                    self.host.stage.clear_marks();
-                }
-                self.name_job(Some(&round.job));
-                trace_event!("event=core_dispatch tool={}", round.tool);
-                self.host.hands.submit(Job {
-                    call: PROJECT.to_string(),
-                    tool: PROJECT.to_string(),
-                    goal: round.goal,
-                    work: round.work,
-                    rejected_targets: round.rejected_targets,
-                    pre_vet_answered: round.pre_vet_answered,
-                    changes_state: round.changes_state,
-                    resolved_doubted: round.resolved_doubted,
-                });
+                self.dispatch_round(*round);
                 Ok(())
             }
             Some(Move::Tell(told)) => self.tell_of_project(live, *told),
@@ -463,33 +505,7 @@ impl Talk {
         live: &mut dyn HostLiveSocket,
         told: Told,
     ) -> Result<()> {
-        trace_event!(
-            "event=project_result status={}",
-            trace::status(&told.answer)
-        );
-        diary::note("project", || told.answer.to_string());
-        if told.answer["status"] == "done"
-            && told.answer["gathered"] == true
-            && let Some(result) = told.answer["result"].as_str()
-        {
-            self.host.stage.set_result(result);
-            trace_event!("event=answer_queued chars={}", result.chars().count());
-        }
-        if let Some(view) = &told.view {
-            self.last_view = Some(view.clone());
-        }
-        let outcome = wire::outcome(&told.answer);
-        let status = told.answer["status"].as_str().unwrap_or("unknown");
-        let goal_id = self.running_goal_id.take();
-        let was_superseded = std::mem::take(&mut self.running_goal_superseded);
-        if goal_id.is_some() || !was_superseded {
-            self.host
-                .runtime
-                .notify_task_finished(goal_id, status, &outcome);
-        }
-        self.requests
-            .worked(self.job.as_deref().unwrap_or_default(), &outcome);
-        self.requests.note_act_summary(&outcome);
+        self.record_result(&told, false);
         if !self.activity.finish(&told.call) {
             self.activity.clear_follow_up_if_idle(self.is_busy());
             self.events.push_back(Event {

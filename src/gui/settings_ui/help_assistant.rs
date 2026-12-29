@@ -186,7 +186,7 @@ fn show_help_question_input(gemini_api_key: String, ui_language: String) {
 
             let gemini_key = gemini_api_key.clone();
             let lang = ui_language.clone();
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 run_help_request(gemini_key, lang, question);
             });
         },
@@ -255,7 +255,7 @@ fn run_help_request(gemini_key: String, ui_language: String, question: String) {
 
     let (response_tx, response_rx) = std::sync::mpsc::sync_channel(1);
     let request_owner = owner.clone();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         if request_owner.is_cancelled() {
             return;
         }

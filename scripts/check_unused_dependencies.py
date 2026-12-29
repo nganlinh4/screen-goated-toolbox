@@ -18,6 +18,11 @@ import sys
 import tempfile
 from pathlib import Path
 
+if __package__:
+    from .dev_cache_paths import package_job_parent
+else:
+    from dev_cache_paths import package_job_parent
+
 REPO = Path(__file__).resolve().parents[1]
 ROOT_SOURCE_ENTRIES = ("src", "build.rs", "build_support", "tests", "benches", "examples")
 SKIPPED_DIRECTORIES = {"target", "node_modules", "dist", ".git"}
@@ -127,7 +132,7 @@ def check_cargo(repo: Path, machete: str) -> int:
             f"{machete} not found: run `cargo install cargo-machete --version 0.9.2 "
             "--locked` or pass --cargo-machete <path>"
         )
-    with tempfile.TemporaryDirectory(prefix="sgt-unused-deps-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="sgt-unused-deps-", dir=package_job_parent()) as scratch:
         mirrors = [
             build_mirror(crate, repo, Path(scratch))
             for crate in cargo_crates(repo)

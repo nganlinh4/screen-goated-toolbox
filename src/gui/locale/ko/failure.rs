@@ -1,6 +1,6 @@
 use crate::gui::locale::FailureLocaleText;
 
-pub(super) fn get() -> FailureLocaleText {
+pub(super) const fn get() -> FailureLocaleText {
     FailureLocaleText {
         missing_key: (
             "{provider} API 키가 없습니다",

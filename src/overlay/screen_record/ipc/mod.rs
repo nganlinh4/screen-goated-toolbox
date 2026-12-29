@@ -3,7 +3,6 @@
 // Routes commands to specialized submodules.
 
 mod audio_waveform;
-mod audio_waveform_cache;
 mod cursor_anim_cache;
 mod cursor_svg;
 mod frame_export;
@@ -346,26 +345,6 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
             managed_files::delete_recording_file(path)?;
             Ok(serde_json::Value::Null)
         }
-        "set_project_limit" => {
-            let limit = args["limit"].as_u64().ok_or("Missing project limit")? as usize;
-            if !(10..=100).contains(&limit) {
-                return Err("Project limit must be between 10 and 100".to_string());
-            }
-            super::worker_settings::request(sgt_recorder_protocol::SettingsChange::ProjectLimit(
-                limit,
-            ))?;
-            Ok(serde_json::Value::Null)
-        }
-        "set_recent_upload_limit" => {
-            let limit = args["limit"].as_u64().ok_or("Missing upload limit")? as usize;
-            if !(4..=24).contains(&limit) {
-                return Err("Recent upload limit must be between 4 and 24".to_string());
-            }
-            super::worker_settings::request(sgt_recorder_protocol::SettingsChange::UploadLimit(
-                limit,
-            ))?;
-            Ok(serde_json::Value::Null)
-        }
         "pick_export_folder" => {
             let initial_dir = args["initialDir"].as_str().map(|s| s.to_string());
             let selected = native_export::pick_export_folder(initial_dir)?;
@@ -435,7 +414,7 @@ fn handle_plain_command(cmd: String, args: serde_json::Value) -> Result<serde_js
             super::window_selection::show_window_selector(window_infos.clone(), is_dark, lang);
 
             // Lazy-load thumbnails in background — push them one-by-one after UI appears.
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 // Wait for the WebView to finish its entrance animation before flooding it.
                 std::thread::sleep(std::time::Duration::from_millis(280));
                 for win in &window_infos {

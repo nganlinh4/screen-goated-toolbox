@@ -5,7 +5,7 @@ use image::{ImageBuffer, Rgb};
 use super::*;
 
 fn test_root() -> PathBuf {
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "sgt-source-snapshot-test-{}-{}",
         std::process::id(),
         crate::overlay::creation_identity::random_id("case-").unwrap()

@@ -16,6 +16,20 @@ function deletedPaths(): string[] {
 }
 
 describe("project delete removes snapshot clip media", () => {
+  it("keeps a recording referenced by a retained clip until its final owner is removed", async () => {
+    vi.mocked(invoke).mockClear();
+    const path = SNAPSHOT_DIR + "/shared.mp4";
+    const base = { createdAt: 2, lastModified: 2, duration: 1, name: "Shared", mousePositions: [] };
+    await idbCreateProjectBundle({ ...base, id: "owner", rawVideoPath: path } as unknown as Project);
+    await idbCreateProjectBundle({ ...base, id: "other", composition: {
+      mode: "separate", clips: [], retainedRemovedClips: [{ role: "snapshot", rawVideoPath: path }],
+    } } as unknown as Project);
+    await projectManager.deleteProject("owner");
+    expect(deletedPaths()).toEqual([]);
+    await projectManager.deleteProject("other");
+    expect(deletedPaths()).toEqual([path]);
+  });
+
   it("deletes every managed snapshot copy, including mic audio, but never a root path", async () => {
     vi.mocked(invoke).mockClear();
     projectManager.setActiveProjectId(null);

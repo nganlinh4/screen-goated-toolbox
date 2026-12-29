@@ -7,7 +7,7 @@ fn unavailable_destination_retains_delivery_allocations_without_an_intent() {
         "../../../../parity-fixtures/creation/destination-availability.json"
     ))
     .unwrap();
-    let root = std::env::temp_dir()
+    let root = crate::paths::test_scratch_dir()
         .join(crate::overlay::creation_identity::random_id("sgt-admission-retained-").unwrap());
     std::fs::create_dir(&root).unwrap();
     let result = (|| {
@@ -41,7 +41,7 @@ fn unavailable_destination_retains_delivery_allocations_without_an_intent() {
 
 #[test]
 fn unavailable_destination_counts_a_matched_delivery_once() {
-    let root = std::env::temp_dir()
+    let root = crate::paths::test_scratch_dir()
         .join(crate::overlay::creation_identity::random_id("sgt-admission-matched-").unwrap());
     std::fs::create_dir(&root).unwrap();
     let result = (|| {
@@ -77,7 +77,7 @@ fn unavailable_destination_counts_a_matched_delivery_once() {
 
 #[test]
 fn unavailable_destination_keeps_pending_storage_allocations() {
-    let root = std::env::temp_dir()
+    let root = crate::paths::test_scratch_dir()
         .join(crate::overlay::creation_identity::random_id("sgt-admission-unavailable-").unwrap());
     std::fs::create_dir(&root).unwrap();
     let result = (|| {

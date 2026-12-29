@@ -28,7 +28,7 @@ impl Fixture {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        let root = std::env::temp_dir().join(format!("sgt-owned-unlink-{nonce}"));
+        let root = crate::paths::test_scratch_dir().join(format!("sgt-owned-unlink-{nonce}"));
         std::fs::create_dir(&root).unwrap();
         let path = root.join("owned");
         Self {

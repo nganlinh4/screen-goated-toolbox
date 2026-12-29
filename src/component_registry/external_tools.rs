@@ -215,6 +215,10 @@ pub(crate) fn version_label(tool: ExternalTool) -> Option<String> {
     delivery_optional(tool).map(|delivery| format!("{} (x64)", delivery.version))
 }
 
+pub(crate) fn unpacked_size(tool: ExternalTool) -> Option<u64> {
+    delivery_optional(tool).map(|delivery| delivery.unpacked_size_bytes)
+}
+
 pub(crate) fn schedule_periodic_updates() {
     let Some((mode, _, _)) = super::update_catalog::policy(ExternalTool::Ffmpeg.id()) else {
         return;

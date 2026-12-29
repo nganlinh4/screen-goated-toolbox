@@ -26,6 +26,7 @@ pub fn attach_webview2_close_on_failure(label: &'static str, hwnd: HWND, webview
 
 fn attach(label: &'static str, hwnd: HWND, webview: &WebView, close_on_failure: bool) {
     let core = webview.webview();
+    super::webview_cache::on_open(&core);
     let handler = ProcessFailedEventHandler::create(Box::new(move |_sender, args| {
         let actionable = args
             .as_ref()

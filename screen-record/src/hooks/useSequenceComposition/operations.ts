@@ -105,9 +105,12 @@ export async function pickProjectForSequence(
     persistRef,
   } = params;
 
-  const pickedProject = await projectManager.loadProject(projectId);
-  if (!pickedProject) return;
-  const snapshotPaths = await copySnapshotClipMedia(pickedProject);
+  const release = projectManager.holdProject(projectId);
+  const snapshot = await projectManager.loadProject(projectId)
+    .then(async project => project && ({ project, paths: await copySnapshotClipMedia(project) }))
+    .finally(release);
+  if (!snapshot) return;
+  const { project: pickedProject, paths: snapshotPaths } = snapshot;
   const {
     rawVideoPath: snapshotRawVideoPath,
     rawMicAudioPath: snapshotRawMicAudioPath,

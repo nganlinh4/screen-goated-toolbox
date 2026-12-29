@@ -270,11 +270,21 @@ pub fn notes(
         .take(MOST_WINDOWS)
         .map(|w| {
             let tag = if w.in_front { " (in front)" } else { "" };
-            format!("{:?}{tag}", short_to(&w.title, MOST_WINDOW_CHARS))
+            let title = short_to(&w.title, MOST_WINDOW_CHARS);
+            match &w.reference {
+                Some(reference) => {
+                    let state = if w.minimized { " (minimized)" } else { tag };
+                    format!("{reference} {title:?}{state}")
+                }
+                None => format!("{title:?}{tag}"),
+            }
         })
         .collect();
     if !titles.is_empty() {
         let _ = writeln!(text, "Open windows: {}", titles.join("; "));
+        if windows.iter().any(|w| w.reference.is_some()) {
+            text.push_str("Use the listed window reference in switch_to text or the tab owner window field. Reuse an existing window when it matches.\n");
+        }
     }
     if let Some(url) = url {
         let _ = writeln!(text, "URL: {url}");

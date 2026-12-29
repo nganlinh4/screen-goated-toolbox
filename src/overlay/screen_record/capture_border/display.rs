@@ -32,7 +32,7 @@ pub(super) fn show(left: i32, top: i32, width: i32, height: i32) {
         return;
     }
     let session = STRIP_SESSION.fetch_add(1, Ordering::SeqCst) + 1;
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let strips = edge_strips(left, top, width, height);
         let Some(windows) = create_strips(&strips) else {
             return;

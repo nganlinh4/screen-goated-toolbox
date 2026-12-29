@@ -3,6 +3,7 @@ moved must fail a check instead of sending a developer to a dead path."""
 
 from pathlib import Path
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 from scripts.check_parity_spec_paths import missing_spec_paths
@@ -16,7 +17,7 @@ class ParitySpecPathTest(unittest.TestCase):
         self.assertEqual(missing_spec_paths(ROOT), [])
 
     def test_a_moved_source_file_is_reported_with_its_spec_line(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             (root / ".claude/parity").mkdir(parents=True)
             (root / "mobile/app/src/full").mkdir(parents=True)

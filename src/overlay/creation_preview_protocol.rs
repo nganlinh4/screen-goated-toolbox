@@ -168,10 +168,7 @@ fn validate_direct_image(path: &Path) -> Result<(), String> {
     {
         return Err("Image is unavailable.".to_string());
     }
-    let dimensions = image::ImageReader::open(path)
-        .and_then(|reader| reader.with_guessed_format())
-        .map_err(|_| "Image is unavailable.".to_string())?
-        .into_dimensions()
+    let dimensions = crate::image_decode::dimensions_from_file(path)
         .map_err(|_| "Image is unavailable.".to_string())?;
     let pixels = u64::from(dimensions.0) * u64::from(dimensions.1);
     if dimensions.0 == 0
@@ -308,7 +305,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-async-protocol-{}-{unique}.png",
             std::process::id()
         ));
@@ -354,7 +351,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-source-protocol-{}-{unique}.png",
             std::process::id()
         ));
@@ -381,7 +378,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-static-svg-{}-{unique}.svg",
             std::process::id()
         ));

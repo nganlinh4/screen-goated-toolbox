@@ -363,7 +363,7 @@ pub fn warmup() {
     {
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         window::internal_create_window_loop();
     });
 }

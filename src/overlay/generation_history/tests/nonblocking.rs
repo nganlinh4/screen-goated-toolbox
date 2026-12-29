@@ -28,7 +28,7 @@ fn public_list_returns_snapshot_when_another_thread_owns_delivery() {
         );
         return;
     }
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-nonblocking-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -38,7 +38,7 @@ fn public_list_returns_snapshot_when_another_thread_owns_delivery() {
     ));
     std::fs::create_dir(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp = std::fs::canonicalize(crate::paths::test_scratch_dir()).unwrap();
     assert!(root.starts_with(&temp) && root != temp);
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .arg("--exact")

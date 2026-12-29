@@ -138,14 +138,8 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
     use anyhow::{Context, ensure};
     // RGB DIB is broadly pasteable; PNG retains the exact encoded image for
     // consumers that support the registered format. Allocate before opening.
-    let image = image::load_from_memory(image_bytes)?.to_rgb8();
-    let mut bmp = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut bmp, image::ImageFormat::Bmp)?;
-    let bmp = bmp.into_inner();
-    ensure!(
-        bmp.starts_with(b"BM") && bmp.len() > 14,
-        "invalid clipboard bitmap"
-    );
+    let image = crate::image_decode::load_from_memory(image_bytes)?.to_rgb8();
+    let dib = crate::image_decode::encode_dib_rgb24(image.as_raw(), image.width(), image.height())?;
     let owner = ClipboardOwner::new(hwnd)?;
     let Some(clipboard) = crate::win_raii::ClipboardGuard::open_with_retry(
         Some(owner.hwnd),
@@ -158,7 +152,7 @@ pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow
         (|| -> anyhow::Result<()> {
             EmptyClipboard().context("clipboard could not be cleared")?;
             ensure!(
-                set_global_clipboard_data(8, &bmp[14..]),
+                set_global_clipboard_data(8, &dib),
                 "clipboard bitmap publication failed"
             );
             if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
@@ -300,7 +294,10 @@ mod tests {
             try_copy_image_to_clipboard(png.get_ref(), hwnd)?;
             let readback = get_clipboard_image_bytes()
                 .ok_or_else(|| anyhow::anyhow!("missing clipboard bitmap"))?;
-            assert_eq!(image::load_from_memory(&readback)?.to_rgb8(), image);
+            assert_eq!(
+                crate::image_decode::load_from_memory(&readback)?.to_rgb8(),
+                image
+            );
             let sequence = unsafe { GetClipboardSequenceNumber() };
             assert!(try_copy_image_to_clipboard(b"invalid image", hwnd).is_err());
             assert_eq!(unsafe { GetClipboardSequenceNumber() }, sequence);

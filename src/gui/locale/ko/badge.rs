@@ -1,6 +1,6 @@
 use crate::gui::locale::BadgeLocaleText;
 
-pub(super) fn get() -> BadgeLocaleText {
+pub(super) const fn get() -> BadgeLocaleText {
     BadgeLocaleText {
         downloading_component_fmt: "{name} 다운로드 중",
         preparing_component_fmt: "{name} 준비 중...",

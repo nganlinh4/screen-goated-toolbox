@@ -13,7 +13,7 @@ use crate::overlay::window_selector::{
 use super::post_script;
 
 fn spawn_thumbnail_loader(candidates: Vec<AudioAppCandidate>) {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(280));
 
         for candidate in candidates {

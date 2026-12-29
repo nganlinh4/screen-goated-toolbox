@@ -1,6 +1,6 @@
 use crate::gui::locale::TranslationGummyLocaleText;
 
-pub(super) fn get() -> TranslationGummyLocaleText {
+pub(super) const fn get() -> TranslationGummyLocaleText {
     TranslationGummyLocaleText {
         translation_gummy_btn: "Bánh mỳ chuyển ngữ",
         translation_gummy_title: "Bánh mỳ chuyển ngữ",
@@ -19,6 +19,8 @@ pub(super) fn get() -> TranslationGummyLocaleText {
         translation_gummy_input_chip: "Đầu vào",
         translation_gummy_output_chip: "Đầu ra",
         translation_gummy_no_transcript_yet: "Chưa có bản chép nào.",
+        transcript_load_failed: "Không thể tải nội dung hội thoại. Hãy đóng rồi mở lại ứng dụng để thử lại.",
+        transcript_write_failed: "Không thể lưu nội dung hội thoại. Hãy kiểm tra dung lượng trống rồi thử lại.",
         translation_gummy_status_not_configured: "Chưa cấu hình",
         translation_gummy_status_connecting: "Đang kết nối",
         translation_gummy_status_ready: "Sẵn sàng",

@@ -1,9 +1,14 @@
 import os
+import shutil
 import subprocess
 import tempfile
 import time
 import unittest
 from pathlib import Path
+
+from scripts.cache_maintenance.maintenance import execute, inspect
+from scripts.dev_cache_paths import unit_test_parent
+from scripts.cache_maintenance.policy import Activity, Limits, Policy
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -12,7 +17,7 @@ SCRIPT = REPO / "scripts" / "dev-cache.ps1"
 
 class DevCacheTests(unittest.TestCase):
     def setUp(self):
-        self.sandbox = tempfile.TemporaryDirectory()
+        self.sandbox = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.addCleanup(self.sandbox.cleanup)
         self.checkout = Path(self.sandbox.name) / "checkout"
         self.script = self.checkout / "scripts" / SCRIPT.name
@@ -20,6 +25,9 @@ class DevCacheTests(unittest.TestCase):
         # Exercise the unchanged CLI with a simulated checkout so test cache
         # roots remain outside its protected source tree within the sandbox.
         self.script.write_bytes(SCRIPT.read_bytes())
+        for name in ("maintain_dev_cache.py", "clean-dev-cache.ps1"):
+            shutil.copyfile(SCRIPT.with_name(name), self.script.with_name(name))
+        shutil.copytree(SCRIPT.with_name("cache_maintenance"), self.script.with_name("cache_maintenance"))
 
     def test_cache_root_inside_checkout_is_rejected_before_creation(self):
         for root in [self.checkout, self.checkout / "cache"]:
@@ -39,7 +47,7 @@ class DevCacheTests(unittest.TestCase):
         self.assertEqual(self.script.read_bytes(), SCRIPT.read_bytes())
 
     def test_package_lane_protects_release_checkpoints(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             checkpoint = root / "packages" / "release" / "component" / "manifest.json"
             checkpoint.parent.mkdir(parents=True)
@@ -73,7 +81,7 @@ class DevCacheTests(unittest.TestCase):
             self.assertTrue(checkpoint.is_file())
 
     def test_promotion_records_are_never_cache_candidates(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             records = [
                 root / "promotion" / "component.json",
@@ -112,7 +120,7 @@ class DevCacheTests(unittest.TestCase):
                 self.assertTrue(record.is_file())
 
     def test_inactive_custom_cargo_lane_is_pruned(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             custom_artifact = root / "cargo" / "old-validation" / "debug" / "artifact.bin"
             custom_artifact.parent.mkdir(parents=True)
@@ -120,35 +128,14 @@ class DevCacheTests(unittest.TestCase):
             old_time = time.time() - (3 * 24 * 60 * 60)
             os.utime(custom_artifact, (old_time, old_time))
 
-            subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(self.script),
-                    "-Action",
-                    "Prune",
-                    "-CacheRoot",
-                    str(root),
-                    "-MaxGiB",
-                    "5",
-                    "-InactiveDays",
-                    "1",
-                    "-ProtectLane",
-                    "dev",
-                    "-Apply",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            self.prune(root, busy=True)
+            self.assertTrue(custom_artifact.exists())
+            self.prune(root)
 
             self.assertFalse(custom_artifact.parent.parent.exists())
 
     def test_inactive_direct_package_and_legacy_lane_are_pruned(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             artifacts = [
                 root / "packages" / "old-component" / "candidate.zip",
@@ -160,47 +147,24 @@ class DevCacheTests(unittest.TestCase):
                 artifact.write_bytes(b"old")
                 os.utime(artifact, (old_time, old_time))
 
-            subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(self.script),
-                    "-Action",
-                    "Prune",
-                    "-CacheRoot",
-                    str(root),
-                    "-MaxGiB",
-                    "5",
-                    "-InactiveDays",
-                    "1",
-                    "-Apply",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            self.prune(root, busy=True)
+            self.assertTrue(artifacts[1].exists())
+            self.assertFalse(artifacts[0].exists())
+            self.prune(root)
 
             self.assertFalse(artifacts[0].parent.exists())
             self.assertFalse((root / "release-test").exists())
 
-    def prune(self, root, *extra):
-        subprocess.run(
-            [
-                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                "-File", str(self.script), "-Action", "Prune",
-                "-CacheRoot", str(root), "-MaxGiB", "5", "-InactiveDays", "1",
-                *extra, "-Apply",
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+    def prune(self, root, *, busy=False):
+        # The host may be compiling another package. The isolated fixtures
+        # exercise both snapshots without changing production activity checks.
+        data, managed, _ = inspect(root, None)
+        policy = Policy(Limits(age_days=1), Activity(cargo=busy), "dev")
+        policy.managed(managed)
+        execute(policy, data, root, None, data.total, True)
 
     def test_inactive_runtime_state_roots_are_pruned(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             old_state = root / "runtime" / "old-test" / "local-app-data" / "state.json"
             new_state = root / "runtime" / "new-test" / "local-app-data" / "state.json"
@@ -210,13 +174,18 @@ class DevCacheTests(unittest.TestCase):
             old_time = time.time() - (3 * 24 * 60 * 60)
             os.utime(old_state, (old_time, old_time))
 
-            self.prune(root, "-ProtectLane", "dev")
-
-            self.assertFalse((root / "runtime" / "old-test").exists())
-            self.assertTrue(new_state.is_file())
+            # The installed application may be open while the suite runs. Exercise
+            # both snapshots without ever asking it to close.
+            for busy in (True, False):
+                data, managed, _ = inspect(root, None)
+                policy = Policy(Limits(age_days=1), Activity(runtime=busy), "dev")
+                policy.managed(managed)
+                execute(policy, data, root, None, data.total, True)
+                self.assertEqual((root / "runtime" / "old-test").exists(), busy)
+                self.assertTrue(new_state.is_file())
 
     def test_superseded_linked_executables_leave_with_their_databases(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             deps = root / "cargo" / "dev" / "debug" / "deps"
             deps.mkdir(parents=True)
@@ -230,7 +199,7 @@ class DevCacheTests(unittest.TestCase):
                     artifact.write_bytes(b"bin")
                     os.utime(artifact, (now - age * 60, now - age * 60))
 
-            self.prune(root, "-ProtectLane", "dev")
+            self.prune(root)
 
             for name in names[:2]:
                 self.assertTrue((deps / f"{name}.exe").is_file())
@@ -240,7 +209,7 @@ class DevCacheTests(unittest.TestCase):
             self.assertTrue(library.is_file())
 
     def test_orphaned_codegen_objects_are_pruned_once_a_day_old(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=self.sandbox.name) as directory:
             root = Path(directory) / "sgt-cache"
             deps = root / "cargo" / "dev" / "debug" / "deps"
             deps.mkdir(parents=True)
@@ -251,7 +220,7 @@ class DevCacheTests(unittest.TestCase):
             old_time = time.time() - (2 * 24 * 60 * 60)
             os.utime(stale, (old_time, old_time))
 
-            self.prune(root, "-ProtectLane", "dev")
+            self.prune(root)
 
             self.assertFalse(stale.exists())
             self.assertTrue(fresh.is_file())

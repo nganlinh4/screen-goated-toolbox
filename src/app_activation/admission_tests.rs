@@ -89,7 +89,7 @@ fn a_reserved_restart_holds_admission_and_a_queued_file_refuses_restart() {
     let _serial = GLOBAL_STATE
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    let file = std::env::temp_dir().join(unique("activation-file"));
+    let file = crate::paths::test_scratch_dir().join(unique("activation-file"));
     std::fs::write(&file, b"user file").unwrap();
 
     let restart = super::reserve_restart_admission().unwrap();
@@ -137,11 +137,14 @@ fn the_owner_ignores_requests_planted_in_the_retired_temp_queue() {
     let _serial = GLOBAL_STATE
         .lock()
         .unwrap_or_else(|error| error.into_inner());
-    let target = std::env::temp_dir().join(unique("planted-target"));
+    let target = crate::paths::test_scratch_dir().join(unique("planted-target"));
     std::fs::write(&target, b"target").unwrap();
     let queue_name = format!("sgt-activation-{}", super::state_namespace_suffix());
     let mut planted = Vec::new();
-    for root in [std::env::temp_dir(), crate::paths::app_temp_dir()] {
+    for root in [
+        crate::paths::test_scratch_dir(),
+        crate::paths::app_temp_dir(),
+    ] {
         let queue = root.join(&queue_name);
         let created = !queue.exists();
         std::fs::create_dir_all(&queue).unwrap();

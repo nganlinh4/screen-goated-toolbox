@@ -508,17 +508,8 @@ fn recovery_parent(id: &str) -> PathBuf {
     recovery_root().join(id)
 }
 
-#[cfg(not(test))]
 fn recovery_root() -> PathBuf {
     crate::paths::app_runtime_local_data_dir().join("component-recovery")
-}
-
-#[cfg(test)]
-fn recovery_root() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "screen-goated-toolbox-component-recovery-tests-{}",
-        std::process::id()
-    ))
 }
 
 fn sidecar_target(path: &Path) -> Option<PathBuf> {

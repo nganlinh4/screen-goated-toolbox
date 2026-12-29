@@ -1,6 +1,6 @@
 use crate::gui::locale::PresetBasicsLocaleText;
 
-pub(super) fn get() -> PresetBasicsLocaleText {
+pub(super) const fn get() -> PresetBasicsLocaleText {
     PresetBasicsLocaleText {
         prompt_mode_fixed: "Predefined Prompt",
         prompt_mode_dynamic: "Write on the spot",

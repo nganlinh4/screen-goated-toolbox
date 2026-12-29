@@ -181,7 +181,7 @@ pub fn try_instant_process(preset_idx: usize) -> bool {
         let current_idx = crate::overlay::continuous_mode::get_preset_idx();
         if current_idx == preset_idx {
             final_preset_idx = current_idx;
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 if crate::overlay::continuous_mode::is_active() {
                     super::show_text_selection_tag(current_idx);

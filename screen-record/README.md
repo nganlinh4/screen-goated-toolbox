@@ -124,18 +124,22 @@ Built-in data, `defaultId`, and `panelOrder` live in `src/config/shared-backgrou
 
 ### Retention and ownership
 
-Recorder projects use the persisted 10–100 project limit (default 50). Recent
-uploaded backgrounds use the persisted 4–24 limit (default 12). Reducing either
-limit must prune its backing storage, not only the visible cards. An uploaded
-background file may be deleted only after reference-scanning the active editor,
-every retained project, and every composition clip. Recordings and exports are
-user output and are never removed by automatic retention or Downloaded Tools.
-Automatic project retention also preserves projects with media stored in
-IndexedDB; those projects can temporarily exceed the configured limit until the
-user explicitly removes them. The Projects limit slider saves only its released
-or settled value. A value below the current project count first asks the user to
-confirm deleting the named number of oldest projects (never the open one) with
-their raw media; cancelling keeps the previous limit and every project.
+The Windows **Settings → Storage** dialog owns the recorder project limit
+(10–100, default 50), the recent background limit (4–24, default 12) and
+**Include recorded projects in automatic cleanup** (off by default).
+The recorder reads saved settings at startup and applies changes while open.
+The Projects screen shows its count and offers direct delete actions.
+
+Only records outside the newest group are candidates. Open and loading
+projects, imports and changed records stay. Check the version, remaining count
+and stored media in the deletion transaction. Projects with disk or IndexedDB
+media stay unless the user enables the recorded-project option. A blocked
+removal must never evict a newer project. Recheck retained references before
+removing unshared media. Exports remain outside project cleanup.
+
+An uploaded background file may be deleted only after checking references in
+the active editor, retained projects and composition clips. If the recent list
+cannot be read or saved, automatic background cleanup pauses.
 
 ### Media file access
 

@@ -25,7 +25,7 @@ mod tests {
 
     #[test]
     fn failed_replacement_keeps_the_saved_originals() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-cursor-backup-{}-{}",
             std::process::id(),
             std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()

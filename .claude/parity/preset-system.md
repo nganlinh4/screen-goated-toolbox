@@ -586,10 +586,10 @@
   `parity-fixtures/preset-system/result-media-actions.json`.
 - Android image clipboard files are immutable per publication. Files whose
   publication may have succeeded remain available, including after an error;
-  unpublished files are removed. A bounded cache rejects further copies when
-  its capacity of 64 files or 128 MiB is exhausted rather than invalidating an
-  earlier clipboard URI. Copy then reports failure until cache space is made
-  available; no background clipboard read can reliably establish grant expiry.
+  unpublished files are removed. Keep the eight newest copies available and
+  evict the oldest verified copies to fit 64 files and 128 MiB. Never evict
+  changed or unrecognized files. Report failure if protected data leaves
+  insufficient room. No background clipboard read can establish grant expiry.
 - Unsupported graph/provider paths return an explicit reason. Never guess from ID prefixes.
 
 ## Fixtures

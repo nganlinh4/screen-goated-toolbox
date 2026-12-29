@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn oversized_serialization_preserves_receipt_and_does_not_create_root() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-receipt-size-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn reader_rejects_oversized_file_before_parsing() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-receipt-read-size-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn display_probe_never_replaces_launch_integrity() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-receipt-status-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -378,7 +378,7 @@ mod tests {
     #[test]
     #[cfg(not(feature = "recorder-worker"))]
     fn verified_read_returns_only_the_bytes_it_hashed() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-receipt-read-test-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

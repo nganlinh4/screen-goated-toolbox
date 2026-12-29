@@ -42,7 +42,7 @@ impl DefaultLoopback {
         let sink: Sink = Arc::new(Mutex::new(Box::new(samples)));
         let errors: ErrorSink = Arc::new(error);
         let (ready, startup) = mpsc::sync_channel(1);
-        let thread = thread::spawn(move || {
+        let thread = crate::bg_thread::spawn(move || {
             let host = cpal::default_host();
             let reopen = Arc::new(AtomicBool::new(false));
             let mut generation = 0;

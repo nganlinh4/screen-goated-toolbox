@@ -304,6 +304,24 @@ pub(crate) fn delete_regular_cancellable(
     expected: Option<(u64, &str)>,
     cancelled: &AtomicBool,
 ) -> Result<bool> {
+    delete_checked(path, expected, None, cancelled)
+}
+
+/// Recheck the age on the exact handle used for deletion, after denying writers.
+pub(crate) fn delete_stale_scratch(
+    path: &Path,
+    cutoff: std::time::SystemTime,
+    expected: Option<(u64, &str)>,
+) -> Result<bool> {
+    delete_checked(path, expected, Some(cutoff), &AtomicBool::new(false))
+}
+
+fn delete_checked(
+    path: &Path,
+    expected: Option<(u64, &str)>,
+    cutoff: Option<std::time::SystemTime>,
+    cancelled: &AtomicBool,
+) -> Result<bool> {
     check_cancelled(cancelled)?;
     match std::fs::symlink_metadata(path) {
         Ok(metadata) if metadata.is_file() && !is_reparse_point(&metadata) => {}
@@ -332,6 +350,11 @@ pub(crate) fn delete_regular_cancellable(
     };
     let metadata = file.metadata()?;
     if !metadata.is_file() || is_reparse_point(&metadata) {
+        return Ok(false);
+    }
+    if let Some(cutoff) = cutoff
+        && metadata.modified()? >= cutoff
+    {
         return Ok(false);
     }
     if let Some((size, hash)) = expected {

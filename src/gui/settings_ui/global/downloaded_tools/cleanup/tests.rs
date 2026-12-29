@@ -7,6 +7,78 @@ use std::sync::Mutex;
 static STATE_TEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[test]
+fn removal_warning_and_result_fit_small_windows_in_every_language() {
+    use crate::gui::test_support::{painted_labels, run_ui};
+    use eframe::egui;
+
+    let _guard = STATE_TEST_LOCK.lock().unwrap();
+    for language in ["en", "vi", "ko"] {
+        let text = super::LocaleText::get(language);
+        let labels = &text.auxiliary.managed_tools;
+        let manager = super::DownloadManager::default();
+        for width in [360.0, 720.0] {
+            let ctx = egui::Context::default();
+            crate::gui::configure_fonts(&ctx);
+            super::AppTheme::apply_global_style(&ctx, false);
+            let render = |draw: &dyn Fn()| {
+                let mut last = Vec::new();
+                let viewport =
+                    egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 490.0));
+                for _ in 0..4 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(viewport),
+                        ..Default::default()
+                    };
+                    last = painted_labels(&run_ui(&ctx, input, |_| draw()));
+                }
+                for (name, bounds) in &last {
+                    assert!(
+                        viewport.contains_rect(*bounds),
+                        "{language} {name} at {bounds:?}"
+                    );
+                }
+                last.into_iter().map(|(text, _)| text).collect::<Vec<_>>()
+            };
+            let question = render(&|| super::render_confirmation(&ctx, &text, &manager));
+            for expected in [
+                labels.downloaded_tools_clean_confirm_title,
+                labels.downloaded_tools_clean_recovery_warning,
+                labels.downloaded_tools_clean_cancel,
+                labels.downloaded_tools_clean_confirm,
+            ] {
+                assert!(
+                    question.iter().any(|text| text == expected),
+                    "{language} {expected}"
+                );
+            }
+            let progress =
+                render(&|| super::render_progress(&ctx, &text, 5, super::CleanupStep::Media));
+            assert!(
+                progress
+                    .iter()
+                    .any(|s| s == labels.downloaded_tools_clean_progress_title)
+            );
+            for count in [0, 2] {
+                let complete = render(&|| super::render_complete(&ctx, &text, count));
+                assert!(
+                    !complete
+                        .iter()
+                        .any(|s| s == labels.downloaded_tools_clean_progress_title)
+                );
+                let expected = if count == 0 {
+                    labels.downloaded_tools_clean_complete.to_string()
+                } else {
+                    labels
+                        .downloaded_tools_clean_complete_with_errors_fmt
+                        .replace("{count}", "2")
+                };
+                assert!(complete.contains(&expected));
+            }
+        }
+    }
+}
+
+#[test]
 fn clean_all_first_opens_confirmation_without_starting_work() {
     let _guard = STATE_TEST_LOCK.lock().unwrap();
     set_state(CleanupDialogState::Idle);

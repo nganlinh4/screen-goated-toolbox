@@ -15,7 +15,7 @@ impl WarmupProgress {
         badge.set_phase(message, 0.0);
         let state = Arc::new(AtomicU8::new(0));
         let worker_state = Arc::clone(&state);
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let started = Instant::now();
             loop {
                 match worker_state.load(Ordering::Acquire) {

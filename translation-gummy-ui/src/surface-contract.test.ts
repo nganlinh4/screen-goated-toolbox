@@ -31,13 +31,13 @@ function payload(guideSeen = true): TranslationGummyState {
     darkMode: true, statusLabel: "Stopped", connectionState: "stopped", isRunning: false,
     dirty: false, canApply: true, canToggle: true, audioLevel: 0, hotkeys: [], guideSeen, volumePercent: volume.defaultVolumePercent, volumeRestorePercent: volume.defaultVolumePercent,
     draft: { first: { language: "Korean", accent: "", tone: "" }, second: { language: "English", accent: "", tone: "" } },
-    transcripts: [], transcriptLimit: 200, ttsModel: "", ttsVoice: "",
+    transcripts: [], ttsModel: "", ttsVoice: "",
     strings: {
       title: onboarding.titleSource, guide: onboarding.messageSource, guideOk: onboarding.confirmLabelSource,
       firstProfile: "First", secondProfile: "Second", languageLabel: "Language", accentLabel: "Accent",
       toneLabel: "Tone", hotkeyLabel: "Hotkey", setHotkey: "Set", clearHotkey: "Clear", apply: "Apply",
       start: "Start", stop: "Stop", transcriptTitle: "Transcript", inputChip: "Input", outputChip: "Output",
-      noTranscript: "Empty", chatHistory: "History", maxItems: "Limit", clearAll: "Clear", deleteItem: "Delete",
+      noTranscript: "Empty", chatHistory: "History", clearAll: "Clear", deleteItem: "Delete",
       currentModel: "Model", currentVoice: "Voice",
     },
   } as TranslationGummyState;
@@ -142,39 +142,26 @@ test("onboarding backdrop dismissal sends the persistence command", () => {
   });
 });
 
-test("host snapshots do not move the transcript limit slider while it is being dragged", () => {
+test("the transcript list shows its count and leaves limits to Settings", () => {
+  assert.equal(fixture("transcript-persistence").retention.settingsOnly, true);
   const initial = payload();
   withSurface(initial, (window, calls) => {
-    const slider = window.document.querySelector<HTMLInputElement>("#transcriptLimit")!;
-    const label = window.document.querySelector<HTMLOutputElement>("#transcriptLimitValue")!;
-    assert.equal(slider.value, "200");
-    slider.value = "50";
-    slider.dispatchEvent(new window.Event("input", { bubbles: true }));
-    // A live session pushes a snapshot (e.g. a new transcript) mid-drag.
-    window.__TG_SET_STATE!({ ...initial, statusLabel: "Listening" });
-    assert.equal(slider.value, "50");
-    assert.equal(label.value, "50");
-    slider.dispatchEvent(new window.Event("change", { bubbles: true }));
-    assert.deepEqual(calls, [["set_transcript_limit", { limit: 50 }]]);
-    window.__TG_SET_STATE!({ ...initial, transcriptLimit: 50 });
-    assert.equal(slider.value, "50");
-    window.__TG_SET_STATE!({ ...initial, transcriptLimit: 120 });
-    assert.equal(slider.value, "120", "a committed edit lets later host snapshots through again");
-    assert.equal(label.value, "120");
-  });
-});
-
-test("an abandoned transcript limit drag stops holding back host snapshots", () => {
-  const initial = payload();
-  withSurface(initial, (window) => {
-    const slider = window.document.querySelector<HTMLInputElement>("#transcriptLimit")!;
-    slider.value = "50";
-    slider.dispatchEvent(new window.Event("input", { bubbles: true }));
-    slider.value = "200";
-    slider.dispatchEvent(new window.Event("input", { bubbles: true }));
-    slider.dispatchEvent(new window.Event("blur"));
-    window.__TG_SET_STATE!({ ...initial, transcriptLimit: 80 });
-    assert.equal(slider.value, "80");
+    const doc = window.document;
+    assert.equal(doc.querySelector(".transcript-card input[type=range]"), null);
+    const clear = doc.querySelector<HTMLButtonElement>("#transcriptClear")!;
+    assert.equal(clear.disabled, true);
+    clear.click();
+    window.__TG_SET_STATE!({ ...initial, transcripts: [
+      { id: 1, role: "input", text: "Input", isFinal: true, lang: "" },
+    ] });
+    assert.match(doc.querySelector("#transcriptTitle")!.textContent!, /· 1$/);
+    assert.equal(clear.disabled, false);
+    assert.deepEqual(calls, []);
+    clear.click();
+    clear.click();
+    assert.deepEqual(calls, [["clear_transcripts", {}]]);
+    window.__TG_SET_STATE!(initial);
+    assert.equal(clear.disabled, true);
   });
 });
 

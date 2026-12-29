@@ -69,7 +69,7 @@ fn child_environment_forwards_only_valid_webview_runtime_roots() {
 
 #[test]
 fn worker_inherits_the_isolated_runtime_root_only_when_selected() {
-    let root = std::env::temp_dir().join("sgt-isolated-config-test");
+    let root = crate::paths::test_scratch_dir().join("sgt-isolated-config-test");
     let mut isolated = ProcessCommand::new("unused.exe");
     isolated.env_clear();
     forward_runtime_state_root(&mut isolated, |_| Some(root.clone().into_os_string()));
@@ -109,7 +109,7 @@ fn cursor_source_forwarding_requires_a_canonical_explicit_repo_root() {
     for value in [
         None,
         Some(OsString::from("relative")),
-        Some(std::env::temp_dir().into_os_string()),
+        Some(crate::paths::test_scratch_dir().into_os_string()),
     ] {
         let mut command = ProcessCommand::new("unused.exe");
         command.env_clear();
@@ -197,7 +197,7 @@ fn recorder_worker_owns_a_distinct_webview_profile() {
 
 #[test]
 fn recorder_smoke_environment_is_validated_before_forwarding() {
-    let isolated = std::env::temp_dir().join("sgt-recorder-smoke-profile");
+    let isolated = crate::paths::app_temp_dir().join("recorder-smoke-profile");
     assert_eq!(
         recorder_webview_data_dir(Some(isolated.clone().into_os_string())).unwrap(),
         isolated

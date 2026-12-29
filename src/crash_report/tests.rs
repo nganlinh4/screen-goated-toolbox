@@ -1,4 +1,6 @@
 use super::*;
+#[path = "shared_tests.rs"]
+mod shared;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -8,7 +10,7 @@ struct TestRoot(PathBuf);
 impl TestRoot {
     fn new() -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-crash-report-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -17,13 +19,13 @@ impl TestRoot {
         Self(path.canonicalize().unwrap())
     }
     fn reports(&self) -> PathBuf {
-        self.0.join("local-app-data/SGT/crashes")
+        self.0.join("local-app-data/screen-goated-toolbox/crashes")
     }
 }
 
 impl Drop for TestRoot {
     fn drop(&mut self) {
-        let temp = std::env::temp_dir().canonicalize().unwrap();
+        let temp = crate::paths::test_scratch_dir().canonicalize().unwrap();
         assert_eq!(self.0.parent(), Some(temp.as_path()));
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -558,8 +560,12 @@ fn legacy_full_memory_dumps_are_removed_once_found() {
     let root = TestRoot::new();
     let legacy = root.0.join("crash-dumps");
     std::fs::create_dir_all(&legacy).unwrap();
-    std::fs::write(legacy.join("old.dmp"), b"dump").unwrap();
-    assert!(storage::remove_legacy_dump_directory(&root.0).unwrap());
+    std::fs::write(
+        legacy.join("screen-goated-toolbox-native-1234-42.dmp"),
+        legacy::dump_header(),
+    )
+    .unwrap();
+    assert!(legacy::cleanup(&root.0).unwrap());
     assert!(!legacy.exists());
-    assert!(!storage::remove_legacy_dump_directory(&root.0).unwrap());
+    assert!(!legacy::cleanup(&root.0).unwrap());
 }

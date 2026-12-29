@@ -8,7 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub(super) fn spawn_worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generation: u64) {
-    std::thread::spawn(move || unsafe {
+    crate::bg_thread::spawn(move || unsafe {
         worker_thread(hwnd_val, preset_idx_for_thread, generation);
     });
 }
@@ -69,7 +69,7 @@ unsafe fn worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generatio
             let continuous_idx = crate::overlay::continuous_mode::get_preset_idx();
             if continuous_active && continuous_idx == preset_idx {
                 let retrigger_idx = preset_idx;
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(150));
                     if crate::overlay::continuous_mode::is_active() {
                         super::super::show_text_selection_tag(retrigger_idx);

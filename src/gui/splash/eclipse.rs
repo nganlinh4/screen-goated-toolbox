@@ -35,9 +35,8 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
         align_u,
         unfurl,
         flash,
-        breathe: breathe_scale,
     } = phase;
-    let r = R_DISC * breathe_scale;
+    let r = R_DISC;
     let mx = cx + (1.0 - align_u) * -14.0;
     let my = CY + (1.0 - align_u) * 2.4;
 
@@ -60,8 +59,7 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
 
     for s in plumes {
         let sway = (t * s.speed + s.phase).sin() * 0.038;
-        let len =
-            s.len * unfurl * breathe_scale * (0.92 + 0.08 * (t * s.speed * 1.35 + s.phase).sin());
+        let len = s.len * unfurl * (0.92 + 0.08 * (t * s.speed * 1.35 + s.phase).sin());
         let steps = (len * 1.45).ceil().max(1.0) as usize;
         let denom = (steps.saturating_sub(1)).max(1) as f32;
         for i in 0..steps {
@@ -102,6 +100,17 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
         }
     }
 
+    const CORONA_LUT_N: usize = 512;
+    let mut corona_thick_lut = [0.0_f32; CORONA_LUT_N];
+    let unfurl_k = 0.45 + 0.55 * unfurl;
+    for (i, slot) in corona_thick_lut.iter_mut().enumerate() {
+        let a = i as f32 * (std::f32::consts::TAU / CORONA_LUT_N as f32) - PI;
+        let fine = 0.72
+            + 0.18 * (a * 19.0 + (a * 5.0).sin() * 2.2 + t * 0.9).cos()
+            + 0.12 * (a * 35.0 - t * 1.5).cos();
+        *slot = (4.2 + 6.4 * a.cos().abs().powf(1.3)) * unfurl_k * fine;
+    }
+    let to_corona_lut = CORONA_LUT_N as f32 / std::f32::consts::TAU;
     let outer_r = (r + 12.0 * (0.5 + 0.5 * unfurl)).ceil();
     let x0 = (cx - outer_r).floor().max(0.0) as usize;
     let x1 = (cx + outer_r).ceil().min((w - 1) as f32) as usize;
@@ -116,10 +125,8 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
                 continue;
             }
             let a = sky_ang[idx];
-            let fine = 0.72
-                + 0.18 * (a * 19.0 + (a * 5.0).sin() * 2.2 + t * 0.9).cos()
-                + 0.12 * (a * 35.0 - t * 1.5).cos();
-            let thick = (4.2 + 6.4 * a.cos().abs().powf(1.3)) * (0.45 + 0.55 * unfurl) * fine;
+            let thick =
+                corona_thick_lut[(((a + PI) * to_corona_lut) as usize) & (CORONA_LUT_N - 1)];
             let u = (d - (r - 0.7)) / thick;
             if !(0.0..1.0).contains(&u) {
                 continue;
@@ -140,8 +147,10 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
         for y in sy0..=sy1 {
             let row = y * w;
             let mdy = y as f32 - my;
+            let mdy2 = mdy * mdy;
             for x in sx0..=sx1 {
-                if sky_dist[row + x] <= sr && (x as f32 - mx).hypot(mdy) > r - 0.45 {
+                let mdx = x as f32 - mx;
+                if sky_dist[row + x] <= sr && mdx * mdx + mdy2 > (r - 0.45) * (r - 0.45) {
                     color[row + x] = WHITE;
                     add_light(light, row + x, pal.warm_accent, 0.98);
                 }
@@ -160,13 +169,15 @@ pub(super) fn draw_eclipse(dc: &mut DrawCtx<'_>, plumes: &[Plume], phase: HeroPh
     let my1 = (my + mr).ceil().min((HY - 1) as f32) as usize;
     for y in my0..=my1 {
         let dy = y as f32 - my;
+        let dy2 = dy * dy;
         let row = y * w;
         for x in mx0..=mx1 {
             let dx = x as f32 - mx;
-            let d = dx.hypot(dy);
-            if d > r + 0.15 {
+            let d2 = dx * dx + dy2;
+            if d2 > (r + 0.15) * (r + 0.15) {
                 continue;
             }
+            let d = d2.sqrt();
             let idx = row + x;
             light[idx] = 0;
             if d > r - 1.1 {

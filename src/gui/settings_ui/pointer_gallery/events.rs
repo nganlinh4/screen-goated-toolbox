@@ -18,7 +18,6 @@ use super::{
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, TryRecvError};
-use std::thread;
 
 impl PointerGallery {
     pub(super) fn ensure_preload_started(&mut self) {
@@ -44,7 +43,7 @@ impl PointerGallery {
         let (tx, rx) = mpsc::channel();
         self.event_rx = Some(rx);
         let cache_root = self.cache_root.clone();
-        thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _activity = activity;
             run_preload_worker(&cache_root, tx, stop_signal);
         });

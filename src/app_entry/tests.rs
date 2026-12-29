@@ -61,7 +61,17 @@ fn desktop_startup_warms_hotkey_renderers_and_leaves_the_rest_on_demand() {
     let footer = read_source("src/gui/app/rendering/footer.rs");
     assert!(!source.contains("spawn_warmup_thread"));
     assert!(!source.contains("warm_up_orb"));
-    assert!(source.contains("overlay::warm_start::begin()"));
+    assert_markers_in_order(
+        &source,
+        "src/app_entry.rs",
+        &[
+            "let hotkeys_enabled =",
+            "else if hotkeys_enabled {",
+            "overlay::warm_start::begin()",
+            "if hotkeys_enabled {",
+            "hotkey::run_hotkey_listener",
+        ],
+    );
     // The result renderer starts first; status follows once it is ready.
     assert_markers_in_order(
         &warm_start,

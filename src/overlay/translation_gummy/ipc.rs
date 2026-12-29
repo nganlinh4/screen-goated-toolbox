@@ -59,7 +59,6 @@ pub(super) fn handle_ipc(hwnd: HWND, body: &str) {
         }
         "add_hotkey" => handle_add_hotkey(envelope.args),
         "remove_hotkey" => handle_remove_hotkey(envelope.args),
-        "set_transcript_limit" => handle_transcript_limit(envelope.args),
         "clear_transcripts" => {
             super::state::clear_transcripts();
             Ok(Value::Null)
@@ -134,20 +133,6 @@ pub(super) fn handle_ipc(hwnd: HWND, body: &str) {
             json!({ "id": envelope.id, "error": error, "result": Value::Null }),
         ),
     }
-}
-
-fn handle_transcript_limit(args: Value) -> Result<Value, String> {
-    let limit = args
-        .get("limit")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| "missing transcript limit".to_string())? as usize;
-    if !(crate::config::types::MIN_TRANSCRIPT_ITEMS..=crate::config::types::MAX_TRANSCRIPT_ITEMS)
-        .contains(&limit)
-    {
-        return Err("transcript limit is outside the supported range".to_string());
-    }
-    super::state::set_transcript_limit(limit);
-    Ok(Value::Null)
 }
 
 fn handle_delete_transcript(args: Value) -> Result<Value, String> {

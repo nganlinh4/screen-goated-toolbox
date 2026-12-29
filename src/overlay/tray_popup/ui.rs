@@ -442,7 +442,7 @@ fn perform_action(action: Action, context: &egui::Context) {
         }
         Action::Restore(batch_count) => {
             super::close_from_viewport(context, "restore-result");
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(60));
                 if !crate::overlay::result::restore_recent(batch_count) {
                     crate::log_info!(
@@ -456,7 +456,7 @@ fn perform_action(action: Action, context: &egui::Context) {
         }
         Action::Quit => {
             super::close_from_viewport(context, "quit");
-            std::thread::spawn(|| {
+            crate::bg_thread::spawn(|| {
                 std::thread::sleep(Duration::from_millis(50));
                 crate::gui::app::exit_app();
             });
@@ -474,7 +474,7 @@ fn toggle_bubble(context: &egui::Context) {
     match enabled {
         Some(true) => {
             crate::overlay::favorite_bubble::show_favorite_bubble();
-            std::thread::spawn(|| {
+            crate::bg_thread::spawn(|| {
                 std::thread::sleep(Duration::from_millis(150));
                 crate::overlay::favorite_bubble::trigger_blink_animation();
             });

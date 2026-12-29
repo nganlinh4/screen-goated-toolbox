@@ -16,7 +16,7 @@ pub(super) fn start_response_reader(
     progress: Arc<super::progress::ProgressSession>,
 ) -> mpsc::Receiver<ResponseEvent> {
     let (sender, receiver) = mpsc::sync_channel(32);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let mut reader = BufReader::new(stdout);
         let mut previous_event_id = 0;
         loop {

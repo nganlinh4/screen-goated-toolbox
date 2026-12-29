@@ -27,9 +27,7 @@ pub(crate) fn run(
         (1, Box::new(stderr) as Box<dyn Read + Send>),
     ] {
         let send = send.clone();
-        std::thread::Builder::new()
-            .name("sgt-helper-output".into())
-            .spawn(move || {
+        crate::bg_thread::spawn_named("sgt-helper-output".into(), move || {
                 let result = tail(&mut pipe);
                 let _ = send.send((index, result));
             })

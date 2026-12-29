@@ -115,7 +115,7 @@ mod platform {
                 }
                 return;
             }
-            let root = std::env::temp_dir().join(format!(
+            let root = crate::paths::test_scratch_dir().join(format!(
                 "sgt-history-lock-{}-{:?}",
                 std::process::id(),
                 std::thread::current().id()

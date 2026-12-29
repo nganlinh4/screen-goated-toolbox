@@ -78,7 +78,7 @@ pub(crate) fn spawn_cursor_sampler(
     stop: Arc<AtomicBool>,
     sample_interval: Duration,
 ) -> JoinHandle<()> {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         while !stop.load(Ordering::Relaxed) {
             sample_mouse_position(start);
             std::thread::sleep(sample_interval);

@@ -1,8 +1,7 @@
 use std::borrow::Cow;
-use std::io::Cursor;
 
 use base64::{Engine as _, engine::general_purpose};
-use image::{ImageFormat, ImageReader};
+use image::ImageFormat;
 use serde_json::{Map, Value};
 
 #[path = "asset_material_validation.rs"]
@@ -280,9 +279,8 @@ fn validate_texture_payload(mime: &str, bytes: &[u8]) -> Result<u64, String> {
     if expected == ImageFormat::WebP && webp_is_animated(bytes) {
         return Err(invalid());
     }
-    let (width, height) = ImageReader::with_format(Cursor::new(bytes), expected)
-        .into_dimensions()
-        .map_err(|_| invalid())?;
+    let (width, height) =
+        crate::image_decode::dimensions_from_memory(bytes).map_err(|_| invalid())?;
     let pixels = u64::from(width)
         .checked_mul(u64::from(height))
         .filter(|pixels| {
@@ -293,9 +291,7 @@ fn validate_texture_payload(mime: &str, bytes: &[u8]) -> Result<u64, String> {
                 && *pixels <= MAX_TEXTURE_PIXELS
         })
         .ok_or_else(invalid)?;
-    let decoded = ImageReader::with_format(Cursor::new(bytes), expected)
-        .decode()
-        .map_err(|_| invalid())?;
+    let decoded = crate::image_decode::load_from_memory(bytes).map_err(|_| invalid())?;
     if decoded.width() != width || decoded.height() != height {
         return Err(invalid());
     }

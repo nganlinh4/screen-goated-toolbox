@@ -50,7 +50,7 @@ fn run_lifecycle(transition: impl FnOnce(&mut lifecycle::Lifecycle) -> Action) {
     });
     match action {
         Action::Spawn => {
-            std::thread::spawn(create_bubble_window);
+            crate::bg_thread::spawn(create_bubble_window);
         }
         Action::FadeIn | Action::FadeOut => start_opacity_animation(),
         Action::None | Action::Close => {}

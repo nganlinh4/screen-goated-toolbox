@@ -128,7 +128,7 @@ pub fn start_audio_thread(hwnd: HWND, preset_idx: usize) -> Option<usize> {
         ))
     });
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let hwnd = HWND(hwnd_val as *mut std::ffi::c_void);
         if use_gemini_live_stream {
             crate::api::record_and_stream_gemini_live(

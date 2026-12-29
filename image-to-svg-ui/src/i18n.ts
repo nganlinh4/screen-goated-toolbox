@@ -24,7 +24,7 @@ const messages = {
     edit: "Edit", editPaths: "Edit paths", noSelection: "No shape selected", shapeSelected: "Shape {count}", fill: "Fill", stroke: "Stroke",
     removeFill: "Remove fill", removeStroke: "Remove stroke", undo: "Undo", redo: "Redo", deleteShape: "Delete shape",
     saveChanges: "Save changes", unsaved: "Unsaved", saveFailed: "Save failed", editLimitReached: "Save another edited SVG before continuing", editingUnavailable: "Preview only for this complex SVG", savedResult: "Saved result",
-    renameResult: "Rename result", deleteResult: "Delete result", deleteAll: "Delete all results", deleteAllConfirm: "Delete all saved results from this app?", deleteResultConfirm: "Delete this result file from disk?",
+    renameResult: "Rename result", deleteResult: "Delete result", deleteAll: "Delete all SVG files",
     renameFailed: "Could not rename the result", deleteFailed: "Could not delete the result", errorNameInvalid: "Enter a valid file name without folders or reserved characters", errorNameTaken: "A file with that name already exists", errorResultMissing: "The result file is no longer on disk", errorResultBusy: "The result is in use. Try again in a moment", errorQueueFull: "Too many requests are waiting. Try again in a moment", importLimit: "Add up to {count} images at a time.",
   },
   ko: {
@@ -50,7 +50,7 @@ const messages = {
     edit: "편집", editPaths: "패스 편집", noSelection: "선택한 도형 없음", shapeSelected: "도형 {count}", fill: "채우기", stroke: "선",
     removeFill: "채우기 제거", removeStroke: "선 제거", undo: "실행 취소", redo: "다시 실행", deleteShape: "도형 삭제",
     saveChanges: "변경 사항 저장", unsaved: "저장되지 않음", saveFailed: "저장 실패", editLimitReached: "계속하기 전에 편집 중인 다른 SVG를 저장하세요", editingUnavailable: "복잡한 SVG는 미리보기만 가능", savedResult: "저장된 결과",
-    renameResult: "결과 이름 변경", deleteResult: "결과 삭제", deleteAll: "모든 결과 삭제", deleteAllConfirm: "이 앱의 저장된 결과를 모두 삭제할까요?", deleteResultConfirm: "이 결과 파일을 디스크에서 삭제할까요?",
+    renameResult: "결과 이름 변경", deleteResult: "결과 삭제", deleteAll: "모든 SVG 파일 삭제",
     renameFailed: "결과 이름을 변경하지 못했습니다", deleteFailed: "결과를 삭제하지 못했습니다", errorNameInvalid: "폴더나 예약 문자 없이 올바른 파일 이름을 입력하세요", errorNameTaken: "같은 이름의 파일이 이미 있습니다", errorResultMissing: "결과 파일이 더 이상 디스크에 없습니다", errorResultBusy: "결과가 사용 중입니다. 잠시 후 다시 시도하세요", errorQueueFull: "대기 중인 요청이 너무 많습니다. 잠시 후 다시 시도하세요", importLimit: "한 번에 최대 {count}개의 이미지를 추가하세요.",
   },
   vi: {
@@ -76,7 +76,7 @@ const messages = {
     edit: "Chỉnh sửa", editPaths: "Chỉnh sửa path", noSelection: "Chưa chọn hình", shapeSelected: "Hình {count}", fill: "Màu tô", stroke: "Nét viền",
     removeFill: "Bỏ màu tô", removeStroke: "Bỏ nét viền", undo: "Hoàn tác", redo: "Làm lại", deleteShape: "Xóa hình",
     saveChanges: "Lưu thay đổi", unsaved: "Chưa lưu", saveFailed: "Lưu thất bại", editLimitReached: "Hãy lưu một SVG đang chỉnh sửa khác trước khi tiếp tục", editingUnavailable: "SVG phức tạp này chỉ có thể xem trước", savedResult: "Kết quả đã lưu",
-    renameResult: "Đổi tên kết quả", deleteResult: "Xóa kết quả", deleteAll: "Xóa mọi kết quả", deleteAllConfirm: "Xóa mọi kết quả đã lưu của ứng dụng này?", deleteResultConfirm: "Xóa tệp kết quả này khỏi ổ đĩa?",
+    renameResult: "Đổi tên kết quả", deleteResult: "Xóa kết quả", deleteAll: "Xóa tất cả tệp SVG",
     renameFailed: "Không thể đổi tên kết quả", deleteFailed: "Không thể xóa kết quả", errorNameInvalid: "Nhập tên tệp hợp lệ, không có thư mục hoặc ký tự bị cấm", errorNameTaken: "Đã có tệp trùng tên", errorResultMissing: "Tệp kết quả không còn trên ổ đĩa", errorResultBusy: "Kết quả đang được sử dụng. Hãy thử lại sau giây lát", errorQueueFull: "Có quá nhiều yêu cầu đang chờ. Hãy thử lại sau giây lát", importLimit: "Mỗi lần thêm tối đa {count} ảnh.",
   },
 } as const;

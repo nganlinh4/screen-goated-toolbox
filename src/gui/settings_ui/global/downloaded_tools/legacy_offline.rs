@@ -28,7 +28,7 @@ pub(super) fn render(ui: &mut egui::Ui, text: &LocaleText) {
         ui.add_space(4.0);
         let size = cached_u64(VALUE_LEGACY_OFFLINE_SIZE, || {
             legacy_offline::scan()
-                .map(|found| found.total_bytes)
+                .map(|found| found.total_bytes())
                 .unwrap_or(0)
         });
         let state = ComponentState::Installed {

@@ -71,7 +71,12 @@ fn a_close_up_stays_on_its_monitor() {
     let corner = (screen.area.left, screen.area.top);
     let (area, jpeg) = close_up(screen, corner).unwrap();
     assert_eq!((area.left, area.top), corner);
-    assert!(image::load_from_memory(&jpeg).unwrap().width() as i32 == area.width * 2);
+    assert!(
+        crate::image_decode::load_from_memory(&jpeg)
+            .unwrap()
+            .width() as i32
+            == area.width * 2
+    );
 }
 
 #[test]
@@ -105,7 +110,7 @@ fn clipping_away_from_an_area_leaves_nothing() {
 fn the_real_screen_becomes_a_jpeg_of_the_expected_size() {
     let screen = in_use().unwrap();
     let jpeg = picture(screen).unwrap();
-    let decoded = image::load_from_memory(&jpeg).unwrap();
+    let decoded = crate::image_decode::load_from_memory(&jpeg).unwrap();
     let (width, height) = picture_size(screen.area.width, screen.area.height);
     assert_eq!(
         (decoded.width() as i32, decoded.height() as i32),

@@ -88,9 +88,7 @@ fn ensure_relay() {
     if RELAY_READY.load(Ordering::SeqCst) || RELAY_STARTING.swap(true, Ordering::SeqCst) {
         return;
     }
-    std::thread::Builder::new()
-        .name("sgt-realtime-parent".to_string())
-        .spawn(run_relay_loop)
+    crate::bg_thread::spawn_named("sgt-realtime-parent".to_string(), run_relay_loop)
         .expect("failed to start realtime parent relay");
 }
 

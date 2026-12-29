@@ -16,7 +16,7 @@ pub(super) fn start_foreground() {
         return;
     }
     let (job_id, cancel) = super::runtime::begin_job();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let result = capture_foreground().and_then(|region| {
             super::incremental::translate_region(job_id, Arc::clone(&cancel), region)
         });
@@ -30,8 +30,8 @@ pub(super) fn start_image(path: std::path::PathBuf) {
         return;
     }
     let (job_id, cancel) = super::runtime::begin_job();
-    std::thread::spawn(move || {
-        let result = image::open(&path)
+    crate::bg_thread::spawn(move || {
+        let result = crate::image_decode::load_from_file(&path)
             .with_context(|| format!("test image could not be opened: {}", path.display()))
             .map(|image| image.to_rgba8())
             .and_then(|image| {
@@ -52,8 +52,9 @@ pub(super) fn start_image(path: std::path::PathBuf) {
 
 #[cfg(debug_assertions)]
 pub(super) fn start_lab_image(path: std::path::PathBuf, admission: super::LabSnapshot) {
-    std::thread::spawn(move || {
-        let Ok(image) = image::open(&path).map(|image| image.to_rgba8()) else {
+    crate::bg_thread::spawn(move || {
+        let Ok(image) = crate::image_decode::load_from_file(&path).map(|image| image.to_rgba8())
+        else {
             return;
         };
         let Some((job_id, cancel, _)) = super::admit_lab_job(admission) else {
@@ -97,7 +98,7 @@ pub(super) fn process_captured_region(image: image::RgbaImage, rect: RECT) {
         top: rect.top,
     };
     let (job_id, cancel) = super::runtime::begin_job();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let result = super::incremental::translate_region(job_id, Arc::clone(&cancel), region);
         report_job_end(job_id, &cancel, result);
     });

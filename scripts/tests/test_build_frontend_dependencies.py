@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 
@@ -20,7 +21,7 @@ echo installed>node_modules\\installed.txt
 @unittest.skipUnless(PWSH, "PowerShell 7 is required")
 class LockfileInstallTest(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp(dir=unit_test_parent()))
         self.project = self.root / "frontend"
         self.project.mkdir()
         (self.project / "package.json").write_text('{"name":"fixture"}', encoding="utf-8")

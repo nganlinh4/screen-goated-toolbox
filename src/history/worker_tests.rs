@@ -71,8 +71,8 @@ fn a_blocked_database_write_does_not_hold_the_cache() {
 #[test]
 fn uncommitted_media_removes_only_its_owned_file() {
     let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let directory =
-        std::env::temp_dir().join(format!("sgt-history-test-{}-{id}", std::process::id()));
+    let directory = crate::paths::test_scratch_dir()
+        .join(format!("sgt-history-test-{}-{id}", std::process::id()));
     fs::create_dir(&directory).unwrap();
     let sentinel = directory.join("unrelated.txt");
     fs::write(&sentinel, b"keep").unwrap();
@@ -90,7 +90,7 @@ fn uncommitted_media_removes_only_its_owned_file() {
 #[test]
 fn clear_during_media_preparation_never_resurrects_the_older_save() {
     let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
+    let directory = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-clear-test-{}-{id}",
         std::process::id()
     ));
@@ -139,7 +139,7 @@ fn clear_during_media_preparation_never_resurrects_the_older_save() {
 #[test]
 fn proved_media_is_removed_only_unchanged_and_unproven_media_as_legacy() {
     let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let directory = std::env::temp_dir().join(format!(
+    let directory = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-proof-test-{}-{id}",
         std::process::id()
     ));

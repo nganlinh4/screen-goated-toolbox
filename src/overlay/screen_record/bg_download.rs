@@ -59,6 +59,7 @@ pub struct DownloadableBackgroundSummary {
     pub downloaded_bytes: u64,
 }
 
+#[cfg(feature = "recorder-worker")]
 const DOWNLOADABLE_BACKGROUNDS_MANIFEST: &str =
     include_str!("../../../screen-record/src/config/downloadable-backgrounds.json");
 
@@ -66,7 +67,13 @@ pub fn downloadable_backgrounds() -> &'static [DownloadableBackground] {
     static CACHE: OnceLock<Vec<DownloadableBackground>> = OnceLock::new();
     CACHE
         .get_or_init(|| {
-            serde_json::from_str::<Vec<DownloadableBackground>>(DOWNLOADABLE_BACKGROUNDS_MANIFEST)
+            #[cfg(not(feature = "recorder-worker"))]
+            let raw = crate::compressed_assets::text(
+                crate::compressed_assets::TextAsset::DownloadableBackgroundsManifest,
+            );
+            #[cfg(feature = "recorder-worker")]
+            let raw = DOWNLOADABLE_BACKGROUNDS_MANIFEST;
+            serde_json::from_str::<Vec<DownloadableBackground>>(raw)
                 .unwrap_or_else(|err| {
                     eprintln!(
                         "[screen_record::bg_download] Failed to parse downloadable background manifest: {}",

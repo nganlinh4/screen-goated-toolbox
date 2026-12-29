@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::w;
-use wry::{Rect, WebViewBuilder};
+use wry::Rect;
 
 pub(super) const WM_REFRESH_PANEL: u32 = WM_APP + 42;
 
@@ -125,11 +125,13 @@ pub(super) fn create_panel_webview(panel_hwnd: HWND) {
 
         let build_res = PANEL_WEB_CONTEXT.with(|ctx| {
             let mut ctx_ref = ctx.borrow_mut();
-            let builder = if let Some(web_ctx) = ctx_ref.as_mut() {
-                WebViewBuilder::new_with_web_context(web_ctx)
-            } else {
-                WebViewBuilder::new()
-            };
+            let builder = ctx_ref
+                .get_or_insert_with(|| {
+                    crate::overlay::webview_runtime::create_context(
+                        crate::overlay::webview_runtime::Profile::Common,
+                    )
+                })
+                .builder();
 
             // Store HTML in font server and get URL for same-origin font loading
             let page_url =

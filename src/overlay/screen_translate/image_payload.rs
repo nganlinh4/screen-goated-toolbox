@@ -129,23 +129,19 @@ fn prepare_within(image: &RgbaImage, cancelled: &AtomicBool, limit: usize) -> Re
             if cancelled.load(Ordering::Acquire) {
                 bail!("screen translation cancelled");
             }
-            let mut jpeg = Bounded::new(limit);
-            let encoded = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, quality)
-                .encode(&rgb, width, height, ExtendedColorType::Rgb8);
-            if encoded.is_ok() {
+            let encoded = crate::image_decode::encode_jpeg_rgb(&rgb, width, height, quality)
+                .context("encode detector JPEG")?;
+            if encoded.len() <= limit {
                 if cancelled.load(Ordering::Acquire) {
                     bail!("screen translation cancelled");
                 }
                 return Ok(Payload {
-                    bytes: jpeg.bytes,
+                    bytes: encoded,
                     width,
                     height,
                     source_width,
                     source_height,
                 });
-            }
-            if !jpeg.exceeded {
-                encoded.context("encode detector JPEG")?;
             }
         }
         if width == 1 && height == 1 {

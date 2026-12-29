@@ -6,7 +6,6 @@ use serde::Deserialize;
 #[path = "../../build_support/component_identifier.rs"]
 mod component_identifier;
 
-const EMBEDDED_CATALOG: &str = include_str!("../../component-catalog/catalog-v1.json");
 const MAX_COMPONENTS: usize = 256;
 
 #[derive(Debug, Deserialize)]
@@ -42,8 +41,10 @@ pub(crate) enum ComponentKind {
 pub(crate) fn embedded_catalog() -> &'static ComponentCatalog {
     static CATALOG: std::sync::OnceLock<ComponentCatalog> = std::sync::OnceLock::new();
     CATALOG.get_or_init(|| {
-        let catalog: ComponentCatalog =
-            serde_json::from_str(EMBEDDED_CATALOG).expect("embedded component catalog is invalid");
+        let catalog: ComponentCatalog = serde_json::from_str(crate::compressed_assets::text(
+            crate::compressed_assets::TextAsset::ComponentCatalogV1,
+        ))
+        .expect("embedded component catalog is invalid");
         catalog
             .validate()
             .expect("embedded component catalog violates its contract");

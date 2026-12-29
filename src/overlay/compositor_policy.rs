@@ -17,7 +17,9 @@ pub(crate) const BROWSER_ARGUMENTS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGU
 /// backgrounding. The feature list matches the default every wry-hosted app
 /// WebView runs with; the environment variable replaces that default, so it
 /// is restated here.
-const RENDERER_ARGUMENTS: [&str; 4] = [
+const RENDERER_ARGUMENTS: [&str; 6] = [
+    super::webview_runtime::CACHE_ARGS[0],
+    super::webview_runtime::CACHE_ARGS[1],
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
     "--disable-backgrounding-occluded-windows",

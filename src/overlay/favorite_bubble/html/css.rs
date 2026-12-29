@@ -57,7 +57,7 @@ pub fn generate_panel_css(is_dark: bool) -> String {
         "rgba(0, 0, 0, 0.12)"
     };
 
-    format!(
+    sgt_templates::packed_format!(
         r#"
 {font_css}
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}

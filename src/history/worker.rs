@@ -129,6 +129,44 @@ fn file_identity(file: &File) -> io::Result<String> {
     ))
 }
 
+impl MediaProof {
+    /// Publish the ownership proof and the referencing record while the
+    /// newly created file is still exclusive. Drop retires a failed write
+    /// through that same handle, including when writing the record fails.
+    pub(crate) fn publish_new<T>(
+        path: &Path,
+        bytes: &[u8],
+        publish: impl FnOnce(&Self) -> anyhow::Result<T>,
+    ) -> anyhow::Result<T> {
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .access_mode(FILE_GENERIC_READ.0 | FILE_GENERIC_WRITE.0 | DELETE.0)
+            .share_mode(0)
+            .open(path)?;
+        let mut media = PendingMedia {
+            file,
+            filename: String::new(),
+            proof: None,
+            committed: false,
+        };
+        write_proved(&mut media, |writer| writer.write_all(bytes))?;
+        let result = publish(media.proof.as_ref().expect("completed write has a proof"))?;
+        media.committed = true;
+        Ok(result)
+    }
+
+    pub(crate) fn matches(&self, file: &File, bytes: &[u8]) -> io::Result<bool> {
+        Ok(self.bytes == bytes.len() as u64
+            && self.file_identity == file_identity(file)?
+            && self.sha256 == format!("{:x}", Sha256::digest(bytes)))
+    }
+
+    pub(crate) fn remove_unchanged(&self, path: &Path) -> io::Result<()> {
+        media_removal::remove_verified_file(path, self)
+    }
+}
+
 fn write_proved(
     media: &mut PendingMedia,
     write: impl FnOnce(&mut HashingWriter<'_>) -> io::Result<()>,
@@ -269,17 +307,23 @@ fn process_queue_with(
                     remove_unreferenced(media_dir, &cache, &removed);
                 }
             }
-            HistoryAction::ClearAll => {
+            HistoryAction::ClearAll(completion) => {
                 let change = transactions::clear(&cache);
-                if let Some(removed) =
-                    transactions::publish_with(&cache, &failed, change, &mut persist, || {})
-                {
+                let published =
+                    transactions::publish_with(&cache, &failed, change, &mut persist, || {});
+                let committed = published.is_some();
+                if let Some(removed) = published {
                     remove_unreferenced(media_dir, &cache, &removed);
+                }
+                if let Some(done) = completion {
+                    let _ = done.send(committed);
                 }
             }
             HistoryAction::Prune(limit) => {
                 max_items = limit.clamp(10, 200);
                 prune_with(&cache, max_items, media_dir, &failed, &mut persist);
+                // Publishing the new list precedes removal of its old attachments.
+                crate::gui::settings_ui::global::retention_finished();
             }
         }
     }

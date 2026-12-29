@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 from scripts.generate_android_phone_control_contract import load_orb_contract
@@ -18,7 +19,7 @@ class PhoneControlOrbContractTest(unittest.TestCase):
         self.assertFalse(presentation["replyTextSentToClassifier"])
         self.assertEqual(presentation["icon"], "sentiment_neutral")
 
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             altered = Path(directory) / "contract.json"
             presentation["replyTextSentToClassifier"] = True
             altered.write_text(json.dumps(contract), encoding="utf-8")

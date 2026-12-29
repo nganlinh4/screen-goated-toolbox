@@ -5,8 +5,6 @@ use std::sync::{Condvar, LazyLock, Mutex, Once};
 
 use anyhow::{Context, Result, bail};
 use base64::{Engine as _, engine::general_purpose};
-use image::codecs::jpeg::JpegEncoder;
-use image::{ExtendedColorType, ImageReader};
 use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
@@ -19,8 +17,6 @@ const DEFAULT_MAX_EDGE: u32 = 1_600;
 const MIN_MAX_EDGE: u32 = 64;
 const MAX_MAX_EDGE: u32 = 2_048;
 const MAX_SOURCE_BYTES: u64 = 100 * 1024 * 1024;
-// The widest 8-bit decode (RGBA) of the largest admitted source.
-const MAX_DECODE_BYTES: u64 = MAX_SOURCE_PIXELS * 4;
 const MAX_PREVIEW_ENCODED_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PENDING_REPLY_BYTES: usize = 8 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 82;
@@ -115,7 +111,7 @@ pub fn request_async_preview(
 
     START_PREVIEW_WORKERS.call_once(|| {
         for _ in 0..PREVIEW_WORKERS {
-            std::thread::spawn(preview_worker);
+            crate::bg_thread::spawn(preview_worker);
         }
     });
 
@@ -272,28 +268,18 @@ pub(crate) fn project_thumbnail_data_url(path: &str) -> Result<String> {
     }
     let (width, height) = image_dimensions(source)?;
     validate_dimensions(width, height)?;
-    let mut reader = ImageReader::open(source)
-        .with_context(|| format!("Could not open image: {}", source.display()))?
-        .with_guessed_format()
-        .context("Could not identify the image format.")?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_SOURCE_DIMENSION);
-    limits.max_image_height = Some(MAX_SOURCE_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
-    let image = reader.decode().context("Could not decode the image.")?;
+    let image =
+        crate::image_decode::load_from_file(source).context("Could not decode the image.")?;
     for edge in [PROJECT_THUMBNAIL_EDGE, 96, 80, 64] {
         let rgb = image.thumbnail(edge, edge).to_rgb8();
         for quality in [72, 60, 48] {
-            let mut encoded = Vec::new();
-            JpegEncoder::new_with_quality(&mut encoded, quality)
-                .encode(
-                    rgb.as_raw(),
-                    rgb.width(),
-                    rgb.height(),
-                    ExtendedColorType::Rgb8,
-                )
-                .context("Could not encode the project thumbnail.")?;
+            let encoded = crate::image_decode::encode_jpeg_rgb(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                quality,
+            )
+            .context("Could not encode the project thumbnail.")?;
             if encoded.len() <= PROJECT_THUMBNAIL_BYTES {
                 return Ok(format!(
                     "data:image/jpeg;base64,{}",
@@ -328,16 +314,8 @@ fn encode_image_preview(source: &Path, max_edge: Option<u32>) -> Result<EncodedI
     let (width, height) = image_dimensions(source)?;
     validate_dimensions(width, height)?;
 
-    let mut reader = ImageReader::open(source)
-        .with_context(|| format!("Could not open image: {}", source.display()))?
-        .with_guessed_format()
-        .context("Could not identify the image format.")?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_SOURCE_DIMENSION);
-    limits.max_image_height = Some(MAX_SOURCE_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
-    let image = reader.decode().context("Could not decode the image.")?;
+    let image =
+        crate::image_decode::load_from_file(source).context("Could not decode the image.")?;
     validate_dimensions(image.width(), image.height())?;
     let mut edge = max_edge
         .unwrap_or(DEFAULT_MAX_EDGE)
@@ -371,25 +349,19 @@ fn encode_preview(preview: &image::DynamicImage) -> Result<(&'static str, Vec<u8
         Ok(("image/png", encoded.into_inner()))
     } else {
         let rgb = preview.to_rgb8();
-        let mut encoded = Vec::new();
-        JpegEncoder::new_with_quality(&mut encoded, JPEG_QUALITY)
-            .encode(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                ExtendedColorType::Rgb8,
-            )
-            .context("Could not encode the image preview.")?;
+        let encoded = crate::image_decode::encode_jpeg_rgb(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            JPEG_QUALITY,
+        )
+        .context("Could not encode the image preview.")?;
         Ok(("image/jpeg", encoded))
     }
 }
 
 fn image_dimensions(source: &Path) -> Result<(u32, u32)> {
-    ImageReader::open(source)
-        .with_context(|| format!("Could not open image: {}", source.display()))?
-        .with_guessed_format()
-        .context("Could not identify the image format.")?
-        .into_dimensions()
+    crate::image_decode::dimensions_from_file(source)
         .context("Could not read the image dimensions.")
 }
 
@@ -409,18 +381,23 @@ fn validate_dimensions(width: u32, height: u32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_DECODE_BYTES, PROJECT_THUMBNAIL_BYTES, ReplyBucket, project_thumbnail_data_url,
-        push_bounded_reply, read_image_preview, validate_dimensions,
+        PROJECT_THUMBNAIL_BYTES, ReplyBucket, project_thumbnail_data_url, push_bounded_reply,
+        read_image_preview, validate_dimensions,
     };
 
     #[test]
     fn every_admitted_source_size_has_a_preview() {
         // A 48 MP phone photo is admitted as a creation source.
         const { assert!(crate::overlay::creation_source::MAX_SOURCE_PIXELS >= 8_000 * 6_000) };
+        const {
+            assert!(
+                crate::image_decode::MAX_PIXELS
+                    >= crate::overlay::creation_source::MAX_SOURCE_PIXELS
+            );
+        };
         validate_dimensions(8_000, 6_000).unwrap();
         let side = (crate::overlay::creation_source::MAX_SOURCE_PIXELS as f64).sqrt() as u32;
         validate_dimensions(side, side).unwrap();
-        assert!(MAX_DECODE_BYTES >= u64::from(side) * u64::from(side) * 4);
         assert!(validate_dimensions(side + 1, side + 1).is_err());
     }
     use base64::{Engine as _, engine::general_purpose};
@@ -464,7 +441,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-creation-preview-{}-{unique}.png",
             std::process::id()
         ));
@@ -482,7 +459,7 @@ mod tests {
         let data_url = value["dataUrl"].as_str().unwrap();
         let encoded = data_url.split_once(',').unwrap().1;
         let decoded = general_purpose::STANDARD.decode(encoded).unwrap();
-        let preview = image::load_from_memory(&decoded).unwrap();
+        let preview = crate::image_decode::load_from_memory(&decoded).unwrap();
         assert_eq!((preview.width(), preview.height()), (128, 64));
 
         std::fs::remove_file(path).unwrap();
@@ -494,7 +471,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-creation-preview-alpha-{}-{unique}.png",
             std::process::id()
         ));
@@ -525,7 +502,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-project-thumbnail-{}-{unique}.png",
             std::process::id()
         ));
@@ -540,7 +517,7 @@ mod tests {
         let encoded = data_url.split_once(',').unwrap().1;
         let decoded = general_purpose::STANDARD.decode(encoded).unwrap();
         assert!(decoded.len() <= PROJECT_THUMBNAIL_BYTES);
-        let thumbnail = image::load_from_memory(&decoded).unwrap();
+        let thumbnail = crate::image_decode::load_from_memory(&decoded).unwrap();
         assert!(thumbnail.width() <= 128 && thumbnail.height() <= 128);
 
         std::fs::remove_file(path).unwrap();

@@ -11,6 +11,27 @@
 
 ## External workspace hygiene
 
+- **ALLOWED STORAGE ROOTS — STRICT BAN**: SGT code, tests, scripts, and agents
+  may only store project files inside these three canonical roots (plus standard
+  OS `Downloads` for explicit user exports):
+  1. `%LOCALAPPDATA%\screen-goated-toolbox` — ALL live Windows app data
+     (`config_v3.json`, `history.json`, `bin/`, `components/`, `recordings/`,
+     `webview_data/`, `logs/`, `crashes/`, `pages/`, `pointer-gallery/`, etc.).
+     Legacy `%LOCALAPPDATA%\SGT` and `%APPDATA%\screen-goated-toolbox` are
+     auto-migrated here once at startup.
+  2. `%TEMP%\screen-goated-toolbox` — ALL short-lived runtime and unit-test
+     scratch (never call raw `std::env::temp_dir()` in production code or create
+     loose `sgt-*` / `screen-goated-toolbox-*` folders in `%TEMP%` root; use
+     `crate::paths::app_temp_dir()` / `crate::paths::TestTempDir`).
+  3. `%LOCALAPPDATA%\SGT-Development` — ALL developer caches, staging,
+     performance/evidence runs, checkpoints (`checkpoints/`), and temporary Git
+     worktrees (`worktrees/`). Prune stale caches with `scripts/clean-dev-cache.ps1`.
+  Creating any other top-level folder under `%APPDATA%`, `%LOCALAPPDATA%`,
+  `%TEMP%`, `%USERPROFILE%`, or `C:\WORK` — including legacy `AppData\Local\SGT`,
+  `AppData\Local\ScreenGoatedToolbox`, `AppData\Local\SGT-Checkpoints`,
+  `AppData\Roaming\screen-goated-toolbox`, `AppData\Roaming\Screen Goated Toolbox*`,
+  standalone sibling clones, or nested worktrees inside this repo — is banned
+  (enforced by `src/source_contract_tests.rs`).
 - For cleanup outside this repo, inventory project-related worktrees, managed
   development caches, temp roots, app data, and user export locations. Do not
   assume the latest task is the whole scope.

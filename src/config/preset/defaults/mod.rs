@@ -25,8 +25,12 @@ use crate::config::types::Hotkey;
 use crate::model_config::*;
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../../../catalog/presets.json"))
-        .expect("catalog/presets.json is valid; a test reads it")
+    #[cfg(not(feature = "recorder-worker"))]
+    let raw =
+        crate::compressed_assets::text(crate::compressed_assets::TextAsset::BuiltInPresetsCatalog);
+    #[cfg(feature = "recorder-worker")]
+    let raw = include_str!("../../../../catalog/presets.json");
+    serde_json::from_str(raw).expect("catalog/presets.json is valid; a test reads it")
 });
 
 #[derive(Deserialize)]

@@ -52,6 +52,14 @@ pub fn translate_image_streaming<F>(
 where
     F: FnMut(&str),
 {
+    translate_image_streaming_dyn(request, &mut on_chunk)
+}
+
+#[inline(never)]
+fn translate_image_streaming_dyn(
+    request: TranslateImageRequest<'_>,
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let mut trace = telemetry::VisionCallTrace::start(&request);
     let mut output_observer = trace.output_observer();
     // Applied only to endpoints the catalog records as restating their output.
@@ -109,14 +117,12 @@ where
     result
 }
 
-fn translate_image_streaming_inner<F>(
+#[inline(never)]
+fn translate_image_streaming_inner(
     request: TranslateImageRequest<'_>,
     trace: &mut telemetry::VisionCallTrace,
-    on_chunk: &mut F,
-) -> Result<String>
-where
-    F: FnMut(&str),
-{
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let TranslateImageRequest {
         groq_api_key,
         gemini_api_key,
@@ -179,8 +185,8 @@ where
             })
             .unwrap_or_else(|| ("http://localhost:11434".to_string(), "en".to_string()));
 
-        // Reload image from PNG data
-        let ollama_image = image::load_from_memory(&image_data)?.to_rgba8();
+        // Reload image from PNG/JPEG/WebP data
+        let ollama_image = crate::image_decode::load_from_memory(&image_data)?.to_rgba8();
 
         trace.mark_provider_started();
         // Same first-output/idle deadlines and blocked-read cancellation as

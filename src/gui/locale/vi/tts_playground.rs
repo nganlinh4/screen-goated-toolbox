@@ -1,6 +1,6 @@
 use crate::gui::locale::TtsPlaygroundLocaleText;
 
-pub(super) fn get() -> TtsPlaygroundLocaleText {
+pub(super) const fn get() -> TtsPlaygroundLocaleText {
     TtsPlaygroundLocaleText {
         tts_settings_button: "Giọng đọc",
         tts_settings_title: "Thiết lập Giọng Đọc (dành cho Chức năng đọc trong các Preset, Dịch cabin và Bánh mỳ chuyển ngữ)",

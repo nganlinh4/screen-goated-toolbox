@@ -179,10 +179,12 @@ impl StreamingAutoPaste {
             state.queue.len()
         );
         enqueue(&mut state, event);
-        if state.overflow {
+        let overflow = state.overflow;
+        drop(state);
+        shared.changed.notify_one();
+        if overflow {
             report_failure(shared, PasteStop::TooMuchText);
         }
-        shared.changed.notify_one();
     }
 
     pub(crate) fn finish(&self) {
@@ -196,6 +198,7 @@ impl StreamingAutoPaste {
             if !state.done {
                 state.expired = true;
                 state.queue.clear();
+                drop(state);
                 shared.changed.notify_all();
                 crate::log_info!("[AutoPaste] suspended reason=finish_deadline");
                 report_failure(shared, PasteStop::Interrupted);
@@ -519,7 +522,15 @@ fn enqueue(state: &mut Mailbox, event: Event) {
 
 fn defer_event(shared: &Shared, event: Option<Event>) {
     let Some(event) = event else { return };
-    let mut state = shared.state.lock().unwrap();
+    // A notification can start the overlay renderer. Release the mailbox
+    // before reporting, so the producer and shutdown can still make progress.
+    let failure = requeue(&mut shared.state.lock().unwrap(), event);
+    if let Some(reason) = failure {
+        report_failure(shared, reason);
+    }
+}
+
+fn requeue(state: &mut Mailbox, event: Event) -> Option<PasteStop> {
     if matches!(event, Event::Interim(_))
         && (state.draining
             || matches!(
@@ -527,13 +538,11 @@ fn defer_event(shared: &Shared, event: Option<Event>) {
                 Some(Event::Interim(_) | Event::Final(_))
             ))
     {
-        return;
+        return None;
     }
     state.queue.push_front(event);
-    enforce_capacity(&mut state);
-    if state.overflow {
-        report_failure(shared, PasteStop::TooMuchText);
-    }
+    enforce_capacity(state);
+    state.overflow.then_some(PasteStop::TooMuchText)
 }
 
 fn enforce_capacity(state: &mut Mailbox) {

@@ -8,20 +8,18 @@ static REGISTRY: LazyLock<Arc<Registry>> = LazyLock::new(|| Arc::new(Registry::d
 static REPAINT: Mutex<Option<Repaint>> = Mutex::new(None);
 static REPAINT_WAKE: LazyLock<Option<mpsc::SyncSender<()>>> = LazyLock::new(|| {
     let (sender, receiver) = mpsc::sync_channel::<()>(1);
-    std::thread::Builder::new()
-        .name("install-progress-repaint".into())
-        .spawn(move || {
-            while receiver.recv().is_ok() {
-                let callback = REPAINT
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .clone();
-                if let Some(callback) = callback {
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback()));
-                }
+    crate::bg_thread::spawn_named("install-progress-repaint".into(), move || {
+        while receiver.recv().is_ok() {
+            let callback = REPAINT
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
+            if let Some(callback) = callback {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback()));
             }
-        })
-        .ok()?;
+        }
+    })
+    .ok()?;
     Some(sender)
 });
 

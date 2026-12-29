@@ -1,7 +1,7 @@
 //! What the judge settles in half a second, so that the thinking model, which
 //! takes several, decides only where thinking is needed.
 //!
-//! It works beside the thinking. Whatever it is not sure of, it leaves alone.
+//! Only unresolved choices reach the planner.
 
 use std::time::Duration;
 
@@ -38,6 +38,11 @@ pub(crate) struct QuickChoice {
 pub(crate) fn answer(input: &CoreInput, view: &View) -> Option<QuickChoice> {
     let asked = task(&input.goal, &input.added);
     let caps = input.runtime.capabilities();
+    // The fast first-step route includes native operations. GUI-only sessions
+    // use the constrained planner, retaining outcome and detour checks.
+    if input.round == 1 && input.runtime.gui_only() {
+        return None;
+    }
     let settled = if input.round == 1 {
         first_step(&input.judge, &asked, view, caps).map(|opt| {
             opt.map(|next| QuickChoice {
@@ -83,32 +88,31 @@ fn first_step(
     view: &View,
     caps: &HostCapabilities,
 ) -> Result<Option<Next>> {
-    let (single, ability) = std::thread::scope(|scope| {
-        let ability = scope.spawn(crate::trace::carried(|| {
-            direct::ability(judge, asked, view, caps)
-        }));
-        let single = only_step(judge, asked, &view.snapshot);
-        (single, ability.join().unwrap_or(Ok(None)))
-    });
-    if let Ok(Some(step)) = single {
+    let screen = &view.snapshot;
+    let batch = reflex::add_questions(Batch::default(), screen);
+    let (evidence, batch) =
+        direct::add_ability(&screen.controls, reflex::evidence(asked, screen), batch);
+    let asked_kind = batch.questions().contains_key("kind");
+    let answers = judge.decide(evidence, batch, ANSWER_WITHIN)?;
+    if let Some(step) = only_step(&answers, screen) {
         return Ok(Some(step));
     }
-    match ability? {
+    if !asked_kind {
+        return Ok(None);
+    }
+    match direct::ability(&answers, caps)? {
         Some(ability) => direct::step(judge, asked, view, caps, ability),
-        None => single,
+        None => Ok(None),
     }
 }
 
-/// The step that is all of the wish.
-fn only_step(judge: &Judge, asked: &str, screen: &Snapshot) -> Result<Option<Next>> {
-    let batch = reflex::add_questions(Batch::default(), screen);
-    let answers = judge.decide(reflex::evidence(asked, screen), batch, ANSWER_WITHIN)?;
-    let step = reflex::resolve(&answers, screen);
+fn only_step(answers: &crate::judge::Answers, screen: &Snapshot) -> Option<Next> {
+    let step = reflex::resolve(answers, screen);
     trace_event!(
         "event=only_step action={}",
         step.as_ref().map_or("none", DirectAction::kind)
     );
-    Ok(step.and_then(|step| {
+    step.and_then(|step| {
         let work = step.to_work()?;
         let (tool, summary) = match &work {
             Work::Steps(plan) => ("do", described(&plan.steps)),
@@ -121,7 +125,7 @@ fn only_step(judge: &Judge, asked: &str, screen: &Snapshot) -> Result<Option<Nex
             work,
             summary,
         })
-    }))
+    })
 }
 
 fn is_fulfilled(input: &CoreInput, asked: &str) -> Result<Option<Next>> {

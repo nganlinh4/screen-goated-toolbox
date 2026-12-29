@@ -160,15 +160,12 @@ impl DownloadManager {
         let analysis = self.sessions[idx].analysis.clone();
         let (generation, cancel) = analysis.lock().unwrap().begin(&url);
         let failure = analysis.clone();
-        if let Err(error) = std::thread::Builder::new()
-            .name("video-analysis".into())
-            .spawn(move || {
-                let _permit = permit;
-                let result = fetch_video_formats(&url, cookie_browser, &cancel);
-                analysis.lock().unwrap().finish(generation, result);
-                repaint.request_repaint();
-            })
-        {
+        if let Err(error) = crate::bg_thread::spawn_named("video-analysis".into(), move || {
+            let _permit = permit;
+            let result = fetch_video_formats(&url, cookie_browser, &cancel);
+            analysis.lock().unwrap().finish(generation, result);
+            repaint.request_repaint();
+        }) {
             failure
                 .lock()
                 .unwrap()
@@ -219,7 +216,7 @@ impl DownloadManager {
             *state.lock().unwrap() = DownloadState::Idle;
             return;
         };
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _activity = activity;
             let attempt = |attempt_label: &str| -> Result<CompletedDownload, DownloadError> {
                 log(&logs, format!("Processing URL: {url}"));

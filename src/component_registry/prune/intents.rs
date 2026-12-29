@@ -128,7 +128,8 @@ fn write(path: &Path, intents: &Intents) -> Result<()> {
 
 fn path() -> PathBuf {
     #[cfg(test)]
-    return std::env::temp_dir().join(format!("sgt-component-prunes-{}.json", std::process::id()));
+    return crate::paths::test_scratch_dir()
+        .join(format!("sgt-component-prunes-{}.json", std::process::id()));
     #[cfg(not(test))]
     crate::paths::app_runtime_local_data_dir().join("pending-component-prunes.json")
 }

@@ -115,7 +115,7 @@ pub fn handle_auto_copy(
     } else {
         None
     };
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         with_auto_copy_lock(|| {
             let prepared =
                 PreparedAutoCopy::new(txt_c, current_auto_paste_options(&preset_id_clone));
@@ -241,7 +241,7 @@ pub fn handle_auto_speak(
         let txt_s = crate::overlay::result::spoken_text(result_text);
         let hwnd_key = hwnd.map(|h| h.0 as isize).unwrap_or(0);
         let cancel_token = cancel_token.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(200));
             let _ = crate::api::tts::TTS_MANAGER.speak_cancellable(&txt_s, hwnd_key, cancel_token);
         });
@@ -265,7 +265,7 @@ pub fn save_to_history(
     if block.block_type == "text" {
         let input_text_clone = input_text.to_string();
         let cancel_token = cancel_token.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             if let Ok(app) = crate::APP.lock() {
                 app.history
                     .save_text_cancellable(text_for_history, input_text_clone, cancel_token);
@@ -276,8 +276,8 @@ pub fn save_to_history(
     {
         let img_bytes_clone = img_bytes.clone();
         let cancel_token = cancel_token.clone();
-        std::thread::spawn(move || {
-            if let Ok(img_dynamic) = image::load_from_memory(&img_bytes_clone) {
+        crate::bg_thread::spawn(move || {
+            if let Ok(img_dynamic) = crate::image_decode::load_from_memory(&img_bytes_clone) {
                 let img_buffer = img_dynamic.to_rgba8();
                 if let Ok(app) = crate::APP.lock() {
                     app.history
@@ -436,7 +436,7 @@ pub fn continue_chain(request: ContinueChainRequest<'_>) {
         // Incremental delay for each branch
         let delay_ms = (branch_index as u64 + 1) * 300;
 
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
 
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));

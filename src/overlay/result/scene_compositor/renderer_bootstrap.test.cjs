@@ -6,12 +6,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-async function boot({ faces = ['face'], checked = true, controls = true } = {}) {
+async function boot({ faces = ['face'], checked = true, controls = true, optional = false, reject = false } = {}) {
   const messages = [];
   const loads = [];
   const classes = new Set();
   let warmed = 0;
   const window = {
+    __SGT_FONT_OPTIONAL__: optional,
     ipc: { postMessage: raw => messages.push(raw.startsWith('{') ? JSON.parse(raw) : raw) },
     __SGT_QUEUE_SOURCE_FIT__: { warmup: () => { warmed++; } },
   };
@@ -24,7 +25,7 @@ async function boot({ faces = ['face'], checked = true, controls = true } = {}) 
     document: {
       documentElement: { classList: { add: name => classes.add(name) } },
       fonts: {
-        load: font => { loads.push(font); return Promise.resolve(faces); },
+        load: font => { loads.push(font); return reject ? Promise.reject(new Error('font unavailable')) : Promise.resolve(faces); },
         check: () => checked,
       },
     },
@@ -32,6 +33,15 @@ async function boot({ faces = ['face'], checked = true, controls = true } = {}) 
   await new Promise(resolve => setImmediate(resolve));
   return { messages, loads, classes, warmed };
 }
+
+test('a pending font download never blocks readiness or masks control failures', async () => {
+  for (const reject of [false, true]) {
+    const options = { optional: true, reject, faces: [] };
+    assert.equal((await boot(options)).messages[1], 'renderer_ready');
+    assert.equal((await boot({ ...options, controls: false })).messages[0].type, 'command_error');
+  }
+  assert.equal((await boot({ reject: true })).messages[0].type, 'command_error');
+});
 
 test('a loaded font and initialized controls report font_ready then renderer_ready', async () => {
   const run = await boot();

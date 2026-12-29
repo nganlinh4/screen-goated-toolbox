@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -80,7 +81,7 @@ def creation_package(
 
 class ComponentReleaseTests(unittest.TestCase):
     def test_upload_uses_the_declared_asset_name_when_local_name_differs(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             source = Path(directory, "local-build-name.bin")
             source.write_bytes(b"candidate")
             asset = {
@@ -123,7 +124,7 @@ class ComponentReleaseTests(unittest.TestCase):
         self.assertIn("sgt-runtime-staging/selected-model.zip", candidate["archive"]["url"])
 
     def test_local_asset_must_match_exact_manifest_bytes(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             payload = b"candidate"
             digest = hashlib.sha256(payload).hexdigest()
@@ -235,7 +236,7 @@ class ComponentReleaseTests(unittest.TestCase):
             )
 
     def test_stage_uses_tracked_contract_instead_of_previous_staging_manifest(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             records = {}
             for owner, payload in (
@@ -292,7 +293,7 @@ class ComponentReleaseTests(unittest.TestCase):
             )
 
     def test_stage_does_not_publish_contract_before_public_bytes_propagate(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             payload = b"candidate"
             digest = hashlib.sha256(payload).hexdigest()
@@ -429,7 +430,7 @@ class ComponentReleaseTests(unittest.TestCase):
         )
 
     def test_discard_removes_stale_local_contract_without_remote_mutation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             relative = "component-delivery/worker.json"
             contract = root / "staging" / "contracts" / relative
@@ -457,7 +458,7 @@ class ComponentReleaseTests(unittest.TestCase):
             gh.assert_not_called()
 
     def test_stage_rejects_partial_android_selection_before_remote_mutation(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             tracked = root / "tracked.json"
             package = root / "package.json"
@@ -479,7 +480,7 @@ class ComponentReleaseTests(unittest.TestCase):
             remote.assert_not_called()
 
     def test_promote_preserves_current_tracked_windows_record(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             payloads = {}
             assets = []

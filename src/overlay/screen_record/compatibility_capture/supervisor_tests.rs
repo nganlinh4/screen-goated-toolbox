@@ -5,7 +5,7 @@ fn failed_supervision_preserves_existing_output_and_segments_without_stitching()
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).unwrap();
     let nonce = u128::from_le_bytes(nonce);
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-capture-stop-{}-{nonce:032x}",
         std::process::id()
     ));

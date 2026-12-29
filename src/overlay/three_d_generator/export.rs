@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn export_group_uses_one_collision_suffix_for_all_formats() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-3d-export-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

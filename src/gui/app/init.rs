@@ -45,7 +45,7 @@ impl SettingsApp {
         // Tray thread
         let tx_tray = tx.clone();
         let ctx_tray = ctx.clone();
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             while let Ok(event) = TrayIconEvent::receiver().recv() {
                 match &event {
                     TrayIconEvent::Click {
@@ -178,16 +178,8 @@ impl SettingsApp {
             show_tips_modal: false,
             selected_tips_category: crate::gui::locale::UsageTipCategory::default(),
             // ---------------
-
-            // --- MODELS HUB MODAL INIT ---
-            show_models_modal: false,
-            models_tab: crate::gui::settings_ui::global::ModelsTab::default(),
+            settings_hub: Default::default(),
             drop_overlay_fade: 0.0,
-            // --- TTS SETTINGS MODAL INIT ---
-            // --- TTS SETTINGS MODAL INIT ---
-            show_tts_modal: false,
-            // --- TOOLS MODAL INIT ---
-            show_tools_modal: false,
             show_restore_defaults_modal: false,
             show_preset_model_update_modal,
             // -----------------------

@@ -74,7 +74,11 @@ impl Window {
     }
 
     pub(in crate::overlay::computer_control) fn is_same(&self, other: &Self) -> bool {
-        self.handle == other.handle
+        self.handle == other.handle && self.is_of_same_program(other)
+    }
+
+    pub(in crate::overlay::computer_control) fn reference(&self) -> String {
+        format!("@w{}.{}", self.process, self.handle)
     }
 
     /// A window and its menus belong to one program.
@@ -84,7 +88,11 @@ impl Window {
 
     /// Closed or hidden.
     pub(in crate::overlay::computer_control) fn is_gone(&self) -> bool {
-        !unsafe { IsWindowVisible(self.handle()) }.as_bool()
+        let mut process = 0;
+        unsafe {
+            GetWindowThreadProcessId(self.handle(), Some(&mut process));
+            process != self.process || !IsWindowVisible(self.handle()).as_bool()
+        }
     }
 
     pub(in crate::overlay::computer_control) fn has_kept_its_title(&self) -> bool {
@@ -104,7 +112,7 @@ impl Window {
     }
 
     pub(in crate::overlay::computer_control) fn is_in_front(&self) -> bool {
-        unsafe { GetForegroundWindow() == self.handle() }
+        unsafe { GetForegroundWindow() == self.handle() && !self.is_gone() }
     }
 
     /// Bring the window to the front, and say whether it is there then. Windows
@@ -167,6 +175,7 @@ impl Window {
     pub(in crate::overlay::computer_control) fn to_summary(&self) -> WindowSummary {
         WindowSummary {
             handle: self.handle as u64,
+            reference: Some(self.reference()),
             title: self.title.clone(),
             program: self.program().unwrap_or_default(),
             area: (!self.area.is_empty()).then_some(self.area),

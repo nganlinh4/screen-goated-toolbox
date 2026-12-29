@@ -1,6 +1,6 @@
 use crate::gui::locale::PresetEditorLocaleText;
 
-pub(super) fn get() -> PresetEditorLocaleText {
+pub(super) const fn get() -> PresetEditorLocaleText {
     PresetEditorLocaleText {
         graph_invalid_readonly: "그래프에 잘못된 데이터가 있어 읽기 전용입니다. 저장된 데이터는 유지됩니다.",
         text_input_mode_label: "작동 방식:",

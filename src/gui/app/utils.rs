@@ -180,7 +180,8 @@ impl SettingsApp {
         self.config.sync_active_profile_from_presets();
 
         let realtime_active = crate::overlay::is_realtime_overlay_active();
-        let mut state = self.app_state_ref.lock().unwrap();
+        let shared = self.app_state_ref.clone();
+        let mut state = shared.lock().unwrap();
         let registered = crate::hotkey::RegisteredBindings::of(&state.config);
 
         if realtime_active {
@@ -210,8 +211,10 @@ impl SettingsApp {
                 return;
             }
         };
-        // The disk write is coalesced: a slider drag or typing commits every
-        // frame, and one write follows once the edits go idle.
+        // A retention slider only emits on release. Save it under the same
+        // lock before an overlay can act on a value that might be rolled back.
+        let retention_changed = crate::app_state::RetentionLimits::from_config(&state.config)
+            != crate::app_state::RetentionLimits::from_config(&merged);
         self.config_save
             .record_edit(&state.config, std::time::Instant::now());
         state.config = merged.clone();
@@ -223,7 +226,14 @@ impl SettingsApp {
         }
         self.config = merged.clone();
         self.config_baseline = merged;
-        drop(state);
+        if retention_changed {
+            self.flush_with_state(state);
+            if self.config_conflict.is_some() {
+                return;
+            }
+        } else {
+            drop(state);
+        }
 
         // Sync PromptDJ and ScreenRecord settings if windows are active
         crate::overlay::prompt_dj::update_settings();

@@ -37,8 +37,9 @@ pub fn answer(finished: usize, asked: usize, notes: &[String], trouble: Option<&
     }
     match trouble {
         None => answer["status"] = "done".into(),
-        Some(Trouble::Problem(_, what)) => {
+        Some(Trouble::Problem(code, what)) => {
             answer["status"] = "problem".into();
+            answer["code"] = (*code).into();
             answer["problem"] = what.as_str().into();
         }
         Some(Trouble::Stopped(why)) => {
@@ -85,6 +86,7 @@ mod tests {
 
         let problem = Trouble::Problem("target_missing", "not found".to_string());
         let problem = answer(1, 2, &["typed".to_string()], Some(&problem));
+        assert_eq!(problem["code"], "target_missing");
         assert_eq!(
             (&problem["status"], &problem["problem"]),
             (&json!("problem"), &json!("not found"))

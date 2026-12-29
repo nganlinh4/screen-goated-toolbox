@@ -388,7 +388,10 @@ mod tests {
         let decoded = base64::engine::general_purpose::STANDARD
             .decode(encoded)
             .unwrap();
-        assert_eq!(decoded, crate::assets::GOOGLE_SANS_FLEX_WEB);
+        assert_eq!(
+            decoded,
+            crate::ui_assets::web_font_bytes().unwrap().as_ref()
+        );
         assert!(html.contains("<h1>"));
         let strong = html.split_once("<strong>").unwrap().1;
         assert!(

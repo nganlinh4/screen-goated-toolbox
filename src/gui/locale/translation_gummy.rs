@@ -16,6 +16,8 @@ pub struct TranslationGummyLocaleText {
     pub translation_gummy_input_chip: &'static str,
     pub translation_gummy_output_chip: &'static str,
     pub translation_gummy_no_transcript_yet: &'static str,
+    pub transcript_load_failed: &'static str,
+    pub transcript_write_failed: &'static str,
     pub translation_gummy_status_not_configured: &'static str,
     pub translation_gummy_status_connecting: &'static str,
     pub translation_gummy_status_ready: &'static str,

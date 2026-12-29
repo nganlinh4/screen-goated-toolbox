@@ -452,7 +452,7 @@ foreach ($archName in $selectedArchs) {
     $env:CMAKE_CXX_FLAGS = Join-NativeReleaseFlags $previousCmakeCxxFlags $nativeReleaseFlags
     $cargoExitCode = 0
     try {
-        cargo build --profile $rustProfile --locked --target $targetTriple
+        cargo build --profile $rustProfile --locked --target $targetTriple --target-dir target
         $cargoExitCode = $LASTEXITCODE
     }
     finally {

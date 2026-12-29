@@ -12,7 +12,11 @@ pub mod realtime_webview;
 pub mod screen_record;
 #[path = "../../../../src/overlay/shell_policy.rs"]
 pub mod shell_policy;
+#[path = "../../../../src/overlay/storage_files.rs"]
+pub(crate) mod storage_files;
 pub mod utils;
+#[path = "../../../../src/overlay/webview_cache.rs"]
+pub(crate) mod webview_cache;
 #[path = "../../../../src/overlay/webview_diagnostics.rs"]
 pub mod webview_diagnostics;
 #[path = "../../../../src/overlay/webview_init.rs"]

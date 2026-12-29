@@ -168,7 +168,7 @@ pub(super) fn start_openrouter_import(api_key: String) {
         state.error = None;
     }
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let result = fetch_openrouter_models(&api_key);
         if let Ok(mut state) = OPENROUTER_IMPORT.lock() {
             state.loading = false;

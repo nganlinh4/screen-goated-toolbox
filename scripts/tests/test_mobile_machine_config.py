@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 
@@ -46,7 +47,7 @@ class PowerShellOutputTest(unittest.TestCase):
 @unittest.skipUnless(PWSH, "PowerShell 7 is required")
 class AndroidToolchainTest(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp(dir=unit_test_parent()))
         self.mobile = self.root / "mobile"
         self.mobile.mkdir()
         self.sdk = self.root / "android sdk"
@@ -92,7 +93,7 @@ class AndroidToolchainTest(unittest.TestCase):
 @unittest.skipUnless(PWSH, "PowerShell 7 is required")
 class SgtpConfigTest(unittest.TestCase):
     def setUp(self):
-        self.root = Path(tempfile.mkdtemp())
+        self.root = Path(tempfile.mkdtemp(dir=unit_test_parent()))
         self.repo = self.root / "repo"
         (self.repo / "mobile").mkdir(parents=True)
         self.local = self.root / "local"

@@ -1,8 +1,6 @@
 //! Splash interface layer: product title, version divider, prompt, and mood toggle.
 
-use super::canvas::{
-    DrawCtx, SKY_LIFT, T_VEIL_DELAY, add_light, blend_px, mix_rgb, out_quart, over, smooth,
-};
+use super::canvas::{DrawCtx, SKY_LIFT, add_light, blend_px, mix_rgb, out_quart, over, smooth};
 use super::palette::{Palette, WHITE, hex};
 use super::pixel::{self, Face, TextStyle};
 use eframe::egui::Color32;
@@ -141,7 +139,7 @@ fn unrolled_half(t: f32) -> f32 {
 }
 
 fn leave_alpha(exit_elapsed: Option<f32>) -> f32 {
-    exit_elapsed.map_or(1.0, |e| 1.0 - smooth(0.0, T_VEIL_DELAY + 0.05, e))
+    exit_elapsed.map_or(1.0, |e| 1.0 - smooth(0.0, 0.16, e))
 }
 
 /// Hairline on both sides of the version, unrolling outward with hot tips.

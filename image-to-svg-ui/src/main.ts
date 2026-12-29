@@ -1,7 +1,7 @@
 import "./styles.css";
 import { validateSvgInput } from "./input-validation";
 import "../../ui-shared/creation-shell-layout.css";
-import { confirmDestructive } from "../../ui-shared/destructive-confirmation";
+import { bindHistoryClear } from "../../ui-shared/creation-history-clear";
 import { DemandPoller } from "../../ui-shared/demand-poller";
 import { CoalescedTask } from "../../ui-shared/coalesced-task";
 import { CreationPollState, creationJobIsTerminal } from "../../ui-shared/creation-poll-state";
@@ -57,6 +57,7 @@ const app = document.querySelector<HTMLElement>("#app")!;
 app.innerHTML = svgAppMarkup();
 const query = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 const queueList = query<HTMLElement>("#queueList");
+const showHistoryClear = bindHistoryClear(deleteAllHistory, refreshHistory);
 const folderPath = query<HTMLElement>("#folderPath");
 const statusTitle = query<HTMLElement>("#statusTitle");
 const statusDetail = query<HTMLElement>("#statusDetail");
@@ -200,6 +201,7 @@ const settings = new SvgSettingsControl({
 });
 
 function render() {
+  showHistoryClear(items.some(item => item.historyId));
   queueView.render();
   const item = selected();
   query<HTMLButtonElement>("#generate").disabled = !canActivatePrimaryAction(item);
@@ -251,11 +253,6 @@ async function deleteHistoryItem(item: Item) {
 }
 
 async function deleteAllHistory() {
-  if (!await confirmDestructive({
-    message: t("deleteAllConfirm"),
-    confirmLabel: t("deleteAll"),
-    cancelLabel: t("cancel"),
-  })) return;
   try {
     await invoke("delete_all_history_results");
     items = items.filter((item) => !item.historyId);
@@ -467,7 +464,6 @@ const jobMonitor = new DemandPoller({
 window.addEventListener("pagehide", () => { submissions.dispose(); jobMonitor.dispose(); }, { once: true });
 
 query("#addImages").addEventListener("click", () => void addImages());
-query("#deleteAllHistory").addEventListener("click", () => void deleteAllHistory());
 query("#chooseImages").addEventListener("click", () => void addImages());
 query("#chooseFolder").addEventListener("click", async () => {
   const chosen = await invoke<string | null>("pick_output_dir");

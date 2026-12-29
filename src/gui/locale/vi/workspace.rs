@@ -1,14 +1,13 @@
 use crate::gui::locale::WorkspaceLocaleText;
 
-pub(super) fn get() -> WorkspaceLocaleText {
+pub(super) const fn get() -> WorkspaceLocaleText {
     WorkspaceLocaleText {
         history_btn: "Lịch sử",
         history_title: "Thư viện kết quả",
-        max_items_label: "Giới hạn lưu:",
         history_empty: "Chưa có lịch sử nào.",
         history_write_failed: "Không thể lưu lịch sử. Các kết quả trước vẫn được giữ lại. Hãy thử lại thao tác.",
         history_load_failed: "Không thể tải lịch sử. Dữ liệu hiện có vẫn được giữ lại. Kiểm tra bộ nhớ rồi khởi động lại ứng dụng.",
-        clear_all_history_btn: "Dọn tất cả",
+        clear_all_history_btn: "Xóa tất cả",
         view_image_btn: "Xem ảnh",
         listen_audio_btn: "Nghe audio",
         view_text_btn: "Xem text",

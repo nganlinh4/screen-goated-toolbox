@@ -23,7 +23,7 @@ fn refresh() {
     {
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         let next = ProductCapabilities {
             quality_instruction: crate::overlay::creation_runtime::supports_optional_3d_instruction(
                 "quality",

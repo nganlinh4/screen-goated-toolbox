@@ -13,6 +13,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
+use crate::component_registry::web_assets::WebAssetComponent;
+
 pub(super) const WM_APP_SHOW: u32 = WM_USER + 471;
 pub(super) const WM_APP_SYNC: u32 = WM_USER + 472;
 pub(super) const WM_APP_PREVIEW_REPLY: u32 = WM_USER + 473;
@@ -28,6 +30,8 @@ thread_local! {
     pub(super) static WEBVIEW: std::cell::RefCell<Option<wry::WebView>> =
         const { std::cell::RefCell::new(None) };
     pub(super) static WEB_CONTEXT: std::cell::RefCell<Option<crate::overlay::webview_runtime::ManagedContext>> =
+        const { std::cell::RefCell::new(None) };
+    pub(super) static ASSET_PACK: std::cell::RefCell<Option<crate::component_registry::web_assets::WebAssetPack>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -53,7 +57,34 @@ pub fn show_image_to_svg() {
         crate::runtime_support::notify_capability_issue(&capability);
         return;
     }
-    window::show();
+    crate::component_registry::web_assets::launch_when_ready(
+        WebAssetComponent::ImageToSvg,
+        window::show,
+    );
+}
+
+pub(crate) fn are_web_assets_installed() -> bool {
+    crate::component_registry::web_assets::is_installed_for_display(WebAssetComponent::ImageToSvg)
+}
+
+pub(crate) fn web_assets_dir() -> std::path::PathBuf {
+    crate::component_registry::web_assets::component_dir(WebAssetComponent::ImageToSvg)
+}
+
+pub(crate) fn download_web_assets(
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    use_badge: bool,
+) -> anyhow::Result<()> {
+    crate::component_registry::web_assets::download_from_manager(
+        WebAssetComponent::ImageToSvg,
+        stop,
+        use_badge,
+    )
+}
+
+pub(crate) fn remove_web_assets() -> anyhow::Result<()> {
+    stop_for_component_removal(Instant::now() + Duration::from_secs(5))?;
+    crate::component_registry::web_assets::remove(WebAssetComponent::ImageToSvg)
 }
 
 pub(super) fn window_class_name() -> PCWSTR {

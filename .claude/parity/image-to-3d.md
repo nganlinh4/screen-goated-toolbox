@@ -283,9 +283,11 @@ client/IPC side, and the delivery steps; backend internals are out of scope.
 - Recent sessions are presented newest-first on every surface, including newly
   imported, queued, processing, and saved-result rows. Presentation sorting
   never changes pending dispatch order.
-- Deleting one saved result is immediate. Delete all requires confirmation,
-  then removes every saved result for this mini app without affecting the
-  other creation tools.
+- Delete one and delete all take effect immediately. The batch action is
+  labeled "Delete all projects" and applies to this tool's saved results only.
+  Exported copies stay in the user's destination.
+  In-flight requests and other tools' results stay. Prevent repeat submissions
+  while a deletion is running and refresh after partial failures.
   Missing outputs are hidden; rename and delete operate on the real file.
 - New results and revisions are committed to the app-managed project library,
   not automatically published to a public folder. The user explicitly exports
@@ -312,7 +314,9 @@ client/IPC side, and the delivery steps; backend internals are out of scope.
   orphaning the result.
 - A terminal revision may be refined or its project may be used to start a new
   generation without mutating any previous revision.
-- History uses the same user history limit as the eGUI/Android History feature:
+- History uses the creation limit in Storage & cleanup on Windows and Android,
+  independently of the Result Library. Existing installations inherit its old
+  value before the two settings diverge. The creation limit keeps
   50 entries by default, configurable from 10 through 200 per creation tool,
   plus a shared 4 GiB managed-artifact budget. The newest result of each tool
   remains available; older entries are pruned by age until both limits hold.

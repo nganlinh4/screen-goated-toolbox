@@ -400,7 +400,7 @@ mod audio_timing_tests {
     fn decoded_wav_keeps_delay_and_duration_on_the_compact_timeline() {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-subtitle-audio-test-{}-{}.wav",
             std::process::id(),
             u64::from_ne_bytes(random)

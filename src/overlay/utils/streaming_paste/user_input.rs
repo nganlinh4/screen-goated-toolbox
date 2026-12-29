@@ -38,9 +38,9 @@ impl UserInputWatch {
         let baseline = USER_INPUT_EPOCH.load(Ordering::SeqCst);
         let hotkeys = configured_hotkeys();
         let (ready, started) = mpsc::channel();
-        let handle = std::thread::Builder::new()
-            .name("sgt-autopaste-user-input".into())
-            .spawn(move || run_hooks(hotkeys, ready));
+        let handle = crate::bg_thread::spawn_named("sgt-autopaste-user-input".into(), move || {
+            run_hooks(hotkeys, ready)
+        });
         let thread = match handle {
             Ok(handle) => match started.recv() {
                 Ok(Ok(thread_id)) => Some((thread_id, handle)),

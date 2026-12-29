@@ -176,14 +176,12 @@ impl Startup {
         }
         let (sender, receiver) = mpsc::sync_channel(1);
         let failure = expected.clone();
-        let spawn = std::thread::Builder::new()
-            .name("startup-provider".into())
-            .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
-                    .unwrap_or_else(|_| reconcile::failed(failure, false, Issue::UncertainState));
-                let _ = sender.send(outcome);
-                wake();
-            });
+        let spawn = crate::bg_thread::spawn_named("startup-provider".into(), move || {
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+                .unwrap_or_else(|_| reconcile::failed(failure, false, Issue::UncertainState));
+            let _ = sender.send(outcome);
+            wake();
+        });
         if let Err(error) = spawn {
             crate::log_info!("[Startup] Could not start provider worker: {error}");
             self.issue = Some(Issue::OperationFailed);

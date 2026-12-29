@@ -620,17 +620,17 @@ internal object GeneratedPhoneControlContract {{
     }}
 }}
 """
-    asset = json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
+    asset = compact_json(catalog) + "\n"
     write_if_changed(kotlin_output, kotlin)
     write_if_changed(asset_output, asset)
     write_if_changed(prompt_output, prompt)
     write_if_changed(
         authority_output,
-        json.dumps(authority_matrix, ensure_ascii=False, indent=2) + "\n",
+        compact_json(authority_matrix) + "\n",
     )
     write_if_changed(
         orb_contract_output,
-        json.dumps(orb_contract, ensure_ascii=False, indent=2) + "\n",
+        compact_json(orb_contract) + "\n",
     )
     write_bytes_if_changed(orb_output, orb_renderer.encode("utf-8"))
 

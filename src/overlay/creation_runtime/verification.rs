@@ -76,7 +76,7 @@ pub(crate) fn refresh() {
         return;
     }
     let generation = GENERATION.load(Ordering::Acquire);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         read_pending(generation);
         REFRESHING.store(false, Ordering::Release);
         crate::overlay::three_d_generator::update_settings();
@@ -89,7 +89,7 @@ pub(crate) fn start() -> Value {
     }
     FAILED.store(false, Ordering::Release);
     let generation = GENERATION.load(Ordering::Acquire);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let succeeded = query("verify_capacity", Duration::from_secs(10 * 60), generation)
             .is_some_and(|value| pending_count(&value) == Some(0));
         if succeeded && GENERATION.load(Ordering::Acquire) == generation {

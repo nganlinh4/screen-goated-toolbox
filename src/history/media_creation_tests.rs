@@ -37,7 +37,7 @@ fn shared_media_creation_binds_proof_to_the_retained_creation_handle() {
     assert_eq!(fixture.identity_source, "retained_creation_descriptor");
     assert_eq!(fixture.cases.len(), 5);
     let sequence = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let directory = OwnedDirectory(std::env::temp_dir().join(format!(
+    let directory = OwnedDirectory(crate::paths::test_scratch_dir().join(format!(
         "sgt-history-create-{}-{sequence}",
         std::process::id()
     )));
@@ -81,7 +81,7 @@ fn shared_media_lease_remains_retained_until_persistence_outcome() {
     assert_eq!(cases.len(), 3);
     for case in cases {
         let sequence = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let directory = OwnedDirectory(std::env::temp_dir().join(format!(
+        let directory = OwnedDirectory(crate::paths::test_scratch_dir().join(format!(
             "sgt-history-lease-{}-{sequence}",
             std::process::id()
         )));

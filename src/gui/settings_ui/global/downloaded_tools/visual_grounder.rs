@@ -43,7 +43,8 @@ pub(super) fn render(ui: &mut egui::Ui, text: &LocaleText) {
             ),
             None => {}
         }
-        ui.label(managed.tool_desc_visual_grounder);
+        ui.label(managed.tool_desc_visual_grounder)
+            .on_hover_text(managed.tool_visual_grounder_details);
     });
 }
 

@@ -104,15 +104,9 @@ pub struct SettingsApp {
     pub(crate) snarl: Option<Snarl<ChainNode>>,
     pub(crate) last_edited_preset_key: Option<(usize, String, String)>,
     // ------------------------
-
-    // --- MODELS HUB MODAL STATE ---
-    pub(crate) show_models_modal: bool,
-    pub(crate) models_tab: crate::gui::settings_ui::global::ModelsTab,
+    pub(crate) settings_hub: crate::gui::settings_ui::global::SettingsHub,
     // --- DROP OVERLAY STATE ---
     pub(crate) drop_overlay_fade: f32,
-    // --- TTS SETTINGS MODAL STATE ---
-    pub(crate) show_tts_modal: bool,
-    pub(crate) show_tools_modal: bool,
     pub(crate) show_restore_defaults_modal: bool,
     pub(crate) show_preset_model_update_modal: bool,
     // --------------------

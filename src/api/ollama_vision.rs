@@ -26,6 +26,14 @@ pub fn ollama_generate_vision<F>(
 where
     F: FnMut(&str),
 {
+    ollama_generate_vision_dyn(request, &mut on_chunk)
+}
+
+#[inline(never)]
+fn ollama_generate_vision_dyn(
+    request: OllamaVisionRequest<'_>,
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let OllamaVisionRequest {
         base_url,
         model,
@@ -57,11 +65,5 @@ where
         .map_err(|e| anyhow!("Ollama Vision API Error: {}", e))?;
     ensure_active(cancel_token)?;
 
-    read_generate_response(
-        resp,
-        streaming_enabled,
-        ui_language,
-        cancel_token,
-        &mut on_chunk,
-    )
+    read_generate_response(resp, streaming_enabled, ui_language, cancel_token, on_chunk)
 }

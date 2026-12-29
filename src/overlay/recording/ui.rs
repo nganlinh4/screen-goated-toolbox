@@ -62,7 +62,8 @@ pub fn generate_html() -> String {
         )
     };
 
-    format!(
+    use crate::compressed_assets::{TextAsset, text};
+    sgt_templates::packed_format!(
         r#"
 <!DOCTYPE html>
 <html>
@@ -555,8 +556,8 @@ pub fn generate_html() -> String {
 </html>
     "#,
         font_css = font_css,
-        control_ownership = include_str!("control_ownership.js"),
-        fit_letters = include_str!("fit_letters.js"),
+        control_ownership = text(TextAsset::RecordingControls),
+        fit_letters = text(TextAsset::RecordingLabels),
         tx_rec = text_rec,
         tx_proc = text_proc,
         tx_wait = text_wait,

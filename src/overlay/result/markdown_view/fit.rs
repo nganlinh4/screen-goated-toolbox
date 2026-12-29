@@ -1,10 +1,11 @@
-const FIT_FONT_SCRIPT: &str = concat!(
-    include_str!("streaming/fit_impl/fit_font_script_part1.js"),
-    include_str!("streaming/fit_impl/fit_font_script_part2.js"),
-);
-
 pub(crate) fn runtime_fit_script() -> String {
-    FIT_FONT_SCRIPT
+    use crate::compressed_assets::{TextAsset, text};
+    let mut script = String::with_capacity(
+        text(TextAsset::FitFontScriptPart1).len() + text(TextAsset::FitFontScriptPart2).len(),
+    );
+    script.push_str(text(TextAsset::FitFontScriptPart1));
+    script.push_str(text(TextAsset::FitFontScriptPart2));
+    script
         .replace("__FIT_PHASE__", "fit_font_to_window_runtime")
         .replace("__STREAMING_MODE__", "Boolean(streaming)")
 }

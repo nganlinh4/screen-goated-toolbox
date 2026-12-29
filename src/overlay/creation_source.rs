@@ -86,8 +86,7 @@ pub fn inspect_image(path: impl AsRef<Path>) -> Result<InspectedImage, String> {
     else {
         return Err("Source image must be PNG, JPEG, or WebP.".to_string());
     };
-    let (width, height) = reader
-        .into_dimensions()
+    let (width, height) = crate::image_decode::dimensions_from_file(&path)
         .map_err(|_| "Could not read the source image dimensions.".to_string())?;
     let pixels = u64::from(width) * u64::from(height);
     if width == 0
@@ -124,7 +123,7 @@ mod tests {
     #[test]
     fn accepts_supported_image_headers_and_rejects_arbitrary_bytes() {
         assert_eq!(MAX_SOURCE_PIXELS, 64_000_000);
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-source-inspection-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

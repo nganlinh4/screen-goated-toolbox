@@ -32,8 +32,6 @@ use super::handle_ipc_command;
 
 const MAX_IPC_JSON_BYTES: usize = 128 * 1024 * 1024;
 const MAX_CONCURRENT_IPC_JOBS: usize = 16;
-const WEBVIEW_DISK_CACHE_BYTES: usize = 32 * 1024 * 1024;
-const WEBVIEW_MEDIA_CACHE_BYTES: usize = 16 * 1024 * 1024;
 static IPC_JOBS_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
 
 struct IpcJobGuard {
@@ -172,13 +170,14 @@ pub(super) unsafe fn internal_create_sr_loop(generation: u64) {
         );
 
         // Read initial theme/lang from config
-        let (init_lang, init_theme_mode, init_project_limit, init_upload_limit) = {
+        let (init_lang, init_theme_mode, init_project_limit, init_upload_limit, include_recordings) = {
             let app = crate::APP.lock().unwrap();
             (
                 app.config.ui_language.clone(),
                 app.config.theme_mode.clone(),
-                app.config.max_screen_record_projects.clamp(10, 100),
-                app.config.max_screen_record_recent_uploads.clamp(4, 24),
+                app.config.max_screen_record_projects,
+                app.config.max_screen_record_recent_uploads,
+                app.config.auto_delete_recorded_projects,
             )
         };
         let init_theme = init_theme_mode.as_web_str();
@@ -210,6 +209,7 @@ pub(super) unsafe fn internal_create_sr_loop(generation: u64) {
     window.__SR_INITIAL_THEME__ = '{init_theme}';
     window.__SR_INITIAL_LANG__ = '{init_lang}';
     window.__SR_INITIAL_PROJECT_LIMIT__ = {init_project_limit};
+    window.__SR_INCLUDE_RECORDED_PROJECTS__ = {include_recordings};
     window.__SR_INITIAL_UPLOAD_LIMIT__ = {init_upload_limit};
     {test_harness_init}
     document.title = 'SGT Record';
@@ -365,9 +365,7 @@ unsafe fn build_webview(
 }
 
 fn webview_browser_args(debug_port: Option<u16>) -> String {
-    let mut args = format!(
-        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disk-cache-size={WEBVIEW_DISK_CACHE_BYTES} --media-cache-size={WEBVIEW_MEDIA_CACHE_BYTES}"
-    );
+    let mut args = crate::overlay::webview_runtime::wry_browser_args();
     if let Some(port) = debug_port {
         args.push_str(&format!(
             " --remote-debugging-port={port} --remote-debugging-address=127.0.0.1"

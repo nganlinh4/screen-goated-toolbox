@@ -26,6 +26,14 @@ pub(crate) fn run_compound<F>(request: CompoundRequest<'_>, mut on_chunk: F) -> 
 where
     F: FnMut(&str),
 {
+    run_compound_dyn(request, &mut on_chunk)
+}
+
+#[inline(never)]
+fn run_compound_dyn(
+    request: CompoundRequest<'_>,
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<String> {
     let CompoundRequest {
         endpoint,
         api_key: groq_api_key,
@@ -135,7 +143,7 @@ where
             for (i, query) in search_queries.iter().enumerate() {
                 phase1.push_str(&format!("  {}. \"{}\"\n", i + 1, query));
             }
-            show_phase(&mut on_chunk, &phase1);
+            show_phase(on_chunk, &phase1);
             hold_phase(Duration::from_millis(800), cancel_token)?;
         }
 
@@ -210,7 +218,7 @@ where
                 phase2.push('\n');
             }
 
-            show_phase(&mut on_chunk, &phase2);
+            show_phase(on_chunk, &phase2);
             hold_phase(Duration::from_millis(1200), cancel_token)?;
 
             let context_quote = get_context_quote(prompt);
@@ -224,17 +232,17 @@ where
                     .replace("{}", &all_sources.len().min(6).to_string()),
                 locale.workspace.search_processing
             );
-            show_phase(&mut on_chunk, &phase3);
+            show_phase(on_chunk, &phase3);
             hold_phase(Duration::from_millis(600), cancel_token)?;
         }
     }
 
-    show_phase(&mut on_chunk, &full_content);
+    show_phase(on_chunk, &full_content);
     Ok(full_content)
 }
 
 /// Each progress phase replaces the previous one instead of appending to it.
-fn show_phase(on_chunk: &mut impl FnMut(&str), phase: &str) {
+fn show_phase(on_chunk: &mut dyn FnMut(&str), phase: &str) {
     on_chunk(&format!("{}{phase}", crate::api::WIPE_SIGNAL));
 }
 

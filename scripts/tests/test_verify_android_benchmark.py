@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ SPEC.loader.exec_module(MODULE)
 
 class AndroidBenchmarkVerifierTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=unit_test_parent())
         self.root = Path(self.temp_dir.name)
         self.results = self.root / "benchmarkData.json"
         self.contract = self.root / "performance-contract.json"

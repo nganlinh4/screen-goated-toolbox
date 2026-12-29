@@ -43,6 +43,32 @@ pub(super) struct Shown {
     pub front_hwnd: Option<isize>,
     pub front_title: Option<String>,
     pub controls: Vec<ControlSummary>,
+    pub windows: Vec<sgt_control_core::types::WindowSummary>,
+}
+
+impl Shown {
+    fn indexed(
+        &self,
+        target: &sgt_control_core::steps::Target,
+        front: Option<(isize, String)>,
+    ) -> Option<&ControlSummary> {
+        if let Some(hwnd) = self.front_hwnd {
+            let (current, reference) = front?;
+            let original = self.windows.iter().find(|w| w.handle == hwnd as u64);
+            if current != hwnd
+                || original
+                    .and_then(|w| w.reference.as_ref())
+                    .is_some_and(|id| *id != reference)
+            {
+                return None;
+            }
+        }
+        let id = target.id?;
+        let known = self.controls.iter().find(|known| known.id == id)?;
+        (!known.is_offscreen
+            && sgt_control_core::hands_shared::by_id_agrees(target, known, self.screen))
+        .then_some(known)
+    }
 }
 
 impl From<&View> for Shown {
@@ -53,6 +79,7 @@ impl From<&View> for Shown {
             front_hwnd: (view.front_id != 0).then_some(view.front_id as isize),
             front_title: (!view.front_title.is_empty()).then(|| view.front_title.clone()),
             controls: view.snapshot.controls.clone(),
+            windows: view.snapshot.windows.clone(),
         }
     }
 }
@@ -143,6 +170,44 @@ impl Drop for Hands {
 mod tests {
     use super::*;
     use crate::overlay::computer_control::host::transport::WindowsHostTransport;
+
+    #[test]
+    fn indexed_controls_require_a_matching_window_observation_and_label() {
+        use sgt_control_core::steps::Target;
+        use sgt_control_core::types::WindowSummary;
+
+        let mut shown = Shown::from(&View::default());
+        shown.front_hwnd = Some(7);
+        shown.windows.push(WindowSummary {
+            handle: 7,
+            reference: Some("@w1.7".into()),
+            ..Default::default()
+        });
+        shown.controls.push(ControlSummary {
+            id: 1,
+            name: "Alpha".into(),
+            ..Default::default()
+        });
+        let active = || Some((7, "@w1.7".into()));
+        let mut target = Target {
+            id: Some(1),
+            name: Some("Alpha".into()),
+            ..Default::default()
+        };
+        assert!(shown.indexed(&target, active()).is_some());
+        assert!(shown.indexed(&target, None).is_none());
+        assert!(shown.indexed(&target, Some((7, "@w2.7".into()))).is_none());
+        target.name = Some("Beta".into());
+        assert!(shown.indexed(&target, active()).is_none());
+        target.name = None;
+        target.point = Some((999.0, 999.0));
+        shown.screen.area.width = 1000;
+        shown.screen.area.height = 1000;
+        assert!(shown.indexed(&target, active()).is_none());
+        target.point = None;
+        shown.controls[0].is_offscreen = true;
+        assert!(shown.indexed(&target, active()).is_none());
+    }
 
     #[test]
     fn a_stop_with_nothing_running_does_not_touch_the_next_request() {

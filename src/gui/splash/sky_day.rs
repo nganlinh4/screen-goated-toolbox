@@ -2,8 +2,8 @@
 //! feathered solar radiance) and shared amphitheater headland ridges.
 
 use super::canvas::{
-    CY, DrawCtx, HY, HeroPhase, R_DISC, add_glow_ellipse, add_light, bayer, blend_px, mix_rgb,
-    sample_ramp, smooth,
+    CY, DrawCtx, HY, HeroPhase, MAX_W, R_DISC, add_glow_ellipse, add_light, bayer, blend_px,
+    mix_rgb, sample_ramp, smooth,
 };
 use super::palette::WHITE;
 use std::f32::consts::{PI, TAU};
@@ -45,7 +45,9 @@ pub(super) fn draw_cirrus(dc: &mut DrawCtx<'_>, cirrus: &[Cirrus], t: f32, vis: 
                 continue;
             }
             let (pxu, pyu) = (px as usize, py as usize);
-            let sun_kiss = smooth(92.0, 22.0, (px as f32 - cx_mid).hypot(py as f32 - CY));
+            let dx = px as f32 - cx_mid;
+            let dy = py as f32 - CY;
+            let sun_kiss = smooth(92.0, 22.0, (dx * dx + dy * dy).sqrt());
             let col = mix_rgb(pal.milky_or_cirrus, WHITE, sun_kiss * 0.65);
             let a = env * (0.24 + 0.16 * sun_kiss) * vis;
             if env > bayer(pxu, pyu) * 0.30 {
@@ -84,14 +86,10 @@ pub(super) fn draw_crepuscular_shafts(dc: &mut DrawCtx<'_>, t: f32, vis: f32, fl
             k0 * (0.78 + 0.22 * (t * freq + ph).sin()),
         );
     }
-    let boost = vis * (1.0 + flash * 0.48);
-    let r_min = R_DISC * 0.55;
-    for i in 0..sky_n {
-        let d = dc.sky_dist[i];
-        if !(r_min..=r_max).contains(&d) {
-            continue;
-        }
-        let a = dc.sky_ang[i];
+    const LUT_N: usize = 512;
+    let mut ang_lut = [0.0_f32; LUT_N];
+    for (slot_i, slot) in ang_lut.iter_mut().enumerate() {
+        let a = slot_i as f32 * (TAU / LUT_N as f32) - PI;
         let mut acc = 0.0_f32;
         for &(ra, rw, rk) in &rays {
             let mut da = a - ra;
@@ -106,9 +104,39 @@ pub(super) fn draw_crepuscular_shafts(dc: &mut DrawCtx<'_>, t: f32, vis: f32, fl
                 acc += p * p * rk;
             }
         }
+        *slot = acc;
+    }
+    let boost = vis * (1.0 + flash * 0.48);
+    let r_min = R_DISC * 0.55;
+    let inv_in = 1.0 / (R_DISC + 10.0 - r_min);
+    let inv_out = 1.0 / (22.0 - r_max);
+    let sr = dc.pal.shaft_color & 0xFF;
+    let sg = (dc.pal.shaft_color >> 8) & 0xFF;
+    let sb = (dc.pal.shaft_color >> 16) & 0xFF;
+    let to_lut = LUT_N as f32 / TAU;
+    let light = &mut dc.light;
+    let sky_dist = dc.sky_dist;
+    let sky_ang = dc.sky_ang;
+    for i in 0..sky_n {
+        let d = sky_dist[i];
+        if d < r_min || d > r_max {
+            continue;
+        }
+        let acc = ang_lut[(((sky_ang[i] + PI) * to_lut) as usize) & (LUT_N - 1)];
         if acc > 0.005 {
-            let fall = smooth(r_min, R_DISC + 10.0, d) * smooth(r_max, 22.0, d);
-            add_light(dc.light, i, dc.pal.shaft_color, acc * fall * boost);
+            let t0 = ((d - r_min) * inv_in).clamp(0.0, 1.0);
+            let t1 = ((d - r_max) * inv_out).clamp(0.0, 1.0);
+            let k = acc * (t0 * t0 * (3.0 - 2.0 * t0)) * (t1 * t1 * (3.0 - 2.0 * t1)) * boost;
+            if k > 0.002 {
+                let q = (k * 256.0 + 0.5) as u32;
+                let dst = light[i];
+                let r = (dst & 0xFF) + ((sr * q + 128) >> 8);
+                let g = ((dst >> 8) & 0xFF) + ((sg * q + 128) >> 8);
+                let b = ((dst >> 16) & 0xFF) + ((sb * q + 128) >> 8);
+                light[i] = ((if b > 255 { 255 } else { b }) << 16)
+                    | ((if g > 255 { 255 } else { g }) << 8)
+                    | if r > 255 { 255 } else { r };
+            }
         }
     }
 }
@@ -123,71 +151,85 @@ pub(super) fn draw_cloud_bank(
     let (w, cx_mid, pal) = (dc.w, dc.cx, dc.pal);
     let wrap_w = (w + 136) as f32;
     let hy_f = HY as f32;
-    for x in 0..w {
-        let xf = x as f32;
-        let mut top = hy_f;
-        let mut top2 = hy_f;
-        let mut base = 0.0_f32;
-        for c in bank {
-            let cx = (c.cx + t * c.speed + 68.0).rem_euclid(wrap_w) - 68.0;
-            let u = (xf - cx) / c.rx;
+    let mut top = [hy_f; MAX_W];
+    let mut top2 = [hy_f; MAX_W];
+    let mut base = [0.0_f32; MAX_W];
+    let wf = w as f32;
+    for c in bank {
+        let cx = (c.cx + t * c.speed + 68.0).rem_euclid(wrap_w) - 68.0;
+        if cx + c.rx < 0.0 || cx - c.rx >= wf {
+            continue;
+        }
+        let x0 = (cx - c.rx).floor().max(0.0) as usize;
+        let x1 = (cx + c.rx).ceil().min((w - 1) as f32) as usize;
+        let inv_rx = 1.0 / c.rx;
+        let ph_b = c.bump_b + t * 0.14;
+        for x in x0..=x1 {
+            let u = (x as f32 - cx) * inv_rx;
             if u.abs() >= 1.0 {
                 continue;
             }
-            if c.base_y > base {
-                base = c.base_y;
+            if c.base_y > base[x] {
+                base[x] = c.base_y;
             }
             let arch = (1.0 - u * u).sqrt();
-            let lobe = 1.0
-                + 0.21 * (u * 4.4 + c.bump_a).sin()
-                + 0.11 * (u * 8.2 + c.bump_b + t * 0.14).cos();
+            let lobe = 1.0 + 0.21 * (u * 4.4 + c.bump_a).sin() + 0.11 * (u * 8.2 + ph_b).cos();
             let ty = c.base_y - c.ry * arch * lobe;
-            if ty < top {
-                top2 = top;
-                top = ty;
-            } else if ty < top2 {
-                top2 = ty;
+            if ty < top[x] {
+                top2[x] = top[x];
+                top[x] = ty;
+            } else if ty < top2[x] {
+                top2[x] = ty;
             }
         }
-        let y_top = (top.round() as i32).max(8) as usize;
-        let y_bot = (base.round() as i32).clamp(0, (HY - 1) as i32) as usize;
+    }
+    let layer_a = vis * if dim_back { 0.82 } else { 0.96 };
+    let back_bias = if dim_back { 0.08 } else { 0.0 };
+    let col_top1 = mix_rgb(pal.warm_accent, WHITE, 0.72);
+    let fade_start = HY.saturating_sub(4);
+    for x in 0..w {
+        let y_top = (top[x].round() as i32).max(8) as usize;
+        let y_bot = (base[x].round() as i32).clamp(0, (HY - 1) as i32) as usize;
         if y_top >= y_bot {
             continue;
         }
+        let xf = x as f32;
         let span = (y_bot - y_top).max(1) as f32;
-        let y_inner = top2.round() as usize;
-        let silver = smooth(96.0, 30.0, (xf - cx_mid).hypot(y_top as f32 - CY));
-        let layer_a = vis * if dim_back { 0.82 } else { 0.96 };
-        let back_bias = if dim_back { 0.08 } else { 0.0 };
+        let inv_span = 1.0 / span;
+        let y_inner = top2[x].round() as usize;
+        let has_inner = y_inner > y_top + 2 && y_inner + 1 < y_bot;
+        let dx = xf - cx_mid;
+        let dy = y_top as f32 - CY;
+        let silver = smooth(96.0, 30.0, (dx * dx + dy * dy).sqrt());
+        let col_top = mix_rgb(pal.cloud[3], WHITE, 0.50 + 0.50 * silver);
+        let col_in0 = mix_rgb(pal.cloud[2], pal.cloud[3], 0.42 + silver * 0.38);
+        let silver_boost = silver * 0.26;
+        let silver_glow = silver * 0.48 * vis;
 
         for y in y_top..=y_bot {
             let idx = y * w + x;
-            let height_u = 1.0 - (y - y_top) as f32 / span;
+            let height_u = 1.0 - (y - y_top) as f32 * inv_span;
             let col = if y == y_top {
-                mix_rgb(pal.cloud[3], WHITE, 0.50 + 0.50 * silver)
+                col_top
             } else if y == y_top + 1 && silver > 0.22 {
-                mix_rgb(pal.warm_accent, WHITE, 0.72)
-            } else if y_inner > y_top + 2 && y_inner + 1 < y_bot && y == y_inner {
-                mix_rgb(pal.cloud[2], pal.cloud[3], 0.42 + silver * 0.38)
-            } else if y_inner > y_top + 2 && y_inner + 1 < y_bot && y == y_inner + 1 {
+                col_top1
+            } else if has_inner && y == y_inner {
+                col_in0
+            } else if has_inner && y == y_inner + 1 {
                 pal.cloud[1]
             } else {
                 let d = (bayer(x, y) - 0.5) * 0.14;
-                sample_ramp(
-                    &pal.cloud,
-                    height_u * 0.88 + silver * 0.26 * height_u - back_bias,
-                    d,
-                )
+                sample_ramp(&pal.cloud, height_u * (0.88 + silver_boost) - back_bias, d)
             };
-            blend_px(
-                dc.color,
-                idx,
-                col,
-                layer_a * smooth(hy_f, (HY - 4) as f32, y as f32),
-            );
+            let a = if y >= fade_start {
+                layer_a * smooth(hy_f, fade_start as f32, y as f32)
+            } else {
+                layer_a
+            };
+            blend_px(dc.color, idx, col, a);
             dc.body[idx] = 1.0;
             if y <= y_top + 1 && silver > 0.24 {
-                add_light(dc.light, idx, WHITE, silver * 0.48 * vis);
+                add_light(dc.light, idx, WHITE, silver_glow);
             }
         }
     }
@@ -216,9 +258,8 @@ pub(super) fn draw_solar_radiance(dc: &mut DrawCtx<'_>, phase: HeroPhase) {
         align_u,
         unfurl,
         flash,
-        breathe: breathe_scale,
     } = phase;
-    let r = R_DISC * breathe_scale;
+    let r = R_DISC;
     let pulse = 0.94 + 0.06 * (t * 2.2).sin();
     add_glow_ellipse(
         light,

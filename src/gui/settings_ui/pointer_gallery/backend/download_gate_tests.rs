@@ -13,7 +13,8 @@ fn a_collection_has_one_download_owner_at_a_time() {
 
 #[test]
 fn deleting_all_packs_also_drops_their_rendered_previews() {
-    let root = std::env::temp_dir().join(format!("sgt-pointer-clean-{}", std::process::id()));
+    let root =
+        crate::paths::test_scratch_dir().join(format!("sgt-pointer-clean-{}", std::process::id()));
     let spec = catalog_collections()[0];
     fs::create_dir_all(spec.local_dir(&root)).unwrap();
     fs::create_dir_all(root.join(PREVIEW_CACHE_DIR).join("v1")).unwrap();
@@ -24,14 +25,48 @@ fn deleting_all_packs_also_drops_their_rendered_previews() {
 }
 
 #[test]
-fn clean_all_also_removes_unverified_legacy_packs() {
-    let root = std::env::temp_dir().join(format!("sgt-pointer-legacy-{}", std::process::id()));
+fn clean_all_preserves_legacy_cursors_that_cannot_be_verified() {
+    let root =
+        crate::paths::test_scratch_dir().join(format!("sgt-pointer-legacy-{}", std::process::id()));
     let spec = catalog_collections()[0];
     fs::create_dir_all(spec.legacy_dir(&root)).unwrap();
     fs::write(spec.legacy_dir(&root).join("pointer.cur"), b"unverified").unwrap();
-    assert_eq!(delete_all_collections_in(&root).unwrap(), 1);
-    assert!(!spec.legacy_dir(&root).exists());
+    assert!(delete_all_collections_in(&root).is_err());
+    assert!(spec.legacy_dir(&root).join("pointer.cur").exists());
     fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn removal_preserves_changed_and_unrelated_files_in_both_stores() {
+    let root = crate::paths::TestTempDir::new("custom-cursors");
+    let spec = catalog_collections()[0];
+    for path in [spec.legacy_dir(&root), spec.local_dir(&root)] {
+        fs::create_dir_all(&path).unwrap();
+        fs::write(path.join("notes.txt"), b"user").unwrap();
+        fs::write(path.join("help.cur"), b"customized").unwrap();
+        let previews = path
+            .parent()
+            .unwrap()
+            .join(PREVIEW_CACHE_DIR)
+            .join("v1")
+            .join(spec.id);
+        fs::create_dir_all(&previews).unwrap();
+        fs::write(previews.join("design.png"), b"custom").unwrap();
+    }
+    let _ = delete_all_collections_in(&root);
+    for path in [spec.legacy_dir(&root), spec.local_dir(&root)] {
+        assert!(path.join("notes.txt").is_file());
+        assert!(path.join("help.cur").is_file());
+        assert!(
+            path.parent()
+                .unwrap()
+                .join(PREVIEW_CACHE_DIR)
+                .join("v1")
+                .join(spec.id)
+                .join("design.png")
+                .is_file()
+        );
+    }
 }
 
 #[test]

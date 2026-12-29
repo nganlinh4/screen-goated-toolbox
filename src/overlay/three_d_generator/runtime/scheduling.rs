@@ -59,7 +59,7 @@ pub(super) fn schedule_next() {
         else {
             return;
         };
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             run_runtime_operation(
                 next.job_id,
                 next.operation,

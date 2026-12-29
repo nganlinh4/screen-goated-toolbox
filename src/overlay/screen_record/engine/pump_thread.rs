@@ -117,7 +117,7 @@ pub(crate) fn spawn_frame_pump(
         "[FramePump] spawning pump thread: tick={:?} max_pending={}",
         tick, max_pending_frames
     );
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         }

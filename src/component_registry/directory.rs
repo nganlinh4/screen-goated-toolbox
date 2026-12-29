@@ -25,14 +25,14 @@ pub(super) fn open_directory(path: &Path) -> Result<File> {
     Ok(file)
 }
 
-pub(super) fn lock_ancestors(root: &Path) -> Result<Vec<File>> {
+pub(crate) fn lock_ancestors(root: &Path) -> Result<Vec<File>> {
     ensure!(root.is_absolute(), "component root is not absolute");
     let mut paths = root.ancestors().collect::<Vec<_>>();
     paths.reverse();
     paths.into_iter().map(open_directory).collect()
 }
 
-pub(super) fn ensure_directory(path: &Path) -> Result<Vec<File>> {
+pub(crate) fn ensure_directory(path: &Path) -> Result<Vec<File>> {
     ensure!(path.is_absolute(), "component directory is not absolute");
     let mut paths = path.ancestors().collect::<Vec<_>>();
     paths.reverse();

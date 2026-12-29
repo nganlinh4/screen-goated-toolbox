@@ -1,6 +1,6 @@
 use crate::gui::locale::DesktopSettingsLocaleText;
 
-pub(super) fn get() -> DesktopSettingsLocaleText {
+pub(super) const fn get() -> DesktopSettingsLocaleText {
     DesktopSettingsLocaleText {
         hotkeys_section: "단축키",
         start_in_tray_label: "트레이로 시작",

@@ -312,9 +312,8 @@ impl Executor {
         let receiver = Arc::clone(&self.receiver);
         let state = Arc::clone(&self.state);
         let name = format!("sgt-{}-{}", self.class.label(), index + 1);
-        if let Err(error) = thread::Builder::new()
-            .name(name)
-            .spawn(move || worker_loop(receiver, state))
+        if let Err(error) =
+            crate::bg_thread::spawn_named(name, move || worker_loop(receiver, state))
         {
             self.state.workers.fetch_sub(1, Ordering::AcqRel);
             return Err(error.into());

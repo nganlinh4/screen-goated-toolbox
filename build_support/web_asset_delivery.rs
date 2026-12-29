@@ -8,6 +8,8 @@ const DEFAULT_MANIFEST: &str = "component-delivery/windows/web-assets-v1.json";
 const EXPECTED_COMPONENTS: &[(&str, &str)] = &[
     ("prompt-dj-web", "PromptDj"),
     ("tts-playground-web", "TtsPlayground"),
+    ("translation-gummy-web", "TranslationGummy"),
+    ("image-to-svg-web", "ImageToSvg"),
 ];
 const EXPECTED_FILES: &[&str] = &["assets/index.css", "assets/index.js", "index.html"];
 

@@ -227,7 +227,7 @@ mod tests {
     fn colors_and_places_survive() {
         let (width, height) = (64_u32, 32_u32);
         let jpeg = halves(width, height).jpeg(0.8).unwrap();
-        let read = image::load_from_memory_with_format(&jpeg, image::ImageFormat::Jpeg)
+        let read = crate::image_decode::load_from_memory(&jpeg)
             .unwrap()
             .to_rgb8();
         assert_eq!(read.dimensions(), (width, height));
@@ -244,7 +244,8 @@ mod tests {
 
     #[test]
     fn a_file_keeps_every_pixel_and_is_read_no_larger_than_asked() {
-        let folder = std::env::temp_dir().join(format!("sgt-pictures-{}", std::process::id()));
+        let folder =
+            crate::paths::test_scratch_dir().join(format!("sgt-pictures-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("그림 halves.png");
         let whole = halves(64, 32);

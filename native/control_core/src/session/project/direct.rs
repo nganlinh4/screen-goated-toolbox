@@ -189,32 +189,29 @@ fn listed(lines: impl Iterator<Item = String>) -> String {
         .join("\n")
 }
 
-/// The kind of work that all of the wish comes down to.
-pub(crate) fn ability(
-    judge: &Judge,
-    asked: &str,
-    view: &View,
-    caps: &HostCapabilities,
-) -> Result<Option<Ability>> {
-    let screen = &view.snapshot;
-    if screen.controls.len() > MOST_THINGS {
-        return Ok(None);
+/// Ask for the action family in the same request as the single-step questions.
+pub(super) fn add_ability(
+    controls: &[ControlSummary],
+    evidence: Evidence,
+    batch: Batch,
+) -> (Evidence, Batch) {
+    if controls.len() > MOST_THINGS {
+        return (evidence, batch);
     }
-    let window_lines: Vec<String> = screen.windows.iter().map(|w| w.title.clone()).collect();
-    let control_lines: Vec<String> = screen.controls.iter().map(told).collect();
-    let words = format!(
-        "The user says: {asked}\n\nOpen windows, the one in front first:\n- {}\n\nIn view in the \
-         window in front:\n- {}",
-        window_lines.join("\n- "),
-        control_lines.join("\n- "),
-    );
-    let batch = Batch::default().choice(
+    let words = listed(controls.iter().map(told));
+    let batch = batch.choice(
         "kind",
         "What does the user want to have done?",
         &KINDS.map(|(w, _)| w),
         NO_KIND,
     );
-    let answers = judge.decide(Evidence::default().text(&words), batch, ANSWER_WITHIN)?;
+    (
+        evidence.text(&format!("Controls in the foreground window:\n{words}")),
+        batch,
+    )
+}
+
+pub(super) fn ability(answers: &Answers, caps: &HostCapabilities) -> Result<Option<Ability>> {
     let chosen = answers.choice("kind", KINDS.len())?;
     let picked = chosen.and_then(|(at, sure)| {
         let ab = KINDS[at].1?;

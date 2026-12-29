@@ -7,6 +7,10 @@ build = "build.rs"
 [package.metadata.sgt]
 host-version-bound = true
 
+[package.metadata.cargo-machete]
+# Enables naga-hlsl-out on the patched wgpu-hal for WGSL shader compilation.
+ignored = ["wgpu-hal"]
+
 [features]
 default = ["recorder-worker"]
 recorder-worker = []
@@ -15,7 +19,7 @@ recorder-worker = []
 serde_json = "1.0"
 
 [dependencies]
-ureq = { version = "3.2", default-features = false, features = ["json", "native-tls", "gzip"] }
+ureq = { version = "3.6.1", default-features = false, features = ["json", "native-tls-no-default", "gzip"] }
 tungstenite = { version = "0.29", features = ["native-tls"] }
 native-tls = "0.2"
 sha2 = "0.10"
@@ -55,6 +59,7 @@ crossbeam-queue = "0.3"
 resvg = { version = "0.48", default-features = false }
 tiny-skia = "0.12"
 wgpu = { version = "30", default-features = false, features = ["std", "dx12", "wgsl"] }
+wgpu-hal = { version = "30.0.1", default-features = false, features = ["naga-hlsl-out"] }
 pollster = "0.4"
 bytemuck = { version = "1.25", features = ["derive"] }
 
@@ -66,6 +71,7 @@ features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Controls",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_Imaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_LibraryLoader",
     "Win32_Graphics_Dwm",

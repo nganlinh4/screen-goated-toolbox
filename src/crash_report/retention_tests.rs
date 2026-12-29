@@ -7,7 +7,7 @@ struct TestDir(PathBuf);
 impl TestDir {
     fn new(label: &str) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-crash-retention-{label}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -74,6 +74,39 @@ fn console_control_exits_do_not_evict_earlier_crash_incident() {
         "intentional console-control stops must not evict an earlier crash incident"
     );
     assert_eq!(std::fs::read_dir(&root.0).unwrap().count(), 9);
+}
+
+#[test]
+fn the_last_observer_stays_inside_the_completed_session_limits() {
+    let root = TestDir::new("final-session");
+    let incident = make_session(&root.0, 1, "host");
+    std::fs::write(incident.join("panic-0.txt"), "panic").unwrap();
+    let report = "exit_code=0x00000000\nexit_intent_recorded=true\n";
+    let mut workers = Vec::new();
+    for n in 2..=15 {
+        let session = make_session(&root.0, n, "host");
+        let observer = acquire_observer_lock(&session).unwrap();
+        workers.push((session, observer));
+    }
+    std::thread::scope(|scope| {
+        for (session, observer) in workers {
+            scope.spawn(move || finish_session(&session, report, observer).unwrap());
+        }
+    });
+    assert!(incident.join("panic-0.txt").exists());
+    let mut routine = 0;
+    for entry in std::fs::read_dir(&root.0).unwrap().flatten() {
+        let dir = entry.path();
+        if dir != incident {
+            assert_eq!(
+                std::fs::read_to_string(dir.join("exit.txt")).unwrap(),
+                report
+            );
+            assert!(!observer_is_active(&dir));
+            routine += 1;
+        }
+    }
+    assert_eq!(routine, RETAIN_SESSIONS);
 }
 
 #[test]

@@ -92,98 +92,100 @@ pub fn render_downloaded_tools_modal(
         ))
         .rect_filled(screen_rect, 0.0, theme.scrim_color());
 
-        egui::Window::new(text.auxiliary.managed_tools.downloaded_tools_title)
+        let inset =
+            2.0 * f32::from(crate::gui::theme::space::DIALOG + crate::gui::theme::space::EDGE);
+        let maximum = (screen_rect.size() - egui::Vec2::splat(inset)).max(egui::vec2(220.0, 140.0));
+        let labels = &text.auxiliary.managed_tools;
+        egui::Window::new(labels.downloaded_tools_title)
             .collapsible(false)
             .resizable(true)
             .title_bar(false)
             .frame(theme.dialog_frame())
-            .default_width(1100.0)
-            .default_height(540.0)
-            .min_width(900.0)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .min_size(maximum.min(egui::vec2(300.0, 200.0)))
+            .max_size(maximum)
+            .default_size(maximum.min(egui::vec2(1100.0, 540.0)))
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                ui.set_min_width(900.0);
-
+                let clean_all = |ui: &mut egui::Ui| {
+                    let label = egui::RichText::new(labels.downloaded_tools_clean_all)
+                        .color(theme.danger_text());
+                    if ui
+                        .add_enabled(!cleanup::is_active(), egui::Button::new(label))
+                        .clicked()
+                    {
+                        cleanup::request_confirmation();
+                    }
+                };
+                let stacked = ui.available_width() < 530.0;
                 if crate::gui::widgets::dialog_header(
                     ui,
                     &theme,
-                    text.auxiliary.managed_tools.downloaded_tools_title,
+                    labels.downloaded_tools_title,
                     None,
                     |ui| {
-                        if ui
-                            .add_enabled(
-                                !cleanup::is_active(),
-                                egui::Button::new(
-                                    egui::RichText::new(
-                                        text.auxiliary.managed_tools.downloaded_tools_clean_all,
-                                    )
-                                    .color(theme.danger_text()),
-                                ),
-                            )
-                            .clicked()
-                        {
-                            cleanup::request_confirmation();
+                        if !stacked {
+                            clean_all(ui);
                         }
                     },
                 ) {
                     open = false;
+                }
+                if stacked {
+                    clean_all(ui);
                 }
 
                 egui::ScrollArea::vertical()
                     .auto_shrink([false; 2])
                     .show(ui, |ui| {
                         ui.add_space(8.0);
-
-                        recovery::render(ui);
-
-                        ui.columns(2, |columns| {
-                            columns[0].vertical(|ui| {
-                                time_downloaded_tools_section("shared-runtimes", || {
-                                    render_shared_runtimes_card(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("backgrounds", || {
-                                    render_background_downloads_section(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("pointer-packs", || {
-                                    render_pointer_pack_downloads_section(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("three-d-generator", || {
-                                    render_three_d_generator_card(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("screen-text-detector", || {
-                                    render_screen_text_detector_card(ui, text)
-                                });
+                        recovery::render(ui, labels);
+                        if ui.available_width() >= 860.0 {
+                            ui.columns(2, |columns| {
+                                render_installations(&mut columns[0], text);
+                                render_features(&mut columns[1], download_manager, text);
                             });
-
-                            columns[1].vertical(|ui| {
-                                time_downloaded_tools_section("video-downloader", || {
-                                    render_video_downloader_card(ui, download_manager, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("web-app-interfaces", || {
-                                    render_web_apps_card(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("screen-recorder", || {
-                                    render_recorder_card(ui, text)
-                                });
-                                ui.add_space(8.0);
-                                time_downloaded_tools_section("visual-grounder", || {
-                                    render_visual_grounder_card(ui, text)
-                                });
-                                time_downloaded_tools_section("legacy-offline", || {
-                                    legacy_offline::render(ui, text)
-                                });
-                            });
-                        });
+                        } else {
+                            render_installations(ui, text);
+                            ui.add_space(8.0);
+                            render_features(ui, download_manager, text);
+                        }
                     });
             });
 
         *show_modal = open;
     }
     cleanup::render(ctx, text, download_manager);
+}
+
+fn render_installations(ui: &mut egui::Ui, text: &LocaleText) {
+    time_downloaded_tools_section("shared-runtimes", || render_shared_runtimes_card(ui, text));
+    ui.add_space(8.0);
+    time_downloaded_tools_section("backgrounds", || {
+        render_background_downloads_section(ui, text)
+    });
+    ui.add_space(8.0);
+    time_downloaded_tools_section("pointer-packs", || {
+        render_pointer_pack_downloads_section(ui, text)
+    });
+    ui.add_space(8.0);
+    time_downloaded_tools_section("three-d-generator", || {
+        render_three_d_generator_card(ui, text)
+    });
+    ui.add_space(8.0);
+    time_downloaded_tools_section("screen-text-detector", || {
+        render_screen_text_detector_card(ui, text)
+    });
+}
+
+fn render_features(ui: &mut egui::Ui, download_manager: &mut DownloadManager, text: &LocaleText) {
+    time_downloaded_tools_section("video-downloader", || {
+        render_video_downloader_card(ui, download_manager, text)
+    });
+    ui.add_space(8.0);
+    time_downloaded_tools_section("web-app-interfaces", || render_web_apps_card(ui, text));
+    ui.add_space(8.0);
+    time_downloaded_tools_section("screen-recorder", || render_recorder_card(ui, text));
+    ui.add_space(8.0);
+    time_downloaded_tools_section("visual-grounder", || render_visual_grounder_card(ui, text));
+    time_downloaded_tools_section("legacy-offline", || legacy_offline::render(ui, text));
 }

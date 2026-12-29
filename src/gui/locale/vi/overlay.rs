@@ -1,6 +1,6 @@
 use crate::gui::locale::OverlayLocaleText;
 
-pub(super) fn get() -> OverlayLocaleText {
+pub(super) const fn get() -> OverlayLocaleText {
     OverlayLocaleText {
         audio_preview_unavailable: "Không thể xem trước bản ghi âm này. Quá trình xử lý vẫn sử dụng toàn bộ âm thanh.",
         overlay_copy_tooltip: "Sao chép",

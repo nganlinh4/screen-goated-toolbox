@@ -35,9 +35,6 @@ struct PartRecord {
 pub(super) type BodyOpener<'a> = dyn FnMut(u64, Option<&str>) -> Result<OpenedBody> + 'a;
 
 fn partials_root() -> PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir().join(format!("sgt-component-partials-{}", std::process::id()));
-    #[cfg(not(test))]
     crate::paths::app_runtime_local_data_dir().join("component-partials")
 }
 

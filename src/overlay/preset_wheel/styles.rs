@@ -91,7 +91,7 @@ pub(crate) fn generate_css(is_dark: bool) -> String {
 .color-11.hovered { background: rgba(255, 170, 130, 0.98); }"#
     };
 
-    format!(
+    sgt_templates::packed_format!(
         r#"
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 html, body {{

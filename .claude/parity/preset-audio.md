@@ -13,6 +13,10 @@
 - Android ownership reducer and platform shim: [ProvisionalPasteSession.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/preset/ProvisionalPasteSession.kt), [AccessibilityProvisionalPasteTarget.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/preset/AccessibilityProvisionalPasteTarget.kt)
 
 ## Behavior Contract
+- Send an already encoded WAV directly as the multipart `audio.wav` field.
+  Requests must retain the original bytes and language routing without
+  creating an extra disk copy. The Android capture spool belongs to the
+  session and is deleted on close, including on process exit.
 - Gemini REST completion accepts both ordinary `parts[].text` and structured
   `parts[].audioTranscription.text`, in part order. Both platforms validate a
   successful completion before accepting a unary result; truncated, blocked,

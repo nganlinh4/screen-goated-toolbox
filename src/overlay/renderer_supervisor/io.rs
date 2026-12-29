@@ -78,13 +78,11 @@ pub(super) fn write_shutdown_bounded<C: serde::Serialize + Send + 'static>(
     command: C,
 ) {
     let (done_tx, done_rx) = std::sync::mpsc::sync_channel(1);
-    if std::thread::Builder::new()
-        .name("sgt-renderer-shutdown-write".into())
-        .spawn(move || {
-            let _ = write_to(&mut stdin, &command);
-            let _ = done_tx.send(());
-        })
-        .is_ok()
+    if crate::bg_thread::spawn_named("sgt-renderer-shutdown-write".into(), move || {
+        let _ = write_to(&mut stdin, &command);
+        let _ = done_tx.send(());
+    })
+    .is_ok()
     {
         let _ = done_rx.recv_timeout(Duration::from_millis(250));
     }

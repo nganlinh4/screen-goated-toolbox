@@ -195,7 +195,7 @@ unsafe extern "system" fn border_wnd_proc(
 }
 
 fn spawn_border_tracker(session: u64, target_hwnd_raw: isize, border_hwnd_raw: isize) {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let target_hwnd = HWND(target_hwnd_raw as *mut _);
         let border_hwnd = HWND(border_hwnd_raw as *mut _);
         let mut last_rect: Option<RECT> = None;
@@ -251,7 +251,7 @@ pub fn show_capture_border(target_hwnd: HWND) {
     let w = initial_rect.right - initial_rect.left;
     let h = initial_rect.bottom - initial_rect.top;
 
-    std::thread::spawn(move || unsafe {
+    crate::bg_thread::spawn(move || unsafe {
         let hinstance = match GetModuleHandleW(None) {
             Ok(h) => h,
             Err(_) => return,

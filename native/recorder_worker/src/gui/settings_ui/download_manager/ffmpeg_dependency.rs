@@ -238,7 +238,7 @@ mod tests {
             validate_and_lock(Path::new("ffmpeg.exe")),
             Err(FfmpegCapabilityError::Invalid(_))
         ));
-        let wrong_name = std::env::temp_dir().join("not-ffmpeg.exe");
+        let wrong_name = crate::paths::test_scratch_dir().join("not-ffmpeg.exe");
         assert!(matches!(
             validate_and_lock(&wrong_name),
             Err(FfmpegCapabilityError::Invalid(_))
@@ -276,7 +276,7 @@ mod tests {
     fn failed_resolution_is_retried_and_only_success_is_cached() {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::paths::test_scratch_dir().join(format!(
             "sgt-ffmpeg-retry-{}-{}",
             std::process::id(),
             u64::from_ne_bytes(random)

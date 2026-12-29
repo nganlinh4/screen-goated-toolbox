@@ -197,7 +197,7 @@ def main() -> int:
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    with tempfile.TemporaryDirectory(prefix="sgt-onnx-runtime-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sgt-onnx-runtime-", dir=args.output_dir) as temporary:
         runtime_root = Path(temporary)
         extract_runtime(args.onnx_package, args.directml_package, runtime_root)
         runtime = package_component(

@@ -4,7 +4,6 @@
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Once;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -18,8 +17,6 @@ use crate::overlay::computer_control::hands::Picture;
 use crate::overlay::computer_control::stage;
 use crate::overlay::utils::clipboard::copy_image_with_sequence;
 
-const FOLDER: &str = "sgt-control";
-const KEPT_FOR: Duration = Duration::from_secs(24 * 3600);
 /// More than this many would crowd out what else the brain has to read.
 const MOST_SEEN: usize = 8;
 const SEEN_PIXELS: u32 = 1280;
@@ -200,6 +197,9 @@ fn paths_in(with: &Value) -> Result<Vec<PathBuf>> {
 
 /// Write a picture to a new file. Nothing that is there already is replaced.
 fn save(pixels: &Pixels, wanted: &str, name: &str, many: bool) -> Result<PathBuf> {
+    if wanted.is_empty() {
+        return crate::runtime_scratch::save_temporary_picture(&pixels.png()?);
+    }
     let (folder, stem, ending) = place_for(wanted, name, many)?;
     std::fs::create_dir_all(&folder)
         .with_context(|| format!("the folder {} cannot be made", folder.display()))?;
@@ -230,9 +230,6 @@ fn save(pixels: &Pixels, wanted: &str, name: &str, many: bool) -> Result<PathBuf
 /// The folder, the name without its ending, and the ending.
 fn place_for(wanted: &str, name: &str, many: bool) -> Result<(PathBuf, String, String)> {
     let png = "png".to_string();
-    if wanted.is_empty() {
-        return Ok((own_folder(), file_name(name), png));
-    }
     let path = Path::new(wanted);
     let is_folder = path.is_dir() || wanted.ends_with(['\\', '/']);
     let ending = path
@@ -251,22 +248,6 @@ fn place_for(wanted: &str, name: &str, many: bool) -> Result<(PathBuf, String, S
         }
         Some(other) => bail!("a picture is saved as .png or .jpg, not as .{other}"),
     }
-}
-
-/// For pictures that nobody gave a place. Those of the day before leave.
-fn own_folder() -> PathBuf {
-    static TIDY: Once = Once::new();
-    let folder = std::env::temp_dir().join(FOLDER);
-    TIDY.call_once(|| {
-        for file in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
-            let made = file.metadata().and_then(|about| about.modified());
-            let is_old = made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > KEPT_FOR));
-            if is_old {
-                let _ = std::fs::remove_file(file.path());
-            }
-        }
-    });
-    folder
 }
 
 /// The words of a name that Windows takes for a file.
@@ -304,7 +285,7 @@ mod tests {
 
     #[test]
     fn a_picture_never_replaces_a_file() {
-        let folder = std::env::temp_dir().join(format!("sgt-shots-{}", std::process::id()));
+        let folder = crate::paths::TestTempDir::new("shots");
         let wanted = folder.join("new").join("same.png");
         let wanted = wanted.to_string_lossy();
         let first = save(&dot(), &wanted, "a", false).unwrap();
@@ -313,9 +294,8 @@ mod tests {
         assert!(first.ends_with("same.png") && second.ends_with("same (2).png"));
         assert_eq!(std::fs::read(&first).unwrap(), before);
         let inside = save(&dot(), &folder.to_string_lossy(), "What: a \"name\"?", true).unwrap();
-        assert_eq!(inside.parent(), Some(folder.as_path()));
+        assert_eq!(inside.parent(), Some(folder.path()));
         assert!(inside.ends_with("What a name.png"));
-        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

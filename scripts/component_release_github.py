@@ -14,6 +14,11 @@ from typing import Any
 from urllib import error as url_error
 from urllib import request as url_request
 
+if __package__:
+    from .dev_cache_paths import package_job_parent
+else:
+    from dev_cache_paths import package_job_parent
+
 STAGING_TAG = "sgt-runtime-staging"
 PUBLIC_PROPAGATION_TIMEOUT_SECONDS = 600.0
 PUBLIC_PROPAGATION_POLL_SECONDS = 5.0
@@ -217,7 +222,7 @@ def ensure_staging_release(repository: str) -> None:
 
 def download_asset(repository: str, tag: str, name: str, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="sgt-release-download-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-release-download-") as directory:
         gh(
             "release",
             "download",
@@ -250,7 +255,7 @@ def verify_remote(
     remote_digest = asset.get("digest")
     if remote_digest and remote_digest != f"sha256:{expected_sha256}":
         raise RuntimeError(f"GitHub digest mismatch: {tag}/{name}")
-    with tempfile.TemporaryDirectory(prefix="sgt-release-verify-") as directory:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-release-verify-") as directory:
         target = Path(directory, name)
         download_asset(repository, tag, name, target)
         if target.stat().st_size != expected_size or sha256(target) != expected_sha256:

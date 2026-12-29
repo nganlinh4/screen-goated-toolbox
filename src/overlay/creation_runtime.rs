@@ -214,7 +214,7 @@ fn send_live_capacity_request(tool: String, desired: usize) {
     if runtime_shutting_down() {
         return;
     }
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         if runtime_shutting_down() {
             return;
         }
@@ -265,7 +265,7 @@ pub(crate) fn maintain_readiness(tool: &str, install_if_missing: bool) {
         in_flight.insert(tool.to_string(), task.clone());
     }
     let tool = tool.to_string();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         loop {
             task.rerun.store(false, Ordering::Release);
             if task.stop.load(Ordering::Acquire) || runtime_shutting_down() {

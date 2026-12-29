@@ -12,12 +12,14 @@ mod lifecycle;
 mod runtime;
 mod runtime_clips;
 mod runtime_generation;
+mod runtime_library;
 mod runtime_playback;
 mod runtime_sources;
 mod state;
 mod window;
 
 pub(crate) use exit_drain::ExitDrainGuard;
+pub(crate) use runtime_library::request_prune;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, Once};

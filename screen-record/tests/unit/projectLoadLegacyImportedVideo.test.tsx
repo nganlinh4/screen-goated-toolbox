@@ -9,6 +9,7 @@ import type { Project, VideoSegment } from '@/types/video';
 
 vi.mock('@/lib/ipc', () => ({ invoke: vi.fn(), logToHost: vi.fn() }));
 vi.mock('@/lib/projectManager', () => ({ projectManager: {
+  holdProject: () => () => undefined,
   loadProject: vi.fn(), getProjects: vi.fn(async () => []), setActiveProjectId: vi.fn(),
   invalidateEditorWrites: vi.fn(), updateProject: vi.fn(async () => undefined),
 } }));

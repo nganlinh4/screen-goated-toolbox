@@ -75,9 +75,9 @@ pub fn stream_gemini_generate<F>(
     on_chunk: &mut F,
 ) -> Result<String>
 where
-    F: FnMut(&str),
+    F: FnMut(&str) + ?Sized,
 {
-    Ok(stream_gemini_generate_detailed(request, on_chunk)?.content)
+    Ok(stream_gemini_generate_detailed_dyn(request, &mut |chunk| on_chunk(chunk))?.content)
 }
 
 pub(crate) fn stream_gemini_generate_detailed<F>(
@@ -85,8 +85,16 @@ pub(crate) fn stream_gemini_generate_detailed<F>(
     on_chunk: &mut F,
 ) -> Result<GeminiGenerateOutput>
 where
-    F: FnMut(&str),
+    F: FnMut(&str) + ?Sized,
 {
+    stream_gemini_generate_detailed_dyn(request, &mut |chunk| on_chunk(chunk))
+}
+
+#[inline(never)]
+fn stream_gemini_generate_detailed_dyn(
+    request: GeminiGenerateRequest<'_>,
+    on_chunk: &mut dyn FnMut(&str),
+) -> Result<GeminiGenerateOutput> {
     let GeminiGenerateRequest {
         parts,
         model,

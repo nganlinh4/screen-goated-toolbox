@@ -5,54 +5,104 @@
     "architecture": "x64",
     "components": [
       {
-        "id": "prompt-dj-web",
         "asset": "prompt-dj-web-5.7.0-8c45dea0fca15905.zip",
-        "sizeBytes": 132319,
-        "sha256": "8c45dea0fca159053eb06891543c7be0b9d446658f9dc5a19b42a400ccfdd308",
-        "unpackedSizeBytes": 512915,
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.7.0-8c45dea0fca15905.zip",
         "files": [
           {
             "path": "assets/index.css",
-            "sizeBytes": 11760,
-            "sha256": "92b85ad327bd75a6f51582389808de8cf1dc03fc3f7f691e73912d7945ff93d8"
+            "sha256": "92b85ad327bd75a6f51582389808de8cf1dc03fc3f7f691e73912d7945ff93d8",
+            "sizeBytes": 11760
           },
           {
             "path": "assets/index.js",
-            "sizeBytes": 500711,
-            "sha256": "225c4ac43c1d0ab5169bf0ab75b414eada24c95a834eef07f515ea9eb69cf0df"
+            "sha256": "225c4ac43c1d0ab5169bf0ab75b414eada24c95a834eef07f515ea9eb69cf0df",
+            "sizeBytes": 500711
           },
           {
             "path": "index.html",
-            "sizeBytes": 444,
-            "sha256": "ed9cca82880509fc68fef9cb2f0bf786bd5cac0c2fca03c64c0591d49f51de69"
+            "sha256": "ed9cca82880509fc68fef9cb2f0bf786bd5cac0c2fca03c64c0591d49f51de69",
+            "sizeBytes": 444
           }
         ],
-        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.7.0-8c45dea0fca15905.zip"
+        "id": "prompt-dj-web",
+        "sha256": "8c45dea0fca159053eb06891543c7be0b9d446658f9dc5a19b42a400ccfdd308",
+        "sizeBytes": 132319,
+        "unpackedSizeBytes": 512915
       },
       {
-        "id": "tts-playground-web",
-        "asset": "tts-playground-web-5.7.0-247bb4c3854b6af7.zip",
-        "sizeBytes": 63517,
-        "sha256": "247bb4c3854b6af776bf4d8c1acb10f23eb25439e7c83e0614dc4e0089318930",
-        "unpackedSizeBytes": 202663,
+        "asset": "tts-playground-web-5.7.0-c89233e9234d20ee.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/tts-playground-web-5.7.0-c89233e9234d20ee.zip",
         "files": [
           {
             "path": "assets/index.css",
-            "sizeBytes": 14427,
-            "sha256": "ff437e9448f312fc5ab0f9b14b5f9e968602a42372c423bea408671b207b1f58"
+            "sha256": "6b5432e88b1786db3bb58d81c1a2d613eb81ef7c354f3cffa34826da347c53b7",
+            "sizeBytes": 15005
           },
           {
             "path": "assets/index.js",
-            "sizeBytes": 187788,
-            "sha256": "4272dd67afd7927fa8031812b5ab677a12a2b006da72d50422977549ea5ad5e1"
+            "sha256": "2a69f46e71fe85a36b9653a9bdc4ba7716fa1afda9a11b8e573fd9bce85a5da4",
+            "sizeBytes": 187889
           },
           {
             "path": "index.html",
-            "sizeBytes": 448,
-            "sha256": "573c8a4872b4a2d17318348ec877b7b8c3da2dc348601325a2d977b32e1aa0d0"
+            "sha256": "573c8a4872b4a2d17318348ec877b7b8c3da2dc348601325a2d977b32e1aa0d0",
+            "sizeBytes": 448
           }
         ],
-        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/tts-playground-web-5.7.0-247bb4c3854b6af7.zip"
+        "id": "tts-playground-web",
+        "sha256": "c89233e9234d20ee7f3d45f7e2c02e2c5f4ef4b36beae93c3159f26f9ec1f006",
+        "sizeBytes": 64004,
+        "unpackedSizeBytes": 203342
+      },
+      {
+        "asset": "translation-gummy-web-5.7.0-5e54d5c75e067d61.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/translation-gummy-web-5.7.0-5e54d5c75e067d61.zip",
+        "files": [
+          {
+            "path": "assets/index.css",
+            "sha256": "1755ab32a99f0c3a04f9cc40d3098720ba7cd94649b9e0b7a77d4066b1106ebc",
+            "sizeBytes": 13573
+          },
+          {
+            "path": "assets/index.js",
+            "sha256": "8e83f3d4049f0f464ef0af604248d6264faa0ebe6aadbee8012a62391a8a10ea",
+            "sizeBytes": 38193
+          },
+          {
+            "path": "index.html",
+            "sha256": "a0eba5422557111cf4454b09fe72cc45bde10e9861cbdaf7fc6a1466e29b9b87",
+            "sizeBytes": 383
+          }
+        ],
+        "id": "translation-gummy-web",
+        "sha256": "5e54d5c75e067d61d44eeaab8b47d9c2575f00da8c66cc6d51068b4b82482290",
+        "sizeBytes": 15801,
+        "unpackedSizeBytes": 52149
+      },
+      {
+        "asset": "image-to-svg-web-5.7.0-12840556815c51f4.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/image-to-svg-web-5.7.0-12840556815c51f4.zip",
+        "files": [
+          {
+            "path": "assets/index.css",
+            "sha256": "c06708496ab23da82df2bc6d0b0b15916187482a063a13e18f7f34363a2fadcc",
+            "sizeBytes": 18236
+          },
+          {
+            "path": "assets/index.js",
+            "sha256": "c86c5cebef5b0e590711ad643b62196be17e4e896d53a4a2bb9b496c3cbd22c9",
+            "sizeBytes": 78357
+          },
+          {
+            "path": "index.html",
+            "sha256": "1e23aba696e9a2911d3d4d9fe22cfb2f94218267143858f1759be750e2b78a51",
+            "sizeBytes": 396
+          }
+        ],
+        "id": "image-to-svg-web",
+        "sha256": "12840556815c51f453c06fbf8eafa0c11199507c105f1ddfdc9c91b2cadd897a",
+        "sizeBytes": 29527,
+        "unpackedSizeBytes": 96989
       }
     ]
   }

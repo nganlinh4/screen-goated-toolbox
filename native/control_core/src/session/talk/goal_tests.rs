@@ -16,6 +16,9 @@ use crate::host::{
 use crate::session::SessionInputs;
 use crate::types::{HostCapabilities, Job, ModelCatalog, PlaybackAction, Report, Stopped, View};
 
+#[path = "text_tests.rs"]
+mod text_tests;
+
 struct RecordingHands(Mutex<Vec<Job>>);
 impl RecordingHands {
     fn new() -> Self {
@@ -84,6 +87,7 @@ impl HostTransport for StallTransport {
 }
 
 struct RecordingRuntime {
+    key: Option<String>,
     caps: HostCapabilities,
     catalog: ModelCatalog,
     finished: Mutex<Vec<(Option<u64>, String, String)>>,
@@ -91,6 +95,7 @@ struct RecordingRuntime {
 impl RecordingRuntime {
     fn new() -> Self {
         Self {
+            key: None,
             caps: HostCapabilities::default(),
             catalog: ModelCatalog::default(),
             finished: Mutex::new(Vec::new()),
@@ -117,7 +122,7 @@ impl HostRuntime for RecordingRuntime {
         &self.catalog
     }
     fn api_key(&self, _: &str) -> Option<String> {
-        None
+        self.key.clone()
     }
     fn ui_language(&self) -> String {
         "en".to_string()

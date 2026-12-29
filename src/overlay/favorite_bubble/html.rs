@@ -131,7 +131,8 @@ pub fn escape_js(text: &str) -> String {
 }
 
 fn get_js() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 function select(idx) { window.ipc.postMessage('select:' + idx); }
 function dismiss() { window.ipc.postMessage('dismiss'); }
 
@@ -359,6 +360,7 @@ window.setSide = (side, bubbleOverlap) => {
     }
 };
 "#
+    )
 }
 
 #[cfg(test)]

@@ -174,7 +174,7 @@ pub fn trigger_copy(hwnd: HWND) {
 
         // Reset success flag after delay
         let hwnd_val = hwnd.0 as usize;
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(1500));
             {
                 let mut states = WINDOW_STATES.lock().unwrap();

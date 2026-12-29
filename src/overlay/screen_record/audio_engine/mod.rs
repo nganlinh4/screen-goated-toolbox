@@ -50,7 +50,7 @@ pub fn record_audio(
     finished_signal: Arc<AtomicBool>,
     source: DeviceAudioCaptureSource,
 ) {
-    thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         unsafe {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         }

@@ -2,10 +2,8 @@ use serde::{Deserialize, Serialize};
 
 /// Categories offered by the selective "Restore defaults" dialog.
 ///
-/// This is persisted so reopening the dialog (including after an app restart)
-/// restores the user's last checklist instead of silently selecting a different
-/// scope. New installs and configs created before this field existed start with
-/// every category selected; protected user data and hotkeys remain untouched.
+/// Remember the settings checklist. Local deletion is a one-time action and
+/// must never be restored from an older saved checklist.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(default)]
 pub struct RestoreDefaultsSelection {
@@ -14,6 +12,7 @@ pub struct RestoreDefaultsSelection {
     pub model_settings: bool,
     pub audio_settings: bool,
     pub shortcuts_and_mini_apps: bool,
+    #[serde(skip)]
     pub local_data: bool,
 }
 
@@ -27,13 +26,12 @@ impl RestoreDefaultsSelection {
             || self.local_data
     }
 
-    pub fn all(self) -> bool {
+    pub fn all_settings(self) -> bool {
         self.presets
             && self.app_settings
             && self.model_settings
             && self.audio_settings
             && self.shortcuts_and_mini_apps
-            && self.local_data
     }
 
     pub fn set_all(&mut self, selected: bool) {
@@ -42,7 +40,9 @@ impl RestoreDefaultsSelection {
         self.model_settings = selected;
         self.audio_settings = selected;
         self.shortcuts_and_mini_apps = selected;
-        self.local_data = selected;
+        if !selected {
+            self.local_data = false;
+        }
     }
 }
 
@@ -54,7 +54,7 @@ impl Default for RestoreDefaultsSelection {
             model_settings: true,
             audio_settings: true,
             shortcuts_and_mini_apps: true,
-            local_data: true,
+            local_data: false,
         }
     }
 }
@@ -64,19 +64,31 @@ mod tests {
     use super::RestoreDefaultsSelection;
 
     #[test]
-    fn defaults_to_every_category_selected() {
+    fn settings_are_selected_by_default_and_deletion_is_never_remembered() {
         let selection = RestoreDefaultsSelection::default();
-        assert!(selection.all());
+        assert!(selection.all_settings());
+        assert!(!selection.local_data);
         assert!(selection.any());
+        let saved = serde_json::json!({ "local_data": true, "presets": false });
+        let mut restored: RestoreDefaultsSelection = serde_json::from_value(saved).unwrap();
+        assert!(!restored.local_data && !restored.presets);
+        restored.local_data = true;
+        assert!(
+            serde_json::to_value(restored)
+                .unwrap()
+                .get("local_data")
+                .is_none()
+        );
     }
 
     #[test]
-    fn bulk_selection_updates_every_category() {
+    fn selecting_all_settings_cannot_opt_into_data_deletion() {
         let mut selection = RestoreDefaultsSelection::default();
         selection.set_all(false);
         assert!(!selection.any());
 
         selection.set_all(true);
-        assert!(selection.all());
+        assert!(selection.all_settings());
+        assert!(!selection.local_data);
     }
 }

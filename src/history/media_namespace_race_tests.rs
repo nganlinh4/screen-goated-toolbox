@@ -24,7 +24,7 @@ struct MediaDir(PathBuf);
 impl MediaDir {
     fn new() -> Self {
         let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-history-namespace-race-{}-{id}",
             std::process::id()
         ));

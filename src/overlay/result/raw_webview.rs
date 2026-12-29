@@ -11,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetLayeredWindowAttributes,
     SetWindowLongPtrW, SetWindowPos, WM_APP, WS_CLIPCHILDREN,
 };
-use wry::{Rect, WebView, WebViewBuilder};
+use wry::{Rect, WebView};
 
 mod navigation_events;
 mod navigation_history;
@@ -108,7 +108,10 @@ fn build_navigation(hwnd: HWND) -> anyhow::Result<(WebView, Rc<RefCell<Navigatio
                 crate::overlay::webview_runtime::Profile::ResultNavigation,
             ));
         }
-        let webview = WebViewBuilder::new_with_web_context(context.as_mut().unwrap())
+        let webview = context
+            .as_mut()
+            .unwrap()
+            .builder()
             .with_bounds(bounds)
             .with_transparent(true)
             .with_visible(false)
@@ -481,7 +484,8 @@ fn public_web_url(raw: &str) -> Option<String> {
 }
 
 fn navigation_initialization_script() -> String {
-    include_str!("navigation_runtime.js").to_string()
+    use crate::compressed_assets::{TextAsset, text};
+    text(TextAsset::ResultNavigation).to_owned()
 }
 
 fn content_bounds(hwnd: HWND) -> Rect {

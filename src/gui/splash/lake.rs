@@ -6,77 +6,31 @@
 //! layered over real-time mirrored sky/aurora luminescence with a waterline shimmer throat
 //! and steep crest hairline highlights.
 
-use super::canvas::{
-    DrawCtx, HY, SharedTables, WATER_H, add_light, add_rgb, blend_px, hash2, in_out_cubic, lerp,
-    mix_rgb, smooth,
+use super::canvas::{DrawCtx, HY, WATER_H, blend_px, lerp, mix_rgb, smooth, to_fx};
+pub(super) use super::lake_grid::LakeScratch;
+use super::lake_grid::{
+    PERSPECTIVE_ROWS, compute_row_spans, fill_glade_profiles, fill_height_row, height_row_span,
 };
 
 const GLADE_SPREAD: [f32; 5] = [1.0, 2.0, 6.0, 2.0, 1.0];
-/// Rows over which the water comes from the horizon to the viewer's feet.
-const PERSPECTIVE_ROWS: f32 = 66.0;
-
-pub(super) struct LakeScratch {
-    sky_comp: Vec<u32>,
-    center: [f32; WATER_H + 6],
-    left: [f32; WATER_H + 6],
-    right: [f32; WATER_H + 6],
-    strength: [f32; WATER_H + 6],
-    h_above: Vec<f32>,
-    h_here: Vec<f32>,
-    h_below: Vec<f32>,
-}
-
-impl LakeScratch {
-    pub(super) fn new(w: usize) -> Self {
-        Self {
-            sky_comp: vec![0; w * HY],
-            center: [0.0; WATER_H + 6],
-            left: [0.0; WATER_H + 6],
-            right: [0.0; WATER_H + 6],
-            strength: [0.0; WATER_H + 6],
-            h_above: vec![0.0; w + 2],
-            h_here: vec![0.0; w + 2],
-            h_below: vec![0.0; w + 2],
-        }
-    }
-}
-
-/// Filters a mirrored sky colour through the water: without it, near-white highlights
-/// mixed into the dark lake turn neutral grey instead of the lake's own hue.
-#[inline]
-fn through_water(sky: u32, water: u32, k: f32) -> u32 {
-    let channel = |shift: u32| {
-        let filter = 1.0 - k + k * ((water >> shift) & 0xFF) as f32 / 255.0;
-        ((((sky >> shift) & 0xFF) as f32 * filter) as u32) << shift
-    };
-    0xFF00_0000 | channel(16) | channel(8) | channel(0)
-}
+const STEP_MIST: u32 = (0.34_f32 * 65536.0 + 0.5) as u32;
+const STEP_BMIST: u32 = (0.26_f32 * 65536.0 + 0.5) as u32;
 
 #[inline]
-fn water_height(tables: &SharedTables, x: f32, r: f32, roll: f32, chop: f32) -> f32 {
-    let a = tables.swell.sample(x * 0.85, r * 2.05 - roll);
-    let b = tables
-        .swell
-        .sample(x * 0.62 + chop + 40.0, r * 3.1 - roll * 0.55 + 23.0)
-        * 0.5;
-    let c = tables.body.sample(x * 0.44, r * 0.95 - roll * 0.48);
-    a + b + c
-}
-
-#[inline]
-fn glade_breath(tables: &SharedTables, r: f32, t: f32, salt: f32) -> f32 {
-    (tables.body.sample(r * 2.2 + salt * 7.0, t * 1.35 + salt) - 0.5) * 2.0
-}
-
-fn fill_height_row(out: &mut [f32], tables: &SharedTables, r: f32, roll: f32, chop: f32) {
-    for (i, slot) in out.iter_mut().enumerate() {
-        *slot = water_height(tables, i as f32 - 1.0, r, roll, chop);
-    }
+fn rgb3(col: u32) -> (i32, i32, i32) {
+    (
+        (col & 0xFF) as i32,
+        ((col >> 8) & 0xFF) as i32,
+        ((col >> 16) & 0xFF) as i32,
+    )
 }
 
 pub(super) fn draw_living_lake(
     dc: &mut DrawCtx<'_>,
     scratch: &mut LakeScratch,
+    cover: &[f32],
+    veil_map: &[f32],
+    veil_p: f32,
     t: f32,
     glade_open: f32,
 ) {
@@ -90,248 +44,472 @@ pub(super) fn draw_living_lake(
         ..
     } = dc;
     let (w, cx) = (*w, *cx);
-    let sky_n = w * HY;
     let is_day = !pal.is_night;
     let roll = t * 1.65;
     let chop = t * 0.85;
     let mist_drift = t * 4.8;
+    let in_exit_veil = !veil_map.is_empty() && veil_p > -0.02;
+    let veil_cut = veil_p - 0.02;
 
-    let sky_light_k = if is_day { 0.48 } else { 0.94 };
+    let sky_light_q = (if is_day { 0.48_f32 } else { 0.94_f32 } * 256.0 + 0.5) as u32;
     let tint_k = if is_day { 0.58 } else { 0.72 };
-    for i in 0..sky_n {
-        let sky = add_rgb(color[i], light[i], sky_light_k);
-        scratch.sky_comp[i] = through_water(sky, pal.glade_soft, tint_k);
-    }
+    let fr_q = ((1.0 - tint_k + tint_k * (pal.glade_soft & 0xFF) as f32 * (1.0 / 255.0)) * 256.0
+        + 0.5) as u32;
+    let fg_q = ((1.0 - tint_k + tint_k * ((pal.glade_soft >> 8) & 0xFF) as f32 * (1.0 / 255.0))
+        * 256.0
+        + 0.5) as u32;
+    let fb_q = ((1.0 - tint_k + tint_k * ((pal.glade_soft >> 16) & 0xFF) as f32 * (1.0 / 255.0))
+        * 256.0
+        + 0.5) as u32;
+    let (crest_r, crest_g, crest_b) = rgb3(pal.sea_crest);
+    let (deep_r, deep_g, deep_b) = rgb3(pal.sea_deep);
+    let (mist_r, mist_g, mist_b) = rgb3(pal.lake_mist);
+    let (gs_r, gs_g, gs_b) = rgb3(pal.glade_soft);
+    let (gw_r, gw_g, gw_b) = rgb3(pal.glade_warm);
+    let (gc_r, gc_g, gc_b) = rgb3(pal.glade_core);
+    let mut last_src_y = usize::MAX;
 
     let open = glade_open.clamp(0.0, 1.0);
-    let scale = 0.26 + open * 0.74;
-    let slot = (t * 0.95).floor() as i32;
-    let slot_frac = smooth(0.0, 1.0, t * 0.95 - slot as f32);
-    let drop_slot = (t * 1.4).floor() as i32;
-    let drop_frac = t * 1.4 - drop_slot as f32;
-
-    for ri in -2..(WATER_H as i32 + 3) {
-        let i = (ri + 2) as usize;
-        let rf = ri as f32;
-        let rc = rf.max(0.0);
-        let near = (rc / PERSPECTIVE_ROWS).min(1.0);
-        let meander = (tables.body.sample(18.0, rc * 0.65 - roll * 0.45) - 0.5) * 4.2;
-        let shimmer =
-            0.36 + 0.64 * (0.5 + 0.5 * (rf * 1.73 + t * 4.2 + (rf * 0.61).sin() * 3.0).sin());
-        let sx = cx + meander;
-        let hx = water_height(tables, sx + 2.0, rc, roll, chop)
-            - water_height(tables, sx - 2.0, rc, roll, chop);
-        scratch.center[i] = cx + (rf * 0.80 + t * 2.8).sin() * 1.35 + meander * 0.65 + hx * 4.8;
-
-        let base = (8.0 + near.powf(0.92) * 30.5) * scale * (0.55 + shimmer * 0.45);
-        let pick_ext = |sl: i32| -> i8 {
-            let h = hash2(ri, sl, pal.seed + 5);
-            if h < 0.085 {
-                -1
-            } else if h < 0.17 {
-                1
-            } else {
-                0
-            }
-        };
-        let pa = pick_ext(slot);
-        let pb = pick_ext(slot + 1);
-        let ext_l = lerp(
-            if pa < 0 { 1.68 } else { 1.0 },
-            if pb < 0 { 1.68 } else { 1.0 },
-            slot_frac,
-        );
-        let ext_r = lerp(
-            if pa > 0 { 1.68 } else { 1.0 },
-            if pb > 0 { 1.68 } else { 1.0 },
-            slot_frac,
-        );
-        scratch.left[i] = (base * (1.0 + glade_breath(tables, rf, t, 1.7) * 0.68)).max(1.5) * ext_l;
-        scratch.right[i] =
-            (base * (1.0 + glade_breath(tables, rf, t, 7.3) * 0.68)).max(1.5) * ext_r;
-
-        let fade = 1.0 - in_out_cubic(((near - 0.50) / 0.44).clamp(0.0, 1.0));
-        let thin = if near > 0.46 {
-            let chance = (near - 0.46) * 0.95;
-            let da = if hash2(ri, drop_slot, pal.seed + 9) < chance {
-                0.34
-            } else {
-                1.0
-            };
-            let db = if hash2(ri, drop_slot + 1, pal.seed + 9) < chance {
-                0.34
-            } else {
-                1.0
-            };
-            lerp(da, db, drop_frac)
-        } else {
-            1.0
-        };
-        let row_face = water_height(tables, sx, rc - 1.0, roll, chop)
-            - water_height(tables, sx, rc + 1.0, roll, chop);
-        let lit = (0.88 + row_face * 0.92 - near * 0.36).clamp(0.0, 1.0);
-        let throat = 1.0 + (1.0 - smooth(0.0, 0.18, near)) * 0.38;
-        scratch.strength[i] =
-            (fade * thin * lit * (0.58 + shimmer * 0.42) * open * throat).clamp(0.0, 1.35);
-    }
-
-    fill_height_row(&mut scratch.h_here, tables, -1.0, roll, chop);
-    fill_height_row(&mut scratch.h_below, tables, 0.0, roll, chop);
+    fill_glade_profiles(scratch, tables, cx, t, (roll, chop), open, pal.seed);
 
     let shade_k = if is_day { 0.24 } else { 0.48 } * open;
     let soft_gain = if is_day { 0.58 } else { 0.66 };
     let mid_gain = if is_day { 0.94 } else { 1.02 };
     let mid_light_k = if is_day { 0.24 } else { 0.42 };
     let hi_light_k = if is_day { 0.32 } else { 0.64 };
+    let crest_cap = if is_day { 0.34 } else { 0.28 };
+    let mist_cap = if is_day { 0.30 } else { 0.20 };
+    macro_rules! cap255 {
+        ($r:ident, $g:ident, $b:ident) => {
+            if $r > 255 {
+                $r = 255;
+            }
+            if $g > 255 {
+                $g = 255;
+            }
+            if $b > 255 {
+                $b = 255;
+            }
+        };
+    }
+    macro_rules! mix_to {
+        ($cr:ident, $cg:ident, $cb:ident, $tr:expr, $tg:expr, $tb:expr, $ti:expr) => {
+            let ti = $ti;
+            $cr += ($tr - $cr) * ti >> 8;
+            $cg += ($tg - $cg) * ti >> 8;
+            $cb += ($tb - $cb) * ti >> 8;
+        };
+    }
+    macro_rules! add_q {
+        ($cr:ident, $cg:ident, $cb:ident, $ar:expr, $ag:expr, $ab:expr, $q:expr) => {
+            let q = $q;
+            $cr += ($ar * q + 128) >> 8;
+            $cg += ($ag * q + 128) >> 8;
+            $cb += ($ab * q + 128) >> 8;
+        };
+    }
+    let mut last_dy: isize = -99;
+    let spans = compute_row_spans(scratch, cover, veil_map, w, open, in_exit_veil, veil_cut);
 
     for dy in 0..WATER_H {
-        std::mem::swap(&mut scratch.h_above, &mut scratch.h_here);
-        std::mem::swap(&mut scratch.h_here, &mut scratch.h_below);
-        fill_height_row(&mut scratch.h_below, tables, (dy + 1) as f32, roll, chop);
-
+        let x_lo = spans.lo[dy];
+        if x_lo == w {
+            continue;
+        }
+        let x_hi = spans.hi[dy];
         let y = HY + dy;
-        let dy_f = dy as f32;
-        let near = (dy_f / PERSPECTIVE_ROWS).min(1.0);
         let row = y * w;
+        let gi = dy + 2;
+        let axis = scratch.center[gi];
+        let shade_span = spans.shade_span[dy];
+        let inv_shade_span = 1.0 / shade_span;
+        let glade_span = spans.glade_span[dy];
+        let has_glade_row = open > 0.01 && dy < 66;
+        let glade_lo = spans.glade_lo[dy];
+        let glade_hi = spans.glade_hi[dy];
+        let cover_row = &cover[row..row + w];
+
+        let dy_i = dy as isize;
+        let dy_f = dy as f32;
+        if last_dy + 1 == dy_i {
+            std::mem::swap(&mut scratch.h_above, &mut scratch.h_here);
+            std::mem::swap(&mut scratch.h_here, &mut scratch.h_below);
+            let (hx0, hx1) = height_row_span(&spans.lo, &spans.hi, dy_i + 1, w);
+            fill_height_row(
+                &mut scratch.h_below,
+                tables,
+                (dy + 1) as f32,
+                roll,
+                chop,
+                hx0,
+                hx1,
+            );
+        } else if last_dy + 2 == dy_i {
+            std::mem::swap(&mut scratch.h_above, &mut scratch.h_below);
+            let (hx0, hx1) = height_row_span(&spans.lo, &spans.hi, dy_i, w);
+            fill_height_row(&mut scratch.h_here, tables, dy_f, roll, chop, hx0, hx1);
+            let (bx0, bx1) = height_row_span(&spans.lo, &spans.hi, dy_i + 1, w);
+            fill_height_row(
+                &mut scratch.h_below,
+                tables,
+                (dy + 1) as f32,
+                roll,
+                chop,
+                bx0,
+                bx1,
+            );
+        } else {
+            let (ax0, ax1) = height_row_span(&spans.lo, &spans.hi, dy_i - 1, w);
+            fill_height_row(
+                &mut scratch.h_above,
+                tables,
+                dy_f - 1.0,
+                roll,
+                chop,
+                ax0,
+                ax1,
+            );
+            let (hx0, hx1) = height_row_span(&spans.lo, &spans.hi, dy_i, w);
+            fill_height_row(&mut scratch.h_here, tables, dy_f, roll, chop, hx0, hx1);
+            let (bx0, bx1) = height_row_span(&spans.lo, &spans.hi, dy_i + 1, w);
+            fill_height_row(
+                &mut scratch.h_below,
+                tables,
+                (dy + 1) as f32,
+                roll,
+                chop,
+                bx0,
+                bx1,
+            );
+        }
+        last_dy = dy_i;
+
         let src_y = ((HY as i32 - 1) - (dy_f.powf(1.12) * 1.24).floor() as i32)
             .clamp(2, (HY - 1) as i32) as usize;
-        let src_row = src_y * w;
+        if src_y != last_src_y {
+            let src_row = src_y * w;
+            let crow = &color[src_row..src_row + w];
+            let lrow = &light[src_row..src_row + w];
+            let srow = &mut scratch.sky_row;
+            for x in 0..w {
+                let l = lrow[x];
+                let base = crow[x];
+                let (sr, sg, sb) = if l == 0 {
+                    (base & 0xFF, (base >> 8) & 0xFF, (base >> 16) & 0xFF)
+                } else {
+                    (
+                        ((base & 0xFF) + (((l & 0xFF) * sky_light_q + 128) >> 8)).min(255),
+                        (((base >> 8) & 0xFF) + ((((l >> 8) & 0xFF) * sky_light_q + 128) >> 8))
+                            .min(255),
+                        (((base >> 16) & 0xFF) + ((((l >> 16) & 0xFF) * sky_light_q + 128) >> 8))
+                            .min(255),
+                    )
+                };
+                let r = (sr * fr_q) >> 8;
+                let g = (sg * fg_q) >> 8;
+                let b = (sb * fb_q) >> 8;
+                srow[x] = 0xFF00_0000 | (b << 16) | (g << 8) | r;
+            }
+            last_src_y = src_y;
+        }
+
+        let near = (dy_f / PERSPECTIVE_ROWS).min(1.0);
         let base_water = mix_rgb(pal.sea_mid, pal.sea_deep, smooth(0.0, 0.58, near));
-        let refl_weight = if is_day {
+        let (bwr, bwg, bwb) = rgb3(base_water);
+        let refl_q = (if is_day {
             lerp(0.54, 0.14, near.powf(0.65))
         } else {
             lerp(0.62, 0.16, near.powf(0.68))
-        };
+        } * 256.0) as i32;
+        let crest_fade = 1.0 - near * 0.45;
+        let disp_scale = 4.2 + near * 11.5;
         // Calm, dark water behind the title block.
         let footer_velvet = smooth(18.0, 34.0, dy_f) * if is_day { 0.52 } else { 0.62 };
         let footer_ease = 1.0 - smooth(21.0, 32.0, dy_f) * 0.80;
 
-        let gi = dy + 2;
-        let axis = scratch.center[gi];
-        let mut widest = 0.0_f32;
-        for j in 0..5 {
-            widest = widest.max(scratch.left[gi + j - 2].max(scratch.right[gi + j - 2]));
-        }
-        let shade_span = widest * 2.15 + 14.0;
-        let glade_span = widest * 1.62 + 8.0;
         let mist_env = smooth(0.0, 4.0, dy_f) * smooth(32.0, 8.0, dy_f);
+        let mist_rows = (mist_env > 0.01).then(|| {
+            (
+                tables.mist.row(dy_f * 0.72),
+                tables.body.row(dy_f * 0.48 + 9.0 - t * 0.2),
+            )
+        });
+        let mut mist_u = to_fx((x_lo as f32 - mist_drift) * 0.34);
+        let mut bmist_u = to_fx(x_lo as f32 * 0.26 + 17.0);
         let row_wave = (dy_f * 0.55 - t * 2.6).sin() * (0.45 + near * 1.4);
+        let max_sx = (w - 1) as f32;
+        let throat_row_k = if dy < 7 {
+            (1.0 - dy_f / 7.0) * open * 0.44
+        } else {
+            0.0
+        };
+        let sky_row = &scratch.sky_row;
+        let out_c = &mut color[row..row + w];
+        let out_l = &mut light[row..row + w];
+        let ha = &scratch.h_above;
+        let hh = &scratch.h_here;
+        let hb = &scratch.h_below;
+        let vrow = in_exit_veil.then(|| &veil_map[row..row + w]);
 
-        for x in 0..w {
+        for x in x_lo..=x_hi {
+            let in_glade_x = has_glade_row && x >= glade_lo && x <= glade_hi;
+            let active =
+                (cover_row[x] > 0.0 || in_glade_x) && vrow.is_none_or(|vr| vr[x] >= veil_cut);
+            if !active {
+                mist_u = mist_u.wrapping_add(STEP_MIST);
+                bmist_u = bmist_u.wrapping_add(STEP_BMIST);
+                continue;
+            }
             let xf = x as f32;
-            let face = scratch.h_above[x + 1] - scratch.h_below[x + 1]
-                + (scratch.h_here[x] - scratch.h_here[x + 2]) * 0.34;
-            let displace = face * (4.2 + near * 11.5) + row_wave;
-            let sx = (xf + displace).round().clamp(0.0, (w - 1) as f32) as usize;
-            let mut col = mix_rgb(base_water, scratch.sky_comp[src_row + sx], refl_weight);
+            let face = ha[x + 1] - hb[x + 1] + (hh[x] - hh[x + 2]) * 0.34;
+            let sx_f = xf + face * disp_scale + row_wave;
+            let sx_r = if sx_f < 0.0 {
+                0
+            } else if sx_f >= max_sx {
+                w - 1
+            } else {
+                (sx_f + 0.5) as usize
+            };
+            let sc = sky_row[sx_r];
+            let mut cr = bwr + ((((sc & 0xFF) as i32 - bwr) * refl_q) >> 8);
+            let mut cg = bwg + (((((sc >> 8) & 0xFF) as i32 - bwg) * refl_q) >> 8);
+            let mut cb = bwb + (((((sc >> 16) & 0xFF) as i32 - bwb) * refl_q) >> 8);
 
             if face > 0.16 {
-                let cap = if is_day { 0.34 } else { 0.28 };
-                col = mix_rgb(
-                    col,
-                    pal.sea_crest,
-                    ((face - 0.16) * 0.52).min(cap) * (1.0 - near * 0.45),
+                let raw = (face - 0.16) * 0.52;
+                mix_to!(
+                    cr,
+                    cg,
+                    cb,
+                    crest_r,
+                    crest_g,
+                    crest_b,
+                    ((if raw > crest_cap { crest_cap } else { raw }) * crest_fade * 256.0) as i32
                 );
             } else if face < -0.18 {
-                col = mix_rgb(col, pal.sea_deep, ((-face - 0.18) * 0.58).min(0.42));
+                let raw = (-face - 0.18) * 0.58;
+                mix_to!(
+                    cr,
+                    cg,
+                    cb,
+                    deep_r,
+                    deep_g,
+                    deep_b,
+                    ((if raw > 0.42 { 0.42 } else { raw }) * 256.0) as i32
+                );
             }
 
-            if mist_env > 0.01 {
-                let cove = 0.48 + 0.52 * smooth(18.0, 92.0, (xf - cx).abs());
-                let m = (tables.mist.sample((xf - mist_drift) * 0.34, dy_f * 0.72) - 0.5)
-                    + (tables
-                        .body
-                        .sample(xf * 0.26 + 17.0, dy_f * 0.48 + 9.0 - t * 0.2)
-                        - 0.5)
-                        * 0.5;
+            if let Some((mr, br)) = &mist_rows {
+                let im = (mist_u >> 16) as usize & mr.mw;
+                let fm = (mist_u & 0xFFFF) as f32 * (1.0 / 65536.0);
+                let mv = mr.data[im] + (mr.data[im + 1] - mr.data[im]) * fm;
+                let ib = (bmist_u >> 16) as usize & br.mw;
+                let fb = (bmist_u & 0xFFFF) as f32 * (1.0 / 65536.0);
+                let bv = br.data[ib] + (br.data[ib + 1] - br.data[ib]) * fb;
+                let m = (mv - 0.5) + (bv - 0.5) * 0.5;
                 if m > 0.06 {
-                    let cap = if is_day { 0.30 } else { 0.20 };
-                    col = mix_rgb(
-                        col,
-                        pal.lake_mist,
-                        ((m - 0.06) * 0.58).min(cap) * mist_env * cove,
+                    let dx = if xf < cx { cx - xf } else { xf - cx };
+                    let cu = ((dx - 18.0) * (1.0 / 74.0)).clamp(0.0, 1.0);
+                    let cove = 0.48 + 0.52 * (cu * cu * (3.0 - 2.0 * cu));
+                    let raw = (m - 0.06) * 0.58;
+                    mix_to!(
+                        cr,
+                        cg,
+                        cb,
+                        mist_r,
+                        mist_g,
+                        mist_b,
+                        ((if raw > mist_cap { mist_cap } else { raw }) * mist_env * cove * 256.0)
+                            as i32
                     );
                 }
             }
+            mist_u = mist_u.wrapping_add(STEP_MIST);
+            bmist_u = bmist_u.wrapping_add(STEP_BMIST);
 
-            let dist_axis = (xf + 0.5 - axis).abs();
-            if open > 0.01 && dist_axis < shade_span {
-                col = mix_rgb(col, pal.sea_deep, (1.0 - dist_axis / shade_span) * shade_k);
-            }
-            if open > 0.01 && dy < 7 && dist_axis < 34.0 {
-                let throat_a = (1.0 - dy_f / 7.0)
-                    * (1.0 - dist_axis / 34.0).powf(1.9)
-                    * open
-                    * (0.42 + 0.58 * (face + 0.6).clamp(0.0, 1.0));
-                col = add_rgb(col, pal.glade_warm, throat_a * 0.44);
-            }
-
-            if open > 0.01 && dist_axis < glade_span {
-                let mut sum = 0.0_f32;
-                for (j, &weight) in GLADE_SPREAD.iter().enumerate() {
-                    let k = gi + j - 2;
-                    let st = scratch.strength[k];
-                    if st <= 0.004 {
-                        continue;
-                    }
-                    let d = xf + 0.5 - scratch.center[k];
-                    let reach = if d < 0.0 {
-                        scratch.left[k]
-                    } else {
-                        scratch.right[k]
-                    };
-                    let u = d.abs() / (reach * 1.44);
-                    if u < 1.0 {
-                        sum += weight * (1.0 - u) * st;
-                    }
+            if open > 0.01 {
+                let da = xf + 0.5 - axis;
+                let dist_axis = if da < 0.0 { -da } else { da };
+                if dist_axis < shade_span {
+                    mix_to!(
+                        cr,
+                        cg,
+                        cb,
+                        deep_r,
+                        deep_g,
+                        deep_b,
+                        ((1.0 - dist_axis * inv_shade_span) * shade_k * 256.0) as i32
+                    );
                 }
-                let mut l = (sum / 9.0).min(1.08);
-                if l > 0.008 {
-                    let facet = (0.74 + (face + 0.22) * 0.86).clamp(0.32, 1.42);
-                    l = (l * facet * footer_ease).clamp(0.0, 1.0);
-                    let soft = l * (2.0 - l);
-                    col = add_rgb(col, pal.glade_soft, soft * soft_gain);
-                    if l > 0.33 {
-                        let d_mid = l - 0.33;
-                        col = add_rgb(col, pal.glade_warm, d_mid * mid_gain);
-                        add_light(light, row + x, pal.glade_soft, d_mid * mid_light_k);
-                    }
-                    if l > 0.64 {
-                        let d_hi = l - 0.64;
-                        col = add_rgb(col, pal.glade_core, d_hi * 2.55);
-                        add_light(light, row + x, pal.glade_warm, d_hi * hi_light_k);
-                    }
+                if throat_row_k > 0.0 && dist_axis < 34.0 {
+                    let tu = 1.0 - dist_axis * (1.0 / 34.0);
+                    let fm = (face + 0.6).clamp(0.0, 1.0);
+                    add_q!(
+                        cr,
+                        cg,
+                        cb,
+                        gw_r,
+                        gw_g,
+                        gw_b,
+                        (throat_row_k * (tu * tu) * (0.42 + 0.58 * fm) * 256.0 + 0.5) as i32
+                    );
+                    cap255!(cr, cg, cb);
                 }
-                if face > 0.24 && near < 0.68 && scratch.strength[gi] > 0.16 {
-                    let reach_here = if xf + 0.5 < axis {
-                        scratch.left[gi]
-                    } else {
-                        scratch.right[gi]
-                    };
-                    let flank_u = dist_axis / (reach_here * 1.58).max(4.0);
-                    if flank_u > 0.45 && flank_u < 1.0 {
-                        let sk = (1.0 - flank_u)
-                            * smooth(0.24, 0.52, face)
-                            * scratch.strength[gi]
-                            * footer_ease;
-                        if sk > 0.08 {
-                            col = add_rgb(col, pal.glade_warm, sk * 1.15);
-                            add_light(light, row + x, pal.glade_core, sk * 0.45);
+                if dist_axis < glade_span {
+                    let mut sum = 0.0_f32;
+                    for (j, &weight) in GLADE_SPREAD.iter().enumerate() {
+                        let k = gi + j - 2;
+                        let st = scratch.strength[k];
+                        if st <= 0.004 {
+                            continue;
+                        }
+                        let d = xf + 0.5 - scratch.center[k];
+                        let (ad, inv_reach) = if d < 0.0 {
+                            (-d, scratch.inv_left[k])
+                        } else {
+                            (d, scratch.inv_right[k])
+                        };
+                        let u = ad * inv_reach;
+                        if u < 1.0 {
+                            sum += weight * (1.0 - u) * st;
                         }
                     }
+                    let (mut lr, mut lg, mut lb) = (0_i32, 0_i32, 0_i32);
+                    let mut l = sum * (1.0 / 9.0);
+                    if l > 1.08 {
+                        l = 1.08;
+                    }
+                    if l > 0.008 {
+                        let facet = (0.74 + (face + 0.22) * 0.86).clamp(0.32, 1.42);
+                        l = (l * facet * footer_ease).clamp(0.0, 1.0);
+                        add_q!(
+                            cr,
+                            cg,
+                            cb,
+                            gs_r,
+                            gs_g,
+                            gs_b,
+                            (l * (2.0 - l) * soft_gain * 256.0 + 0.5) as i32
+                        );
+                        if l > 0.33 {
+                            let d_mid = l - 0.33;
+                            add_q!(
+                                cr,
+                                cg,
+                                cb,
+                                gw_r,
+                                gw_g,
+                                gw_b,
+                                (d_mid * mid_gain * 256.0 + 0.5) as i32
+                            );
+                            add_q!(
+                                lr,
+                                lg,
+                                lb,
+                                gs_r,
+                                gs_g,
+                                gs_b,
+                                (d_mid * mid_light_k * 256.0 + 0.5) as i32
+                            );
+                        }
+                        if l > 0.64 {
+                            let d_hi = l - 0.64;
+                            add_q!(
+                                cr,
+                                cg,
+                                cb,
+                                gc_r,
+                                gc_g,
+                                gc_b,
+                                (d_hi * 2.55 * 256.0 + 0.5) as i32
+                            );
+                            add_q!(
+                                lr,
+                                lg,
+                                lb,
+                                gw_r,
+                                gw_g,
+                                gw_b,
+                                (d_hi * hi_light_k * 256.0 + 0.5) as i32
+                            );
+                        }
+                        cap255!(cr, cg, cb);
+                    }
+                    if face > 0.24 && near < 0.68 && scratch.strength[gi] > 0.16 {
+                        let reach_here = if xf + 0.5 < axis {
+                            scratch.left[gi]
+                        } else {
+                            scratch.right[gi]
+                        };
+                        let denom = reach_here * 1.58;
+                        let flank_u = dist_axis / if denom < 4.0 { 4.0 } else { denom };
+                        if flank_u > 0.45 && flank_u < 1.0 {
+                            let ft = ((face - 0.24) * (1.0 / 0.28)).clamp(0.0, 1.0);
+                            let sk = (1.0 - flank_u)
+                                * (ft * ft * (3.0 - 2.0 * ft))
+                                * scratch.strength[gi]
+                                * footer_ease;
+                            if sk > 0.08 {
+                                add_q!(
+                                    cr,
+                                    cg,
+                                    cb,
+                                    gw_r,
+                                    gw_g,
+                                    gw_b,
+                                    (sk * 1.15 * 256.0 + 0.5) as i32
+                                );
+                                cap255!(cr, cg, cb);
+                                add_q!(
+                                    lr,
+                                    lg,
+                                    lb,
+                                    gc_r,
+                                    gc_g,
+                                    gc_b,
+                                    (sk * 0.45 * 256.0 + 0.5) as i32
+                                );
+                            }
+                        }
+                    }
+                    if (lr | lg | lb) != 0 {
+                        let dst = out_l[x];
+                        let (mut r, mut g, mut b) = (
+                            (dst & 0xFF) as i32 + lr,
+                            ((dst >> 8) & 0xFF) as i32 + lg,
+                            ((dst >> 16) & 0xFF) as i32 + lb,
+                        );
+                        cap255!(r, g, b);
+                        out_l[x] = ((b as u32) << 16) | ((g as u32) << 8) | r as u32;
+                    }
                 }
             }
 
-            let velvet = footer_velvet * smooth(128.0, 62.0, (xf - cx).abs());
-            if velvet > 0.005 {
-                col = mix_rgb(col, pal.sea_deep, velvet);
+            if footer_velvet > 0.005 {
+                let dcx = if xf < cx { cx - xf } else { xf - cx };
+                if dcx < 128.0 {
+                    let vu = ((128.0 - dcx) * (1.0 / 66.0)).clamp(0.0, 1.0);
+                    mix_to!(
+                        cr,
+                        cg,
+                        cb,
+                        deep_r,
+                        deep_g,
+                        deep_b,
+                        (footer_velvet * (vu * vu * (3.0 - 2.0 * vu)) * 256.0) as i32
+                    );
+                }
             }
-            color[row + x] = col;
+            out_c[x] = 0xFF00_0000 | ((cb as u32) << 16) | ((cg as u32) << 8) | cr as u32;
         }
     }
 
     let edge_span = (w as f32 * 0.34).max(84.0);
+    let hrow = HY * w;
     for x in 0..w {
+        if in_exit_veil && veil_map[hrow + x] < veil_cut {
+            continue;
+        }
         let center = smooth(edge_span, 0.0, (x as f32 - cx).abs());
         let c = if center > 0.42 {
             pal.glade_warm
@@ -340,7 +518,7 @@ pub(super) fn draw_living_lake(
         };
         blend_px(
             color,
-            HY * w + x,
+            hrow + x,
             c,
             (0.08 + center * 0.38) * (0.4 + 0.6 * open),
         );

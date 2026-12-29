@@ -69,7 +69,8 @@ fn publish_prunes_superseded_versions_once_unused_keeping_one_for_rollback() {
             install(id, "3.0.0", &OWNED, minutes(10)),
         )
     };
-    let stage = std::env::temp_dir().join(format!("sgt-prune-stage-{}", std::process::id()));
+    let stage =
+        crate::paths::test_scratch_dir().join(format!("sgt-prune-stage-{}", std::process::id()));
     std::fs::create_dir_all(&stage).unwrap();
     write_tree(&stage, id, "4.0.0", &OWNED);
     let files = receipt(id, "4.0.0", &OWNED).files;

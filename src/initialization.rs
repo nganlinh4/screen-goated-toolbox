@@ -168,7 +168,7 @@ unsafe extern "system" fn console_ctrl_handler(ctrl_type: u32) -> BOOL {
     // (0xC000013A) is still classified as an intentional stop.
     crate::crash_report::record_exit_intent(130, "console-control");
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         crate::log_info!(
             "[Shutdown] console control event {} received; using bounded hard-exit path",
             ctrl_type

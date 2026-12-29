@@ -10,8 +10,8 @@ use crate::gui::theme::AppTheme;
 pub(crate) use backend::PointerCollectionSummary;
 use backend::{
     CursorCollectionSpec, cursor_base_size_bounds, delete_all_downloaded_collections,
-    expected_file_count, has_original_cursor_backup, new_stop_signal, pointer_collection_summary,
-    required_file_names, start_download_all_missing,
+    expected_file_count, has_original_cursor_backup, new_stop_signal, required_file_names,
+    start_download_all_missing,
 };
 use eframe::egui;
 use pointer_size::{restore_generation, restore_original_cursor};
@@ -115,8 +115,19 @@ pub(crate) fn start_download_all_collections() -> usize {
     start_download_all_missing()
 }
 
+// A restore and pack removal must not race a download or an in-flight apply.
+static PACK_USE: parking_lot::RwLock<()> = parking_lot::RwLock::new(());
+
 pub(crate) fn delete_downloaded_collections() -> Result<usize, String> {
-    if has_original_cursor_backup() {
+    let _exclusive = PACK_USE
+        .try_write()
+        .ok_or_else(|| "Cursor packs are in use".to_string())?;
+    let Some(_guards) = crate::overlay::storage_files::guard_ancestors(&backend::cache_root())
+        .map_err(|error| error.to_string())?
+    else {
+        return Ok(0);
+    };
+    if inspect_cursor_backup().map_err(|error| error.to_string())? {
         restore_original_cursor()?;
         backend::delete_original_cursor_backup()?;
     }
@@ -221,7 +232,6 @@ impl PointerGallery {
                     text.tool_runtime.pointer_gallery_btn,
                     description.as_deref(),
                     |ui| {
-                        let summary = pointer_collection_summary();
                         let can_restore = has_original_cursor_backup();
                         if ui
                             .add_enabled(
@@ -276,7 +286,10 @@ impl PointerGallery {
                             self.restart_preload();
                         }
 
-                        let has_missing = summary.downloaded_count < summary.total_count;
+                        let has_missing = self
+                            .collections
+                            .iter()
+                            .any(|collection| !backend::is_complete_files(&collection.files));
                         if has_missing
                             && !worker_running
                             && !self.downloads_paused

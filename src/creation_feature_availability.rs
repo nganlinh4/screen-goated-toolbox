@@ -1,9 +1,6 @@
 use serde::Deserialize;
 use std::sync::LazyLock;
 
-const IMAGE_TO_SVG_CONTRACT: &str =
-    include_str!("../parity-fixtures/image-to-svg/state-contract.json");
-
 /// The shared `releaseAvailability` contract. Each accessor reads its own field
 /// so a staged rollout (enabled but hidden, or visible but not yet opening a
 /// surface) behaves the same on every platform.
@@ -36,8 +33,11 @@ impl ReleaseAvailability {
     }
 }
 
-static IMAGE_TO_SVG: LazyLock<ReleaseAvailability> =
-    LazyLock::new(|| ReleaseAvailability::parse(IMAGE_TO_SVG_CONTRACT));
+static IMAGE_TO_SVG: LazyLock<ReleaseAvailability> = LazyLock::new(|| {
+    ReleaseAvailability::parse(crate::compressed_assets::text(
+        crate::compressed_assets::TextAsset::ImageToSvgStateContract,
+    ))
+});
 
 pub(crate) fn image_to_svg_release_enabled() -> bool {
     IMAGE_TO_SVG.enabled
@@ -57,7 +57,10 @@ mod tests {
 
     #[test]
     fn shared_svg_contract_enables_release_entry() {
-        let contract: serde_json::Value = serde_json::from_str(IMAGE_TO_SVG_CONTRACT).unwrap();
+        let contract: serde_json::Value = serde_json::from_str(crate::compressed_assets::text(
+            crate::compressed_assets::TextAsset::ImageToSvgStateContract,
+        ))
+        .unwrap();
         let availability = &contract["releaseAvailability"];
         assert_eq!(availability["entryBehavior"], "open_surface");
         assert_eq!(availability["startsReadiness"], true);

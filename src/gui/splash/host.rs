@@ -2,7 +2,9 @@
 //! scene stands on the desktop itself. It runs on its own thread and hands over to the
 //! app window beneath it.
 
+use super::drag::{DragTracker, dragged_window};
 use super::link::{Link, Phase};
+use super::perf::PerfLog;
 use super::placement::{Area, Placement};
 use super::presenter::Presenter;
 use super::scene::Stage;
@@ -21,24 +23,40 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetLastInputInfo, LASTINPUTINFO, VK_ESCAPE, VK_RETURN, VK_SPACE,
+    GetLastInputInfo, LASTINPUTINFO, ReleaseCapture, SetCapture, VK_ESCAPE, VK_RETURN, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 /// A frame is drawn at least this often even if the compositor stops asking for them.
 const FRAME_TIMEOUT_MS: u32 = 100;
-/// Shortest time a picture stays up, while things are moving fast and while they drift.
-const ACTIVE_FRAME: f32 = 0.0079;
-const IDLE_FRAME: f32 = 0.0155;
+/// Target refresh cadence while animating briskly vs. while settled.
+const ACTIVE_FPS: u32 = 120;
+const IDLE_FPS: u32 = 90;
 
 /// What the window procedure has seen since the last frame.
-#[derive(Default)]
 struct Events {
     clicked_at: Option<(i32, i32)>,
     dismissed: bool,
     display_changed: bool,
     over_chip: bool,
+    lbutton_down: bool,
+    drag: DragTracker,
+    drag_allowed: bool,
+}
+
+impl Default for Events {
+    fn default() -> Self {
+        Self {
+            clicked_at: None,
+            dismissed: false,
+            display_changed: false,
+            over_chip: false,
+            lbutton_down: false,
+            drag: DragTracker::default(),
+            drag_allowed: true,
+        }
+    }
 }
 
 thread_local! {
@@ -50,7 +68,7 @@ thread_local! {
 pub(super) fn play(link: &Link, prompt: &'static str) -> windows::core::Result<()> {
     let started = Instant::now();
     let app = link.curtain.window();
-    let (placement, refresh_rate) = survey(app)?;
+    let (mut placement, refresh_rate) = survey(app)?;
     let overlay = Overlay::new(&placement)?;
     let presenter = Presenter::new(overlay.window, &placement)?;
     let stage = Stage {
@@ -73,53 +91,122 @@ pub(super) fn play(link: &Link, prompt: &'static str) -> windows::core::Result<(
     let mut last_input = None;
     let mut handed_over = false;
     let mut closed_frames = 0_u32;
+    let mut leaving = false;
+    let mut exit_started = false;
+    let mut curtain_lifted = false;
+    let mut drag_start_window: Option<Area> = None;
+    let mut last_app_area: Option<Area> = None;
+    let mut perf = PerfLog::new();
     while overlay.wait_for_frame(&presenter) {
+        let frame_start = Instant::now();
         link.beat();
-        let events = EVENTS.with_borrow_mut(|seen| {
+        let drag_allowed = !leaving && !unsafe { IsZoomed(app) }.as_bool();
+        let (events, drag_anchor) = EVENTS.with_borrow_mut(|seen| {
+            seen.drag_allowed = drag_allowed;
+            if !drag_allowed && seen.drag.is_pressed() {
+                seen.drag.cancel();
+                seen.lbutton_down = false;
+                unsafe {
+                    let _ = ReleaseCapture();
+                }
+            }
             let over_chip = seen.over_chip;
-            std::mem::replace(
+            let lbutton_down = seen.lbutton_down;
+            let drag = seen.drag;
+            let drained = std::mem::replace(
                 seen,
                 Events {
                     over_chip,
+                    lbutton_down,
+                    drag,
+                    drag_allowed,
                     ..Events::default()
                 },
-            )
+            );
+            (drained, drag.anchor_and_current())
         });
         if link.is_cancelled() || events.display_changed {
             break;
+        }
+        let dragging = if let Some((start_pt, cur_pt)) = drag_anchor {
+            if drag_start_window.is_none() {
+                drag_start_window = app_area(app);
+            }
+            if let Some(start_win) = drag_start_window {
+                let target = dragged_window(start_win, start_pt, cur_pt, &placement);
+                if last_app_area != Some(target) {
+                    unsafe {
+                        let _ = SetWindowPos(
+                            app,
+                            None,
+                            target.x,
+                            target.y,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                        );
+                    }
+                    placement.recenter_on(target);
+                    closed_frames = 0;
+                    last_app_area = Some(target);
+                }
+            }
+            true
+        } else {
+            drag_start_window = None;
+            last_app_area = None;
+            false
+        };
+        if exit_started && closed_frames >= 2 && !curtain_lifted {
+            link.curtain.lift();
+            curtain_lifted = true;
         }
         let input = last_input_tick();
         place.follow_foreground(&overlay, app);
         let focused = place.standing == Standing::InFront;
         let pointer = events.clicked_at.or_else(|| cursor().filter(|_| focused));
+        let draw_start = Instant::now();
         let act = show.frame(&Cue {
             now: started.elapsed().as_secs_f64(),
             is_dark: link.is_dark(),
             focused,
-            pointer: pointer.map(|(x, y)| placement.canvas_cell(x, y)),
+            pointer: if dragging {
+                None
+            } else {
+                pointer.map(|(x, y)| placement.canvas_cell(x, y))
+            },
             clicked: events.clicked_at.is_some(),
             dismissed: events.dismissed || place.app_was_called,
             active: last_input.replace(input) != Some(input),
             interface_painted: link.interface_painted(),
+            window_revealed: curtain_lifted,
         });
+        let draw_ms = draw_start.elapsed().as_secs_f32() * 1000.0;
         EVENTS.with_borrow_mut(|seen| seen.over_chip = show.chip_hovered());
         if show.take_mood_request() {
             link.request_mood();
         }
         match act {
             Act::Playing => {}
-            Act::AwaitingInterface => link.enter(Phase::AwaitingInterface),
+            Act::AwaitingInterface => {
+                leaving = true;
+                perf.note_await(frame_start);
+                link.enter(Phase::AwaitingInterface);
+            }
             Act::Parting {
                 window_hidden,
                 pointer_released,
             } => {
+                leaving = true;
+                perf.note_part(frame_start);
                 link.enter(Phase::Parting);
+                exit_started = true;
                 if !std::mem::replace(&mut handed_over, true) {
                     overlay.hand_focus_to(app);
                 }
-                // The closed picture has to reach the screen before the window does.
-                if closed_frames > 0 {
+                if closed_frames >= 2 && !curtain_lifted {
                     link.curtain.lift();
+                    curtain_lifted = true;
                 }
                 closed_frames += u32::from(window_hidden);
                 if pointer_released {
@@ -128,20 +215,45 @@ pub(super) fn play(link: &Link, prompt: &'static str) -> windows::core::Result<(
             }
             Act::Over => break,
         }
+        let compose_start = Instant::now();
         placement.compose(show.pixels(), show.dusk(), &mut grid);
-        let frame = if show.is_settled() {
-            IDLE_FRAME
+        let compose_ms = compose_start.elapsed().as_secs_f32() * 1000.0;
+        let target_fps = if show.is_settled() && !dragging {
+            IDLE_FPS
         } else {
-            ACTIVE_FRAME
+            ACTIVE_FPS
         };
-        presenter.show(&grid, refreshes(refresh_rate, frame))?;
+        let present_start = Instant::now();
+        presenter.show(&grid, refreshes(refresh_rate, target_fps))?;
+        let present_ms = present_start.elapsed().as_secs_f32() * 1000.0;
+        if !exit_started && show.covers_window_while_settled() {
+            closed_frames = closed_frames.saturating_add(1);
+        }
+        perf.record(frame_start, draw_ms, compose_ms, present_ms);
     }
+    perf.log();
     Ok(())
 }
 
-/// Monitor refreshes that last at least `seconds`; the compositor takes four at most.
-fn refreshes(refresh_rate: u32, seconds: f32) -> u32 {
-    ((refresh_rate as f32 * seconds).ceil() as u32).clamp(1, 4)
+/// Monitor refreshes per presented frame, keeping at least `target_fps` on displays
+/// that can reach it while locking to exact integer vsync divisors (1..=4).
+fn refreshes(refresh_rate: u32, target_fps: u32) -> u32 {
+    (refresh_rate / target_fps.max(1)).clamp(1, 4)
+}
+
+fn rect_area(r: RECT) -> Area {
+    Area {
+        x: r.left,
+        y: r.top,
+        w: r.right - r.left,
+        h: r.bottom - r.top,
+    }
+}
+
+fn app_area(app: HWND) -> Option<Area> {
+    let mut window = RECT::default();
+    unsafe { GetWindowRect(app, &mut window) }.ok()?;
+    Some(rect_area(window))
 }
 
 /// Finds the monitor that shows most of the app window, and how the scene fits there.
@@ -165,13 +277,7 @@ fn survey(app: HWND) -> windows::core::Result<(Placement, u32)> {
         } else {
             60
         };
-        let area = |r: RECT| Area {
-            x: r.left,
-            y: r.top,
-            w: r.right - r.left,
-            h: r.bottom - r.top,
-        };
-        let placement = Placement::new(area(info.monitorInfo.rcMonitor), area(window));
+        let placement = Placement::new(rect_area(info.monitorInfo.rcMonitor), rect_area(window));
         Ok((placement, refresh_rate))
     }
 }
@@ -378,9 +484,68 @@ unsafe extern "system" fn window_proc(
     ffi_guard(pass_on, || {
         let note = |write: fn(&mut Events)| EVENTS.with_borrow_mut(write);
         match message {
-            WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP => {
-                EVENTS.with_borrow_mut(|seen| seen.clicked_at = cursor());
+            WM_LBUTTONDOWN => {
+                let start = EVENTS.with_borrow_mut(|seen| {
+                    seen.lbutton_down = true;
+                    if !seen.drag_allowed || seen.over_chip {
+                        return false;
+                    }
+                    let Some(pt) = cursor() else {
+                        return false;
+                    };
+                    let cx = unsafe { GetSystemMetrics(SM_CXDRAG) }.max(4);
+                    let cy = unsafe { GetSystemMetrics(SM_CYDRAG) }.max(4);
+                    seen.drag.begin(pt, (cx, cy));
+                    true
+                });
+                if start {
+                    unsafe {
+                        SetCapture(window);
+                    }
+                }
                 LRESULT(0)
+            }
+            WM_MOUSEMOVE => {
+                if EVENTS.with_borrow(|seen| seen.drag.is_pressed())
+                    && let Some(pt) = cursor()
+                {
+                    EVENTS.with_borrow_mut(|seen| {
+                        seen.drag.move_to(pt);
+                    });
+                }
+                LRESULT(0)
+            }
+            WM_LBUTTONUP => {
+                let was_pressed = EVENTS.with_borrow_mut(|seen| {
+                    let was_down = std::mem::replace(&mut seen.lbutton_down, false);
+                    let was_pressed = seen.drag.is_pressed();
+                    let was_dragging = seen.drag.finish();
+                    if was_down && !was_dragging {
+                        seen.clicked_at = cursor();
+                    }
+                    was_pressed
+                });
+                if was_pressed {
+                    unsafe {
+                        let _ = ReleaseCapture();
+                    }
+                }
+                LRESULT(0)
+            }
+            WM_RBUTTONUP | WM_MBUTTONUP => {
+                EVENTS.with_borrow_mut(|seen| {
+                    if !seen.drag.is_active() {
+                        seen.clicked_at = cursor();
+                    }
+                });
+                LRESULT(0)
+            }
+            WM_CAPTURECHANGED | WM_CANCELMODE => {
+                EVENTS.with_borrow_mut(|seen| {
+                    seen.lbutton_down = false;
+                    seen.drag.cancel();
+                });
+                pass_on()
             }
             WM_KEYDOWN if dismisses(wparam, lparam) => {
                 note(|seen| seen.dismissed = true);
@@ -394,10 +559,23 @@ unsafe extern "system" fn window_proc(
                 note(|seen| seen.display_changed = true);
                 pass_on()
             }
-            WM_SETCURSOR if EVENTS.with_borrow(|seen| seen.over_chip) => unsafe {
-                SetCursor(LoadCursorW(None, IDC_HAND).ok());
-                LRESULT(1)
-            },
+            WM_SETCURSOR => {
+                let (dragging, over_chip) =
+                    EVENTS.with_borrow(|seen| (seen.drag.is_active(), seen.over_chip));
+                if dragging {
+                    unsafe {
+                        SetCursor(LoadCursorW(None, IDC_SIZEALL).ok());
+                    }
+                    LRESULT(1)
+                } else if over_chip {
+                    unsafe {
+                        SetCursor(LoadCursorW(None, IDC_HAND).ok());
+                    }
+                    LRESULT(1)
+                } else {
+                    pass_on()
+                }
+            }
             WM_ERASEBKGND => LRESULT(1),
             _ => pass_on(),
         }
@@ -412,54 +590,5 @@ fn dismisses(key: WPARAM, details: LPARAM) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pictures_stay_up_for_whole_refreshes_on_any_monitor() {
-        for (rate, active, idle) in [(60, 1, 1), (100, 1, 2), (144, 2, 3), (240, 2, 4)] {
-            assert_eq!(refreshes(rate, ACTIVE_FRAME), active, "{rate} Hz");
-            assert_eq!(refreshes(rate, IDLE_FRAME), idle, "{rate} Hz");
-        }
-        assert_eq!(refreshes(24, IDLE_FRAME), 1);
-        assert_eq!(refreshes(500, IDLE_FRAME), 4);
-    }
-
-    #[test]
-    fn only_a_fresh_press_of_a_dismissing_key_dismisses() {
-        let key = |key: u16| WPARAM(usize::from(key));
-        for dismissing in [VK_SPACE, VK_RETURN, VK_ESCAPE] {
-            assert!(dismisses(key(dismissing.0), LPARAM(1)));
-            // Enter may still be held from starting the app.
-            assert!(!dismisses(key(dismissing.0), LPARAM(1 | 1 << 30)));
-        }
-        assert!(!dismisses(key(u16::from(b'A')), LPARAM(1)));
-    }
-
-    #[test]
-    fn splash_overlay_window_stays_out_of_the_taskbar() {
-        let monitor = Area {
-            x: 0,
-            y: 0,
-            w: 1920,
-            h: 1080,
-        };
-        let window = Area {
-            x: 460,
-            y: 190,
-            w: 1000,
-            h: 700,
-        };
-        let placement = Placement::new(monitor, window);
-        let overlay = Overlay::new(&placement).expect("create hidden splash overlay");
-        let ex_style = unsafe { GetWindowLongPtrW(overlay.window, GWL_EXSTYLE) } as u32;
-        assert_ne!(ex_style & WS_EX_TOOLWINDOW.0, 0);
-        assert_eq!(ex_style & WS_EX_APPWINDOW.0, 0);
-        assert_eq!(ex_style & WS_EX_NOACTIVATE.0, 0);
-        assert_ne!(ex_style & WS_EX_NOREDIRECTIONBITMAP.0, 0);
-        assert_ne!(ex_style & WS_EX_LAYERED.0, 0);
-        assert!(!unsafe { IsWindowVisible(overlay.window) }.as_bool());
-        let non_rude = unsafe { GetPropW(overlay.window, w!("NonRudeHWND")) };
-        assert!(!non_rude.is_invalid());
-    }
-}
+#[path = "host_tests.rs"]
+mod tests;

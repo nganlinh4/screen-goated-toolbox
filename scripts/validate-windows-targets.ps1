@@ -26,14 +26,18 @@ function Ensure-RustTarget([string]$Target) {
 
 function Invoke-CargoCheck() {
     $Target = "x86_64-pc-windows-msvc"
-    $cmdPath = Join-Path $env:TEMP "sgt-validate-$($Target.Replace('-', '_')).cmd"
-    $logPath = Join-Path $repoRoot "target\validation-$($Target.Replace('-', '_')).log"
+    $cargoTarget = & (Join-Path $PSScriptRoot "dev-cache.ps1") -Action Path -Lane dev
+    $cache = Split-Path -Parent (Split-Path -Parent $cargoTarget)
+    $logDir = Join-Path $cache "evidence\validation"
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    $cmdPath = Join-Path $logDir "validate-$([guid]::NewGuid().ToString('N')).cmd"
+    $logPath = Join-Path $logDir "validation-$($Target.Replace('-', '_')).log"
 
     $lines = @(
         "@echo off",
         "call `"$vsPath\Common7\Tools\VsDevCmd.bat`" -arch=amd64 -host_arch=x64",
         "cd /d `"$repoRoot`"",
-        "cargo check --target $Target > `"$logPath`" 2>&1",
+        "cargo check --target $Target --target-dir `"$cargoTarget`" > `"$logPath`" 2>&1",
         "exit /b %ERRORLEVEL%"
     )
 
@@ -45,7 +49,7 @@ function Invoke-CargoCheck() {
         }
         Write-Host "Validated $Target"
     } finally {
-        Remove-Item $cmdPath -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $cmdPath -ErrorAction SilentlyContinue
     }
 }
 

@@ -211,7 +211,7 @@ pub(super) fn start_pending_watcher(id: &str) {
     }
     state.running = true;
     drop(state);
-    std::thread::spawn(watch_pending_removals);
+    crate::bg_thread::spawn(watch_pending_removals);
 }
 
 pub(super) fn start_pending_scan() {

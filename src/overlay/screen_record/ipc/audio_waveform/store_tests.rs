@@ -1,26 +1,14 @@
 use super::*;
 use std::sync::{Arc, Barrier};
 
-struct TestDir(std::path::PathBuf);
+struct TestDir(crate::paths::TestTempDir);
 
 impl TestDir {
     fn new() -> Self {
-        let mut nonce = [0_u8; 8];
-        getrandom::fill(&mut nonce).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "sgt-waveform-test-{:016x}",
-            u64::from_le_bytes(nonce)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
+        Self(crate::paths::TestTempDir::new("waveform-test"))
     }
     fn file(&self) -> std::path::PathBuf {
-        self.0.join("entry.bin")
-    }
-}
-impl Drop for TestDir {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
+        self.0.join(format!("{:064x}.bin", 17))
     }
 }
 

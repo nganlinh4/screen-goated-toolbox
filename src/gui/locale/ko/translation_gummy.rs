@@ -1,6 +1,6 @@
 use crate::gui::locale::TranslationGummyLocaleText;
 
-pub(super) fn get() -> TranslationGummyLocaleText {
+pub(super) const fn get() -> TranslationGummyLocaleText {
     TranslationGummyLocaleText {
         translation_gummy_btn: "통역 곤약",
         translation_gummy_title: "통역 곤약",
@@ -19,6 +19,8 @@ pub(super) fn get() -> TranslationGummyLocaleText {
         translation_gummy_input_chip: "입력",
         translation_gummy_output_chip: "출력",
         translation_gummy_no_transcript_yet: "아직 전사가 없습니다.",
+        transcript_load_failed: "대화 기록을 불러오지 못했습니다. 앱을 닫았다가 다시 열어 보세요.",
+        transcript_write_failed: "대화 기록을 저장하지 못했습니다. 남은 저장 공간을 확인하고 다시 시도하세요.",
         translation_gummy_status_not_configured: "설정 안 됨",
         translation_gummy_status_connecting: "연결 중",
         translation_gummy_status_ready: "준비됨",

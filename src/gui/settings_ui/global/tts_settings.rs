@@ -487,7 +487,7 @@ pub fn render_tts_settings_modal(
 
                         if ui.button(text.tts_settings.tts_reset_to_defaults_label).clicked() {
                             config.edge_tts_settings = crate::config::EdgeTtsSettings::default();
-                            config.tts_playground = crate::config::TtsPlaygroundSettings::default();
+                            super::restore_defaults::reset_playground_preferences(config, Default::default());
                             changed = true;
                         }
                     });

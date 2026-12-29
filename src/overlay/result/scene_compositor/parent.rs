@@ -305,6 +305,16 @@ fn read_geometry(
 ) -> Option<SceneGeometry> {
     let mut screen_rect = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut screen_rect) }.ok()?;
+    if super::acceptance_offscreen() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        };
+        screen_rect = super::desktop_window_rect(
+            screen_rect,
+            unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) },
+            unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(1),
+        );
+    }
     Some(geometry_from_screen(
         hwnd.0 as isize,
         screen_rect,

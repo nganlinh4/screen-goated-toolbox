@@ -10,7 +10,7 @@ fn malformed_unicode_raster_uri_is_rejected_without_panicking() {
 
 #[test]
 fn saves_valid_svg_edits_and_rejects_active_content() {
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "sgt-svg-edit-{}-{}.svg",
         std::process::id(),
         std::time::SystemTime::now()
@@ -191,7 +191,7 @@ fn saves_valid_svg_edits_and_rejects_active_content() {
 fn generated_svg_rejects_a_same_directory_symlink() {
     use std::os::windows::fs::symlink_file;
 
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-svg-same-directory-link-{}",
         std::process::id()
     ));

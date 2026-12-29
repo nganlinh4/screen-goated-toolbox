@@ -48,7 +48,7 @@ pub fn start_warm_up_public(api_key: String) {
 }
 
 fn start_warm_up(api_key: String) {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let start = Instant::now();
         match connect_tts_websocket(&api_key) {
             Ok(socket) => {

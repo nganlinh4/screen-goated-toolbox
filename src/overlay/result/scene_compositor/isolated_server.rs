@@ -62,7 +62,7 @@ fn handle(stream: &mut Connection, token: &str, html: &Html) {
         name.eq_ignore_ascii_case("host").then_some(value.trim())
     });
     if hosts.next() != Some(expected_host.as_str()) || hosts.next().is_some() {
-        write_response(stream, "GET", 404, "text/plain", b"Not Found", "no-store");
+        write_response(stream, "GET", 404, "text/plain", b"Not Found");
         return;
     }
     let mut request_parts = request
@@ -79,12 +79,12 @@ fn handle(stream: &mut Connection, token: &str, html: &Html) {
         .unwrap_or("/");
 
     let Some(path) = path.strip_prefix(&format!("/{token}/")) else {
-        write_response(stream, method, 404, "text/plain", b"Not Found", "no-store");
+        write_response(stream, method, 404, "text/plain", b"Not Found");
         return;
     };
 
     if method != "GET" && method != "HEAD" {
-        write_response(stream, method, 404, "text/plain", b"Not Found", "no-store");
+        write_response(stream, method, 404, "text/plain", b"Not Found");
         return;
     }
     let document = if path == "index.html" {
@@ -99,32 +99,37 @@ fn handle(stream: &mut Connection, token: &str, html: &Html) {
             200,
             "text/html; charset=utf-8",
             html.as_bytes(),
-            "no-store",
         );
         return;
     }
-    if path == "font.woff2" {
+    if path == "result-assets.js" && crate::ui_assets::result_assets_ready() {
+        use crate::overlay::html_components::{grid_js, katex};
+        let css = format!("{}\n{}", grid_js::get_lib_css(), katex::get_layout_css());
+        let script = format!(
+            "{}\n;{}\n;window.__SGT_INSTALL_RESULT_CSS__({});",
+            grid_js::get_lib_js(),
+            katex::get_lib_js(),
+            serde_json::to_string(&css).unwrap()
+        );
         write_response(
             stream,
             method,
             200,
-            "font/woff2",
-            super::font::bytes(),
-            "public, max-age=31536000, immutable",
+            "text/javascript; charset=utf-8",
+            script.as_bytes(),
         );
+        return;
+    }
+    if path == "font.woff2"
+        && let Some(bytes) = super::font::bytes()
+    {
+        write_response(stream, method, 200, "font/woff2", &bytes);
         return;
     }
     if let Some(font_name) = path.strip_prefix("katex-fonts/")
         && let Some(bytes) = crate::overlay::html_components::katex::font_bytes(font_name)
     {
-        write_response(
-            stream,
-            method,
-            200,
-            "font/woff2",
-            bytes,
-            "public, max-age=31536000, immutable",
-        );
+        write_response(stream, method, 200, "font/woff2", &bytes);
         return;
     }
     write_response(
@@ -133,17 +138,17 @@ fn handle(stream: &mut Connection, token: &str, html: &Html) {
         404,
         "text/plain; charset=utf-8",
         b"Not Found",
-        "no-store",
     );
 }
 
+// Even verified fonts use a fresh port and token on every renderer start.
+// A disk cache entry for that URL cannot serve a later renderer.
 fn write_response(
     stream: &mut Connection,
     method: &str,
     status: u16,
     content_type: &str,
     body: &[u8],
-    cache_control: &str,
 ) {
     let status_text = match status {
         200 => "OK",
@@ -153,7 +158,7 @@ fn write_response(
         "HTTP/1.1 {status} {status_text}\r\n\
          Content-Type: {content_type}\r\n\
          Content-Length: {}\r\n\
-         Cache-Control: {cache_control}\r\n\
+         Cache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\n\
          Connection: close\r\n\r\n",
         body.len()
@@ -297,6 +302,7 @@ mod tests {
 
         let html_resp = ureq::get(&format!("{origin}/index.html")).call().unwrap();
         assert_eq!(html_resp.status(), 200);
+        assert_eq!(html_resp.headers()["cache-control"], "no-store");
         assert_eq!(
             html_resp
                 .headers()
@@ -312,8 +318,19 @@ mod tests {
             .unwrap();
         assert_eq!(html_body, "<html><body>test</body></html>");
 
+        let script = ureq::get(&format!("{origin}/result-assets.js"))
+            .call()
+            .unwrap()
+            .body_mut()
+            .read_to_string()
+            .unwrap();
+        assert!(script.contains("__SGT_INSTALL_RESULT_CSS__"));
+        assert!(script.contains(".katex"));
+        assert!(script.contains(".gridjs"));
+
         let font_resp = ureq::get(&format!("{origin}/font.woff2")).call().unwrap();
         assert_eq!(font_resp.status(), 200);
+        assert_eq!(font_resp.headers()["cache-control"], "no-store");
         assert_eq!(
             font_resp
                 .headers()
@@ -327,12 +344,13 @@ mod tests {
             .into_reader()
             .read_to_end(&mut font_bytes)
             .unwrap();
-        assert_eq!(font_bytes, super::super::font::bytes());
+        assert_eq!(font_bytes, super::super::font::bytes().unwrap().as_ref());
 
         let katex_resp = ureq::get(&format!("{origin}/katex-fonts/KaTeX_Main-Regular.woff2"))
             .call()
             .unwrap();
         assert_eq!(katex_resp.status(), 200);
+        assert_eq!(katex_resp.headers()["cache-control"], "no-store");
         assert_eq!(
             katex_resp
                 .headers()
@@ -348,7 +366,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             katex_bytes,
-            crate::overlay::html_components::katex::font_bytes("KaTeX_Main-Regular.woff2").unwrap()
+            crate::overlay::html_components::katex::font_bytes("KaTeX_Main-Regular.woff2")
+                .unwrap()
+                .as_ref()
         );
     }
 

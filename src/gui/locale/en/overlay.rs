@@ -1,6 +1,6 @@
 use crate::gui::locale::OverlayLocaleText;
 
-pub(super) fn get() -> OverlayLocaleText {
+pub(super) const fn get() -> OverlayLocaleText {
     OverlayLocaleText {
         overlay_copy_tooltip: "Copy",
         overlay_copy_image_tooltip: "Copy translated image",

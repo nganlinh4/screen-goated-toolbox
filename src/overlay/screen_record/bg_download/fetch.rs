@@ -3,7 +3,6 @@
 //! Every intermediate file is held in an [`OwnedFile`] until it is published,
 //! so a cancellation or failure at any step leaves nothing behind.
 
-use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use std::io::Write as _;
 use std::path::Path;
@@ -119,7 +118,7 @@ fn normalize_downloaded_image_for_export(
     let bytes = std::fs::read(downloaded.path())
         .map_err(|e| format!("Read downloaded image failed: {e}"))?;
     let (w, h) = validate_image_bytes(&bytes)?;
-    let decoded = image::load_from_memory(&bytes)
+    let decoded = crate::image_decode::load_from_memory(&bytes)
         .map_err(|e| format!("Decode downloaded image failed: {e}"))?;
     if w <= MAX_DIM && h <= MAX_DIM {
         return Ok((downloaded, ext.to_string()));
@@ -132,10 +131,13 @@ fn normalize_downloaded_image_for_export(
     let resized = decoded.resize(out_w, out_h, FilterType::Triangle).to_rgb8();
 
     // Re-encode as JPEG for much faster subsequent decode and smaller disk footprint.
-    let mut out = Vec::new();
-    JpegEncoder::new_with_quality(&mut out, 92)
-        .encode_image(&image::DynamicImage::ImageRgb8(resized))
-        .map_err(|e| format!("JPEG encode normalized background failed: {e}"))?;
+    let out = crate::image_decode::encode_jpeg_rgb(
+        resized.as_raw(),
+        resized.width(),
+        resized.height(),
+        92,
+    )
+    .map_err(|e| format!("JPEG encode normalized background failed: {e}"))?;
 
     let normalized = create_owned(&downloaded.path().with_extension("normalized.part"), &out)
         .map_err(|e| format!("Write normalized background failed: {e}"))?;

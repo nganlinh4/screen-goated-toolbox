@@ -103,7 +103,7 @@ mod tests {
     fn unreadable_import_leaves_no_managed_copy() {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let source = std::env::temp_dir().join(format!(
+        let source = crate::paths::test_scratch_dir().join(format!(
             "sgt-video-import-{}-{}.mp4",
             std::process::id(),
             u64::from_ne_bytes(random)

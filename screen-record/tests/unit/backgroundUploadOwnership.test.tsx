@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useBackgroundUpload, type BackgroundUploadTarget } from "@/hooks/useBackgroundUpload";
+import { useBackgroundUpload, RECENT_UPLOADS_KEY, type BackgroundUploadTarget } from "@/hooks/useBackgroundUpload";
 import { USER_NOTIFICATION_EVENT, type UserNotificationDetail } from "@/lib/userNotifications";
 import { invoke } from "@/lib/ipc";
 import { projectManager } from "@/lib/projectManager";
@@ -63,6 +63,29 @@ afterEach(() => {
 });
 
 describe("background upload ownership", () => {
+  it.each(["{", "{}", '["old",null]'])("preserves unreadable lists and files (%s)", async (raw) => {
+    localStorage.setItem(RECENT_UPLOADS_KEY, raw);
+    vi.mocked(invoke).mockClear();
+    renderHook(() => useBackgroundUpload({
+      backgroundConfig: config, composition: null, setBackgroundConfig: vi.fn(),
+      getUploadTarget: () => initialTarget, applyUploadedBackground: vi.fn(),
+    }));
+    await act(async () => {});
+    expect(localStorage.getItem(RECENT_UPLOADS_KEY)).toBe(raw);
+    expect(invoke).not.toHaveBeenCalledWith("reconcile_uploaded_backgrounds", expect.anything());
+  });
+
+  it("never prunes backgrounds if the recent list could not be committed", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage full"); });
+    vi.mocked(invoke).mockClear();
+    renderHook(() => useBackgroundUpload({
+      backgroundConfig: config, composition: null, setBackgroundConfig: vi.fn(),
+      getUploadTarget: () => initialTarget, applyUploadedBackground: vi.fn(),
+    }));
+    await act(async () => {});
+    expect(invoke).not.toHaveBeenCalledWith("reconcile_uploaded_backgrounds", expect.anything());
+  });
+
   it("does not claim an editor while a selected clip is loading", () => {
     const project = { id: "project-a", composition: { selectedClipId: "clip-b", focusedClipId: "clip-b" } } as Project;
     const input = { project, loadedClipId: "clip-a", isTransitioning: false, background: config,

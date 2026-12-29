@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
@@ -106,7 +106,7 @@ pub fn start_capture() -> anyhow::Result<()> {
     IS_RUNNING.store(true, Ordering::Release);
 
     let (ready_tx, ready_rx) = mpsc::channel::<anyhow::Result<()>>();
-    let handle = thread::spawn(move || unsafe {
+    let handle = crate::bg_thread::spawn(move || unsafe {
         let thread_id = GetCurrentThreadId();
 
         {

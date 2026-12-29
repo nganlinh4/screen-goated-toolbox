@@ -22,10 +22,10 @@ static PENDING: LazyLock<Mutex<PendingDelivery>> =
     LazyLock::new(|| Mutex::new(PendingDelivery::default()));
 static SIGNAL: LazyLock<SyncSender<()>> = LazyLock::new(|| {
     let (sender, receiver) = sync_channel(1);
-    std::thread::Builder::new()
-        .name("sgt-result-delivery".to_string())
-        .spawn(move || delivery_loop(receiver))
-        .expect("failed to start result delivery thread");
+    crate::bg_thread::spawn_named("sgt-result-delivery".to_string(), move || {
+        delivery_loop(receiver)
+    })
+    .expect("failed to start result delivery thread");
     sender
 });
 

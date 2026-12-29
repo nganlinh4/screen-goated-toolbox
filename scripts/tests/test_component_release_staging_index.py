@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -136,7 +137,7 @@ class StagingIndexTests(unittest.TestCase):
                     self.assertEqual(expected, MODULE.load_staging_index(REPOSITORY))
 
     def test_stage_stops_before_rewriting_the_index_after_a_failed_lookup(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             args = worker_stage_args(root)
             fake = FakeGh({TAG_LOOKUP: RATE_LIMITED}, index=staged_index())
@@ -151,7 +152,7 @@ class StagingIndexTests(unittest.TestCase):
             self.assertFalse((root / "cache" / "staging").exists())
 
     def test_discard_keeps_local_contract_after_a_failed_lookup(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             args, contract = discard_args(Path(directory))
             fake = FakeGh({ASSET_LISTING: "gh: Server Error (HTTP 502)\n"}, index=staged_index())
             with mock.patch.object(GITHUB, "run", side_effect=fake):
@@ -162,7 +163,7 @@ class StagingIndexTests(unittest.TestCase):
             self.assertEqual([], fake.mutations())
 
     def test_discard_removes_local_contract_when_the_release_is_confirmed_missing(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             args, contract = discard_args(Path(directory))
             fake = FakeGh({TAG_LOOKUP: NOT_FOUND})
             with mock.patch.object(GITHUB, "run", side_effect=fake):

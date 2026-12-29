@@ -1,7 +1,7 @@
 use super::*;
 
 fn setup(old: bool) -> (PathBuf, PathBuf, PathBuf, Transaction) {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-transaction-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -110,7 +110,7 @@ fn absent_initial_state_remains_fail_closed_if_commit_is_uncertain() {
 
 #[test]
 fn late_initial_target_is_not_overwritten() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-late-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -138,7 +138,7 @@ fn late_initial_target_is_not_overwritten() {
 #[test]
 fn failed_replacement_restores_named_preimage_on_next_access() {
     for code in [1176, 1177] {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-intent-failure-{}-{}",
             std::process::id(),
             TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -163,7 +163,7 @@ fn failed_replacement_restores_named_preimage_on_next_access() {
 
 #[test]
 fn successful_publish_with_changed_result_is_uncertain() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-uncertain-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -193,7 +193,7 @@ fn successful_publish_with_changed_result_is_uncertain() {
 
 #[test]
 fn intervening_destination_is_never_displaced_by_publication() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-intervening-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -240,7 +240,7 @@ fn intervening_destination_is_never_displaced_by_publication() {
 
 #[test]
 fn identity_bound_publication_replaces_the_stamped_preimage() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-bound-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -263,7 +263,7 @@ fn identity_bound_publication_replaces_the_stamped_preimage() {
 fn successful_publication_is_acknowledged_if_cleanup_is_temporarily_blocked() {
     use std::os::windows::fs::OpenOptionsExt as _;
     use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-cleanup-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -301,7 +301,7 @@ fn shared_marker_observer_does_not_block_the_next_transaction() {
     use windows::Win32::Storage::FileSystem::{
         FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-intent-observer-{}-{}",
         std::process::id(),
         TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)

@@ -38,7 +38,12 @@ impl<T: Transport> Transport for TokenTransport<T> {
         self.0.transmit_output(amount, timeout)
     }
 
-    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+    fn await_input(&mut self, mut timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        // `timeout_per_read` enforces per-read body idle limits; do not let it
+        // truncate `timeout_recv_response` while waiting for response headers.
+        if timeout.reason == ureq::Timeout::RecvResponse {
+            timeout.per_read = None;
+        }
         loop {
             let Some(after) = super::first_token::read_timeout()? else {
                 return self.0.await_input(timeout);
@@ -48,6 +53,8 @@ impl<T: Transport> Transport for TokenTransport<T> {
             let next = NextTimeout {
                 after: after.into(),
                 reason: ureq::Timeout::RecvBody,
+                per_read: None,
+                per_write: None,
             };
             match self.0.await_input(next) {
                 Err(ureq::Error::Timeout(_)) => continue,

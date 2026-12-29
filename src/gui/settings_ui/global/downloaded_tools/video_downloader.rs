@@ -2,15 +2,15 @@ use crate::component_registry::RemovalOutcome;
 use crate::component_registry::external_tools::{self, ExternalTool, version_label};
 use crate::gui::locale::LocaleText;
 use crate::gui::settings_ui::download_manager::{DownloadManager, InstallStatus};
-use crate::gui::theme::AppTheme;
 use eframe::egui;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use super::component_row::{ComponentState, RowAction, RowOperations, render_component_row};
+use super::recovery::{self, Feedback};
 use super::utils::{removal_in_progress, start_removal, tool_card};
 
-static RECOVERY_FEEDBACK: OnceLock<Mutex<[Option<String>; 3]>> = OnceLock::new();
+static RECOVERY_FEEDBACK: OnceLock<Mutex<[Option<Arc<Feedback>>; 3]>> = OnceLock::new();
 static RECOVERY_CACHE: OnceLock<Mutex<[RecoveryCacheEntry; 3]>> = OnceLock::new();
 const RECOVERY_CACHE_TTL: Duration = Duration::from_secs(5);
 
@@ -64,7 +64,6 @@ fn render_tool(
     description: &str,
 ) {
     let name = tool_name(text, tool);
-    let theme = AppTheme::from_ui(ui);
     let status = tool_status(download_manager, tool);
     let state = tool_state(&status, text, tool);
     let operations = RowOperations {
@@ -73,22 +72,18 @@ fn render_tool(
     };
     let action = render_component_row(ui, text, name, operations, state);
 
-    ui.label(description);
-    if let Some(version) = version_label(tool) {
-        ui.label(
-            egui::RichText::new(version)
-                .monospace()
-                .small()
-                .color(egui::Color32::GRAY),
-        );
-    }
+    super::utils::tool_description(ui, &text.auxiliary.managed_tools, description, || {
+        version_label(tool)
+    });
 
     match action {
         Some(RowAction::Install) => start_install(download_manager, tool),
         Some(RowAction::Remove) => request_removal(download_manager, tool, name),
         None => {}
     }
-    render_recoveries(ui, download_manager, text, tool, &theme);
+    ui.push_id(tool.id(), |ui| {
+        render_recoveries(ui, download_manager, text, tool)
+    });
 }
 
 /// A tool in error may still have files on disk, so it offers both a retry
@@ -101,9 +96,14 @@ fn tool_state<'a>(
     match status {
         InstallStatus::Error(message) => ComponentState::Broken { message },
         status => ComponentState::from_install_status(status, text, || {
-            text.auxiliary.managed_tools.tool_status_installed.replace(
-                "{}",
-                &version_label(tool).unwrap_or_else(|| "x64".to_string()),
+            let labels = &text.auxiliary.managed_tools;
+            external_tools::unpacked_size(tool).map_or_else(
+                || labels.tool_installed.to_string(),
+                |bytes| {
+                    labels
+                        .tool_status_installed
+                        .replace("{}", &super::utils::format_size(bytes))
+                },
             )
         }),
     }
@@ -114,39 +114,29 @@ fn render_recoveries(
     download_manager: &DownloadManager,
     text: &LocaleText,
     tool: ExternalTool,
-    theme: &AppTheme,
 ) {
+    let labels = &text.auxiliary.managed_tools;
     let Some(cached) = cached_recoveries(tool) else {
         return;
     };
     let recoveries = match cached {
         Ok(recoveries) => recoveries,
         Err(error) => {
-            ui.colored_label(
-                theme.danger_text(),
-                text.auxiliary
-                    .managed_tools
-                    .tool_recovery_inventory_error_fmt
-                    .replace("{error}", &error),
-            );
+            recovery::show_scan_error(ui, labels, &error);
             return;
         }
     };
     for recovery in recoveries {
         ui.add_space(4.0);
         ui.group(|ui| {
-            ui.label(
-                egui::RichText::new(text.auxiliary.managed_tools.tool_recovery_preserved)
-                    .strong()
-                    .color(theme.warning()),
+            recovery::show_copy(
+                ui,
+                labels,
+                &recovery.path,
+                &recovery.reason,
+                recovery.can_clean,
             );
-            ui.label(&recovery.reason);
-            ui.label(
-                egui::RichText::new(recovery.path.display().to_string())
-                    .monospace()
-                    .small(),
-            );
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .button(text.auxiliary.download.download_open_folder_btn)
                     .clicked()
@@ -172,18 +162,18 @@ fn render_recoveries(
         });
     }
     if let Some(feedback) = recovery_feedback(tool) {
-        ui.label(egui::RichText::new(feedback).small().color(theme.warning()));
+        feedback.show(ui, labels);
     }
 }
 
-fn set_recovery_feedback(tool: ExternalTool, message: String) {
+fn set_recovery_feedback(tool: ExternalTool, message: Option<Feedback>) {
     let feedback = RECOVERY_FEEDBACK.get_or_init(|| Mutex::new(std::array::from_fn(|_| None)));
     if let Ok(mut feedback) = feedback.lock() {
-        feedback[tool_index(tool)] = Some(message);
+        feedback[tool_index(tool)] = message.map(Arc::new);
     }
 }
 
-fn recovery_feedback(tool: ExternalTool) -> Option<String> {
+fn recovery_feedback(tool: ExternalTool) -> Option<Arc<Feedback>> {
     RECOVERY_FEEDBACK
         .get()
         .and_then(|feedback| feedback.lock().ok())
@@ -211,7 +201,7 @@ fn cached_recoveries(
         .is_some_and(|updated| now.duration_since(updated) < RECOVERY_CACHE_TTL);
     if !fresh && !entry.loading {
         entry.loading = true;
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let value = external_tools::recoveries(tool).map_err(|error| format!("{error:#}"));
             if let Ok(mut cache) = RECOVERY_CACHE
                 .get_or_init(|| Mutex::new(std::array::from_fn(|_| RecoveryCacheEntry::default())))
@@ -345,39 +335,34 @@ fn start_recovery_cleanup(
     recovery: external_tools::ExternalToolRecovery,
 ) {
     let logs = download_manager.install_logs.clone();
-    let removed_template = text
-        .auxiliary
-        .managed_tools
-        .tool_recovery_removed_fmt
-        .to_string();
-    let preserved_template = text
-        .auxiliary
-        .managed_tools
-        .tool_recovery_preserved_paths_fmt
-        .to_string();
+    let removed = text.auxiliary.managed_tools.tool_recovery_removed_fmt;
+    let kept = text.auxiliary.managed_tools.tool_recovery_kept_fmt;
+    set_recovery_feedback(tool, None);
     start_removal(
         recovery_removal_key(tool),
         tool_name(text, tool).to_string(),
         move || {
-            let outcome = external_tools::clean_recovery(tool, &recovery)?;
-            let feedback = if outcome.preserved_paths.is_empty() {
-                removed_template
-                    .replace("{count}", &outcome.removed_files.to_string())
-                    .replace("{path}", &outcome.path.display().to_string())
+            let outcome = external_tools::clean_recovery(tool, &recovery).inspect_err(|error| {
+                set_recovery_feedback(tool, Some(Feedback::Failed(format!("{error:#}"))));
+            })?;
+            let (feedback, message) = if outcome.preserved_paths.is_empty() {
+                (
+                    Feedback::Removed {
+                        count: outcome.removed_files,
+                        path: outcome.path,
+                    },
+                    removed.replace("{count}", &outcome.removed_files.to_string()),
+                )
             } else {
-                preserved_template.replace(
-                    "{paths}",
-                    &outcome
-                        .preserved_paths
-                        .iter()
-                        .map(|path| path.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", "),
+                let count = outcome.preserved_paths.len();
+                (
+                    Feedback::Kept(outcome.preserved_paths),
+                    kept.replace("{count}", &count.to_string()),
                 )
             };
-            set_recovery_feedback(tool, feedback.clone());
+            set_recovery_feedback(tool, Some(feedback));
             if let Ok(mut logs) = logs.lock() {
-                logs.push(feedback);
+                logs.push(message);
             }
             Ok(())
         },

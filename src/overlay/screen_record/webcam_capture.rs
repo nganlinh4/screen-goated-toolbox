@@ -150,7 +150,7 @@ pub(crate) fn record_webcam_video_sidecar(
     finished_signal.store(false, Ordering::SeqCst);
     start_offset_ms.store(u64::MAX, Ordering::SeqCst);
 
-    thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let thread_result = (|| -> Result<(), String> {
             let _com_scope = crate::com_scope::ComScope::enter(COINIT_MULTITHREADED)
                 .map_err(|e| format!("CoInitializeEx webcam thread: {e}"))?;

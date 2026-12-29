@@ -322,13 +322,13 @@ fn spawn_hedged_attempt(request: HedgedAttemptRequest, resources: HedgedAttemptR
         cancel_signal,
         race_tx,
     } = resources;
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         if stop_signal.load(Ordering::SeqCst) || cancel_signal.load(Ordering::SeqCst) {
             return;
         }
         let (attempt_tx, attempt_rx) = mpsc::channel::<S2sEvent>();
         let forward_tx = race_tx.clone();
-        let forwarder = std::thread::spawn(move || {
+        let forwarder = crate::bg_thread::spawn(move || {
             while let Ok(event) = attempt_rx.recv() {
                 if forward_tx
                     .send(S2sRaceEvent::Event { attempt, event })

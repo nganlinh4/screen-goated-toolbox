@@ -4,17 +4,16 @@
 
 use super::super::media_names::{history_media_name_matches, legacy_media_name};
 use super::{HistoryItem, MediaProof, MediaRef, file_identity};
+pub(super) use crate::verified_scratch::delete_through;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::Mutex;
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
-    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_GENERIC_READ, FILE_SHARE_READ, FileDispositionInfo, SetFileInformationByHandle,
+    DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+    FILE_SHARE_READ,
 };
 
 /// Removes the backing files of items that left the committed snapshot. A
@@ -88,7 +87,10 @@ fn open_regular(path: &Path, access: u32, share: u32) -> io::Result<File> {
 fn open_verified(path: &Path, proof: &MediaProof, access: u32, share: u32) -> io::Result<File> {
     let mut file = open_regular(path, access, share)?;
     if file.metadata()?.len() != proof.bytes || file_identity(&file)? != proof.file_identity {
-        return Err(io::Error::other("history media identity changed"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "history media identity changed",
+        ));
     }
     let mut hash = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
@@ -100,7 +102,10 @@ fn open_verified(path: &Path, proof: &MediaProof, access: u32, share: u32) -> io
         hash.update(&buffer[..count]);
     }
     if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&proof.sha256) {
-        return Err(io::Error::other("history media content changed"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "history media content changed",
+        ));
     }
     Ok(file)
 }
@@ -121,18 +126,4 @@ pub(super) fn remove_verified_file(path: &Path, proof: &MediaProof) -> io::Resul
 pub(super) fn remove_unproven_file(path: &Path) -> io::Result<()> {
     let file = open_regular(path, FILE_GENERIC_READ.0 | DELETE.0, 0)?;
     delete_through(&file)
-}
-
-/// Marks the open object for deletion; its name goes when the handle closes.
-pub(super) fn delete_through(file: &File) -> io::Result<()> {
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
-    unsafe {
-        SetFileInformationByHandle(
-            HANDLE(file.as_raw_handle()),
-            FileDispositionInfo,
-            std::ptr::from_ref(&disposition).cast(),
-            std::mem::size_of::<FILE_DISPOSITION_INFO>() as u32,
-        )
-    }
-    .map_err(io::Error::other)
 }

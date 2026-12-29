@@ -109,7 +109,7 @@ pub fn inject_render_diagnostics(
 ) -> String {
     let render_mode_json =
         serde_json::to_string(render_mode).unwrap_or_else(|_| "\"unknown\"".to_string());
-    let script = format!(
+    let script = sgt_templates::packed_format!(
         r#"<script data-sgt-render-diag="1">
 (function() {{
     const defaultSourceTextLen = {source_len};

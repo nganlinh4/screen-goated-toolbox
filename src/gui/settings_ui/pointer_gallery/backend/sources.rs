@@ -2,21 +2,33 @@ use super::GalleryEvent;
 use super::catalog::{
     CursorCollectionSpec, GithubSource, PinnedBytes, REQUIRED_FILES, source_name_for_file,
 };
-use crate::component_registry::is_reparse_point;
 use pinned_download::{download_pinned, ensure_pinned_archive};
 use std::collections::HashMap;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 #[cfg(all(target_os = "windows", target_env = "msvc"))]
 mod bsdtar;
+mod legacy;
+pub(super) use legacy::LegacyPack;
 mod pinned_download;
+mod staging;
 #[cfg(windows)]
 mod zip_extraction;
 
 const MAX_CURSOR_SOURCE_BYTES: u64 = 32 * 1024 * 1024;
+
+pub(super) fn archive_locations(path: &Path) -> [PathBuf; 2] {
+    let extension = path
+        .extension()
+        .expect("catalog archive extension")
+        .to_string_lossy();
+    [
+        path.to_owned(),
+        path.with_extension(format!("verified.{extension}")),
+    ]
+}
 
 #[expect(
     clippy::too_many_arguments,
@@ -79,12 +91,8 @@ pub(super) fn preload_missing_from_zip(
         return Ok(());
     }
 
-    let archive_path = local_dir.join("_source.zip");
-    ensure_pinned_archive(archive_url, &archive_path, pin)?;
-    validate_archive_file(&archive_path)?;
-
-    let archive_file = fs::File::open(&archive_path)
-        .map_err(|e| format!("Failed opening {:?}: {}", archive_path, e))?;
+    let (_, archive_file) =
+        ensure_pinned_archive(archive_url, &local_dir.join("_source.zip"), pin)?;
     let mut archive = zip::ZipArchive::new(archive_file)
         .map_err(|e| format!("Failed reading zip for '{}': {}", spec.title, e))?;
 
@@ -159,9 +167,8 @@ pub(super) fn preload_missing_from_rar(
         return Ok(());
     }
 
-    let archive_path = local_dir.join("_source.rar");
-    ensure_pinned_archive(archive_url, &archive_path, pin)?;
-    validate_archive_file(&archive_path)?;
+    let (archive_path, _guard) =
+        ensure_pinned_archive(archive_url, &local_dir.join("_source.rar"), pin)?;
 
     let mut pending = REQUIRED_FILES
         .iter()
@@ -315,18 +322,6 @@ fn entry_matches_source(entry_norm: &str, subdir_norm: &str, source_norm: &str) 
     }
 
     entry_norm == source_norm || entry_norm.ends_with(&format!("/{}", source_norm))
-}
-
-fn validate_archive_file(path: &Path) -> Result<(), String> {
-    let metadata = fs::symlink_metadata(path)
-        .map_err(|error| format!("Failed to inspect {:?}: {error}", path))?;
-    if !metadata.is_file() || is_reparse_point(&metadata) {
-        return Err(format!("Cursor archive {:?} is not a regular file", path));
-    }
-    if metadata.len() > MAX_CURSOR_SOURCE_BYTES {
-        return Err(format!("Cursor archive {:?} is larger than allowed", path));
-    }
-    Ok(())
 }
 
 fn normalize_archive_path(path: &str) -> String {

@@ -131,13 +131,13 @@ impl Eyes {
             .map(|control| Spot::from_control(&control))
     }
 
-    /// Re-find a previously shown namesake control even after it moved.
+    /// Re-find a moved control only by its recorded accessibility identity.
     pub(in crate::overlay::computer_control) fn again(
         &self,
         screen: Screen,
         known: &ControlSummary,
     ) -> Again {
-        if known.mark.is_none() || !known.has_namesake {
+        if known.mark.is_none() {
             return Again::Unknown;
         }
         match marked(&self.controls(screen), known) {
@@ -305,8 +305,12 @@ fn settle_match(
 
 /// Whether what is there now is the control that was listed.
 fn is_still(known: &ControlSummary, now: &Control) -> bool {
-    let is_another = known.mark.is_some() && now.mark.is_some() && known.mark != now.mark;
+    let is_another = known.mark.is_some() && known.mark != now.mark;
     !is_another
+        && !now.is_offscreen
+        && now.enabled
+        && (known.href.is_none() || known.href == now.href)
+        && (now.owner.is_none() || known.owner.is_none() || known.owner == now.owner)
         && now.kind == known.kind
         && super::is_same_name(&known.name, &now.name)
         && now.area.contains(known.area.center())
@@ -388,6 +392,14 @@ mod tests {
             ..control("Entry 12", "row", 1, 100)
         };
         assert!(is_still(&known, &marked("3")) && !is_still(&known, &marked("4")));
+        assert!(!is_still(&known, &control("Entry 12", "row", 1, 100)));
+        let mut hidden = marked("3");
+        hidden.is_offscreen = true;
+        assert!(!is_still(&known, &hidden));
+        let known = ControlSummary {
+            mark: None,
+            ..known
+        };
         assert!(is_still(&known, &control("Entry 12", "row", 1, 100)));
         // It grew, and is still around the same place.
         assert!(is_still(&known, &control("Entry 12", "row", 1, 104)));

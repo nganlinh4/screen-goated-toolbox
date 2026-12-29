@@ -40,21 +40,16 @@ capability. Keep concrete inputs in isolated tests and out of model guidance.
     comes from a report. With a picture it answered from the picture instead of
     asking, and the pictures pushed the talk out of its memory. `talk` still
     looks at the screen at each request, for the host's own decisions.
-  - **Action Core (`session/project/core.rs`, `core_schema.rs`):** Every `act`
-    call runs a high-resolution Vision+Thinking loop
-    (`CONTROL_WORKING_MODEL_CHAIN_IDS` at `MEDIA_RESOLUTION_HIGH` + `LOW`
-    thinking, escalating automatically to `MEDIA_RESOLUTION_ULTRA_HIGH` +
-    `MEDIUM` thinking and `CONTROL_STUCK_MODEL_CHAIN_IDS` on retry or stall)
-    with 10 tools (`run_program`, `do`, `batch`, `open_url`, `read`, `look`,
-    `system`, `playback`, `show`, `search`), returning verified facts to Live.
-    `run_program` is the main one: the core writes a program, see "Programs and
-    native functions". Deterministic single-step operations (`open_url`,
-    `playback`, `show`, `system`, `scroll`, `scroll_to`, `select_tab`,
-    `close_tab`) short-circuit after one verified execution round when `verify_after=false`
-    and the judge sees nothing left to do, to find out or to answer after them;
-    clicks, typing, reads, zooms, programs, and multi-step work always inspect
-    the post-action red-crosshair screenshot or tool output before finishing.
-    A short-circuited step passes every value it found on to Live.
+  - **Action Core** (`session/project/core.rs`, `core_schema.rs`) handles both
+    Live handoffs and direct text goals. The working models normally use
+    `MEDIA_RESOLUTION_HIGH` and `LOW` reasoning. Recovery uses
+    `MEDIA_RESOLUTION_ULTRA_HIGH` and `MEDIUM` reasoning in the same order.
+    The standard tool set supports desktop interaction, observation, native
+    operations, programs, overlays and search. GUI test mode exposes only
+    `do`, `batch`, `read` and `look`, excluding direct launches within steps.
+    A verified, self-contained operation can finish in one round. Clicks,
+    typing and multi-step work require checking the resulting state.
+    Silent sessions report directly to the orb.
   - **Local Visual Grounder (`grounder/`, `Deixis-0.8B` over
     `llama-vulkan-runtime`):** Runs crash-isolated in a Job Object on loopback
     HTTP, pre-warms asynchronously on session start without blocking actions,
@@ -126,13 +121,13 @@ pictures and sound. It answers in 0.3 to 1 second.
 | `session/project/vet/programs.rs` | Before a program runs: does it delete, overwrite, end, change or send out something the user did not ask for, or could they lose something? | ask once more, then the program does not run, and the report says why |
 | `session/project/quick.rs` | After a program: does what it printed fulfil all of the wish? | the Action Core reads the output |
 | `session/project/detour.rs` | Did the latest link open another page than it was meant to? Then the app records the resolved target as rejected, increments failures across the back navigation to force escalation, and goes back in the same tab, at most three times per task. | stay on the page |
-| `session/review.rs` | After steps on the screen, or after an actionless completion when off-screen page text is present, do the picture, the viewport-visible text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | let the claim stand and log `review_failed` |
+| `session/review.rs` | After steps on the screen, or after an actionless completion when off-screen page text is present, do the picture, the viewport-visible text and the list of steps contradict what the Action Core claims at the end? At most one correction per task. | return `unverified` and log `review_failed` |
 
 - Each threshold stands beside its question in the code, with the measurement
   behind it. Change a question only together with a new measurement.
-- One answer of the Action Core takes 2 to 7 seconds, nearly all of it thinking.
-  Never ask it for what the judge can settle: both start together, and what the
-  judge is sure of ends the thinking. A second model joins after 2.5 seconds.
+- A single first-round Decision request combines the reflex and eligible native
+  operation questions. A conclusive result skips the planner request. GUI tests
+  go straight to the constrained planner and retain target and outcome checks.
 - Single steps with a certain effect (`session/reflex.rs`) are bringing up a
   window, switching or closing a tab, one scroll, pause and resume. They run
   before anything thinks, for typed input and for the first round of a task.
@@ -143,15 +138,15 @@ pictures and sound. It answers in 0.3 to 1 second.
   given the lists of what is in view and calls the native functions itself, in
   about 0.8 seconds instead of 3 to 4. One thing that is neither clearly meant nor
   clearly not meant, or anything left over, leaves all of the wish to the core.
-- `session/project/effect.rs` says what proves a step: the report of the hands,
-  a changed picture, the output of a program, or only a look. A proven step may end the task at once. One
-  that changed nothing never does. Keys cannot miss, so when the core expects
-  nothing to look at, a changed picture lets the judge decide whether it is over.
-- **Every decision gets the page or document text split by visibility**
+- `session/project/effect.rs` separates dispatch from proof. A verified window
+  or tab report can finish a single deterministic operation. Scrolling needs
+  observed movement. Keys and uncertain targets need inspection even when
+  pixels changed. Only nonempty program output can reach the quick outcome check.
+- **Planner calls get page or document text split by visibility**
   (`eyes/page/whole.rs` and `PageText` in `native/control_core`), separating
   text currently inside the viewport from loaded off-screen text up to 40,000
-  characters. It is read beside the judge's quick answer, for at most 1.5
-  seconds, and `review.rs` sees only viewport-visible text so off-screen text
+  characters. This read begins only when a planner request is needed and has
+  a 1.5 second budget. `review.rs` sees only viewport-visible text so off-screen text
   never validates a visibility claim. Factual questions about document content
   can be answered directly; requests to view off-screen content scroll it into
   view first. Give a model what it needs to know before adding a rule about how
@@ -167,8 +162,8 @@ pictures and sound. It answers in 0.3 to 1 second.
   accessibility interface, and checks where they are afterwards. `read` with `from`
   goes on in a longer text, `read` with `query` searches all of it and says so when
   the words are not written there.
-- A model that rests after an overload keeps its place in the race (`race.rs`).
-  It is asked as soon as it is back if the others have no answer by then.
+- Planner calls skip workers on cooldown. A later consultation can use them
+  when the host reports they are eligible again.
 - The record says what a step really did: direction and distance of a scroll,
   whether the view moved, and when nothing on the screen changed. "Done" alone
   only means that the input was sent.
@@ -195,7 +190,7 @@ pictures and sound. It answers in 0.3 to 1 second.
 - `act` runs without confirmation prompts, speech-withholding gates,
   speculative planning, scope gating, or recovery lockouts. The check of steps and
   programs (`vet.rs`) asks the user nothing: it sends them back to the core, which
-  finds another way. A mere doubt does so only once. Transient `show`
+  finds another way. Earlier rejections never lower the threshold. Transient `show`
   drawings clear automatically whenever desktop actions begin. Running timers
   stay. Before sending `wire::done` for a `BLOCKING` tool
   response, the host hushes any leftover pre-tool audio without suppressing
@@ -254,24 +249,22 @@ pictures and sound. It answers in 0.3 to 1 second.
   nearly complete, older ones shrink, none disappears. What a round saw stays
   with its entry, because later rounds never see that picture. Within one report short
   values come first, then texts, then lists, and whatever is left out is said.
-- Only failures in a row count, and a step that changed the screen is none. A
-  failure raises the detail of the next picture and the thinking, two switch to
-  `control_stuck`, more than six end the task. Four steps in a row without any
-  change on the screen end it too. A step whose effect nobody could see counts
-  for neither.
-- A model service that refuses quickly gets two more tries before the task ends.
+- Failed attempts raise image detail and thinking effort while preserving the
+  working model order. More than six consecutive failures or four unchanged
+  GUI rounds end the task. Uncertain targeting remains a failed attempt even
+  if pixels change. A quick service failure gets one additional planning round.
 - A single desktop thread processes all generations in order. Retirement
   stops the old input controller and disconnects its reports before allowing
   another generation. Provider cancellations detach only their reply ID.
   A detached job reports every outcome as an event after speech, also a
   problem, a stop or an open question.
-- `session/mind.rs` uses `CONTROL_WORKING_MODEL_CHAIN_IDS` (`interactive`) for
-  ordinary and `gather` rounds and `preferred` once a task is stuck;
-  `race.rs` advances sequentially through preferred models before backup models
-  when a head start expires, or when a model that began to answer says nothing
-  more for 8 seconds. A model that had to stop for the one that spoke first is
-  asked again when that one breaks off. `session/search.rs` runs cancellable live web
-  searches through configured free-tier search endpoints (Groq `browser_search`
+- `session/mind.rs` selects up to two distinct available workers from
+  `control_working`. Only if none is available can interactive reasoning use
+  `control_stuck` and then `control_thinking` as alternate pools. An error advances
+  immediately. A slow interactive call gets a second worker after seven seconds
+  under a shared 30-second deadline. Provider HTTP retries are separate.
+  `session/search.rs` runs cancellable live web searches through configured
+  free-tier search endpoints (Groq `browser_search`
   when configured, falling back to Google `gemini-robotics-er-2-preview` with
   `googleSearch`). Each ID gets one attempt per request under shared
   cancellation.
@@ -322,15 +315,19 @@ the speculative reasoning classification.
   UIA control printed in `view.notes` (including in-page tabs inside a document
   area) carries a contiguous deterministic `#id` matched by kind, area and
   name (`eyes/page/text.rs`), while screenshots stay clean and un-obscured.
-  When `do` supplies `id` (or `#id` in `target`), `hands/work/aim.rs` resolves
-  it to the cached UIA bounding box only if that region has not changed AND the
-  control agrees with any supplied `target` name or `x, y` coordinate; on
-  mismatch it falls through cleanly to accessibility name matching, local OCR,
-  and picture coordinates. Step notes always report the actually used control
-  name when `target` was omitted or resolved to a different label.
-- One of several controls with the same name is followed by its `mark` when its
-  list moves. When it is gone, the step fails: the neighbour that took its place
-  must never be used for it (`still_there` in `hands/work/aim.rs`).
+  A supplied ID binds the action to that observation. Mismatched, missing or
+  stale IDs fail the step before input. The host can recover a moved target
+  only by its current accessibility identity. Unnumbered targets retain name,
+  OCR and visual resolution.
+- A fresh screenshot and accessibility inventory accompany GUI reports.
+  Successful follow-ups with multiple usable named controls skip the auxiliary
+  full-window OCR pass. Initial, failed, uncertain, sparse and explicit `look`
+  observations retain OCR. Targeted recognition remains available.
+- `replace_text` checks the focused field and foreground window, skips an exact
+  existing value and reads the complete value back after input. Incomplete,
+  changed or mismatched readback stops the batch for inspection. `type` inserts
+  at the caret. Short readable fields are checked for a single insertion or
+  selection replacement. A failed readback must never trigger a blind second write.
 - Window-level tabs (outside document bounds) remain separated into
   `snapshot.tabs` for `select_tab` / `close_tab`, whereas in-page tab controls
   inside document bounds stay interactive click targets in `snapshot.controls`.
@@ -421,9 +418,11 @@ the speculative reasoning classification.
 
 ## Preserving existing state
 
-- `switch_to` matches window titles by exact/truncated prefix or Decision 2
-  `choice` fallback over the live window list. `select_tab` takes the
-  existing title or a unique fragment in `text` and an optional owner title in
+- Windows lists a reference bound to each observed process and window.
+  `switch_to` accepts it in `text`, tab operations in `window`. The host checks
+  the live identity and title against that observation and verifies foreground
+  ownership. Plain title matching remains available for unambiguous targets.
+  `select_tab` takes the existing title or a unique fragment in `text` and an optional owner in
   `window`, using UIA selection plus Decision 2 `choice` fallback when needed.
 - `close_tab` closes a verified existing tab by title (or the active owned tab
   when `text` is omitted) through UIA owner/selection verification, `Ctrl+W`,
@@ -519,6 +518,19 @@ the Action Core pauses and resumes only through `playback`.
 
 ## Hearing and speaking
 
+- Windows fixes device access at startup. Both text-only modes skip device
+  construction, audio switches, idle screen polling and the Live connection.
+  `session/talk/text.rs` submits a typed goal directly to the shared project.
+  A new command retires unfinished work. GUI test mode constrains the schema
+  and checks parsed steps before dispatch. Only GUI steps, batches and
+  observation are available. This is a tool policy, not a desktop sandbox.
+- Voice mode retains Live, accepts orb text and joins the capture worker before
+  another session starts. Voice mute still drains the open stream.
+- The orb square stops the task. The close button ends the session.
+  Only text-only submissions get numbered goal IDs on Windows.
+  The board keeps the latest command through caption expiry, drawing
+  clears and page recreation. Only a matching terminal report can finish it
+  during the session. The orb returning to idle is independent of the result.
 - Speech includes brief buffers before and after detected voice. Idle connections
   use synthetic silence for keepalive.
 - Keep listening while the assistant works or speaks. Buffer overlapping
@@ -623,7 +635,9 @@ and session ID to identify one run.
 - Match `model_start`, `model_retry` and `model_selected` by attempt ID.
   A start can immediately encounter a cooldown. Durations run from the start
   of the shared request. `round_result` shows what each round decided and
-  whether it had a picture. Check `project_result` for an unverified completion.
+  whether it had a picture. `model_answer` separates cancellation and transport
+  retries. `tool_timing` splits action and follow-up observation time. Check
+  `project_result` for an unverified completion.
 - A `batch` logs `pass` and `pass_check` with the judge's estimate, and
   `batch_passes` at its end. `drawn_words` counts the words that only the picture
   has and how long it took to find them.
@@ -671,9 +685,9 @@ rotated or pruned. Review before sharing. See
 - `session/project/tests.rs` drives the whole job loop with scripted rounds and
   reports, without a model or a screen. Test every rule about pictures,
   failures, added words and endings there.
-- `session/rehearsal.rs` runs a whole session against the real model, screen and
-  hands, with recorded voices instead of the microphone (`CONTROL_SCRIPT`,
-  `CONTROL_MUTE`). It takes over the screen and the mouse. The owner does the live
+- The ignored `control_rehearsal` in `session/rehearsal.rs` uses the real model,
+  screen, hands and microphone. `CONTROL_SCRIPT` supplies typed inputs and timed
+  waits. `CONTROL_MUTE` affects playback only. The owner does the live
   testing: run it only when the owner asks for it and has left the computer to it.
 - Rehearse on real programs and real pages, never on a mock page or a UI made for
   the test. Note the state before, do only what can be undone, restore everything

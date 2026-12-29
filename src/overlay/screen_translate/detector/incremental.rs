@@ -22,7 +22,7 @@ pub(crate) fn prepare(cancelled: Arc<AtomicBool>) {
     let Some(mut client) = CLIENT.begin_prepare(Arc::clone(&cancelled)) else {
         return;
     };
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         crate::log_info!("[Screen Translate] incremental preparation queued");
         match Client::start(&cancelled) {
             Ok(value) => {
@@ -82,16 +82,14 @@ struct PipeWriter {
 impl PipeWriter {
     fn new(stdin: Input) -> Self {
         let (tx, rx) = mpsc::sync_channel::<QueuedPipeRequest>(4);
-        let _ = std::thread::Builder::new()
-            .name("sgt-detector-stdin".to_string())
-            .spawn(move || {
-                let mut writer = BufWriter::new(stdin);
-                while let Ok(item) = rx.recv() {
-                    let result = stream::write_request(&mut writer, item.id, &item.request)
-                        .map_err(|e| format!("{e:#}"));
-                    let _ = item.reply.send(result);
-                }
-            });
+        let _ = crate::bg_thread::spawn_named("sgt-detector-stdin".to_string(), move || {
+            let mut writer = BufWriter::new(stdin);
+            while let Ok(item) = rx.recv() {
+                let result = stream::write_request(&mut writer, item.id, &item.request)
+                    .map_err(|e| format!("{e:#}"));
+                let _ = item.reply.send(result);
+            }
+        });
         Self { requests: tx }
     }
 
@@ -169,7 +167,7 @@ impl Client {
         };
         child.resume()?;
         let (sender, responses) = mpsc::sync_channel(8);
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
                 match stream::read_event(&mut reader) {
@@ -185,7 +183,7 @@ impl Client {
                 }
             }
         });
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             let mut reader = BufReader::new(stderr);
             let mut bytes = [0_u8; 2048];
             let mut pending = String::new();

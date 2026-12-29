@@ -9,8 +9,8 @@
   "version": "5.7.0",
   "windows": {
     "architecture": "x64",
-    "asset": "creation-windows-5.7.0-1e6c0de23f6df8a7.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/creation-windows-5.7.0-1e6c0de23f6df8a7.zip",
+    "asset": "creation-windows-5.7.0-c42975a198d279d9.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/creation-windows-5.7.0-c42975a198d279d9.zip",
     "files": [
       {
         "path": "bin/sgt_creation_runtime.exe",
@@ -19,13 +19,13 @@
       },
       {
         "path": "web/assets/index.css",
-        "sha256": "99926c609f9bb6fe0714cffde84c6fac922daad76f6e7f4980384f3e197ed0a5",
-        "sizeBytes": 29823
+        "sha256": "a23c3d43cc57570b2899a0b6ec957d482463c66ba608c67ad01e44680ab8118e",
+        "sizeBytes": 29940
       },
       {
         "path": "web/assets/index.js",
-        "sha256": "6befedbe9e94780c35c2125d1b1f544258ccf08875b9fddb39b333175f1841d8",
-        "sizeBytes": 784762
+        "sha256": "013b55ffd54afdcf53b7b5aa7d0123c43f53fbe2c9f47313337edb29619499dd",
+        "sizeBytes": 783351
       },
       {
         "path": "web/index.html",
@@ -33,8 +33,8 @@
         "sizeBytes": 379
       }
     ],
-    "sha256": "1e6c0de23f6df8a7bfa4ad400c20060481d7574e69a91eca34d7e7e39db98e20",
-    "sizeBytes": 1420003,
-    "unpackedSizeBytes": 3306356
+    "sha256": "c42975a198d279d948c61f9fd9e6392937a24104397a6425df27549126457106",
+    "sizeBytes": 1419900,
+    "unpackedSizeBytes": 3305062
   }
 }

@@ -1,6 +1,6 @@
 use crate::gui::locale::ModelCatalogLocaleText;
 
-pub(super) fn get() -> ModelCatalogLocaleText {
+pub(super) const fn get() -> ModelCatalogLocaleText {
     ModelCatalogLocaleText {
         models_hub_button: "Models",
         models_hub_tab_priority: "Priority",

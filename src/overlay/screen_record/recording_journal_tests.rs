@@ -10,7 +10,7 @@ impl Fixture {
             std::process::id(),
             u64::from_le_bytes(nonce)
         );
-        let root = std::env::temp_dir().join(name);
+        let root = crate::paths::test_scratch_dir().join(name);
         std::fs::create_dir(&root).unwrap();
         Self(Store(root))
     }
@@ -18,7 +18,7 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         self.0.release_live_owner();
-        assert_eq!(self.0.0.parent(), Some(std::env::temp_dir().as_path()));
+        assert_eq!(self.0.0.parent(), Some(crate::paths::test_scratch_dir().as_path()));
         assert!(
             self.0
                 .0
@@ -101,7 +101,7 @@ fn refuses_existing_or_foreign_media_and_preserves_a_corrupt_journal() {
     assert!(store.track(&existing).is_err());
     assert!(
         store
-            .track(&std::env::temp_dir().join("outside.mp4"))
+            .track(&crate::paths::test_scratch_dir().join("outside.mp4"))
             .is_err()
     );
     assert_eq!(std::fs::read(existing).unwrap(), b"user-owned");

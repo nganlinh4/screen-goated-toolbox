@@ -1,6 +1,6 @@
 use crate::gui::locale::PresetEditorLocaleText;
 
-pub(super) fn get() -> PresetEditorLocaleText {
+pub(super) const fn get() -> PresetEditorLocaleText {
     PresetEditorLocaleText {
         graph_invalid_readonly: "Biểu đồ có dữ liệu không hợp lệ và chỉ có thể xem. Dữ liệu đã lưu được giữ nguyên.",
         text_input_mode_label: "Phương thức:",

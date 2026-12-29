@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sequence": 26,
+  "sequence": 35,
   "channel": "stable",
   "minHostVersion": "5.7.0",
   "maxHostVersionExclusive": "5.8.0",
@@ -73,6 +73,8 @@
     { "id": "creation-windows", "mode": "before-open", "checkHours": 24, "group": "creation" },
     { "id": "prompt-dj-web", "mode": "before-open", "checkHours": 24, "group": "prompt-dj-ui" },
     { "id": "tts-playground-web", "mode": "before-open", "checkHours": 24, "group": "tts-playground-ui" },
+    { "id": "translation-gummy-web", "mode": "before-open", "checkHours": 24, "group": "translation-gummy-ui" },
+    { "id": "image-to-svg-web", "mode": "before-open", "checkHours": 24, "group": "image-to-svg-ui" },
     { "id": "screen-recorder", "mode": "before-open", "checkHours": 24, "group": "recorder" },
     { "id": "recorder-web", "mode": "before-open", "checkHours": 24, "group": "recorder" },
     { "id": "recorder-worker", "mode": "before-open", "checkHours": 24, "group": "recorder" },

@@ -159,6 +159,25 @@ impl Rule<'_> {
         }
     }
 
+    fn remove(&self, path: &Path) -> Result<(), String> {
+        use std::os::windows::fs::MetadataExt;
+        use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        let opened = confined_open::open_for_removal(path).map_err(|e| e.to_string())?;
+        let key = FileKey::of(&opened);
+        let managed = self.managed_roots.iter().any(|root| {
+            root.symlink_metadata().is_ok_and(|m| {
+                m.is_dir() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0
+            }) && root
+                .canonicalize()
+                .is_ok_and(|base| opened.path.starts_with(base))
+        });
+        if !managed || lock(self.produced).contains(&key) || lock(self.picked).contains(&key) {
+            return Err(MediaRefusal::NotPermitted.to_string());
+        }
+        crate::verified_scratch::delete_through(&opened.file)
+            .map_err(|error| format!("Could not delete managed recording: {error}"))
+    }
+
     fn resolve(&self, path: &Path, reach: Reach) -> Result<PathBuf, String> {
         self.open(path, reach)
             .map(|opened| opened.path)
@@ -239,9 +258,7 @@ fn transfer(keys: &Mutex<FileKeys>, from: &Path, to: &Path) {
 }
 
 pub fn delete_recording_file(path: &str) -> Result<(), String> {
-    let resolved = resolve_managed_file(Path::new(path))?;
-    fs::remove_file(&resolved)
-        .map_err(|error| format!("Could not delete managed recording: {error}"))
+    Rule::global().remove(Path::new(path))
 }
 
 /// Renames a managed or produced media file in place, keeping its extension.

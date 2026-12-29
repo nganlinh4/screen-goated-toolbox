@@ -1,3 +1,5 @@
+#[path = "build_support/compressed_assets.rs"]
+mod compressed_assets;
 #[path = "build_support/creation_delivery.rs"]
 mod creation_delivery;
 #[path = "build_support/delivery_channel.rs"]
@@ -16,6 +18,8 @@ mod model_catalog;
 mod recorder_delivery;
 #[path = "build_support/screen_text_detector_delivery.rs"]
 mod screen_text_detector_delivery;
+#[path = "build_support/ui_assets_delivery.rs"]
+mod ui_assets_delivery;
 #[path = "build_support/vc_runtime_delivery.rs"]
 mod vc_runtime_delivery;
 #[path = "build_support/visual_grounder_delivery.rs"]
@@ -24,8 +28,10 @@ mod visual_grounder_delivery;
 #[path = "build_support/web_asset_delivery.rs"]
 mod web_asset_delivery;
 
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ExtendedColorType, ImageEncoder as _};
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 fn main() {
@@ -42,6 +48,7 @@ fn main() {
         &out_dir.join("model_catalog_generated.rs"),
         model_catalog::GENERATOR_SCHEMA,
     );
+    compressed_assets::generate(&manifest_dir, &out_dir);
     creation_delivery::generate(&manifest_dir, &out_dir);
     help_index_delivery::generate(&manifest_dir, &out_dir);
     icon_atlas::generate(&manifest_dir, &out_dir);
@@ -49,17 +56,23 @@ fn main() {
     local_asr_delivery::generate(&manifest_dir, &out_dir);
     recorder_delivery::generate(&manifest_dir, &out_dir);
     screen_text_detector_delivery::generate(&manifest_dir, &out_dir);
+    ui_assets_delivery::generate(&manifest_dir, &out_dir);
     web_asset_delivery::generate(&manifest_dir, &out_dir);
     vc_runtime_delivery::generate(&manifest_dir, &out_dir);
     visual_grounder_delivery::generate(&manifest_dir, &out_dir);
 
     let assets_dir = manifest_dir.join("assets");
 
-    // Generate the Windows app icon into OUT_DIR so builds do not dirty the repo.
+    // Generate the Windows app icon and compact 128px UI icons into OUT_DIR.
     let app_icon_small_path = assets_dir.join("app-icon-small.png");
+    let app_icon_light_path = assets_dir.join("app-icon-small-light.png");
     let generated_ico_path = out_dir.join("app.ico");
     if app_icon_small_path.exists() {
         create_multi_size_ico(&app_icon_small_path, &generated_ico_path);
+        create_ui_app_icon(&app_icon_small_path, &out_dir.join("app-icon-ui-dark.png"));
+    }
+    if app_icon_light_path.exists() {
+        create_ui_app_icon(&app_icon_light_path, &out_dir.join("app-icon-ui-light.png"));
     }
 
     // Embed icon and version resources in Windows executables.
@@ -84,8 +97,10 @@ fn main() {
     restrict_static_imports_to_system32();
 
     println!("cargo:rerun-if-changed=assets/app-icon-small.png");
+    println!("cargo:rerun-if-changed=assets/app-icon-small-light.png");
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build_support/compressed_assets.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_constants.rs");
     println!("cargo:rerun-if-changed=build_support/model_catalog_realtime.rs");
@@ -102,6 +117,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build_support/recorder_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/screen_text_detector_delivery.rs");
     println!("cargo:rerun-if-changed=src/component_registry/screen_text_detector/protocol.rs");
+    println!("cargo:rerun-if-changed=build_support/ui_assets_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/vc_runtime_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/visual_grounder_delivery.rs");
     println!("cargo:rerun-if-changed={}", model_manifest_path.display());
@@ -138,6 +154,9 @@ fn selected_model_catalog(manifest_dir: &Path) -> PathBuf {
 fn restrict_static_imports_to_system32() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        if std::env::var("PROFILE").as_deref() != Ok("debug") {
+            println!("cargo:rustc-link-arg-bins=/OPT:REF,ICF");
+        }
     }
 }
 
@@ -184,14 +203,13 @@ fn create_multi_size_ico(png_path: &Path, ico_path: &Path) {
     for &size in &sizes {
         let mut data = Vec::new();
 
-        if size == 256 {
-            // Use PNG format for 256x256 (Vista+)
-            let resized = img.resize(size, size, image::imageops::FilterType::Lanczos3);
-            let mut buffer = Cursor::new(Vec::new());
-            resized
-                .write_to(&mut buffer, image::ImageFormat::Png)
-                .unwrap();
-            data = buffer.into_inner();
+        if size >= 48 {
+            // PNG-in-ICO (supported natively since Windows Vista) with clean
+            // transparent RGB and maximum zlib compression.
+            let resized = img
+                .resize(size, size, image::imageops::FilterType::Lanczos3)
+                .to_rgba8();
+            data = encode_clean_rgba_png(&resized);
         } else {
             // BMP format for smaller sizes
             let resized = img.resize(size, size, image::imageops::FilterType::Lanczos3);
@@ -251,4 +269,39 @@ fn create_multi_size_ico(png_path: &Path, ico_path: &Path) {
     for data in images_data {
         file.write_all(&data).unwrap();
     }
+}
+
+fn create_ui_app_icon(png_path: &Path, out_path: &Path) {
+    let img = image::open(png_path)
+        .unwrap_or_else(|e| panic!("Failed to open {}: {e}", png_path.display()));
+    let resized = img
+        .resize(128, 128, image::imageops::FilterType::Lanczos3)
+        .to_rgba8();
+    let png = encode_clean_rgba_png(&resized);
+    if fs::read(out_path).is_ok_and(|existing| existing == png) {
+        return;
+    }
+    fs::write(out_path, png)
+        .unwrap_or_else(|e| panic!("Failed to write {}: {e}", out_path.display()));
+}
+
+fn encode_clean_rgba_png(rgba: &image::RgbaImage) -> Vec<u8> {
+    let mut cleaned = rgba.as_raw().to_vec();
+    for px in cleaned.as_chunks_mut::<4>().0 {
+        if px[3] == 0 {
+            px[0] = 0;
+            px[1] = 0;
+            px[2] = 0;
+        }
+    }
+    let mut out = Vec::new();
+    PngEncoder::new_with_quality(&mut out, CompressionType::Best, FilterType::Adaptive)
+        .write_image(
+            &cleaned,
+            rgba.width(),
+            rgba.height(),
+            ExtendedColorType::Rgba8,
+        )
+        .expect("encode optimized PNG icon");
+    out
 }

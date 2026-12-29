@@ -1,4 +1,5 @@
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -20,7 +21,7 @@ class StagingCleanupTests(unittest.TestCase):
         self.assertEqual(PACKAGES, ())
 
     def test_tempfile_suffix_with_underscore_is_cleaned(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             staging = root / f"{FIXTURE.component_id}-abc_1234"
             staging.mkdir()
@@ -31,7 +32,7 @@ class StagingCleanupTests(unittest.TestCase):
             self.assertFalse(staging.exists())
 
     def test_unlisted_component_staging_is_preserved(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             staging = root / f"{FIXTURE.component_id}-abc_1234"
             staging.mkdir()
@@ -42,7 +43,7 @@ class StagingCleanupTests(unittest.TestCase):
             self.assertTrue((staging / "package.zip").exists())
 
     def test_hostile_suffix_and_contents_are_preserved(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             hostile_name = root / f"{FIXTURE.component_id}-abc-1234"
             hostile_name.mkdir()

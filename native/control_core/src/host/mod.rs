@@ -238,6 +238,10 @@ pub trait HostOrbAudio: Send + Sync {
 
 /// Platform runtime metadata, credentials, logging, and diagnostic event sinks.
 pub trait HostRuntime: Send + Sync {
+    /// Limit this session to observing and interacting with the GUI.
+    fn gui_only(&self) -> bool {
+        false
+    }
     fn capabilities(&self) -> &HostCapabilities;
     fn catalog(&self) -> &ModelCatalog;
     fn api_key(&self, provider: &str) -> Option<String>;

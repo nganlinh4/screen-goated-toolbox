@@ -18,7 +18,7 @@ static DELIVERY: RecorderDelivery = RecorderDelivery {
 
 #[test]
 fn missing_invalid_or_mismatched_receipt_preserves_recorded_paths() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-recorder-proof-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()

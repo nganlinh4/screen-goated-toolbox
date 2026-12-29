@@ -16,8 +16,12 @@ struct Rehearsal {
 
 impl Rehearsal {
     fn new() -> Self {
+        Self::for_stage(STAGE)
+    }
+
+    fn for_stage(stage: Stage) -> Self {
         Self {
-            show: Show::new(STAGE, true, 7),
+            show: Show::new(stage, true, 7),
             cue: Cue {
                 now: 5.0,
                 is_dark: true,
@@ -27,15 +31,30 @@ impl Rehearsal {
                 dismissed: false,
                 active: true,
                 interface_painted: false,
+                window_revealed: false,
             },
         }
     }
 
-    fn step(&mut self) -> Act {
+    fn step_raw(&mut self) -> Act {
         self.cue.now += FRAME;
         let act = self.show.frame(&self.cue);
         self.cue.clicked = false;
         self.cue.dismissed = false;
+        act
+    }
+
+    fn step(&mut self) -> Act {
+        let act = self.step_raw();
+        if matches!(
+            act,
+            Act::Parting {
+                window_hidden: true,
+                ..
+            }
+        ) {
+            self.cue.window_revealed = true;
+        }
         act
     }
 
@@ -81,18 +100,11 @@ fn the_scene_parts_only_after_the_interface_beneath_was_painted() {
     assert_eq!(r.step(), Act::AwaitingInterface);
     assert_eq!(r.play_for(0.2), Act::AwaitingInterface);
     r.cue.interface_painted = true;
-    let closing = Act::Parting {
-        window_hidden: false,
-        pointer_released: false,
-    };
-    assert_eq!(r.step(), closing);
-    let (hidden, closing_time) = r.play_through(closing);
     let covered = Act::Parting {
         window_hidden: true,
         pointer_released: false,
     };
-    assert_eq!(hidden, covered);
-    assert!(closing_time < f64::from(T_VEIL_DELAY) + FRAME);
+    assert_eq!(r.step(), covered);
     let (released, _) = r.play_through(covered);
     let open = Act::Parting {
         window_hidden: true,
@@ -103,6 +115,92 @@ fn the_scene_parts_only_after_the_interface_beneath_was_painted() {
     let clear = r.show.pixels().iter().filter(|p| p.a() < 128).count();
     assert!(clear > STAGE.w * H * 9 / 10, "only {clear} clear");
     assert_eq!(r.play_through(open).0, Act::Over);
+}
+
+#[test]
+fn an_oversized_window_closes_before_the_veil_can_open() {
+    let stage = Stage {
+        w: 428,
+        window_half: (213.3, 116.7),
+        prompt: STAGE.prompt,
+    };
+    let mut r = Rehearsal::for_stage(stage);
+    r.play_for(2.0);
+    r.cue.dismissed = true;
+    assert_eq!(r.step(), Act::AwaitingInterface);
+    r.cue.interface_painted = true;
+    let closing = Act::Parting {
+        window_hidden: false,
+        pointer_released: false,
+    };
+    assert_eq!(r.step(), closing);
+    let (hidden, closing_time) = r.play_through(closing);
+    assert_eq!(
+        hidden,
+        Act::Parting {
+            window_hidden: true,
+            pointer_released: false,
+        }
+    );
+    assert!(closing_time < f64::from(T_VEIL_HOLD), "{closing_time}");
+    let (cx, cy) = (stage.w as f32 * 0.5, H as f32 * 0.5);
+    let x0 = (cx - stage.window_half.0).floor().max(0.0) as usize;
+    let x1 = ((cx + stage.window_half.0).ceil() as usize).min(stage.w - 1);
+    let y0 = (cy - stage.window_half.1).floor().max(0.0) as usize;
+    let y1 = ((cy + stage.window_half.1).ceil() as usize).min(H - 1);
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            assert_eq!(r.show.pixels()[y * stage.w + x].a(), 255, "{x},{y}");
+        }
+    }
+}
+
+#[test]
+fn a_stalled_uncloak_holds_the_veil_closed() {
+    let mut r = Rehearsal::new();
+    r.play_for(2.0);
+    r.cue.dismissed = true;
+    assert_eq!(r.step_raw(), Act::AwaitingInterface);
+    r.cue.interface_painted = true;
+    let (cx, cy) = (STAGE.w as f32 * 0.5, H as f32 * 0.5);
+    let x0 = (cx - STAGE.window_half.0).floor().max(0.0) as usize;
+    let x1 = ((cx + STAGE.window_half.0).ceil() as usize).min(STAGE.w - 1);
+    let y0 = (cy - STAGE.window_half.1).floor().max(0.0) as usize;
+    let y1 = ((cy + STAGE.window_half.1).ceil() as usize).min(H - 1);
+    for _ in 0..10 {
+        r.cue.now += 0.05;
+        let act = r.show.frame(&r.cue);
+        assert_eq!(
+            act,
+            Act::Parting {
+                window_hidden: true,
+                pointer_released: false,
+            }
+        );
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                assert_eq!(r.show.pixels()[y * STAGE.w + x].a(), 255, "{x},{y}");
+            }
+        }
+    }
+    assert!(
+        r.show.exit_elapsed.is_some_and(|e| e <= T_VEIL_HOLD),
+        "{:?}",
+        r.show.exit_elapsed
+    );
+    r.cue.window_revealed = true;
+    let (next, _) = r.play_through(Act::Parting {
+        window_hidden: true,
+        pointer_released: false,
+    });
+    assert_eq!(
+        next,
+        Act::Parting {
+            window_hidden: true,
+            pointer_released: true,
+        }
+    );
+    assert_eq!(r.play_through(next).0, Act::Over);
 }
 
 #[test]
@@ -174,4 +272,24 @@ fn a_stall_stretches_the_show_instead_of_skipping_it() {
     assert_eq!(advance_clock(2.6, &mut last), 0.0);
     assert!((f64::from(advance_clock(3.2, &mut last)) - MAX_FRAME_DT).abs() < 1e-6);
     assert!((advance_clock(3.21, &mut last) - 0.01).abs() < 1e-6);
+}
+
+#[test]
+fn theme_switch_records_audio_cue_and_keeps_show_active_during_wipe() {
+    let mut r = Rehearsal::new();
+    r.play_for(2.0);
+    assert!(r.show.is_settled());
+    assert_eq!(r.show.theme_seq, 0);
+    assert_eq!(r.show.theme_switched_at, None);
+
+    r.cue.is_dark = false;
+    assert_eq!(r.step(), Act::Playing);
+    assert_eq!(r.show.theme_seq, 1);
+    let switched_at = r.show.theme_switched_at.expect("theme switch timestamp");
+    assert!(!r.show.is_settled());
+    r.play_for(0.35);
+    assert!(!r.show.is_settled());
+    assert_eq!(r.show.theme_switched_at, Some(switched_at));
+    r.play_for(0.60);
+    assert!(r.show.is_settled());
 }

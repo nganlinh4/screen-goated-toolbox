@@ -41,7 +41,7 @@ fn reopen_reuses_the_server_and_playback_is_served_during_a_stalled_upload() {
 
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).unwrap();
-    let media = std::env::temp_dir().join(format!(
+    let media = crate::paths::test_scratch_dir().join(format!(
         "sgt-media-server-{}-{}.mp4",
         std::process::id(),
         u64::from_ne_bytes(random)
@@ -153,7 +153,7 @@ fn a_token_holder_cannot_read_files_the_recorder_does_not_own() {
     let token = MEDIA_SERVER_TOKEN.get().unwrap().clone();
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).unwrap();
-    let secret = std::env::temp_dir().join(format!(
+    let secret = crate::paths::test_scratch_dir().join(format!(
         "sgt-media-secret-{}-{}.mp4",
         std::process::id(),
         u64::from_ne_bytes(random)

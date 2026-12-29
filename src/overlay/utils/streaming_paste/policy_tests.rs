@@ -22,15 +22,21 @@ fn handoff_retains_final_order_and_coalesces_only_same_segment_interims() {
 
 #[test]
 fn handoff_keeps_final_during_drain_and_enforces_mailbox_budget() {
-    use super::{MAX_TEXT_BYTES, Shared, defer_event};
-    let shared = Shared::default();
-    shared.state.lock().unwrap().draining = true;
-    defer_event(&shared, Some(Event::Interim("preview".into())));
-    assert!(shared.state.lock().unwrap().queue.is_empty());
-    defer_event(&shared, Some(Event::Final("completed".into())));
-    assert_eq!(shared.state.lock().unwrap().queue.len(), 1);
-    defer_event(&shared, Some(Event::Final("x".repeat(MAX_TEXT_BYTES))));
-    assert!(shared.state.lock().unwrap().overflow);
+    use super::{MAX_TEXT_BYTES, Mailbox, PasteStop, requeue};
+    let mut state = Mailbox {
+        accepting: true,
+        draining: true,
+        ..Mailbox::default()
+    };
+    assert_eq!(requeue(&mut state, Event::Interim("preview".into())), None);
+    assert!(state.queue.is_empty());
+    assert_eq!(requeue(&mut state, Event::Final("completed".into())), None);
+    assert_eq!(state.queue.len(), 1);
+    assert_eq!(
+        requeue(&mut state, Event::Final("x".repeat(MAX_TEXT_BYTES))),
+        Some(PasteStop::TooMuchText)
+    );
+    assert!(state.overflow && !state.accepting && state.queue.is_empty());
 }
 
 fn apply(policy: &mut Policy, event: &Event, text: &mut String, caret: &mut usize) -> usize {

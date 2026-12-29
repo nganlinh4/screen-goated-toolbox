@@ -1,7 +1,7 @@
 use super::*;
 
 fn fixture(label: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-managed-recording-{label}-{}",
         std::process::id()
     ));
@@ -41,6 +41,32 @@ fn refusal(rule: &Rule, path: &Path, reach: Reach) -> MediaRefusal {
     rule.open(path, reach)
         .err()
         .unwrap_or_else(|| panic!("{} was allowed", path.display()))
+}
+
+#[test]
+fn removal_preserves_exports_import_sources_and_busy_media_in_the_same_folder() {
+    let root = crate::paths::TestTempDir::new("recording-ownership");
+    let recordings = root.join("recordings");
+    fs::create_dir(&recordings).unwrap();
+    let raw = recordings.join("take.mp4");
+    let export = recordings.join("copy.mp4");
+    let picked = recordings.join("source.wav");
+    let outside = root.join("outside.mp4");
+    let grants = Grants::new();
+    let rule = grants.rule(std::slice::from_ref(&recordings));
+    for path in [&raw, &export, &picked, &outside] {
+        fs::write(path, b"media").unwrap();
+    }
+    remember(&grants.produced, &export);
+    remember(&grants.picked, &picked);
+    let held = fs::File::open(&raw).unwrap();
+    for path in [&raw, &export, &picked, &outside] {
+        assert!(rule.remove(path).is_err());
+        assert!(path.is_file());
+    }
+    drop(held);
+    rule.remove(&raw).unwrap();
+    assert!(!raw.exists());
 }
 
 #[test]

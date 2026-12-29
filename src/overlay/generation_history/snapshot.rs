@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn unavailable_destination_history_readers_preserve_rows_without_hiding_real_deletions() {
-        let root = std::env::temp_dir().join(
+        let root = crate::paths::test_scratch_dir().join(
             crate::overlay::creation_identity::random_id("sgt-history-availability-").unwrap(),
         );
         std::fs::create_dir(&root).unwrap();

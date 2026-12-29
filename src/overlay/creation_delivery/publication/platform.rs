@@ -74,10 +74,19 @@ pub(super) fn rename_no_replace(
     _source: &Path,
     destination: &Path,
 ) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt as _;
-    let destination = destination.as_os_str().encode_wide().collect::<Vec<_>>();
-    crate::verified_scratch::rename_file_by_handle(file, &destination, false)
-        .map_err(|_| "Creation output destination is already in use.".to_string())
+    let destination = crate::verbatim_path::wide_for_file_api(destination)
+        .map_err(|_| "Creation output destination is unavailable.".to_string())?;
+    crate::verified_scratch::rename_file_by_handle(file, &destination, false).map_err(|error| {
+        use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_EXISTS};
+        if [ERROR_FILE_EXISTS, ERROR_ALREADY_EXISTS]
+            .iter()
+            .any(|code| error.code() == code.to_hresult())
+        {
+            "Creation output destination is already in use.".to_string()
+        } else {
+            "Creation output destination is unavailable.".to_string()
+        }
+    })
 }
 
 #[cfg(not(windows))]

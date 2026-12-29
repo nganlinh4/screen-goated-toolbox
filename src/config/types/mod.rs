@@ -29,6 +29,10 @@ pub use translation_gummy::TranslationGummySettings;
 #[cfg(not(feature = "recorder-worker"))]
 pub use translation_gummy::{MAX_TRANSCRIPT_ITEMS, MIN_TRANSCRIPT_ITEMS};
 
+pub const RECENT_CLIP_RANGE: std::ops::RangeInclusive<usize> = 5..=50;
+pub const RECORDER_PROJECT_RANGE: std::ops::RangeInclusive<usize> = 10..=100;
+pub const RECORDER_UPLOAD_RANGE: std::ops::RangeInclusive<usize> = 4..=24;
+
 pub use custom_models::{CustomModelDefinition, CustomModelType};
 
 pub use enums::{

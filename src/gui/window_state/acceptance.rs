@@ -183,7 +183,7 @@ impl Probe {
                 let root = self.root.clone();
                 let busy = Arc::clone(&self.busy);
                 let ctx = ctx.clone();
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     // Observe before waking the UI: polling must not make a missing
                     // geometry-debounce repaint appear to work.
                     std::thread::sleep(Duration::from_millis(1200));
@@ -252,10 +252,11 @@ fn snapshot() -> Result<serde_json::Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gui::test_support::block_on;
 
     #[test]
     fn geometry_acceptance_requires_both_opt_in_and_isolation() {
-        let root = std::env::temp_dir().join("geometry-acceptance-test");
+        let root = crate::paths::test_scratch_dir().join("geometry-acceptance-test");
         assert!(enabled_root(None, Some(root.clone())).is_none());
         assert!(enabled_root(Some(OsStr::new("1")), None).is_none());
         assert!(enabled_root(Some(OsStr::new("1")), Some(PathBuf::from("relative"))).is_none());
@@ -267,7 +268,7 @@ mod tests {
 
     #[test]
     fn geometry_acceptance_does_not_replay_a_previous_process_command() -> Result<()> {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = crate::paths::test_scratch_dir().join(format!(
             "sgt-geometry-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -290,17 +291,7 @@ mod tests {
     #[test]
     #[ignore = "requires a native DX12 adapter"]
     fn native_capture_pipeline_layout_accepts_passthrough_shaders() {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::DX12,
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-            .expect("native DX12 adapter");
-        let (device, _queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            required_features: wgpu::Features::PASSTHROUGH_SHADERS,
-            ..Default::default()
-        }))
-        .expect("native capture device");
+        let (device, _queue) = crate::gui::test_support::native_device();
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("capture-layout-test"),
             size: wgpu::Extent3d {
@@ -319,23 +310,5 @@ mod tests {
         let _capture = eframe::egui_wgpu::capture::CaptureState::new(&device, &texture);
         let error = block_on(scope.pop());
         assert!(error.is_none(), "capture pipeline must validate: {error:?}");
-    }
-
-    fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
-        struct Unpark(std::thread::Thread);
-        impl std::task::Wake for Unpark {
-            fn wake(self: Arc<Self>) {
-                self.0.unpark();
-            }
-        }
-        let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
-        let mut context = std::task::Context::from_waker(&waker);
-        let mut future = std::pin::pin!(future);
-        loop {
-            match future.as_mut().poll(&mut context) {
-                std::task::Poll::Ready(output) => return output,
-                std::task::Poll::Pending => std::thread::park(),
-            }
-        }
     }
 }

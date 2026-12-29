@@ -256,7 +256,7 @@ fn run_gemini_live_s2s_segments_parallel(
             let settings = settings.clone();
             let stop_signal = stop_signal.clone();
             let tx = tx.clone();
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 let response = run_s2s_timed_segment_without_context(timed, settings, stop_signal);
                 let _ = tx.send(response);
             });

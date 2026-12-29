@@ -51,7 +51,7 @@ fn start_owner() {
     {
         return;
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         let wait_ms = retry_start_delay_ms(now_ms(), NOT_BEFORE_MS.load(Ordering::Acquire));
         if wait_ms > 0 {
             std::thread::sleep(Duration::from_millis(wait_ms));

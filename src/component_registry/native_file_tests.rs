@@ -62,8 +62,8 @@ fn inspection_lock_blocks_mutation_and_rejects_directories() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root =
-        std::env::temp_dir().join(format!("sgt-native-file-{}-{unique}", std::process::id()));
+    let root = crate::paths::test_scratch_dir()
+        .join(format!("sgt-native-file-{}-{unique}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let path = root.join("native.bin");
     std::fs::write(&path, image(64)).unwrap();
@@ -81,7 +81,7 @@ fn inspection_lock_blocks_mutation_and_rejects_directories() {
 
 #[test]
 fn a_file_symlink_is_refused_rather_than_followed() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-native-file-link-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
@@ -103,7 +103,7 @@ fn a_file_symlink_is_refused_rather_than_followed() {
 #[test]
 fn lock_verified_pins_matching_bytes_and_rejects_size_or_hash_drift() {
     use sha2::Digest as _;
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lock-verified-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
@@ -131,7 +131,7 @@ fn lock_verified_pins_matching_bytes_and_rejects_size_or_hash_drift() {
 #[cfg(not(feature = "recorder-worker"))]
 #[test]
 fn canonical_launch_paths_require_the_expected_regular_kind() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-canonical-launch-{}-{:?}",
         std::process::id(),
         std::thread::current().id()
@@ -166,7 +166,7 @@ fn canonical_launch_paths_require_the_expected_regular_kind() {
 
 #[test]
 fn plain_files_and_directories_are_not_reparse_points() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = crate::paths::test_scratch_dir().join(format!(
         "sgt-reparse-plain-{}-{:?}",
         std::process::id(),
         std::thread::current().id()

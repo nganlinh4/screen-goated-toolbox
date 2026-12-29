@@ -104,6 +104,35 @@ pub fn schema() -> Value {
     schema
 }
 
+pub(super) const GUI_TOOLS: &[&str] = &["do", "batch", "read", "look"];
+
+pub(super) fn for_session(gui_only: bool) -> Value {
+    let mut schema = schema();
+    if gui_only {
+        let removed = ["program", "url", "system", "playback", "show"];
+        schema["propertyOrdering"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|v| v.as_str().is_some_and(|s| !removed.contains(&s)));
+        let props = &mut schema["properties"];
+        for name in removed {
+            props.as_object_mut().unwrap().remove(name);
+        }
+        props["tool"]["enum"] = json!(GUI_TOOLS);
+        props["tool"]["description"] = json!("GUI action or observation for state=act.");
+        props["query"]["description"] = json!("Optional text to locate with read.");
+        props["verify_after"]["description"] =
+            json!("Verify the requested effect in the interface.");
+        for path in ["/steps", "/batch/properties/steps"] {
+            props.pointer_mut(path).unwrap()["items"]["properties"]["action"]["enum"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|a| a != "open");
+        }
+    }
+    schema
+}
+
 fn system_schema() -> Value {
     json!({
         "type": "object",
@@ -210,6 +239,27 @@ pub(crate) fn lower_types(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gui_schema_omits_non_gui_tools_and_launches_including_batch_steps() {
+        let schema = for_session(true);
+        let props = &schema["properties"];
+        assert_eq!(props["tool"]["enum"], json!(GUI_TOOLS));
+        assert!(props.get("program").is_none());
+        assert!(
+            !schema["propertyOrdering"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("program"))
+        );
+        for steps in [&props["steps"], &props["batch"]["properties"]["steps"]] {
+            let actions = steps["items"]["properties"]["action"]["enum"]
+                .as_array()
+                .unwrap();
+            assert!(actions.contains(&json!("switch_to")));
+            assert!(!actions.contains(&json!("open")));
+        }
+    }
 
     #[test]
     fn core_schema_uses_lowercase_json_types_and_all_tools() {

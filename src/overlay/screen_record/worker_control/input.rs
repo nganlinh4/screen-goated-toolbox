@@ -12,7 +12,7 @@ const MAX_QUEUED_COMMANDS: usize = 16;
 
 pub(super) fn start(token: String) -> Receiver<Input> {
     let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_COMMANDS);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let stdin = std::io::stdin();
         let mut reader = BufReader::new(stdin.lock());
         if let Err(error) = pump(

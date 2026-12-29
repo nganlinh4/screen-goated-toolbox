@@ -87,22 +87,6 @@ pub(super) fn root() -> PathBuf {
     crate::paths::app_sgt_dir().join("crashes")
 }
 
-/// Earlier builds wrote full-memory crash dumps under
-/// `<local app data>/crash-dumps`. Nothing reads them and they can hold API
-/// keys or screen text, so they are removed once found.
-pub(super) fn remove_legacy_dump_directory(local_app_data: &Path) -> std::io::Result<bool> {
-    let directory = local_app_data.join("crash-dumps");
-    match std::fs::symlink_metadata(&directory) {
-        Ok(metadata) if metadata.is_dir() && !is_reparse(&metadata) => {
-            std::fs::remove_dir_all(&directory)?;
-            Ok(true)
-        }
-        Ok(_) => Ok(false),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
 pub(super) fn create_session(identity: &Identity) -> Result<PathBuf> {
     let root = root();
     std::fs::create_dir_all(&root).context("create diagnostic root")?;
@@ -259,7 +243,7 @@ mod reset_tests {
 
     #[test]
     fn reset_removes_finished_reports_but_keeps_live_and_unfamiliar_data() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-crash-reset-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -267,7 +251,7 @@ mod reset_tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let reports = root.join("SGT").join("crashes");
+        let reports = root.join("screen-goated-toolbox").join("crashes");
         std::fs::create_dir_all(&reports).unwrap();
         let write_session = |identity: &Identity, extra: &str| {
             let directory = reports.join(identity.session());
@@ -295,7 +279,11 @@ mod reset_tests {
         std::fs::write(own_bootstrap.join("events.log"), "x").unwrap();
         let legacy = root.join("crash-dumps");
         std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("old.dmp"), "dump").unwrap();
+        std::fs::write(
+            legacy.join("screen-goated-toolbox.exe.42.dmp"),
+            crate::crash_report::legacy::dump_header(),
+        )
+        .unwrap();
 
         let result = crate::crash_report::clear_for_reset(&reports, &root);
         let outcome = (
@@ -313,8 +301,8 @@ mod reset_tests {
 
     #[test]
     fn reset_without_any_reports_is_a_no_op() {
-        let missing =
-            std::env::temp_dir().join(format!("sgt-crash-reset-missing-{}", std::process::id()));
+        let missing = crate::paths::test_scratch_dir()
+            .join(format!("sgt-crash-reset-missing-{}", std::process::id()));
         assert!(!missing.exists());
         crate::crash_report::clear_for_reset(&missing.join("crashes"), &missing).unwrap();
     }

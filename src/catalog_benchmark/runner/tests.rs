@@ -14,7 +14,7 @@ fn ocr_runtime_inputs_apply_manifest_crops() {
         .unwrap();
         if let Some([_, _, width, height]) = case.crop_px {
             assert_eq!((image.width(), image.height()), (width, height));
-            let decoded = image::load_from_memory(&encoded).unwrap();
+            let decoded = crate::image_decode::load_from_memory(&encoded).unwrap();
             assert_eq!((decoded.width(), decoded.height()), (width, height));
         }
         match case.input_mode {

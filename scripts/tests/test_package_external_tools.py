@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from unittest import mock
 
@@ -43,7 +44,7 @@ class PublishedFfmpegFallbackTest(unittest.TestCase):
         )
         delivered["sha256"] = "0" * 64
 
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary, mock.patch.object(
             MODULE.urllib.request, "urlopen"
         ) as urlopen:
             with self.assertRaisesRegex(RuntimeError, "reviewed identity"):

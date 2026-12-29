@@ -1,7 +1,8 @@
 //! CSS for controls rendered by the shared result scene compositor.
 
 pub fn get_base_css() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 * { margin: 0; padding: 0; box-sizing: border-box; }
 html, body {
     width: 100vw;
@@ -365,4 +366,5 @@ html, body {
     text-align: center;
 }
 "#
+    )
 }

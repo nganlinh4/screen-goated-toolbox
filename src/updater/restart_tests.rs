@@ -3,7 +3,7 @@ use sha2::{Digest as _, Sha256};
 
 #[test]
 fn verified_restart_retains_file_and_directory_guards_until_launch_returns() {
-    let directory = std::env::temp_dir().join(format!(
+    let directory = crate::paths::test_scratch_dir().join(format!(
         "sgt-update-relaunch-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -51,7 +51,7 @@ fn verified_restart_retains_file_and_directory_guards_until_launch_returns() {
 
 #[test]
 fn verified_update_starts_directly_from_the_guarded_file_without_a_script() {
-    let directory = std::env::temp_dir().join(format!(
+    let directory = crate::paths::test_scratch_dir().join(format!(
         "sgt-update-direct-launch-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()

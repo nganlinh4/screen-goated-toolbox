@@ -6,6 +6,7 @@ import re
 import struct
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -84,7 +85,7 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
         self.assertEqual(names, ["ort", "serde"])
 
     def test_worker_must_be_an_x64_pe(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary:
             worker = Path(temporary) / "worker.exe"
             worker.write_bytes(pe_header(MODULE.MACHINE_X64))
             MODULE.validate_x64_pe(worker)
@@ -93,7 +94,7 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
                 MODULE.validate_x64_pe(worker)
 
     def test_model_inputs_must_be_relative_and_match_their_pins(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary:
             root = Path(temporary)
             (root / "models").mkdir()
             model = root / "models/detector.onnx"

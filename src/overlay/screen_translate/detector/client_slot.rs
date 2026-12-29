@@ -96,7 +96,7 @@ impl<T: Send + 'static> ClientSlot<T> {
         self.ready.notify_all();
         if let Some(client) = idle {
             // Resource leases remain held until process teardown completes.
-            std::thread::spawn(move || drop(client));
+            crate::bg_thread::spawn(move || drop(client));
         }
     }
 

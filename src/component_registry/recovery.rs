@@ -20,8 +20,8 @@ pub(crate) mod authentication;
 mod cleanup;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use cleanup::{
-    RecoveryEntry, clean, delete_empty_directory, delete_regular, list, purge_all_recorded,
-    remove_empty_parents,
+    RecoveryEntry, clean, delete_empty_directory, delete_regular, delete_stale_scratch, list,
+    purge_all_recorded, remove_empty_parents,
 };
 
 const SUFFIX: &str = ".recovery.json";
@@ -105,19 +105,12 @@ pub(super) fn publish_verified(
 pub(super) fn no_replace_move(source: &Path, target: &Path) -> Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt as _;
         use windows::Win32::Storage::FileSystem::MoveFileW;
         use windows::core::PCWSTR;
-        let from = source
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
-        let to = target
-            .as_os_str()
-            .encode_wide()
-            .chain(Some(0))
-            .collect::<Vec<_>>();
+        let mut from = crate::verbatim_path::wide_for_file_api(source)?;
+        let mut to = crate::verbatim_path::wide_for_file_api(target)?;
+        from.push(0);
+        to.push(0);
         // SAFETY: both paths are NUL-terminated and remain valid for the call.
         unsafe { MoveFileW(PCWSTR(from.as_ptr()), PCWSTR(to.as_ptr()))? };
     }

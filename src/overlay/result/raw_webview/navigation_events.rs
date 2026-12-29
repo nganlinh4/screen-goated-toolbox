@@ -155,6 +155,7 @@ pub(super) fn attach(
 ) -> windows::core::Result<Rc<RefCell<NavigationEvents>>> {
     let events = Rc::new(RefCell::new(NavigationEvents::default()));
     let core = webview.webview();
+    crate::overlay::webview_cache::on_open(&core);
     unsafe {
         let start_events = events.clone();
         let starting = NavigationStartingEventHandler::create(Box::new(move |_, args| {

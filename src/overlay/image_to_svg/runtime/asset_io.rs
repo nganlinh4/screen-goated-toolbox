@@ -58,14 +58,10 @@ pub(super) fn bounded_embedded_raster_pixels(value: &str) -> Option<u64> {
     if expected_format == image::ImageFormat::Png && png_is_animated(&bytes) {
         return None;
     }
-    let Ok(reader) = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format()
-    else {
-        return None;
-    };
-    if reader.format() != Some(expected_format) {
+    if image::guess_format(&bytes).ok() != Some(expected_format) {
         return None;
     }
-    let (width, height) = reader.into_dimensions().ok()?;
+    let (width, height) = crate::image_decode::dimensions_from_memory(&bytes).ok()?;
     let pixels = u64::from(width).checked_mul(u64::from(height))?;
     (width > 0 && height > 0 && pixels <= MAX_EMBEDDED_RASTER_PIXELS).then_some(pixels)
 }

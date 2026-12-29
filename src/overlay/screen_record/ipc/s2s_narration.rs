@@ -157,7 +157,7 @@ pub fn handle_start_s2s_narration(args: &serde_json::Value) -> Result<serde_json
     drop(jobs);
 
     let thread_job_id = job_id.clone();
-    std::thread::spawn(move || run_job(&thread_job_id, request, snapshot, cancelled));
+    crate::bg_thread::spawn(move || run_job(&thread_job_id, request, snapshot, cancelled));
     Ok(serde_json::json!({ "jobId": job_id }))
 }
 

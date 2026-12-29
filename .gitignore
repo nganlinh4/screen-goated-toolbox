@@ -1,4 +1,5 @@
 /target
+/.cargo/sgt-target.local.toml
 /target-focus-test/
 **/Cargo.lock
 !/Cargo.lock
@@ -18,6 +19,9 @@
 *.swp
 *.swo
 tools/
+!/tools/
+/tools/*
+!/tools/weekly-cargo-sweep.ps1
 !mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/phonecontrol/tools/
 !mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/phonecontrol/tools/**
 !mobile/androidApp/src/test/java/dev/screengoated/toolbox/mobile/phonecontrol/tools/
@@ -45,6 +49,8 @@ screen-goated-toolbox-*.exe
 libs/egui-snarl/
 libs/egui-scale/
 libs/epaint/
+libs/wgpu/
+libs/wgpu-core/
 
 # lang-detect cdylib build artifacts
 libs/lang-detect/target/

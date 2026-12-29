@@ -51,7 +51,8 @@ mod tests {
 
     #[test]
     fn a_file_is_found_by_its_name_with_or_without_the_ending() {
-        let root = std::env::temp_dir().join(format!("sgt-files-{}", std::process::id()));
+        let root =
+            crate::paths::test_scratch_dir().join(format!("sgt-files-{}", std::process::id()));
         let (one, two) = (root.join("one"), root.join("two"));
         for (folder, file) in [
             (&one, "Trip.mp4.txt"),

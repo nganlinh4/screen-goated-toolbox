@@ -1,6 +1,6 @@
 use crate::gui::locale::GlobalSettingsLocaleText;
 
-pub(super) fn get() -> GlobalSettingsLocaleText {
+pub(super) const fn get() -> GlobalSettingsLocaleText {
     GlobalSettingsLocaleText {
         controller_checkbox_label: "Controller",
         api_keys_header: "",
@@ -21,23 +21,23 @@ pub(super) fn get() -> GlobalSettingsLocaleText {
         ollama_url_label: "Ollama URL:",
         ollama_url_guide: "View guide at ollama.com",
         restore_defaults_title: "Restore defaults",
-        restore_defaults_description: "Choose what to restore. SGT remembers this checklist and restarts after restoring.",
-        restore_defaults_select_all: "Select all",
+        restore_defaults_description: "Choose settings to restore on restart. Retention limits stay as set. Deleting local data requires a separate choice each time.",
+        restore_defaults_select_all: "Select all settings",
         restore_defaults_clear_all: "Deselect all",
         restore_defaults_presets_title: "Presets & profiles",
         restore_defaults_presets_description: "Replace every preset and profile with the built-in set.",
         restore_defaults_app_title: "App & appearance",
-        restore_defaults_app_description: "Theme, display, retention limits, Windows startup, and the favorite bubble.",
+        restore_defaults_app_description: "Theme, display, Windows startup and the favorite bubble.",
         restore_defaults_models_title: "Models & retry order",
         restore_defaults_models_description: "Restore retry priorities and model customizations.",
         restore_defaults_audio_title: "Realtime audio & voice",
         restore_defaults_audio_description: "Realtime transcription/translation and all TTS settings, including TTS Playground.",
         restore_defaults_shortcuts_title: "Recorder & mini apps",
         restore_defaults_shortcuts_description: "Restore Screen Record window size and Translation Gummy settings.",
-        restore_defaults_data_title: "Local data & caches",
-        restore_defaults_data_description: "Clear history, recordings, export/debug caches, fonts, logs, and WebView state.",
+        restore_defaults_data_title: "Delete local data",
+        restore_defaults_data_description: "Delete the Result Library, input history, recordings, recorder projects, browser data, logs and local caches.",
         restore_defaults_kept_note: "Always kept: language, API keys, enabled providers, Ollama URL, custom models, downloaded tools/models, favorite presets, and all hotkeys.",
-        restore_defaults_data_warning: "Deleted local data cannot be recovered.",
+        restore_defaults_data_warning: "Deleted data can’t be recovered. To clear only caches, choose Storage.",
         restore_defaults_empty: "Select at least one category.",
         restore_defaults_cancel: "Cancel",
         restore_defaults_confirm: "Restore selected",

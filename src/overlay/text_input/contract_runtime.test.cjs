@@ -13,8 +13,7 @@ const asset = name => fs.readFileSync(path.join(assets, name), 'utf8');
 const fixture = JSON.parse(read('parity-fixtures/preset-system/text-input-overlay.json'));
 const styles = read('src/overlay/text_input/styles.rs');
 const nativeCore = styles.match(/<script>([\s\S]*?)<\/script>/)[1].replaceAll('{{','{').replaceAll('}}','}');
-const shim = read('mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/preset/PresetTextInputMobileShim.kt')
-  .match(/= """([\s\S]*?)"""\.trimIndent\(\)/)[1];
+const shim = read('mobile/androidApp/src/main/preset_overlay_static/preset_text_input_mobile_shim.js');
 
 before(() => {
   const [python, ...args] = process.platform === 'win32' ? ['py', '-3'] : ['python3'];

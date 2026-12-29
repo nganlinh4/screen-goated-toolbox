@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow};
 
 use sgt_control_core::key::Direction;
-use sgt_control_core::session::{DEFAULT_MAX_COMMAND_CHARS, SessionHandle, SessionInputs};
+use sgt_control_core::session::{DEFAULT_MAX_COMMAND_CHARS, SessionHandle};
 use sgt_control_core::steps::Action;
 use sgt_control_core::trace;
 use sgt_control_core::types::{ControlSummary, Screen, Stopped};
 
+use super::SessionMode;
 use super::orb_audio::WindowsHostOrbAudio;
 use super::runtime::{begin_capture_session, google_api_key};
 use crate::overlay::computer_control::{grounder, notice, orb, stage};
@@ -44,6 +45,18 @@ pub fn is_active() -> bool {
 
 /// Start a session; does nothing while one is running.
 pub fn show_overlay() {
+    start(SessionMode::Voice);
+}
+
+pub fn show_text_only() {
+    start(SessionMode::TextOnly);
+}
+
+pub fn show_gui_only() {
+    start(SessionMode::GuiOnly);
+}
+
+fn start(mode: SessionMode) {
     let mut current = lock_unpoisoned(&STOP);
     if ACTIVE.swap(true, Ordering::SeqCst) {
         return;
@@ -57,24 +70,25 @@ pub fn show_overlay() {
     *current = Arc::clone(&stop);
     drop(current);
     *lock_unpoisoned(&LAST) = ("", None);
-    orb::show_orb();
-    thinking();
     grounder::warm_up_async();
 
     let voice = super::runtime::read_config(|config| config.tts_voice.trim().to_string());
-    let inputs = SessionInputs {
-        voice,
-        voice_enabled: true,
-        mic_enabled: true,
-        max_command_chars: DEFAULT_MAX_COMMAND_CHARS,
-    };
-    let built = super::build_host(Arc::clone(&stop), inputs.voice_enabled, inputs.mic_enabled);
+    let inputs = mode.inputs(voice);
+    stage::text_only(mode != SessionMode::Voice, mode == SessionMode::GuiOnly);
+    thinking();
+    let built = super::build_host(Arc::clone(&stop), mode);
     let capture_guard = begin_capture_session();
     let handle = Arc::new(SessionHandle::start(built.host, inputs));
     *lock_unpoisoned(&SESSION) = Some(ActiveSession {
         handle: Arc::clone(&handle),
         orb_audio: Arc::clone(&built.orb_audio),
     });
+    {
+        let current = lock_unpoisoned(&STOP);
+        if !current.load(Ordering::SeqCst) {
+            orb::show_orb();
+        }
+    }
 
     std::thread::spawn(move || {
         let result = run_to_the_end(&stop, || {
@@ -86,6 +100,7 @@ pub fn show_overlay() {
             handle.join();
             Ok(())
         });
+        built.orb_audio.wait_for_microphone();
         drop(capture_guard);
         wait_for_the_hands();
         // Before the next session can warm it up.
@@ -103,6 +118,7 @@ pub fn show_overlay() {
         stage::job(None);
         stage::hush(0);
         let failed = result.is_err() || handle.failed();
+        stage::end_commands(failed);
         if let Err(error) = result {
             crate::log_info!("[Control] session ended: {error:#}");
             notice::session_failed(&error);
@@ -155,8 +171,10 @@ pub(in crate::overlay::computer_control) fn submit_typed(text: &str) {
         notice::command_too_long(DEFAULT_MAX_COMMAND_CHARS);
     } else if !text.is_empty()
         && let Some(session) = lock_unpoisoned(&SESSION).as_ref()
+        && session.handle.is_running()
     {
-        session.handle.submit_text(text.to_string());
+        let goal_id = stage::begin_command();
+        session.handle.submit_goal(goal_id, text.to_string());
     }
 }
 
@@ -173,16 +191,18 @@ pub(in crate::overlay::computer_control) fn stop_acting() {
 }
 
 pub(in crate::overlay::computer_control) fn toggle_voice() {
-    if let Some(session) = lock_unpoisoned(&SESSION).as_ref() {
-        let (voice_on, ear_on) = session.orb_audio.toggle_voice();
+    if let Some(session) = lock_unpoisoned(&SESSION).as_ref()
+        && let Some((voice_on, ear_on)) = session.orb_audio.toggle_voice()
+    {
         session.handle.set_switches(voice_on, ear_on);
         stage::switches(voice_on, ear_on);
     }
 }
 
 pub(in crate::overlay::computer_control) fn toggle_ear() {
-    if let Some(session) = lock_unpoisoned(&SESSION).as_ref() {
-        let (voice_on, ear_on) = session.orb_audio.toggle_ear();
+    if let Some(session) = lock_unpoisoned(&SESSION).as_ref()
+        && let Some((voice_on, ear_on)) = session.orb_audio.toggle_ear()
+    {
         session.handle.set_switches(voice_on, ear_on);
         stage::switches(voice_on, ear_on);
     }

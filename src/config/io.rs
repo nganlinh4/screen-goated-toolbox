@@ -54,7 +54,17 @@ pub fn load_config() -> Config {
     }
     // The recorder worker never saves the config.
     #[cfg(feature = "recorder-worker")]
-    let _ = (disk_unread, persist_migration, unreadable_keys);
+    {
+        let _ = (persist_migration, unreadable_keys);
+        if disk_unread {
+            let mut safe = config;
+            safe.max_screen_record_projects = *crate::config::types::RECORDER_PROJECT_RANGE.end();
+            safe.max_screen_record_recent_uploads =
+                *crate::config::types::RECORDER_UPLOAD_RANGE.end();
+            safe.auto_delete_recorded_projects = false;
+            return safe;
+        }
+    }
     config
 }
 
@@ -213,10 +223,29 @@ fn migrate_config(config: &mut Config) {
     normalize_model_priority_chain(&mut config.model_priority_chains.image_to_text);
     normalize_model_priority_chain(&mut config.model_priority_chains.text_to_text);
     normalize_translation_gummy_settings(config);
+    use crate::config::types::{RECENT_CLIP_RANGE, RECORDER_PROJECT_RANGE, RECORDER_UPLOAD_RANGE};
+    let clamp = |value: usize, range: std::ops::RangeInclusive<usize>| {
+        value.clamp(*range.start(), *range.end())
+    };
+    config.tts_playground.recent_clip_limit =
+        clamp(config.tts_playground.recent_clip_limit, RECENT_CLIP_RANGE);
+    config.max_screen_record_projects =
+        clamp(config.max_screen_record_projects, RECORDER_PROJECT_RANGE);
+    config.max_screen_record_recent_uploads = clamp(
+        config.max_screen_record_recent_uploads,
+        RECORDER_UPLOAD_RANGE,
+    );
     config.max_history_items = config.max_history_items.clamp(
         crate::config::types::MIN_HISTORY_LIMIT,
         crate::config::types::MAX_HISTORY_LIMIT,
     );
+    #[cfg(not(feature = "recorder-worker"))]
+    {
+        config.max_creation_items = config.max_creation_items.clamp(
+            crate::config::types::MIN_HISTORY_LIMIT,
+            crate::config::types::MAX_HISTORY_LIMIT,
+        );
+    }
     config.screen_translate = config.screen_translate.clone().normalized();
 
     if config.realtime_translation_model == "taalas-rt" {

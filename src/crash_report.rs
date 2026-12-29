@@ -1,4 +1,7 @@
 //! Durable process diagnostics, independent of the background session logger.
+mod legacy;
+#[cfg(test)]
+pub(crate) use legacy::dump_header as test_legacy_header;
 mod monitor;
 mod retention;
 mod storage;
@@ -25,6 +28,15 @@ struct Reporter {
     directory: PathBuf,
     identity: String,
     monitor: Option<monitor::Client>,
+}
+
+pub(crate) fn register_renderer(child: &mut crate::process_job::OwnedProcess) {
+    if let Some(client) = REPORTER
+        .get()
+        .and_then(|reporter| reporter.monitor.as_ref())
+    {
+        client.register_renderer(child);
+    }
 }
 
 pub(crate) fn install() {
@@ -94,7 +106,7 @@ pub(crate) fn should_cleanup_legacy_dumps(runtime_state_root: Option<&std::path:
     runtime_state_root.is_none()
 }
 
-/// Remove legacy full-memory `%LOCALAPPDATA%\crash-dumps` only from an
+/// Remove verified legacy dumps inside the app data folder only from an
 /// authorized production primary instance, never from isolated, secondary, or
 /// child processes.
 pub(crate) fn cleanup_legacy_dumps_for_primary() {
@@ -102,15 +114,15 @@ pub(crate) fn cleanup_legacy_dumps_for_primary() {
     if !should_cleanup_legacy_dumps(state_root.as_deref()) {
         return;
     }
-    std::thread::spawn(|| {
-        match storage::remove_legacy_dump_directory(&crate::paths::app_local_data_dir()) {
+    std::thread::spawn(
+        || match legacy::cleanup(&crate::paths::app_local_data_dir()) {
             Ok(true) => record_event("[ProcessDiagnostic] removed legacy crash dumps"),
             Ok(false) => {}
             Err(error) => record_event(&format!(
                 "[ProcessDiagnostic] legacy crash dump removal deferred: {error}"
             )),
-        }
-    });
+        },
+    );
 }
 
 fn prepare() -> Result<Reporter> {
@@ -185,7 +197,7 @@ pub(crate) fn clear_for_reset(
     crash_root: &std::path::Path,
     local_app_data: &std::path::Path,
 ) -> Result<()> {
-    let legacy = storage::remove_legacy_dump_directory(local_app_data);
+    let legacy = legacy::cleanup(local_app_data);
     storage::purge_finished(crash_root)?;
     legacy.map(drop).map_err(Into::into)
 }

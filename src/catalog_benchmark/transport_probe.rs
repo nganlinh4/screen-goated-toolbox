@@ -318,10 +318,7 @@ fn comma_values(name: &str) -> Result<Option<Vec<String>>> {
 
 fn output_path() -> PathBuf {
     std::env::var_os("CATALOG_BENCH_PROBE_OUTPUT").map_or_else(
-        || {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("target/catalog-benchmark/transport-probe.jsonl")
-        },
+        || super::setup::history_root().join("transport-probe.jsonl"),
         PathBuf::from,
     )
 }

@@ -11,13 +11,17 @@ mod contract_tests;
 
 use std::sync::Once;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::component_registry::web_assets::WebAssetComponent;
 use crate::config::{TranslationGummySettings, save_config};
 use crate::gui::locale::LocaleText;
 
 pub use runtime::{TranslationGummyConnectionState, TranslationGummyTranscriptItem};
+pub(crate) use state::request_prune;
 
 pub(super) const WM_APP_SHOW: u32 = WM_USER + 321;
 pub(super) const WM_APP_SYNC: u32 = WM_USER + 322;
@@ -32,6 +36,7 @@ pub(super) static WINDOW: crate::overlay::window_slot::WindowSlot =
 thread_local! {
     pub(super) static WEBVIEW: std::cell::RefCell<Option<wry::WebView>> = const { std::cell::RefCell::new(None) };
     pub(super) static WEB_CONTEXT: std::cell::RefCell<Option<crate::overlay::webview_runtime::ManagedContext>> = const { std::cell::RefCell::new(None) };
+    pub(super) static ASSET_PACK: std::cell::RefCell<Option<crate::component_registry::web_assets::WebAssetPack>> = const { std::cell::RefCell::new(None) };
 }
 
 pub fn show_translation_gummy() {
@@ -43,7 +48,50 @@ pub fn show_translation_gummy() {
         return;
     }
 
-    window::show();
+    crate::component_registry::web_assets::launch_when_ready(
+        WebAssetComponent::TranslationGummy,
+        window::show,
+    );
+}
+
+pub(crate) fn are_web_assets_installed() -> bool {
+    crate::component_registry::web_assets::is_installed_for_display(
+        WebAssetComponent::TranslationGummy,
+    )
+}
+
+pub(crate) fn web_assets_dir() -> std::path::PathBuf {
+    crate::component_registry::web_assets::component_dir(WebAssetComponent::TranslationGummy)
+}
+
+pub(crate) fn download_web_assets(
+    stop: std::sync::Arc<AtomicBool>,
+    use_badge: bool,
+) -> anyhow::Result<()> {
+    crate::component_registry::web_assets::download_from_manager(
+        WebAssetComponent::TranslationGummy,
+        stop,
+        use_badge,
+    )
+}
+
+pub(crate) fn remove_web_assets() -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(hwnd) = WINDOW.hwnd() {
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        } else if !WINDOW.is_initializing() {
+            return crate::component_registry::web_assets::remove(
+                WebAssetComponent::TranslationGummy,
+            );
+        }
+        if Instant::now() >= deadline {
+            anyhow::bail!("Translation Gummy did not stop before component removal timed out");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 pub fn toggle_translation_gummy() {
@@ -131,6 +179,7 @@ fn settings_for_apply(
     let mut applied = draft.clone();
     applied.hotkeys = current.hotkeys.clone();
     applied.guide_seen = current.guide_seen;
+    applied.max_transcript_items = current.max_transcript_items;
     applied
 }
 
@@ -186,7 +235,11 @@ pub(super) fn toggle_run() {
 pub(super) fn current_settings() -> TranslationGummySettings {
     crate::APP
         .lock()
-        .map(|app| app.config.translation_gummy.clone().normalized())
+        .map(|app| {
+            let mut settings = app.config.translation_gummy.clone().normalized();
+            settings.max_transcript_items = app.retention_limits.transcripts;
+            settings
+        })
         .unwrap_or_default()
 }
 

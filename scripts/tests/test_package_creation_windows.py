@@ -2,6 +2,7 @@ import importlib.util
 from pathlib import Path
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
 
@@ -15,7 +16,7 @@ SPEC.loader.exec_module(MODULE)
 
 class CreationArchiveTest(unittest.TestCase):
     def test_release_reuses_component_version_across_host_version_bump(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             (root / "Cargo.toml").write_text(
                 '[package]\nname = "host"\nversion = "5.5.2"\n', encoding="utf-8"
@@ -29,7 +30,7 @@ class CreationArchiveTest(unittest.TestCase):
             self.assertEqual(component, "5.5.1")
 
     def test_inventory_reads_the_canonical_vite_output(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             runtime = root / "engine.exe"
             runtime.write_bytes(b"engine")
@@ -48,7 +49,7 @@ class CreationArchiveTest(unittest.TestCase):
                 self.assertEqual(web_entries[f"web/{relative}"].read_bytes(), b"current")
 
     def test_archive_is_deterministic_and_has_one_physical_inventory(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             root = Path(directory)
             engine = root / "engine.exe"
             interface = root / "index.html"

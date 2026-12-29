@@ -5,10 +5,11 @@ the app's own step chain. A benchmark day compares models; a preset day judges
 what a user gets from each preset: its prompt, its steps and our code around them.
 
 ```powershell
-$day = "target/preset-day/2026-01-31"
+$evidence = "$env:LOCALAPPDATA/SGT-Development/cache/evidence"
+$day = "$evidence/preset-day-2026-01-31"
 py -3 scripts/preset_day.py prepare $day
 py -3 scripts/preset_day.py run     $day
-py -3 scripts/preset_day.py report  $day --against target/preset-day/2026-01-01
+py -3 scripts/preset_day.py report  $day --against "$evidence/preset-day-2026-01-24"
 ```
 
 It uses the keys in `.env` and takes about a minute per run. Nothing touches the

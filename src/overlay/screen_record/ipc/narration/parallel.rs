@@ -54,7 +54,7 @@ pub(super) fn run_gemini_subtitle_narration_parallel(
                     total_items
                 );
             });
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 let result = synthesize_gemini_narration_group_with_retries(
                     GeminiNarrationRetryRequest {
                         job_id: &thread_job_id,

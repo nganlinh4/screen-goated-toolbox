@@ -61,9 +61,11 @@ client/IPC side, and the delivery steps; backend internals are out of scope.
 - Recent sessions are presented newest-first on every surface, including newly
   imported, queued, processing, and saved-result rows. Presentation sorting
   never changes pending dispatch order.
-- Deleting one saved result is immediate. Delete all requires confirmation,
-  then removes every saved result for this mini app without affecting the
-  other creation tools.
+- Delete one and delete all take effect immediately. The batch action is
+  labeled "Delete all SVG files" and applies to this tool's saved results only.
+  This explicit action removes linked SVG files, including in Downloads.
+  In-flight requests and other tools' results stay. Prevent repeat submissions
+  while a deletion is running and refresh after partial failures.
 - At most two jobs run simultaneously. SVG, 3D, and image jobs have independent
   concurrency limits.
 - Runtime preparation is implementation-private. The public host observes only
@@ -179,7 +181,9 @@ client/IPC side, and the delivery steps; backend internals are out of scope.
 - History rename is transactional. A failed index commit rolls the file move
   back, and restart reconciliation repairs an interrupted rename without
   orphaning the result.
-- History uses the shared user setting: 50 entries by default, configurable
+- History uses the creation limit in Storage & cleanup on Windows and Android,
+  independently of the Result Library. Existing installations inherit its old
+  value before the two settings diverge. The default is 50 entries, configurable
   from 10 through 200 per creation tool, under a shared 4 GiB managed-artifact
   budget. The newest result per tool is protected; older rows are pruned by age
   until both limits hold. Pruning performs the same path-confined artifact

@@ -105,7 +105,7 @@ mod tests {
     struct Fixture(PathBuf);
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir()
+            let root = crate::paths::test_scratch_dir()
                 .join(crate::overlay::creation_identity::random_id("sgt-output-folder-").unwrap());
             std::fs::create_dir(&root).unwrap();
             Self(root)
@@ -194,7 +194,7 @@ mod tests {
 
     #[test]
     fn shell_targets_and_unregistered_network_paths_fail_before_filesystem_resolution() {
-        let default = std::env::temp_dir();
+        let default = crate::paths::test_scratch_dir();
         for requested in [
             "application",
             "file:///C:/result.svg",
@@ -209,7 +209,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn explicitly_recorded_network_outputs_are_selected_without_probing_the_network() {
-        let default = std::env::temp_dir();
+        let default = crate::paths::test_scratch_dir();
         let stored = PathBuf::from(r"\\recorded.invalid\export\result.svg");
         let selected =
             select_target(stored.to_str(), &default, std::slice::from_ref(&stored)).unwrap();

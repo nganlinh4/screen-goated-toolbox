@@ -12,9 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import preset_day_report as report  # noqa: E402
+from dev_cache_paths import package_job_parent  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "preset-day"
@@ -38,16 +39,18 @@ def load_cases() -> dict:
 
 def screenshot(page: str, image: Path, width: int, height: int, wait_ms: int = 500) -> str:
     """Shows a page in a browser window of its own and returns the browser's log."""
-    profile, log = image.with_suffix(".profile"), image.with_suffix(".log")
-    command = [
-        str(EDGE), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio",
-        "--no-first-run", f"--user-data-dir={profile}", "--enable-logging=stderr",
-        f"--window-size={width},{height}", f"--virtual-time-budget={wait_ms}", f"--screenshot={image}", page,
-    ]
-    # Helper processes would keep a pipe open after the browser is done.
-    with log.open("wb") as output:
-        subprocess.run(command, stdout=output, stderr=output, timeout=40, check=False)
-    shutil.rmtree(profile, ignore_errors=True)
+    log = image.with_suffix(".log")
+    with tempfile.TemporaryDirectory(
+        dir=package_job_parent(), prefix="preset-", ignore_cleanup_errors=True,
+    ) as profile:
+        command = [
+            str(EDGE), "--headless=new", "--disable-gpu", "--hide-scrollbars", "--mute-audio",
+            "--no-first-run", f"--user-data-dir={profile}", "--enable-logging=stderr",
+            f"--window-size={width},{height}", f"--virtual-time-budget={wait_ms}", f"--screenshot={image}", page,
+        ]
+        # Helper processes would keep a pipe open after the browser is done.
+        with log.open("wb") as output:
+            subprocess.run(command, stdout=output, stderr=output, timeout=40, check=False)
     return log.read_text(encoding="utf-8", errors="replace")
 
 

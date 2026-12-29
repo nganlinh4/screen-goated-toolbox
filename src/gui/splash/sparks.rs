@@ -4,7 +4,7 @@ use super::canvas::{
     BASE_W, BEAD_BASE, CY, H, HY, R_DISC, Rng, SharedTables, T_ALIGN, WATER_H, out_quint,
 };
 use super::palette::{Palette, WHITE};
-use super::veil::veil_progress;
+use super::veil::{VEIL_START, veil_progress};
 use super::wordmark::Glyph;
 use eframe::egui::Color32;
 use std::f32::consts::PI;
@@ -50,7 +50,7 @@ impl SparkPool {
     pub(super) fn new(seed: u32, skip_intro_burst: bool) -> Self {
         Self {
             sim_t: 0.0,
-            prev_veil_p: -0.2,
+            prev_veil_p: VEIL_START,
             rng: Rng::new(seed * 19 + 7),
             ignited: skip_intro_burst,
             seam_acc: 0.0,

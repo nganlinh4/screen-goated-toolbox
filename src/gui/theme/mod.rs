@@ -190,6 +190,14 @@ impl AppTheme {
         )
     }
 
+    /// Storage and cleanup shortcut.
+    pub fn btn_storage(&self) -> Color32 {
+        self.pick(
+            Color32::from_rgb(64, 105, 84),
+            Color32::from_rgb(42, 117, 83),
+        )
+    }
+
     /// "Downloaded tools" modal-open button fill — blue.
     pub fn btn_tools(&self) -> Color32 {
         self.pick(

@@ -10,6 +10,7 @@ mod listening;
 mod output;
 #[cfg(test)]
 mod tests;
+mod text;
 
 use std::collections::VecDeque;
 use std::sync::mpsc::Receiver;
@@ -373,35 +374,9 @@ impl Talk {
                 }
             }
             Note::Typed { goal_id, text } => {
-                let text = text.trim();
-                if text.is_empty() {
-                    if let Some(id) = goal_id {
-                        self.host
-                            .runtime
-                            .notify_task_finished(Some(id), "stopped", "empty");
-                    }
-                    return Ok(());
+                if let Some(text) = self.valid_command(goal_id, &text) {
+                    self.begin_typed(live, goal_id, text)?;
                 }
-                if text.chars().count() > self.max_command_chars {
-                    self.host.runtime.notify_user(
-                        "warning",
-                        &format!(
-                            "Command is longer than {} characters.",
-                            self.max_command_chars
-                        ),
-                    );
-                    if let Some(id) = goal_id {
-                        self.host.runtime.notify_task_finished(
-                            Some(id),
-                            "problem",
-                            "command too long",
-                        );
-                    }
-                    return Ok(());
-                }
-                crate::trace::input("typed");
-                crate::trace::text("typed", text);
-                self.begin_typed(live, goal_id, text.to_string())?;
             }
             Note::Event(text) => self.events.push_back(Event { text, asks: true }),
             Note::StopActing => self.apply_takeover(live, Stopped::PressedStop)?,

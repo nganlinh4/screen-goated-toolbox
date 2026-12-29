@@ -7,6 +7,8 @@ mod catalog;
 pub(crate) mod creation;
 mod directory;
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) use directory::{ensure_directory as ensure_storage_directory, lock_ancestors};
+#[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod external_tools;
 mod file_lock;
 #[cfg(not(feature = "recorder-worker"))]
@@ -36,6 +38,8 @@ pub(crate) mod screen_text_detector;
 #[cfg(not(feature = "recorder-worker"))]
 mod staging;
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod ui_cache;
+#[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod update_catalog;
 pub(crate) mod vc_runtime;
 mod verified_archive;
@@ -51,7 +55,9 @@ pub(crate) use catalog::embedded_catalog;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use catalog::validate_identifier;
 #[cfg(not(feature = "recorder-worker"))]
-pub(crate) use interrupted_installs::reconcile_interrupted_installs_in_background;
+pub(crate) use interrupted_installs::{
+    process_may_be_running, reconcile_interrupted_installs_in_background,
+};
 pub(crate) use lease::{ComponentLease, acquire};
 pub(crate) use mutation::{acquire_mutation_guard, acquire_mutation_guard_cancellable};
 // Only runtime_support (host-only) takes a transfer guard through this path.
@@ -83,12 +89,6 @@ pub(crate) fn resume_pending_removals() -> anyhow::Result<Vec<(String, RemovalOu
 }
 
 pub(crate) fn components_root() -> std::path::PathBuf {
-    #[cfg(test)]
-    return std::env::temp_dir().join(format!(
-        "screen-goated-toolbox-component-tests-{}",
-        std::process::id()
-    ));
-    #[cfg(not(test))]
     crate::paths::app_runtime_local_data_dir().join("components")
 }
 

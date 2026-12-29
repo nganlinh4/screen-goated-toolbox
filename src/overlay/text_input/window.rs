@@ -16,7 +16,7 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
-use wry::{Rect, WebViewBuilder};
+use wry::Rect;
 
 /// The editor's physical size on a monitor: its authored CSS size at that
 /// monitor's scale, kept inside the work area.
@@ -250,11 +250,13 @@ pub unsafe fn init_webview(hwnd: HWND, w: i32, h: i32) -> std::result::Result<()
 
         let build_res = TEXT_INPUT_WEB_CONTEXT.with(|ctx| {
             let mut ctx_ref = ctx.borrow_mut();
-            let builder = if let Some(web_ctx) = ctx_ref.as_mut() {
-                WebViewBuilder::new_with_web_context(web_ctx)
-            } else {
-                WebViewBuilder::new()
-            };
+            let builder = ctx_ref
+                .get_or_insert_with(|| {
+                    crate::overlay::webview_runtime::create_context(
+                        crate::overlay::webview_runtime::Profile::Common,
+                    )
+                })
+                .builder();
             let builder = builder.with_transparent(true);
             crate::log_info!("[TextInput] Builder configured. Preparing build...");
 
@@ -367,7 +369,7 @@ fn handle_ipc_message(body: &str) {
         };
 
         if let Some(preset_idx) = transcribe_idx {
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 crate::overlay::recording::show_recording_overlay(preset_idx);
             });
         }

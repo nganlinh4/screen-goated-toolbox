@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn failed_save_keeps_the_previous_settings_file() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-download-settings-{}-{}",
             std::process::id(),
             std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos()

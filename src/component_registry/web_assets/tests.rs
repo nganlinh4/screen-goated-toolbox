@@ -19,7 +19,7 @@ fn test_delivery() -> WebAssetDelivery {
 }
 
 fn temp_root(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "sgt-web-assets-{label}-{}-{}",
         std::process::id(),
         INSTALL_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -38,10 +38,7 @@ fn write_zip(path: &Path, entry: &str) {
 
 #[test]
 fn supported_component_ids_are_present_in_the_signed_catalog() {
-    for component in [
-        WebAssetComponent::PromptDj,
-        WebAssetComponent::TtsPlayground,
-    ] {
+    for component in WebAssetComponent::ALL {
         assert!(
             super::super::embedded_catalog()
                 .components
@@ -53,11 +50,8 @@ fn supported_component_ids_are_present_in_the_signed_catalog() {
 
 #[test]
 fn tracked_delivery_contains_every_optional_interface() {
-    assert_eq!(WEB_ASSET_DELIVERIES.len(), 2);
-    for component in [
-        WebAssetComponent::PromptDj,
-        WebAssetComponent::TtsPlayground,
-    ] {
+    assert_eq!(WEB_ASSET_DELIVERIES.len(), WebAssetComponent::ALL.len());
+    for component in WebAssetComponent::ALL {
         assert!(delivery(component).is_some());
     }
 }

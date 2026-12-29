@@ -74,7 +74,7 @@ impl ImageCaptureTarget {
                 }) else {
                     return;
                 };
-                std::thread::spawn(move || {
+                crate::bg_thread::spawn(move || {
                     crate::overlay::process::start_processing_pipeline(
                         image,
                         rect,

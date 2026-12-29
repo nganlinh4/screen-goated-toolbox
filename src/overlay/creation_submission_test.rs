@@ -25,7 +25,7 @@ fn run_with_publication(test_name: &str, uncertain: bool, child: impl FnOnce(&Pa
     }
     let root = reserve_root().unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let temp = std::fs::canonicalize(crate::paths::test_scratch_dir()).unwrap();
     assert!(root.starts_with(&temp) && root != temp);
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
@@ -59,7 +59,7 @@ fn reserve_root() -> std::io::Result<PathBuf> {
             .as_nanos()
     );
     reserve_root_with(|| {
-        std::env::temp_dir().join(format!(
+        crate::paths::test_scratch_dir().join(format!(
             "{prefix}-{}",
             NEXT_ROOT.fetch_add(1, Ordering::Relaxed)
         ))
@@ -142,7 +142,7 @@ fn fixture_reservation_preserves_collisions_and_bounds_other_errors() -> anyhow:
     .unwrap_err();
     assert_eq!(calls, 64);
     assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
-    let temp = std::fs::canonicalize(std::env::temp_dir())?;
+    let temp = std::fs::canonicalize(crate::paths::test_scratch_dir())?;
     let parent = std::fs::canonicalize(parent)?;
     assert!(parent.starts_with(&temp) && parent != temp);
     std::fs::remove_dir_all(parent)?;
@@ -171,7 +171,7 @@ fn concurrent_fixture_reservations_have_distinct_owned_directories() -> anyhow::
         roots.iter().collect::<std::collections::HashSet<_>>().len(),
         16
     );
-    let temp = std::fs::canonicalize(std::env::temp_dir())?;
+    let temp = std::fs::canonicalize(crate::paths::test_scratch_dir())?;
     for root in roots {
         let root = std::fs::canonicalize(root)?;
         assert!(root.starts_with(&temp) && root != temp);

@@ -22,7 +22,7 @@ fn temp_root(label: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "sgt-external-{label}-{}-{unique}",
         std::process::id()
     ))

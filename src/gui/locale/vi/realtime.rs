@@ -1,6 +1,6 @@
 use crate::gui::locale::RealtimeLocaleText;
 
-pub(super) fn get() -> RealtimeLocaleText {
+pub(super) const fn get() -> RealtimeLocaleText {
     RealtimeLocaleText {
         realtime_audio_gap: "Kết nối bị gián đoạn; một phần âm thanh có thể bị thiếu.",
         realtime_device_reconnecting: "Đang kết nối lại thiết bị âm thanh…",

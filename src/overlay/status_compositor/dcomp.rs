@@ -94,6 +94,7 @@ pub(super) fn build_host(hwnd: HWND, software_rendering: bool) -> anyhow::Result
         let activity = RendererActivity::asleep(controller.clone())?;
 
         let webview = controller.CoreWebView2()?;
+        crate::overlay::webview_cache::on_open(&webview);
         add_document_script(&webview, RENDERER_BOOTSTRAP)?;
         attach_ipc(&webview)?;
         attach_process_failure(&webview, |kind| {

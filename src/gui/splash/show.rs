@@ -2,11 +2,13 @@
 //! windows; the host passes in what happened and displays the resulting cells.
 
 use super::audio::{self, SplashAudio};
-use super::canvas::{T_VEIL_DELAY, T_VEIL_SPAN};
-use super::dusk::dusk;
-use super::scene::{CLOSE_SPAN, Stage, SyzygyScene};
+use super::canvas::T_VEIL_SPAN;
+use super::dusk::{blend_dusk, dusk};
+use super::scene::{Stage, SyzygyScene};
+use super::veil::T_VEIL_HOLD;
 use super::{hud, palette};
 use eframe::egui::Color32;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const SETTLE_DURATION: f32 = 1.28;
@@ -15,7 +17,7 @@ const CHIP_READY_TIME: f32 = 0.70;
 /// Lifetime of the exit, until the last sparks have faded; its sound rings on.
 const EXIT_DURATION: f32 = 0.96;
 /// The veil has all but cleared by now, so what lies beneath takes the pointer again.
-const EXIT_INPUT_RELEASE: f32 = T_VEIL_DELAY + T_VEIL_SPAN * 0.70;
+const EXIT_INPUT_RELEASE: f32 = T_VEIL_SPAN * 0.74;
 /// Upper bound on a single animation step so one startup or DWM stall stretches
 /// rather than skipping past the `0.30 s` ignition beat.
 const MAX_FRAME_DT: f64 = 0.04;
@@ -40,6 +42,8 @@ pub(super) struct Cue {
     pub active: bool,
     /// The interface beneath has painted since the show asked for it.
     pub interface_painted: bool,
+    /// The app window beneath has been uncloaked after the closed frame was presented.
+    pub window_revealed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +75,11 @@ pub(super) struct Show {
     scene: SyzygyScene,
     stage: Stage,
     audio: Arc<Mutex<Option<SplashAudio>>>,
+    audio_opening: Arc<AtomicBool>,
     exit_audio_requested: bool,
+    theme_seq: u32,
+    theme_switched_at: Option<f32>,
+    theme_audio_requested_seq: u32,
     has_sound: bool,
 }
 
@@ -79,6 +87,8 @@ impl Show {
     pub(super) fn new(stage: Stage, is_dark: bool, palette_seed: u64) -> Self {
         let pal = palette::pick(is_dark, palette_seed);
         crate::log_info!("[Splash] atmosphere: {}", pal.name);
+        let mut scene = SyzygyScene::new(pal, stage, false);
+        scene.prewarm_veil();
         Self {
             t: 0.0,
             exit_elapsed: None,
@@ -91,10 +101,14 @@ impl Show {
             is_dark,
             mood_requested: false,
             palette_seed,
-            scene: SyzygyScene::new(pal, stage, false),
+            scene,
             stage,
             audio: Arc::new(Mutex::new(None)),
+            audio_opening: Arc::new(AtomicBool::new(false)),
             exit_audio_requested: false,
+            theme_seq: 0,
+            theme_switched_at: None,
+            theme_audio_requested_seq: 0,
             has_sound: false,
         }
     }
@@ -102,7 +116,8 @@ impl Show {
     /// Opens the speakers for a show that is about to be watched.
     pub(super) fn with_sound(mut self) -> Self {
         self.has_sound = true;
-        SplashAudio::open_in_background(self.audio.clone());
+        self.audio_opening.store(true, Ordering::Release);
+        SplashAudio::open_in_background(self.audio.clone(), self.audio_opening.clone());
         self
     }
 
@@ -112,6 +127,9 @@ impl Show {
         self.t += dt;
         if let Some(elapsed) = &mut self.exit_elapsed {
             *elapsed += dt;
+            if !cue.window_revealed {
+                *elapsed = elapsed.min(T_VEIL_HOLD);
+            }
         }
         let on_chip = self.t > CHIP_READY_TIME
             && cue
@@ -128,16 +146,14 @@ impl Show {
 
         self.follow_theme(cue.is_dark);
         self.scene.set_chip_hovered(on_chip);
-        if self.t >= SETTLE_DURATION {
-            self.scene.ensure_veil_map();
-        }
+        self.scene.poll_veil();
         self.scene.advance(self.t, self.exit_elapsed);
         self.scene.render(self.t, self.exit_elapsed);
         self.drive_audio();
 
         match self.exit_elapsed {
             Some(e) => Act::Parting {
-                window_hidden: e >= CLOSE_SPAN,
+                window_hidden: e >= self.scene.close_span(),
                 pointer_released: e >= EXIT_INPUT_RELEASE,
             },
             None if self.awaiting_since.is_some() => Act::AwaitingInterface,
@@ -166,10 +182,15 @@ impl Show {
     }
 
     fn follow_theme(&mut self, is_dark: bool) {
-        if is_dark == self.is_dark {
+        if is_dark == self.is_dark || self.awaiting_since.is_some() || self.exit_elapsed.is_some() {
             return;
         }
         self.is_dark = is_dark;
+        self.theme_seq = self.theme_seq.wrapping_add(1);
+        if self.theme_seq == u32::MAX {
+            self.theme_seq = 1;
+        }
+        self.theme_switched_at = Some(self.t);
         self.palette_seed = self
             .palette_seed
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -177,11 +198,20 @@ impl Show {
         let pal = palette::pick(is_dark, self.palette_seed);
         crate::log_info!("[Splash] atmosphere: {}", pal.name);
         self.scene.switch_mood(pal, self.t);
+        self.scene.prewarm_veil();
     }
 
     /// The intro is over and nothing has asked the show to end.
     pub(super) fn is_settled(&self) -> bool {
-        self.t >= SETTLE_DURATION + 0.35 && self.exit_elapsed.is_none()
+        self.t >= SETTLE_DURATION + 0.35
+            && self.exit_elapsed.is_none()
+            && self.awaiting_since.is_none()
+            && !self.scene.is_switching()
+    }
+
+    /// True once the settled scene already covers the whole app window without closing.
+    pub(super) fn covers_window_while_settled(&self) -> bool {
+        self.t >= SETTLE_DURATION && self.scene.close_span() == 0.0
     }
 
     pub(super) fn take_mood_request(&mut self) -> bool {
@@ -194,7 +224,12 @@ impl Show {
 
     /// The shade to lay over the whole monitor behind the scene, premultiplied.
     pub(super) fn dusk(&self) -> Color32 {
-        dusk(self.scene.palette(), self.t, self.exit_elapsed)
+        let target = dusk(self.scene.palette(), self.t, self.exit_elapsed);
+        if let Some((from_pal, u)) = self.scene.mood_blend(self.t) {
+            blend_dusk(dusk(from_pal, self.t, self.exit_elapsed), target, u)
+        } else {
+            target
+        }
     }
 
     pub(super) fn chip_hovered(&self) -> bool {
@@ -210,6 +245,8 @@ impl Show {
             state.physics_t = self.t;
             state.exit_t = self.exit_elapsed.filter(|_| !self.quiet);
             state.is_dark = self.is_dark;
+            state.theme_seq = self.theme_seq;
+            state.theme_elapsed = self.theme_switched_at.map(|at| (self.t - at).max(0.0));
         }
         self.sync_audio_stream();
     }
@@ -231,17 +268,25 @@ impl Show {
         };
         match slot.as_ref() {
             Some(audio) => {
-                if !audio::needs_stream(leaving, self.quiet, audio.intro_done())
+                if !audio::needs_stream(leaving, self.quiet, audio.intro_done(self.theme_seq))
                     && let Some(retired) = slot.take()
                 {
-                    std::thread::spawn(move || drop(retired));
+                    crate::bg_thread::spawn(move || drop(retired));
                 }
                 self.exit_audio_requested |= leaving;
+                self.theme_audio_requested_seq = self.theme_audio_requested_seq.max(self.theme_seq);
             }
-            None if self.has_sound && leaving && !self.quiet && !self.exit_audio_requested => {
-                self.exit_audio_requested = true;
-                drop(slot);
-                SplashAudio::open_in_background(self.audio.clone());
+            None if self.has_sound && !self.audio_opening.load(Ordering::Acquire) => {
+                let need_exit = leaving && !self.quiet && !self.exit_audio_requested;
+                let need_theme = !leaving
+                    && self.theme_seq > self.theme_audio_requested_seq
+                    && self.theme_switched_at.is_some_and(|at| self.t - at < 3.0);
+                if (need_exit || need_theme) && !self.audio_opening.swap(true, Ordering::AcqRel) {
+                    self.exit_audio_requested |= need_exit;
+                    self.theme_audio_requested_seq = self.theme_seq;
+                    drop(slot);
+                    SplashAudio::open_in_background(self.audio.clone(), self.audio_opening.clone());
+                }
             }
             None => {}
         }

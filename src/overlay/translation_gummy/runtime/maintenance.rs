@@ -4,7 +4,7 @@ type Detection = (u64, String);
 
 static DETECTIONS: LazyLock<mpsc::SyncSender<Detection>> = LazyLock::new(|| {
     let (tx, rx) = mpsc::sync_channel::<Detection>(64);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         while let Ok((id, text)) = rx.recv() {
             let Some(lang) = crate::lang_detect::detect_language(&text) else {
                 continue;
@@ -39,7 +39,7 @@ fn apply_language(
 
 static PERSISTENCE: LazyLock<mpsc::SyncSender<()>> = LazyLock::new(|| {
     let (tx, rx) = mpsc::sync_channel::<()>(1);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         while rx.recv().is_ok() {
             super::super::state::persist_transcripts();
         }

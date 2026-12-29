@@ -219,7 +219,7 @@ pub(crate) fn wait_for_phase(
     false
 }
 
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub(crate) fn wait_for_window_phase_count(
     trace_id: &str,
     phase: &'static str,

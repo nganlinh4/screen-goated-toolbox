@@ -3,7 +3,6 @@ use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
-use wry::WebViewBuilder;
 
 pub(super) fn show() {
     if let Some(hwnd) = super::WINDOW.ready_hwnd() {
@@ -13,9 +12,9 @@ pub(super) fn show() {
         return;
     }
     if let Some(generation) = super::WINDOW.try_claim() {
-        std::thread::spawn(move || unsafe { internal_create_loop(generation) });
+        crate::bg_thread::spawn(move || unsafe { internal_create_loop(generation) });
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         for _ in 0..100 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             if let Some(hwnd) = super::WINDOW.ready_hwnd() {
@@ -98,6 +97,7 @@ unsafe extern "system" fn window_proc(
                 super::WEBVIEW.with(|webview| {
                     *webview.borrow_mut() = None;
                 });
+                super::ASSET_PACK.with(|slot| *slot.borrow_mut() = None);
                 super::WINDOW.release_window(hwnd);
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -167,9 +167,19 @@ unsafe fn internal_create_loop(generation: u64) {
         ),
     );
 
-    // Build inlined HTML and serve via the shared font server
+    // Build inlined HTML from verified web asset pack and serve via the shared font server
     // so this WebView joins the shared browser process (same user data dir + origin)
-    let inlined_html = super::assets::build_inlined_html();
+    let (inlined_html, web_asset_pack) = match super::assets::build_inlined_html() {
+        Ok(assets) => assets,
+        Err(error) => {
+            crate::log_info!("[TranslationGummy] Could not open interface assets: {error}");
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            super::WINDOW.release(generation);
+            return;
+        }
+    };
     let page = crate::overlay::html_components::font_manager::store_html_page(inlined_html)
         .and_then(|url| crate::overlay::trusted_page::TrustedPage::new(&url));
 
@@ -189,7 +199,10 @@ unsafe fn internal_create_loop(generation: u64) {
             let init = crate::overlay::webview_init::acquire("translation-gummy");
             let ipc_page = page.clone();
             let navigation_page = page.clone();
-            let builder = WebViewBuilder::new_with_web_context(context_ref.as_mut().unwrap())
+            let builder = context_ref
+                .as_mut()
+                .unwrap()
+                .builder()
                 .with_background_color(background)
                 .with_initialization_script(&init_script)
                 .with_ipc_handler(move |request: wry::http::Request<String>| {
@@ -212,6 +225,7 @@ unsafe fn internal_create_loop(generation: u64) {
                 &webview,
             );
             super::WEBVIEW.with(|slot| *slot.borrow_mut() = Some(webview));
+            super::ASSET_PACK.with(|slot| *slot.borrow_mut() = Some(web_asset_pack));
         }
     });
 

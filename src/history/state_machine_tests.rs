@@ -12,7 +12,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-history-state-{}-{}",
             std::process::id(),
             MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -93,13 +93,6 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
         let name = case["name"].as_str().unwrap();
         match name {
             "legacy_android_default_200_migrates_to_windows_default_50" => continue,
-            "settings_reset_restores_history_default_50" => {
-                assert_eq!(
-                    default as u64,
-                    case["expectedNormalizedMaxItems"].as_u64().unwrap()
-                );
-                continue;
-            }
             "search_matches_text_and_timestamp_only" => {
                 let items: Vec<_> = case["items"].as_array().unwrap().iter().map(item).collect();
                 let query = case["query"].as_str().unwrap().to_lowercase();
@@ -161,7 +154,7 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
                         .unwrap()
                         .clone(),
                 },
-                "clear_all" => HistoryAction::ClearAll,
+                "clear_all" => HistoryAction::ClearAll(None),
                 _ => panic!("unhandled history operation: {operation}"),
             };
             files.run(&cache, limit, Some(action));

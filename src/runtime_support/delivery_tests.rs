@@ -114,7 +114,7 @@ fn webview_restart_has_no_one_shot_arguments_and_preserves_executable_path() {
 }
 
 fn temporary_bootstrapper(label: &str, bytes: &[u8]) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "sgt-webview-{label}-{}-{}.exe",
         std::process::id(),
         WEBVIEW2_DOWNLOAD_SEQUENCE.fetch_add(1, Ordering::Relaxed)

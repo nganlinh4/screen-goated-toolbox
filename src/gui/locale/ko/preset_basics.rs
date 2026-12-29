@@ -1,6 +1,6 @@
 use crate::gui::locale::PresetBasicsLocaleText;
 
-pub(super) fn get() -> PresetBasicsLocaleText {
+pub(super) const fn get() -> PresetBasicsLocaleText {
     PresetBasicsLocaleText {
         prompt_mode_fixed: "사전 정의된 프롬프트",
         prompt_mode_dynamic: "즉석에서 작성",

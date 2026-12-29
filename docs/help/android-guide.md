@@ -16,7 +16,7 @@ Phone Control uses the same stable product contract in Full and Play distributio
 
 ## Creation projects
 
-Image to 3D and Image to SVG share the project-style Creation flow. Jobs may continue in the background, and completed artifacts remain in project history until the user chooses what to download. Downloads are published through Android's user-visible storage rather than exposed from the app's private files directory.
+Image to 3D and Image to SVG share the project-style Creation flow. Jobs may continue in the background. Completed artifacts are subject to history limits and a shared storage budget. Download results you want to keep to Android's user-visible storage.
 
 ## Full and Play distributions
 
@@ -24,7 +24,13 @@ Full and Play provide the same user-facing capability where a feature is release
 
 ## Downloaded Tools and cleanup
 
-Downloaded Tools reports the live status of managed runtimes and models. Removal cancels or stops owning jobs before deleting verified component files. User-created results and saved projects remain separate from removable component storage.
+In Settings, tap Storage beside Downloaded Tools. Storage & cleanup shows how much space your app data uses. Tap Manage tools to go directly to your downloads. Tap Refresh sizes to check again after a change.
+
+Under Items to keep, choose how many History items, 3D and SVG results, and transcript lines to save. The limit for 3D and SVG applies to each tool separately. Release a slider to save. Lowering a limit can immediately delete older items and attachments. Translation Gummy keeps translations with their originals. Your exports stay in place. See [Storage and cleanup](../STORAGE.md) for defaults and exceptions.
+
+Clear All acts immediately, even during a search. Delete all SVG files removes the linked results, including files in Downloads. In Image to 3D, Delete all projects leaves exported copies alone.
+
+Downloaded Tools lists tools and models on your device. Removing a tool stops any work that uses it. Your results and saved projects stay in place.
 
 ## Troubleshooting
 

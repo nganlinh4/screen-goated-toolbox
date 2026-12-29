@@ -83,11 +83,19 @@ pub struct GeminiLiveGenerateRequest<'a> {
 /// Returns: Complete response text or error
 pub fn gemini_live_generate<F>(
     request: GeminiLiveGenerateRequest<'_>,
-    on_chunk: F,
+    mut on_chunk: F,
 ) -> anyhow::Result<String>
 where
     F: FnMut(&str),
 {
+    gemini_live_generate_dyn(request, &mut on_chunk)
+}
+
+#[inline(never)]
+fn gemini_live_generate_dyn(
+    request: GeminiLiveGenerateRequest<'_>,
+    on_chunk: &mut dyn FnMut(&str),
+) -> anyhow::Result<String> {
     let GeminiLiveGenerateRequest {
         api_key,
         model,

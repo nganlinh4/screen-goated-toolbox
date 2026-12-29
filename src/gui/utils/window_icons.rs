@@ -120,9 +120,9 @@ fn mask_len(width: i32, height: i32) -> Option<usize> {
 fn create(key: IconKey) -> Option<OwnedIcon> {
     let mask_len = mask_len(key.width, key.height)?;
     let bytes: &[u8] = if key.dark {
-        include_bytes!("../../../assets/app-icon-small.png")
+        crate::assets::APP_ICON_DARK
     } else {
-        include_bytes!("../../../assets/app-icon-small-light.png")
+        crate::assets::APP_ICON_LIGHT
     };
     let rgba = image::load_from_memory(bytes)
         .ok()?

@@ -77,7 +77,7 @@ pub(crate) fn start_install() -> bool {
         INSTALLING_RUNTIME.store(false, Ordering::Release);
         return false;
     };
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _activity = activity;
         let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(&localized_name());
         let result = ensure_runtime(&cancelled, |done, total| {

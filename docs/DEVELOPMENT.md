@@ -7,15 +7,16 @@ Use this document for commands and repository structure. AI-specific invariants 
 Required on Windows:
 
 - Current stable Rust + Cargo.
+- Python 3.11 or later for development cache maintenance and native checks.
 - Visual Studio 2022 Build Tools with Desktop development with C++.
 - Node.js + npm for embedded frontends.
 - Microsoft Edge WebView2 Runtime.
 
 Fresh clones must build frontends before Rust. The PromptDJ, Translation Gummy and
-Screen Record `dist/` outputs are not tracked. Three `dist/` trees are tracked
-(`.gitignore` re-includes them) and have separate delivery owners: Image to SVG is
-embedded in the host, TTS Playground is packaged by `scripts/package_web_assets.py`,
-and 3D Generator is packaged into the creation component by
+Screen Record `dist/` outputs are untracked. Image to SVG, TTS Playground and
+3D Generator have tracked outputs. `scripts/package_web_assets.py` packages
+PromptDJ, TTS Playground, Translation Gummy and Image to SVG for Windows.
+3D Generator is packaged into the creation component by
 `scripts/package_creation_windows.py`. `run-dev.ps1` rebuilds all six and fails
 when a build does not refresh its `dist/`:
 
@@ -47,52 +48,85 @@ request because registry latency must not block the development loop. Use
 `-AuditFrontendDependencies` when an explicit dependency-security audit is the
 task; CI retains its independent clean-install checks.
 
-`run-dev.ps1` uses `%LOCALAPPDATA%/SGT-Development/cache/cargo/dev` instead of a
-repository `target/` tree. Logs use the same external cache under
-`evidence/dev-run-logs`. The separate package-build lane is `cargo/package`, so
-routine host iteration does not invalidate expensive worker/package artifacts.
+## Development storage
 
-Build output lives outside the checkout on purpose: the checkout holds only
-source, package-job worktrees reuse the one package lane instead of each
-growing a `target/` of their own, and everything generated sits in one bounded,
-disposable root. Nothing in
-the cache is ever a delivery source; deleting all of it costs only rebuild time.
-Machine-local state that is not a cache stays beside it, not inside it:
-`sgtp.json` (the phone endpoint) and `manual-tests/` (screen-translate lab
-inputs).
+The first standard maintenance pass from `run-dev.ps1` or a component candidate
+build configures this checkout. To configure before using plain Cargo, run
+`.\scripts\dev-cache.ps1 -Action Configure`. This writes the Git-ignored
+`.cargo/sgt-target.local.toml` and verifies Cargo's selection. Host and native
+commands then share `%LOCALAPPDATA%/SGT-Development/cache/cargo/dev`.
+Package builds use `cargo/package`. Explicit target directories still work,
+including the canonical release paths in [Releasing](RELEASING.md).
 
-Every `run-dev.ps1` launch prunes the cache with the dev lane protected:
+Both wrappers and the existing weekly Windows task use one storage policy.
+Its budget covers the managed cache plus Git-ignored Cargo profiles in the
+checkout and owned native crates. It accounts for compression and hard links.
+These are maintenance thresholds, so a build can temporarily exceed them.
 
-- Always: linked executables superseded by two newer ones of the same crate
-  (with their program databases), and codegen objects an interrupted build left
-  behind for over a day.
-- After 14 inactive days: evidence, candidate packages, legacy lanes and
-  unprotected Cargo lanes, and each isolated runtime state root under
-  `runtime/` (the `SGT_RUNTIME_STATE_ROOT` of a test run).
-- Above 28 GiB, oldest first: the same entries except runtime state roots, then
-  incremental compiler state, so the next build of that crate starts cold.
+- Above 40 GiB, prune toward 30 GiB. Below 20 GiB free, also try to restore
+  that reserve. Remove redundant checkout compiler outputs and superseded
+  incremental configurations before recent ones. Keep active profiles and
+  the build's protected lane available.
+- Keep the newest two linked executables per crate and their matching program
+  databases. Discard abandoned codegen objects after one day and superseded
+  incremental configurations after seven days. Weekly maintenance also uses
+  `cargo-sweep`, when installed, for unused managed Cargo artifacts.
+- Expire individual package jobs, diagnostics, performance scratch and
+  disposable isolated test state after 14 inactive days. Runtime state is
+  never a space-pressure candidate. An open app protects runtime state while
+  unrelated build cleanup proceeds.
+- Preserve staging and promotion records, release outputs, checkpoints,
+  worktrees, manual inputs, saved verification builds, recordings and history.
+  Staging and log folders follow Windows case-insensitive naming. In log-only
+  folders the policy expires individual log files and leaves directories alone.
+  The development pruner never enters the live application folder.
 
-The pruner keeps anything a running process names or holds open, and never
-touches a source checkout, user output, staging contract, promotion record, or
-an installed app's runtime components.
+Rust test processes lease isolated runs under the app's temporary
+`unit-tests` folder. Use `crate::paths::TestTempDir` for per-test work.
+The next process can retire abandoned marked runs after checking their
+leases. Android JVM tests use the Android test scratch directory in the same
+temporary root. Durable catalog benchmark results belong in
+`%LOCALAPPDATA%/SGT-Development/checkpoints/catalog-benchmark`.
 
 ```powershell
 .\scripts\dev-cache.ps1 -Action Status
 .\scripts\dev-cache.ps1 -Action Prune                  # dry run
 .\scripts\dev-cache.ps1 -Action Prune -Apply
+.\scripts\clean-dev-cache.ps1 -WhatIf                # include the weekly sweep
+.\scripts\clean-dev-cache.ps1                        # apply it
 ```
 
-Set `SGT_DEV_CACHE_ROOT` to relocate the cache. Use `-DevCacheLimitGiB` on
-`run-dev.ps1` only when the machine deliberately needs a different bound.
+The scheduled entry point is `tools/weekly-cargo-sweep.ps1`. A `cargo run` launcher
+can stay open for the life of the desktop app. Maintenance recognizes it only
+when process IDs, creation times, the launch command and a single child at each
+step identify the running app in a Cargo profile. The occupied target stays
+out of `cargo-sweep`. Other targets remain eligible. An ambiguous launch or a
+compiler still defers compiler cleanup. The task retries busy builds every
+three minutes for up to 45 minutes and logs to
+`%LOCALAPPDATA%/SGT-Development/cache/logs/weekly-clean.log`. A failed sweep,
+unresolved contention or remaining pressure returns a nonzero task result.
+The scripts do not install a scheduled task.
 
-`libs/egui-snarl`, `libs/egui-scale`, and `libs/epaint` are disposable dependency
-trees reconstructed from pinned revisions or crates.io bytes and tracked patches.
-The epaint patch removes Vello's unreachable quality/f32 glyph pipeline; SGT's
-egui font rasterizer uses the speed/u8 pipeline exclusively. SGT-owned egui
-shaders are validated and translated at build time; WGPU retains its internal
-WGSL support because indirect draw and dispatch validation require it.
-Never make a product change directly in those ignored directories. Edit the
-tracked `.patch` file under `scripts/`, then run:
+Use `-MaxGiB`, `-TargetGiB` and `-ReserveGiB` for manual overrides. When only
+the upper limit changes, the target is three quarters of that limit, rounded
+down. The wrappers accept `-DevCacheLimitGiB` and `-CacheLimitGiB` respectively.
+A custom `SGT_DEV_CACHE_ROOT` must be a dedicated cache folder inside
+`SGT-Development`. Custom caches do not reconfigure or prune the checkout.
+
+### Patched dependencies
+
+`libs/egui-snarl`, `libs/egui-scale`, `libs/epaint`, `libs/wgpu` and
+`libs/wgpu-core` are disposable dependency trees reconstructed from pinned
+revisions or crates.io bytes and tracked patches. The epaint patch rasterizes
+glyph outlines directly. The host translates its egui shaders at build time
+and uses direct draw calls. Its WGPU build omits the WGSL parser, indirect
+validation shaders and timestamp normalization. The separately built
+recorder worker retains WGSL for GPU export.
+
+Edit the tracked `.patch` file under `scripts/`. Setup preserves populated
+dependency directories. If validation identifies an older patch, first move
+the affected generated directory aside, preserving any local edits. Then run
+the setup and validation commands below.
 
 ```powershell
 .\scripts\setup-egui-snarl.ps1
@@ -234,10 +268,13 @@ For Creation frontend work, the second command is sufficient: after building
 the frontend, `run-dev.ps1` compares every packaged web file with the local
 staging contract and rebuilds/stages Creation only when the bytes differ.
 
-Supported wrapper names are `creation`, `web-assets`, `recorder`,
-`local-asr` (the ONNX/DirectML runtime), `vc-runtime`, and `external-tools`. `-Select <id>`
-may update one component in a multi-component contract; repeat it when several
-components changed. Android native runtimes and model packages use their
+Supported wrapper names are `creation`, `web-assets`, `fonts`, `result-assets`,
+`android-web-assets`, `recorder`, `local-asr` (the ONNX/DirectML runtime),
+`vc-runtime` and `external-tools`. Use `-Select <id>` to update one component
+in a multi-component contract. For Windows web assets this also limits the
+frontend builds and archive generation to the selected IDs. A local check
+can use `.\scripts\build-component-candidate.ps1 -Component web-assets -Select tts-playground-web,translation-gummy-web`.
+Android native runtimes and model packages use their
 subsystem packager, then call `scripts/component_release.py stage` with the
 generated package manifest and tracked contract.
 
@@ -379,12 +416,12 @@ mute, and silence do not override the user's role choices. Selection is resolved
 afresh when capture starts. Output loopback and Windows defaults are unchanged.
 
 The desktop app keeps routine diagnostic output in the single file
-`%LOCALAPPDATA%\SGT\logs\session.log`. When the file would exceed 16 MiB, SGT
+`%LOCALAPPDATA%\screen-goated-toolbox\logs\session.log`. When the file would exceed 16 MiB, SGT
 atomically compacts it to its newest 12 MiB at a complete-line boundary. The
 retention window is therefore activity-based rather than a fixed number of
 days. For routine support, request `session.log`.
 
-Process diagnostics live under `%LOCALAPPDATA%\SGT\crashes`. Each session has
+Process diagnostics live under `%LOCALAPPDATA%\screen-goated-toolbox\crashes`. Each session has
 an executable SHA-256 and load address, version, architecture, profile, process
 role, PID, and creation time in `identity.json`. Rust panic summaries and forced stack traces
 are written synchronously; the first origin is preserved and the other three
@@ -392,23 +429,31 @@ report slots rotate. Panic reporting does not show a modal dialog. Renderer
 children use the same reporting without diagnostic output on their protocol stdout.
 
 A separate diagnostic observer captures native exception minidumps and records
-the actual Windows exit status in `exit.txt`. `exit-intent.txt` identifies a
+the actual Windows exit status in `exit.txt`. The host registers its suspended
+renderers through a bounded private channel. Each keeps a separate session
+and startup acknowledgement. A renderer starts its own observer if the shared
+one cannot acknowledge it. The shared observer hashes the host image once
+and serializes dump writes. `exit-intent.txt` identifies a
 requested exit; missing intent means an unexplained exit, not proof of a crash.
 The host also records renderer generation, PID, and exit status in its synchronous
 `events.log`, bounded to the newest 64 KiB at complete-line boundaries.
 The observer runs from the same executable, needs no administrator privileges,
-and does not change Windows Error Reporting settings. Panic and native snapshots
-are limited to one each per process; dumps larger than 32 MiB are discarded while
-text evidence is retained. Native snapshots are best effort: fail-fast,
+and does not change Windows Error Reporting settings. Each session can keep the
+first and most recent panic dumps and one native exception dump. Files over
+32 MiB are discarded while text evidence is retained. Native snapshots are best effort. Fail-fast,
 forced termination, or exhausted resources may leave only the observed exit
 status and earlier text evidence. Power loss can prevent even an exit record.
 
 Retention preserves live and uncertain sessions, active observers, and unfamiliar files. Verified
 inactive sessions keep up to eight incident sessions and eight routine sessions
 within a shared 128 MiB budget, prioritizing incident evidence; active sessions
-can temporarily exceed that budget. An authorized production primary removes legacy
-full-memory `%LOCALAPPDATA%\crash-dumps` once found, while isolated `SGT_RUNTIME_STATE_ROOT`
-launches never touch production legacy dumps. `SGT_RUNTIME_STATE_ROOT` isolates these reports
+can temporarily exceed that budget. The observer includes its final report
+in the retention pass before publishing it. An authorized production primary
+retires recognized SGT dumps directly under
+`%LOCALAPPDATA%\screen-goated-toolbox\crash-dumps` after checking their headers.
+Unrelated files, subfolders and redirected entries stay. Isolated
+`SGT_RUNTIME_STATE_ROOT` launches never touch production legacy dumps.
+`SGT_RUNTIME_STATE_ROOT` isolates these reports
 along with the runtime logs.
 For crash investigation, collect the affected session directory and `session.log`.
 Reports and dumps stay local; dumps can contain application memory. Resolving
@@ -514,8 +559,14 @@ reports ready. A supervisor scheduling pause grants a fresh heartbeat
 observation window; it does not itself prove a renderer hang. Intentional console shutdown
 does not restart compositors or report their expected disconnects as failures.
 
-The result and status renderers start shortly after launch, one after the other
-(`src/overlay/warm_start.rs`), because a hotkey can need either at any moment.
+The result and status renderers start one after the other during desktop
+startup (`src/overlay/warm_start.rs`), because a hotkey can need either at
+any moment. Hosts with no hotkey listener start renderers on demand.
+The status renderer can start while the product font pack downloads. If a
+hidden frame cannot load its font, it uses a system font. The existing native
+heartbeat reports when the verified pack is in memory. Only affected frames
+reload their font and refit text, once, without reloading the page.
+
 Live Translate, Phone Control, and the preset wheel start on demand; a master
 preset's hotkey loads the wheel while the user is still selecting. A renderer
 with nothing on screen is put to sleep (`renderer_activity.rs`): it stays loaded
@@ -607,7 +658,21 @@ Attribute retained release bytes before changing a dependency boundary:
 The report combines Cargo/PE ownership with de-obfuscated Android DEX packages
 and APK entry groups. It stays in the bounded performance cache. The diagnostic
 Windows build is explicitly non-shipping and cannot relax the production
-component-delivery gate. To capture a focused ETW trace for one compositor:
+component-delivery gate.
+
+The development size budgets in `scripts/performance-contract.json` allow
+23 MiB for the compact Windows EXE and 5 MiB for the Android Full APK. The
+APK stores compressed DEX, so the separate uncompressed DEX and baseline
+profile budgets still apply. Installed size also includes extracted code
+and any verified components the user downloads.
+
+Keep shared overlay scripts in `build_support/compressed_assets.rs`. For
+large inline Rust templates, `sgt_templates::packed_str!` preserves literal
+text and `sgt_templates::packed_format!` accepts named display fields and
+escaped braces. Each template inflates on first use. Android reads the
+original sources during asset generation.
+
+To capture a focused ETW trace for one compositor, run the following command.
 
 ```powershell
 .\scripts\capture-windows-performance.ps1 -Smoke Result
@@ -656,7 +721,8 @@ MSVC target through the repository wrapper:
 .\scripts\validate-windows-targets.ps1
 ```
 
-The validation log is written to `target/validation-x86_64_pc_windows_msvc.log`.
+The validation log is written under the managed cache at
+`evidence/validation/validation-x86_64_pc_windows_msvc.log`.
 The wrapper is an explicit-target Cargo check, so routine source edits do not
 need it after a successful x64 Clippy run.
 
@@ -671,15 +737,24 @@ boundary.
 
 ## Retained user collections
 
+See [Storage and cleanup](STORAGE.md) for the user-facing limits and
+differences between Windows and Android.
+
 Every automatically growing, persistent, user-visible repeating collection must
-have a bounded default, automatic pruning, per-item deletion, and a persisted
-localized maximum-items control in the UI that displays it. The Result Library,
-Screen Recorder projects and uploaded backgrounds,
-Translation Gummy transcripts, and TTS Playground clips are the reference
-implementations. Changing the limit must prune through the same owner that
-deletes the collection's managed files; a visual-only or process-memory-only
-slider is invalid. Explicitly saved libraries, models, presets, exports, and
-reference voices remain durable until the user removes them.
+have a bounded default, automatic pruning, per-item deletion and one persisted,
+localized limit in the **Settings → Storage** dialog. Individual tools own their
+lists, manual deletion and file cleanup. They must never offer a second limit
+editor. A drag saves once on release. A cancelled drag or a failed settings
+write must leave the previous policy in force. On success the collection owner
+applies the saved limit without a review step. The Windows storage dialog
+combines completed edits into one background measurement after one idle
+second. A change during another scan must still get a fresh measurement.
+Opening Storage or another shortcut leaves the model usage table unloaded.
+The Usage tab alone requests one snapshot per render for its header and rows.
+Recorder projects with original media require the saved
+**Auto-delete older projects and original recordings** option for automatic
+removal. Explicitly saved libraries, models, presets, exports and reference
+voices remain durable until the user removes them.
 The text-input arrow-key recall buffer shares the main History limit and clear
 action instead of creating another settings control.
 
@@ -688,6 +763,40 @@ and download scratch space uses fixed code-owned count/byte/age budgets instead
 of user sliders. Cleanup must be confined to compiled app-owned roots, reject
 reparse points, preserve unknown or modified files, and never delete exports or
 other user-created output.
+
+### Checking app storage
+
+For a read-only measurement using the same counters as **Storage & cleanup**,
+set `SGT_STORAGE_MEASURE_ROOT` to an absolute app data folder. Run
+`cargo test --locked --bin screen-goated-toolbox -- --ignored measure_storage_folder --nocapture`
+and unset the variable afterwards. The result reports aggregate file lengths,
+eligible and pending browser profile counts, scan duration and whether any
+entries were skipped. It does not run migration or cleanup.
+
+### Pointer Gallery ownership
+
+The catalog pins each source and each installed cursor. GitHub sources
+already have individual hashes. ZIP and RAR sources have an additional
+inventory in
+`src/gui/settings_ui/pointer_gallery/backend/catalog/archive_outputs.rs`.
+Place the catalog's original pinned downloads under a development cache
+directory, one `<collection-id>/_source.zip` or `<collection-id>/_source.rar`
+per archive collection. Set `SGT_CURSOR_ARCHIVES` to its absolute path.
+
+```powershell
+cargo test --locked --bin screen-goated-toolbox -- --ignored reproduce_cursor_archive_inventory
+```
+
+The test verifies each archive before extraction into a private directory.
+It checks every output pin, upgrades a legacy pack with an edited cursor
+and verifies cleanup of both pack layouts. The upgrade only publishes
+copies that match current pins. Original cursor paths can still be active
+in Windows, so automatic cleanup leaves them alone and retires matching
+archives only after a complete install. To regenerate the inventory after
+a catalog change, set
+`SGT_CURSOR_PINS_OUT` to a new file in the development cache, run the test,
+review the generated file and update the tracked inventory. Unset that
+variable and rerun the comparison. Never derive pins from installed cursors.
 
 ## Android
 

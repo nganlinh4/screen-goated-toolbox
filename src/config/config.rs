@@ -181,9 +181,18 @@ pub struct Config {
     #[serde(default = "default_history_limit")]
     pub max_history_items: usize,
 
+    /// Kept independently for each creation tool. Only the host owns creation history.
+    #[cfg(not(feature = "recorder-worker"))]
+    pub max_creation_items: usize,
+
     /// Maximum screen record projects to keep
     #[serde(default = "default_projects_limit")]
     pub max_screen_record_projects: usize,
+
+    /// Also retire recorded projects at the project limit. Existing users keep
+    /// their recordings until they explicitly enable this storage policy.
+    #[serde(default)]
+    pub auto_delete_recorded_projects: bool,
 
     /// Maximum uploaded backgrounds shown in Screen Recorder's recent picker.
     #[serde(default = "default_screen_record_upload_limit")]
@@ -445,7 +454,10 @@ impl Default for Config {
             theme_mode: ThemeMode::System,
             ui_language: get_system_ui_language(),
             max_history_items: default_history_limit(),
+            #[cfg(not(feature = "recorder-worker"))]
+            max_creation_items: default_history_limit(),
             max_screen_record_projects: default_projects_limit(),
+            auto_delete_recorded_projects: false,
             max_screen_record_recent_uploads: default_screen_record_upload_limit(),
             favorite_overlay_opacity: default_result_overlay_opacity_percent(),
             result_controls_discovery_pulse_count: 0,

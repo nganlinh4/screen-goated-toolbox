@@ -13,13 +13,15 @@
   - `src/gui/app/types.rs`
 - UI/output owners:
   - `src/gui/settings_ui/history.rs`
+  - `src/gui/settings_ui/global/storage.rs`
 - If Windows uses HTML/CSS/JS/WebView, name that web surface explicitly as canonical:
   - Not applicable. Windows history is a native `egui` surface.
 
 ## Behavior Contract
 - User-visible flow:
   - History is the 4th main-shell tab.
-  - Header contains title, max-items control, search, open-folder, and clear-all actions.
+  - Header contains title, search, open-folder, and clear-all actions.
+    Storage & cleanup is the only place to change how many items to keep.
   - Results are newest-first and searchable by result text or timestamp only.
   - Each card shows icon, timestamp, result text, and explicit inline actions.
 - State model:
@@ -27,6 +29,27 @@
   - `HistoryItem = { id, timestamp, itemType, text, mediaPath, optional mediaProof }`
   - Text items display result text while their backing `.txt` file stores the original input/source text.
   - Max history items default to Windows `50` and clamp to `10..200`.
+  - Android checks history parents with the same private directory boundary
+    as [the mobile shell](mobile-shell.md). The system may alias a parent of
+    the app directory. The directory itself and its children must be regular.
+    Publication retains descriptors starting at the framework's private root.
+    An older receipt listing the complete filesystem route is accepted only
+    after re-opening that route and verifying every recorded identity as well
+    as the current private chain. The next successful write uses the shorter
+    route. An unreadable or changed prefix never authorizes replacement.
+  - The creation history limit is independent of the Result Library and applies
+    separately to each creation tool. Both use the same range and default.
+    Missing creation limits inherit the normalized legacy History setting once.
+    The next settings write persists both values, including when they differ.
+    Settings reset preserves both choices. The Windows input recall buffer follows the
+    Result Library only.
+  - Show the selected number while dragging. Release commits the final value
+    in either direction without a separate review, Apply or Cancel step.
+    A cancelled gesture or a return to the starting value makes no change.
+    The list and its search filter do not control retention. Limits
+    take effect only after durable settings publication. A failed write cannot
+    authorize pruning. Edits to one collection never lower the other limit.
+    Files explicitly saved to a destination remain user-owned.
 - Transition rules:
   - Visible results represent committed history. Save,delete,clear and retention
     changes publish only after the database replacement succeeds. Failed writes
@@ -119,7 +142,7 @@
     pinned or the writer is closed, so its live-process identity cannot be
     recycled while it authorizes a write. Read-only snapshots do not retain it.
   - Search filters only on `item.text` and `timestamp`.
-  - Mobile settings reset restores the History max-items setting to the Windows default `50`.
+  - Restoring settings on either platform leaves retention and stored results alone.
   - Legacy Android settings snapshots that still carry the old implicit `200` max-items default must normalize back to the Windows default `50` unless the user explicitly changed the limit.
 - Output contract:
   - Android uses the same model semantics and ordering as Windows.

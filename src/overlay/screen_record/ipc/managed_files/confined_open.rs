@@ -7,6 +7,7 @@
 
 use std::fs::File;
 use std::os::windows::ffi::OsStringExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix};
 
@@ -33,6 +34,36 @@ pub(super) fn open_regular_file(path: &Path) -> Result<OpenedFile, MediaRefusal>
         return Err(MediaRefusal::MalformedPath);
     }
     let file = File::open(path).map_err(|_| MediaRefusal::NotRegularFile)?;
+    describe(file)
+}
+
+/// Removals never follow a reparse point or reopen the validated path by name.
+pub(super) fn open_for_removal(path: &Path) -> Result<OpenedFile, MediaRefusal> {
+    use windows::Win32::Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+    };
+    if !is_plain_absolute(path) {
+        return Err(MediaRefusal::MalformedPath);
+    }
+    let file = File::options()
+        .access_mode(FILE_GENERIC_READ.0 | DELETE.0)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT.0)
+        .open(path)
+        .map_err(|_| MediaRefusal::NotRegularFile)?;
+    if file
+        .metadata()
+        .map_err(|_| MediaRefusal::NotRegularFile)?
+        .file_attributes()
+        & FILE_ATTRIBUTE_REPARSE_POINT.0
+        != 0
+    {
+        return Err(MediaRefusal::NotRegularFile);
+    }
+    describe(file)
+}
+
+fn describe(file: File) -> Result<OpenedFile, MediaRefusal> {
     let metadata = file.metadata().map_err(|_| MediaRefusal::NotRegularFile)?;
     if !metadata.is_file() {
         return Err(MediaRefusal::NotRegularFile);

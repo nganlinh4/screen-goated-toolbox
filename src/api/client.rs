@@ -130,7 +130,8 @@ fn build_stream_agent_with_timeouts(
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_send_request(Some(Duration::from_secs(30)))
         .timeout_recv_response(Some(response_start_timeout))
-        .timeout_recv_body(Some(progress_idle_timeout))
+        .timeout_recv_body(None)
+        .timeout_per_read(Some(progress_idle_timeout))
         .http_status_as_error(http_status_as_error)
         .tls_config(platform_tls_config())
         .build();
@@ -159,6 +160,7 @@ pub fn with_request_timeouts<B>(
             .config()
             .timeout_recv_response(None)
             .timeout_recv_body(None)
+            .timeout_per_read(None)
             .timeout_global(None);
         if let Some(timeouts) = timeouts {
             config = config

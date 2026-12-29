@@ -65,8 +65,8 @@ fn render_onnx_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
     ui.ctx().request_repaint_after(STATUS_TTL);
     let state = match &status {
         None => ComponentState::Checking,
-        Some(ComponentStatus::Installed { bytes, version }) => ComponentState::Installed {
-            summary: installed_summary(text, *bytes, version),
+        Some(ComponentStatus::Installed { bytes, .. }) => ComponentState::Installed {
+            summary: installed_summary(text, *bytes),
         },
         Some(ComponentStatus::Installing { progress }) => {
             ComponentState::Installing { percent: *progress }
@@ -90,11 +90,15 @@ fn render_onnx_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
         ),
         None => {}
     }
-    ui.label(text.auxiliary.managed_tools.tool_desc_onnx_runtime);
-    ui.label(
-        egui::RichText::new(version_or_unavailable(local_asr::version_label(), text))
-            .small()
-            .color(egui::Color32::GRAY),
+    let labels = &text.auxiliary.managed_tools;
+    super::utils::tool_description(
+        ui,
+        labels,
+        labels.tool_desc_onnx_runtime,
+        || match &status {
+            Some(ComponentStatus::Installed { version, .. }) => Some(version.to_string()),
+            _ => local_asr::version_label(),
+        },
     );
     if let Some(message) = local_asr::current_notice() {
         ui.add_space(4.0);
@@ -113,8 +117,8 @@ fn render_vc_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
     ui.ctx().request_repaint_after(STATUS_TTL);
     let state = match &status {
         None => ComponentState::Checking,
-        Some(VcRuntimeStatus::Installed { bytes, version }) => ComponentState::Installed {
-            summary: installed_summary(text, *bytes, version),
+        Some(VcRuntimeStatus::Installed { bytes, .. }) => ComponentState::Installed {
+            summary: installed_summary(text, *bytes),
         },
         Some(VcRuntimeStatus::Installing { progress }) => {
             ComponentState::Installing { percent: *progress }
@@ -138,33 +142,20 @@ fn render_vc_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
         ),
         None => {}
     }
-    ui.label(text.auxiliary.managed_tools.tool_desc_vc_runtime);
-    ui.label(
-        egui::RichText::new(version_or_unavailable(vc_runtime::version_label(), text))
-            .small()
-            .color(egui::Color32::GRAY),
-    );
+    let labels = &text.auxiliary.managed_tools;
+    super::utils::tool_description(ui, labels, labels.tool_desc_vc_runtime, || match &status {
+        Some(VcRuntimeStatus::Installed { version, .. }) => Some(version.to_string()),
+        _ => vc_runtime::version_label(),
+    });
     if let Some(message) = vc_runtime::current_notice() {
         ui.add_space(4.0);
         ui.label(egui::RichText::new(message).color(theme.danger_text()));
     }
 }
 
-fn installed_summary(text: &LocaleText, bytes: u64, version: &str) -> String {
-    format!(
-        "{} · {version}",
-        text.auxiliary
-            .managed_tools
-            .tool_status_installed
-            .replace("{}", &format_size(bytes))
-    )
-}
-
-fn version_or_unavailable(version: Option<String>, text: &LocaleText) -> String {
-    version.unwrap_or_else(|| {
-        format!(
-            "{} (x64)",
-            text.auxiliary.managed_tools.tool_status_unavailable
-        )
-    })
+fn installed_summary(text: &LocaleText, bytes: u64) -> String {
+    text.auxiliary
+        .managed_tools
+        .tool_status_installed
+        .replace("{}", &format_size(bytes))
 }

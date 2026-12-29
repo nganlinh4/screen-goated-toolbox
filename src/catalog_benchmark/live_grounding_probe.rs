@@ -69,7 +69,7 @@ fn native_live_grounding_probe() -> Result<()> {
             {
                 continue;
             }
-            let original = image::open(manifest.image_path(&case.image))?;
+            let original = crate::image_decode::load_from_file(&manifest.image_path(&case.image))?;
             let original = image::DynamicImage::ImageRgb8(original.to_rgb8());
             let resized = if original.width().max(original.height()) > 1536 {
                 original.resize(1536, 1536, image::imageops::FilterType::Triangle)

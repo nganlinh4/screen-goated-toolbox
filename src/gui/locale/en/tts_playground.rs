@@ -1,6 +1,6 @@
 use crate::gui::locale::TtsPlaygroundLocaleText;
 
-pub(super) fn get() -> TtsPlaygroundLocaleText {
+pub(super) const fn get() -> TtsPlaygroundLocaleText {
     TtsPlaygroundLocaleText {
         tts_settings_button: "Voice",
         tts_settings_title: "Voice Settings (for Presets, Live Translate, and Translation Gummy)",

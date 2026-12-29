@@ -286,7 +286,7 @@ mod tests {
             (b"gene".as_slice(), Some(b"changed!!".as_slice()), false),
             (b"gene".as_slice(), None, false),
         ] {
-            let root = std::env::temp_dir().join(
+            let root = crate::paths::test_scratch_dir().join(
                 crate::overlay::creation_identity::random_id("sgt-companion-proof-").unwrap(),
             );
             std::fs::create_dir(&root).unwrap();
@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn unavailable_destination_cleanup_preserves_changed_companion_bytes() {
-        let root = std::env::temp_dir()
+        let root = crate::paths::test_scratch_dir()
             .join(crate::overlay::creation_identity::random_id("sgt-companion-cleanup-").unwrap());
         std::fs::create_dir(&root).unwrap();
         let source = root.join("source.fbx");
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn companion_publication_keeps_the_quad_download_under_owned_identity() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-delivery-companion-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

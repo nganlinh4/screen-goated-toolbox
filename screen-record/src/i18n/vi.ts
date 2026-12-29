@@ -54,6 +54,8 @@ const vi: Translations = {
   reloadRecorder: 'Tải lại trình ghi',
   projectRenameFailed: 'Không thể đổi tên dự án.',
   projectDeleteFailed: 'Không thể xóa dự án.',
+  projectMediaDeleteFailed: 'Đã xóa dự án nhưng một số tệp đa phương tiện vẫn còn.',
+  backgroundListUnavailable: 'Không lưu được hình nền gần đây. Đã tạm dừng tự động dọn hình nền.',
   projectClearFailed: 'Không thể xóa tất cả dự án.',
   projectSaveFailed: 'Không thể lưu dự án hiện tại.',
   exportUnknownFailure: 'Xuất video bị dừng do một sự cố không mong muốn. Chi tiết đã được ghi vào nhật ký ứng dụng; hãy thử lại, hoặc khởi động lại ứng dụng nếu vẫn lỗi.',

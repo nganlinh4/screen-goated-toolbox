@@ -1,18 +1,22 @@
-use image::codecs::png::{CompressionType, FilterType, PngEncoder};
-use image::{ExtendedColorType, ImageEncoder};
-use resvg::{tiny_skia, usvg};
+use flate2::Compression;
+use flate2::write::DeflateEncoder;
+use resvg::usvg;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-pub const ATLAS_SIZES: &[u32] = &[
-    11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 29, 30, 33, 34, 35, 38, 40,
-    41, 42, 44, 45, 47, 50, 53, 54, 59, 60, 67,
-];
 pub const ATLAS_COLUMNS: u32 = 9;
 pub const ATLAS_GUTTER: u32 = 2;
+
+const COORD_SCALE: f32 = 30_000.0;
+const OP_CLOSE: u8 = 0;
+const OP_MOVE_TO: u8 = 1;
+const OP_LINE_TO: u8 = 2;
+const OP_QUAD_TO: u8 = 3;
+const OP_CUBIC_TO: u8 = 4;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Sprite {
@@ -25,22 +29,11 @@ pub struct Manifest {
     pub sprites: Vec<Sprite>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct EncodedPage {
-    pub pixels: u32,
-    pub width: u32,
-    pub height: u32,
-    pub png: Vec<u8>,
-}
-
 pub fn generate(manifest_dir: &Path, out_dir: &Path) {
     let manifest = load_manifest(manifest_dir).unwrap_or_else(|error| panic!("{error}"));
-    for &pixels in ATLAS_SIZES {
-        let page =
-            encode_page(manifest_dir, &manifest, pixels).unwrap_or_else(|error| panic!("{error}"));
-        write_if_changed(&out_dir.join(format!("icon-atlas-{pixels}.png")), &page.png)
-            .unwrap_or_else(|error| panic!("{error}"));
-    }
+    let vectors = encode_vectors(manifest_dir, &manifest).unwrap_or_else(|error| panic!("{error}"));
+    write_if_changed(&out_dir.join("icon-vectors.bin"), &vectors)
+        .unwrap_or_else(|error| panic!("{error}"));
     let generated = generate_rust(&manifest);
     write_if_changed(
         &out_dir.join("icon_atlas_generated.rs"),
@@ -161,68 +154,142 @@ fn valid_rust_variant(name: &str) -> bool {
         && characters.all(|character| character.is_ascii_alphanumeric())
 }
 
-pub fn render_alpha(path: &Path, pixels: u32) -> Result<Vec<u8>, String> {
+pub fn encode_vectors(manifest_dir: &Path, manifest: &Manifest) -> Result<Vec<u8>, String> {
+    let count = u16::try_from(manifest.sprites.len())
+        .map_err(|_| "too many icon sprites for u16 count".to_owned())?;
+    let mut raw = Vec::new();
+    raw.extend_from_slice(&count.to_le_bytes());
+
+    for sprite in &manifest.sprites {
+        let path = manifest_dir.join("src/gui/icons/svg").join(&sprite.file);
+        let cmds = encode_svg_sprite(&path)?;
+        let len = u16::try_from(cmds.len())
+            .map_err(|_| format!("icon {} bytecode exceeds u16 length", path.display()))?;
+        raw.extend_from_slice(&len.to_le_bytes());
+        raw.extend_from_slice(&cmds);
+    }
+
+    let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
+    encoder
+        .write_all(&raw)
+        .map_err(|error| format!("failed to compress icon vectors: {error}"))?;
+    encoder
+        .finish()
+        .map_err(|error| format!("failed to finalize icon vector compression: {error}"))
+}
+
+fn encode_svg_sprite(path: &Path) -> Result<Vec<u8>, String> {
     let bytes =
         fs::read(path).map_err(|error| format!("failed to read {}: {error}", path.display()))?;
     let tree = usvg::Tree::from_data(&bytes, &usvg::Options::default())
         .map_err(|error| format!("invalid icon SVG {}: {error}", path.display()))?;
-    let mut pixmap = tiny_skia::Pixmap::new(pixels, pixels)
-        .ok_or_else(|| format!("could not allocate {pixels}px icon pixmap"))?;
     let size = tree.size();
-    let scale = pixels as f32 / size.width().max(size.height());
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    let mut alpha = Vec::with_capacity((pixels * pixels) as usize);
-    for rgba in pixmap.data().as_chunks::<4>().0 {
-        if rgba[0] != rgba[3] || rgba[1] != rgba[3] || rgba[2] != rgba[3] {
-            return Err(format!(
-                "icon {} must render as a white alpha mask",
-                path.display()
-            ));
-        }
-        alpha.push(rgba[3]);
+    let norm = size.width().max(size.height());
+    if norm <= 0.0 {
+        return Err(format!("icon {} has empty viewBox", path.display()));
     }
-    Ok(alpha)
+    let mut cmds = Vec::new();
+    collect_group_paths(path, tree.root(), 1.0 / norm, &mut cmds)?;
+    if cmds.is_empty() {
+        return Err(format!(
+            "icon {} contains no drawable paths",
+            path.display()
+        ));
+    }
+    Ok(cmds)
 }
 
-pub fn encode_page(
-    manifest_dir: &Path,
-    manifest: &Manifest,
-    pixels: u32,
-) -> Result<EncodedPage, String> {
-    let cell = pixels + ATLAS_GUTTER * 2;
-    let rows = (manifest.sprites.len() as u32).div_ceil(ATLAS_COLUMNS);
-    let width = ATLAS_COLUMNS * cell;
-    let height = rows * cell;
-    let mut atlas = vec![0_u8; (width * height) as usize];
-    for (index, sprite) in manifest.sprites.iter().enumerate() {
-        let path = manifest_dir.join("src/gui/icons/svg").join(&sprite.file);
-        let alpha = render_alpha(&path, pixels)?;
-        let x = (index as u32 % ATLAS_COLUMNS) * cell + ATLAS_GUTTER;
-        let y = (index as u32 / ATLAS_COLUMNS) * cell + ATLAS_GUTTER;
-        for row in 0..pixels {
-            let source = (row * pixels) as usize;
-            let destination = ((y + row) * width + x) as usize;
-            atlas[destination..destination + pixels as usize]
-                .copy_from_slice(&alpha[source..source + pixels as usize]);
+fn collect_group_paths(
+    source_path: &Path,
+    group: &usvg::Group,
+    inv_norm: f32,
+    cmds: &mut Vec<u8>,
+) -> Result<(), String> {
+    if (group.opacity().get() - 1.0).abs() > 1e-4 {
+        return Err(format!(
+            "icon {} uses unsupported group opacity",
+            source_path.display()
+        ));
+    }
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(child) => collect_group_paths(source_path, child, inv_norm, cmds)?,
+            usvg::Node::Path(path) => {
+                if !path.is_visible() {
+                    continue;
+                }
+                if path.stroke().is_some() {
+                    return Err(format!(
+                        "icon {} uses stroke; icons must be white fill masks",
+                        source_path.display()
+                    ));
+                }
+                let Some(fill) = path.fill() else {
+                    continue;
+                };
+                if !matches!(fill.paint(), usvg::Paint::Color(color) if *color == usvg::Color::white())
+                    || (fill.opacity().get() - 1.0).abs() > 1e-4
+                    || fill.rule() != usvg::FillRule::NonZero
+                {
+                    return Err(format!(
+                        "icon {} must render as an opaque white non-zero fill mask",
+                        source_path.display()
+                    ));
+                }
+                let transform = path.abs_transform();
+                for segment in path.data().segments() {
+                    match segment {
+                        usvg::tiny_skia_path::PathSegment::MoveTo(mut p) => {
+                            transform.map_point(&mut p);
+                            cmds.push(OP_MOVE_TO);
+                            push_point(cmds, p.x * inv_norm, p.y * inv_norm);
+                        }
+                        usvg::tiny_skia_path::PathSegment::LineTo(mut p) => {
+                            transform.map_point(&mut p);
+                            cmds.push(OP_LINE_TO);
+                            push_point(cmds, p.x * inv_norm, p.y * inv_norm);
+                        }
+                        usvg::tiny_skia_path::PathSegment::QuadTo(mut c, mut p) => {
+                            transform.map_point(&mut c);
+                            transform.map_point(&mut p);
+                            cmds.push(OP_QUAD_TO);
+                            push_point(cmds, c.x * inv_norm, c.y * inv_norm);
+                            push_point(cmds, p.x * inv_norm, p.y * inv_norm);
+                        }
+                        usvg::tiny_skia_path::PathSegment::CubicTo(mut c1, mut c2, mut p) => {
+                            transform.map_point(&mut c1);
+                            transform.map_point(&mut c2);
+                            transform.map_point(&mut p);
+                            cmds.push(OP_CUBIC_TO);
+                            push_point(cmds, c1.x * inv_norm, c1.y * inv_norm);
+                            push_point(cmds, c2.x * inv_norm, c2.y * inv_norm);
+                            push_point(cmds, p.x * inv_norm, p.y * inv_norm);
+                        }
+                        usvg::tiny_skia_path::PathSegment::Close => {
+                            cmds.push(OP_CLOSE);
+                        }
+                    }
+                }
+            }
+            _ => {
+                return Err(format!(
+                    "icon {} contains non-path SVG node",
+                    source_path.display()
+                ));
+            }
         }
     }
-    let mut png = Vec::new();
-    PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)
-        .write_image(&atlas, width, height, ExtendedColorType::L8)
-        .map_err(|error| format!("failed to encode {pixels}px icon atlas: {error}"))?;
-    Ok(EncodedPage {
-        pixels,
-        width,
-        height,
-        png,
-    })
+    Ok(())
 }
 
-fn generate_rust(manifest: &Manifest) -> String {
+fn push_point(cmds: &mut Vec<u8>, x: f32, y: f32) {
+    let qx = (x * COORD_SCALE).round().clamp(-32767.0, 32767.0) as i16;
+    let qy = (y * COORD_SCALE).round().clamp(-32767.0, 32767.0) as i16;
+    cmds.extend_from_slice(&qx.to_le_bytes());
+    cmds.extend_from_slice(&qy.to_le_bytes());
+}
+
+pub fn generate_rust(manifest: &Manifest) -> String {
     let mut output = String::from("// @generated by build_support/icon_atlas.rs\n");
     output.push_str(
         "impl Icon {\n    const fn sprite_index(self) -> usize {\n        match self {\n",
@@ -239,17 +306,11 @@ fn generate_rust(manifest: &Manifest) -> String {
     output.push_str("        }\n    }\n}\n");
     writeln!(
         output,
-        "const ICON_SPRITE_COUNT: usize = {};\nconst ICON_ATLAS_COLUMNS: u32 = {ATLAS_COLUMNS};\nconst ICON_ATLAS_GUTTER: u32 = {ATLAS_GUTTER};",
+        "const ICON_SPRITE_COUNT: usize = {};\nconst ICON_ATLAS_COLUMNS: u32 = {ATLAS_COLUMNS};\nconst ICON_ATLAS_GUTTER: u32 = {ATLAS_GUTTER};\nconst ICON_VECTORS_DEFLATED: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/icon-vectors.bin\"));",
         manifest.sprites.len()
     )
     .unwrap();
-    output.push_str("const ICON_ATLAS_PAGES: &[AtlasPage] = &[\n");
-    for pixels in ATLAS_SIZES {
-        let cell = pixels + ATLAS_GUTTER * 2;
-        let rows = (manifest.sprites.len() as u32).div_ceil(ATLAS_COLUMNS);
-        writeln!(output, "    AtlasPage {{ pixels: {pixels}, width: {}, height: {}, png: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/icon-atlas-{pixels}.png\")) }},", ATLAS_COLUMNS * cell, rows * cell).unwrap();
-    }
-    output.push_str("];\n#[cfg(test)]\nconst ALL_ICONS: &[Icon] = &[\n");
+    output.push_str("#[cfg(test)]\nconst ALL_ICONS: &[Icon] = &[\n");
     for sprite in &manifest.sprites {
         for variant in &sprite.variants {
             writeln!(output, "    Icon::{variant},").unwrap();

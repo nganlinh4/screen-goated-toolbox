@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn host_and_worker_resolve_the_selected_runtime_root() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-recorder-state-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -113,7 +113,7 @@ mod tests {
             .output()
             .unwrap();
         let resolved = std::fs::canonicalize(&root).unwrap();
-        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let temp = std::fs::canonicalize(crate::paths::test_scratch_dir()).unwrap();
         assert!(resolved.starts_with(&temp) && resolved != temp);
         std::fs::remove_dir_all(resolved).unwrap();
         assert!(

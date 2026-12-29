@@ -2,6 +2,7 @@ import hashlib
 import json
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from build_app_update_manifest import build_payload
 
 class AppUpdateManifestTests(unittest.TestCase):
     def test_payload_binds_version_name_url_size_and_hash(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
             installer = Path(directory) / "ScreenGoatedToolbox_v5.5.0.exe"
             installer.write_bytes(b"published installer bytes")
             apk = Path(directory) / "ScreenGoatedToolbox_v5.5.0.apk"

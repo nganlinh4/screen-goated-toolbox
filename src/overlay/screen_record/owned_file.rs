@@ -108,7 +108,7 @@ mod tests {
     fn temp_file(name: &str) -> std::path::PathBuf {
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let path = std::env::temp_dir().join(format!(
+        let path = crate::paths::test_scratch_dir().join(format!(
             "sgt-owned-file-{name}-{}-{}",
             std::process::id(),
             u64::from_ne_bytes(random)
@@ -138,7 +138,7 @@ mod tests {
 
         let mut random = [0u8; 8];
         getrandom::fill(&mut random).unwrap();
-        let staging = std::env::temp_dir().join(format!(
+        let staging = crate::paths::test_scratch_dir().join(format!(
             "sgt-owned-staging-{}-{}",
             std::process::id(),
             u64::from_ne_bytes(random)

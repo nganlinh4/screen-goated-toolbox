@@ -58,7 +58,7 @@ pub fn get(is_dark: bool) -> String {
     let title_color_tts = glow_translation; // Orange
     let title_color_app = glow_transcription; // Blue
 
-    format!(
+    sgt_templates::packed_format!(
         r###"
         /* TTS Settings Modal */
         #tts-modal {{

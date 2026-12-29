@@ -22,7 +22,7 @@ fn source_assets_require_an_explicit_debug_root() {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let root = std::env::temp_dir().join(format!("sgt-cursor-source-test-{suffix}"));
+    let root = crate::paths::test_scratch_dir().join(format!("sgt-cursor-source-test-{suffix}"));
     fs::create_dir(&root).unwrap();
     fs::create_dir(root.join("screen-record")).unwrap();
     fs::create_dir(root.join("src")).unwrap();

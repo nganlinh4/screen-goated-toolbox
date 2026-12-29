@@ -263,7 +263,7 @@ fn observe(session: &Arc<Session>) -> Result<()> {
     let (sender, receiver) = mpsc::channel();
     let worker = Arc::clone(session);
     let worker_queue = Arc::clone(&queue);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         loop {
             let mut pending = worker_queue.0.lock().unwrap();
             while pending.is_none() && !worker.stop.load(Ordering::Acquire) {
@@ -507,10 +507,10 @@ pub(in crate::overlay::screen_translate) fn test_image(
             return;
         }
     };
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let result = (|| -> Result<()> {
             anyhow::ensure!(path.is_absolute(), "absolute image path required");
-            let image = Arc::new(image::open(path)?.to_rgba8());
+            let image = Arc::new(crate::image_decode::load_from_file(&path)?.to_rgba8());
             let observation =
                 observation::read(&image, &Arc::new(std::sync::atomic::AtomicBool::new(false)))?;
             let origin = super::super::capture::image_origin(image.width(), image.height());
@@ -540,7 +540,7 @@ pub(in crate::overlay::screen_translate) fn test_image(
                     let (session, created) = diagnostic_session(&mut slot, rect)?;
                     if created {
                         let translator = Arc::clone(&session);
-                        std::thread::spawn(move || super::pipeline::run(translator));
+                        crate::bg_thread::spawn(move || super::pipeline::run(translator));
                     }
                     let epoch = {
                         let mut view = session.view.lock().unwrap();

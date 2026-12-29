@@ -10,7 +10,15 @@ Windows supports screen, window, region, microphone, system-audio, and supported
 
 ## Computer Control
 
-Computer Control is a glowing orb that listens, sees the screen and helps in any app. Speak to it, or press the orb to type. It clicks, types and opens things, and it writes and draws on the screen: marks and labels on what it explains, notes, checklists, timers, and pictures. Hover a drawing to remove it. Before it pays, sends, publishes or deletes something, it always asks; answer aloud or with the buttons. To stop it, move the mouse, press a key, speak, or press the stop button at the orb. The buttons at the orb also turn its voice and its hearing off. It needs a Gemini API key. Sound is sent only while someone talks, and nothing is saved.
+Computer Control uses your Gemini API key and can see and operate the desktop. In any mode, click the orb, type a command and press Enter. Press Escape to dismiss the input box.
+
+- **Start voice** enables speech and microphone input. The orb has separate speaker and microphone switches. Muting the microphone leaves the capture device open.
+- **Start text-only** sends typed commands directly to the planner with all tools available.
+- **GUI test** sends typed commands to the same planner with only GUI actions and observation available. It disables generated programs and direct launches.
+
+Both text modes leave the microphone closed and spoken replies off. The orb keeps the latest command number, status and short result visible. Wait for the result before typing another command. A new command stops unfinished work.
+
+Move the mouse, press Escape during work or choose **Stop task** (square) to interrupt a task. Choose **End session** (×) on the orb or **Stop** in the Computer Control dialog to close it. The configured hotkey ends an active session and starts voice mode when inactive.
 
 ## Screen Record
 
@@ -22,7 +30,15 @@ PromptDJ provides a focused prompt and MIDI workflow. Translation Gummy provides
 
 ## Storage and cleanup
 
-Settings and history live in the app's data folders. Optional component bytes and caches live under local app data. User exports belong in Downloads or another user-selected destination. Clean All removes managed optional components after stopping their owners; it does not remove recordings, exports, Creation results, source files, history, or settings.
+In Settings, select Storage between Voice and How to use. Storage & cleanup shows what takes up the most space in the app folder. Exports saved elsewhere are excluded. You can clear the recorder cache, the browser cache or both. The recorder frees space immediately. Browser caches clear when you reopen the tools that use them. Your recordings, projects, tools and sign-ins stay in place.
+
+Under Items to keep, release a slider to save. Lowering a limit can immediately delete older items and attachments. The Result Library limit applies separately to saved results and recent inputs. The 3D and SVG tools each keep the number of results you choose. Translation Gummy keeps translations with their originals. The other limits cover recent speech clips, custom backgrounds and recorder projects.
+
+Clear All acts immediately, even during a search. In Image to SVG, Delete all SVG files deletes the linked results, including files in Downloads. In Image to 3D, Delete all projects leaves exported copies alone.
+
+Projects with recordings stay by default, even above the limit. To delete older projects and their original recordings automatically, turn on Auto-delete older projects and original recordings. Recorder applies the limit while open or the next time it starts. It keeps the current project, shared files and exports. To delete one project, open Recorder → Projects.
+
+Select Manage tools to see your downloads. Remove all downloaded tools stops active tools, downloads and installs. It keeps recordings, exports, results, history and settings. Edited files in installed tools stay, but edited recovery copies may be deleted. Under Legacy offline models, Delete removes entire standalone model folders, including files you added. See [Storage and cleanup](../STORAGE.md) for defaults and exceptions.
 
 ## Troubleshooting
 

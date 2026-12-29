@@ -37,7 +37,7 @@ mod tests {
                 std::fs::remove_dir(&self.root).unwrap();
             }
         }
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-svg-parity-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

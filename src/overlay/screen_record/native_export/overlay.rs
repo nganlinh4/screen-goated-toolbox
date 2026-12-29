@@ -163,11 +163,7 @@ pub fn load_custom_background_rgba(
     let read_start = Instant::now();
     let raw = decode_custom_background_bytes(custom_background)?;
     let read_ms = read_start.elapsed().as_secs_f64() * 1000.0;
-    let reader = image::ImageReader::new(std::io::Cursor::new(&raw))
-        .with_guessed_format()
-        .map_err(|error| format!("Failed to detect custom background format: {error}"))?;
-    let (source_width, source_height) = reader
-        .into_dimensions()
+    let (source_width, source_height) = crate::image_decode::dimensions_from_memory(&raw)
         .map_err(|error| format!("Failed to read custom background dimensions: {error}"))?;
     if source_width == 0
         || source_height == 0
@@ -176,7 +172,7 @@ pub fn load_custom_background_rgba(
         return Err("Custom background dimensions exceed the supported limit".to_string());
     }
     let decode_start = Instant::now();
-    let decoded = image::load_from_memory(&raw)
+    let decoded = crate::image_decode::load_from_memory(&raw)
         .map_err(|e| format!("Failed to decode custom background image: {}", e))?;
     let decode_ms = decode_start.elapsed().as_secs_f64() * 1000.0;
 

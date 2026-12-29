@@ -6,12 +6,9 @@ use crate::api::tts::TTS_MANAGER;
 use crate::api::tts::types::{TtsCollectedAudio, TtsRequestProfile};
 use crate::config::TtsMethod;
 
-use super::runtime::{
-    CANCEL_FLAG, PLAYBACK_TIMER, cache_method, cache_put, describe_voice, next_clip_id,
-    persist_recent, playground_text, recent_limit,
-};
-use super::runtime_playback::start_pcm_playback;
-use super::state::{self, CurrentClip, RecentClip};
+use super::runtime::{CANCEL_FLAG, PLAYBACK_TIMER, describe_voice, next_clip_id, playground_text};
+use super::runtime_library::record_generated;
+use super::state::{self, CurrentClip};
 
 /// The failure in plain words for the playground's error line: what went
 /// wrong and what to do, never the raw provider text.
@@ -89,7 +86,7 @@ pub(super) fn start_generation() {
     let method = profile.method.clone();
     let voice_label = describe_voice(method.clone());
     let text_for_thread = text.clone();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let started_at = Instant::now();
         let result = TTS_MANAGER.synthesize_to_wav_with_profile_cancel(
             &text_for_thread,
@@ -115,36 +112,7 @@ pub(super) fn start_generation() {
                     duration_sec: audio.duration_ms as f32 / 1000.0,
                     sample_rate: audio.sample_rate,
                 };
-                cache_put(id.clone(), audio.clone());
-                cache_method(id.clone(), method);
-                let total_samples = audio.pcm_samples.len();
-                let sample_rate = audio.sample_rate;
-                let recent_limit = recent_limit();
-                let status = generated_status(started_at);
-                state::with_state(|s| {
-                    s.recent.retain(|item| item.id != id);
-                    s.recent.insert(
-                        0,
-                        RecentClip {
-                            id: clip.id.clone(),
-                            text: clip.text.clone(),
-                            voice_label: clip.voice_label.clone(),
-                            created_label: clip.created_label.clone(),
-                            duration_sec: clip.duration_sec,
-                        },
-                    );
-                    s.recent.truncate(recent_limit);
-                    s.current = Some(clip);
-                    s.is_generating = false;
-                    s.error = None;
-                    s.status = status;
-                    s.position_sec = 0.0;
-                    s.is_playing = true;
-                    s.paused = false;
-                });
-                persist_recent();
-                // Kick off playback from sample 0
-                start_pcm_playback(audio.pcm_samples.clone(), sample_rate, total_samples, 0);
+                record_generated(clip, method, audio, generated_status(started_at));
                 state::sync_to_webview();
             }
             Err(err) => {
@@ -211,7 +179,7 @@ fn start_s2s_generation() {
     });
     state::sync_to_webview();
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let started_at = Instant::now();
         let result = decode_audio_16k_mono(&source_path)
             .and_then(|samples| {
@@ -269,35 +237,12 @@ fn start_s2s_generation() {
                     duration_sec: audio.duration_ms as f32 / 1000.0,
                     sample_rate: audio.sample_rate,
                 };
-                cache_put(id.clone(), audio.clone());
-                cache_method(id.clone(), TtsMethod::GeminiLive);
-                let total = audio.pcm_samples.len();
-                let sample_rate = audio.sample_rate;
-                let recent_limit = recent_limit();
-                let status = generated_status(started_at);
-                state::with_state(|s| {
-                    s.recent.retain(|item| item.id != id);
-                    s.recent.insert(
-                        0,
-                        RecentClip {
-                            id: clip.id.clone(),
-                            text: clip.text.clone(),
-                            voice_label: clip.voice_label.clone(),
-                            created_label: clip.created_label.clone(),
-                            duration_sec: clip.duration_sec,
-                        },
-                    );
-                    s.recent.truncate(recent_limit);
-                    s.current = Some(clip);
-                    s.is_generating = false;
-                    s.error = None;
-                    s.status = status;
-                    s.position_sec = 0.0;
-                    s.is_playing = true;
-                    s.paused = false;
-                });
-                persist_recent();
-                start_pcm_playback(audio.pcm_samples.clone(), sample_rate, total, 0);
+                record_generated(
+                    clip,
+                    TtsMethod::GeminiLive,
+                    audio,
+                    generated_status(started_at),
+                );
             }
             Err(err) => show_generation_error(&err),
         }

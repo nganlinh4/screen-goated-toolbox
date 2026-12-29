@@ -82,7 +82,7 @@ pub(super) fn request(id: isize) {
     if let Some(previous) = previous {
         status(previous.id, false);
     }
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         match render_request(id, token, snapshot) {
             Ok(request) if current(id, token) => {
                 super::delivery::send_command(HostCommand::SourceImage { request })
@@ -146,7 +146,7 @@ fn render_request(id: isize, token: u64, snapshot: Snapshot) -> Result<RenderReq
 }
 
 pub(super) fn complete(result: RenderResult) {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         if !current(result.id, result.token) {
             return;
         }

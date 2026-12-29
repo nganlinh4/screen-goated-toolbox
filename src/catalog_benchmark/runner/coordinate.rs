@@ -168,7 +168,7 @@ impl PreparedFrame {
     fn load(path: &Path, source_box: [f64; 4]) -> Result<Self> {
         let source_bytes =
             std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
-        let source = image::load_from_memory(&source_bytes)
+        let source = crate::image_decode::load_from_memory(&source_bytes)
             .with_context(|| format!("decode {}", path.display()))?;
         let source_width = source.width();
         let source_height = source.height();
@@ -176,7 +176,8 @@ impl PreparedFrame {
         let source = image::DynamicImage::ImageRgb8(source.to_rgb8());
         let prepared_source = resize_to_short_edge(source, CONTROL_VISION_SHORT_EDGE);
         let jpeg = encode_jpeg(&prepared_source)?;
-        let prepared = image::load_from_memory(&jpeg).context("decode production control JPEG")?;
+        let prepared = crate::image_decode::load_from_memory(&jpeg)
+            .context("decode production control JPEG")?;
         let width = prepared.width();
         let height = prepared.height();
         let scale_x = f64::from(width) / f64::from(source_width);
@@ -211,11 +212,11 @@ fn call_model(
     image_bytes: &[u8],
     request: GroundingRequest,
 ) -> VisionCall {
-    let image = match image::load_from_memory(image_bytes) {
+    let image = match crate::image_decode::load_from_memory(image_bytes) {
         Ok(image) => image.to_rgba8(),
         Err(error) => {
             return VisionCall {
-                result: Err(error.into()),
+                result: Err(error),
                 timing: TimingMetrics::default(),
             };
         }

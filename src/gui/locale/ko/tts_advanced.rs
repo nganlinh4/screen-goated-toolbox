@@ -1,6 +1,6 @@
 use crate::gui::locale::TtsAdvancedLocaleText;
 
-pub(super) fn get() -> TtsAdvancedLocaleText {
+pub(super) const fn get() -> TtsAdvancedLocaleText {
     TtsAdvancedLocaleText {
         tts_reference_voice_label: "참조 음성:",
         tts_reference_stop_mic: "마이크 중지",

@@ -112,17 +112,15 @@ pub(super) fn start_server(
     let raw_event = unsafe { CreateEventW(None, true, false, PCWSTR::null()) }
         .context("Create activation pipe I/O event")?;
     let io_event = unsafe { OwnedHandle::from_raw_handle(raw_event.0) };
-    std::thread::Builder::new()
-        .name("sgt-activation-pipe".into())
-        .spawn(move || {
-            loop {
-                if let Err(error) = serve_one(&pipe, &io_event, &accept) {
-                    crate::log_info!("[Activation] Handoff request failed: {error:#}");
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+    crate::bg_thread::spawn_named("sgt-activation-pipe".into(), move || {
+        loop {
+            if let Err(error) = serve_one(&pipe, &io_event, &accept) {
+                crate::log_info!("[Activation] Handoff request failed: {error:#}");
+                std::thread::sleep(Duration::from_millis(100));
             }
-        })
-        .context("Start the activation pipe")?;
+        }
+    })
+    .context("Start the activation pipe")?;
     Ok(())
 }
 
@@ -272,7 +270,7 @@ pub(super) fn deliver(
     let owner_sid = owner_sid.to_owned();
     let deadline = Instant::now() + timeout;
     let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _ = sender.send(exchange(&pipe, &owner_sid, &request, deadline));
     });
     receiver.recv_timeout(timeout).unwrap_or_else(|_| {

@@ -5,7 +5,7 @@ use std::cell::Cell;
 fn fixture(bytes: &[u8]) -> (PathBuf, UpdateCandidate) {
     let mut nonce = [0_u8; 8];
     getrandom::fill(&mut nonce).unwrap();
-    let directory = std::env::temp_dir().join(format!(
+    let directory = crate::paths::test_scratch_dir().join(format!(
         "sgt-update-staging-test-{:016x}",
         u64::from_le_bytes(nonce)
     ));

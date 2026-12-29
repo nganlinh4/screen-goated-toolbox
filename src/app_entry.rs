@@ -21,6 +21,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         eprintln!("Could not wait for the previous application instance: {error:#}");
         return Ok(ExitCode::FAILURE);
     }
+    crate::paths::migrate_legacy_storage_roots();
     if let Some(code) = crate::crash_report::run_monitor_if_requested() {
         return Ok(if code == 0 {
             ExitCode::SUCCESS
@@ -112,6 +113,8 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     }
     if primary_instance.owns_activation {
         crate::crash_report::cleanup_legacy_dumps_for_primary();
+        crate::runtime_scratch::schedule_cleanup();
+        crate::storage_usage::schedule_browser_cleanup();
         crate::app_activation::start_listener();
     }
 
@@ -125,21 +128,26 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         crate::log_info!("[Components] External-tool staging maintenance failed: {error}");
     }
     crate::component_registry::reconcile_interrupted_installs_in_background();
+    crate::ui_assets::warm_in_background();
     crate::overlay::computer_control::clear_retained_history();
     crate::component_registry::update_catalog::refresh_in_background();
     crate::model_feed::store::refresh_in_background();
 
+    let isolated_root = crate::paths::runtime_state_root().is_some();
+    let enable_isolated_hotkeys = std::env::var_os("SGT_ENABLE_ISOLATED_HOTKEYS").as_deref()
+        == Some(std::ffi::OsStr::new("1"));
+    let hotkeys_enabled = !isolated_ui_test && (!isolated_root || enable_isolated_hotkeys);
     let webview2_ready = crate::runtime_support::webview2_runtime_installed();
     if !webview2_ready {
         crate::log_info!("[WebView2] Runtime not detected — starting auto-install in background.");
         crate::runtime_support::start_webview2_runtime_install();
-    } else {
-        // Overlap the renderers' WebView/font bootstrap with the rest of
-        // application startup, so the first hotkey finds them ready.
+    } else if hotkeys_enabled {
+        // Prepare both overlay browsers for the first desktop hotkey.
+        // Hosts without a listener start only the renderers they actually use.
         crate::overlay::warm_start::begin();
     }
 
-    if !isolated_ui_test && crate::paths::runtime_state_root().is_none() {
+    if !isolated_ui_test && !isolated_root {
         crate::log_info!("Ensuring context menu entry...");
         crate::registry_integration::ensure_context_menu_entry();
         crate::log_info!("Context menu entry ensured.");
@@ -148,10 +156,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     crate::initialization::init_com_and_dpi();
     crate::initialization::enable_dark_mode_for_app();
 
-    let allow_isolated_hotkeys = std::env::var_os("SGT_ENABLE_ISOLATED_HOTKEYS").as_deref()
-        == Some(std::ffi::OsStr::new("1"));
-    if !isolated_ui_test && (crate::paths::runtime_state_root().is_none() || allow_isolated_hotkeys)
-    {
+    if hotkeys_enabled {
         std::thread::spawn(crate::hotkey::run_hotkey_listener);
     }
 

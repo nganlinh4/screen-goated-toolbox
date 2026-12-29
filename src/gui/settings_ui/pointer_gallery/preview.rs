@@ -6,15 +6,14 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
 use std::time::Duration;
 
 const SLOT_GAP: f32 = 3.0;
 const ANI_FRAME_INTERVAL_SECS: f64 = 0.10;
 const ANI_REPAINT_MS: u64 = 100;
 const MAX_ANI_PREVIEW_FRAMES: u32 = 8;
-const PREVIEW_RENDER_SIZE: i32 = 72;
-const PREVIEW_CACHE_VERSION: &str = "v1";
+pub(super) const PREVIEW_RENDER_SIZE: i32 = 72;
+pub(super) const PREVIEW_CACHE_VERSION: &str = "v1";
 
 pub(super) struct PreviewTexture {
     pub(super) frames: Vec<egui::TextureHandle>,
@@ -47,7 +46,7 @@ impl PreviewLoader {
         let (req_tx, req_rx) = mpsc::channel::<PreviewRequest>();
         let (res_tx, res_rx) = mpsc::channel::<PreviewResult>();
 
-        thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             while let Ok(req) = req_rx.recv() {
                 let frames = decode_preview_frames(&req.path);
                 if res_tx
@@ -329,7 +328,7 @@ fn preview_cache_file(path: &Path, ani_step: u32, size: i32) -> Option<std::path
 }
 
 #[cfg(target_os = "windows")]
-fn source_file_fingerprint(path: &Path) -> Option<(u64, u128)> {
+pub(super) fn source_file_fingerprint(path: &Path) -> Option<(u64, u128)> {
     let metadata = fs::metadata(path).ok()?;
     let len = metadata.len();
     let modified_ns = metadata

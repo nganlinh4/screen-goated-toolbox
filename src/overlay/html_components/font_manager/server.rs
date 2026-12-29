@@ -68,7 +68,7 @@ fn handle_request(stream: &mut Connection) -> io::Result<()> {
         return write_response(stream, method, 405, "text/plain", b"Method not allowed");
     }
     let path = path.split('?').next().unwrap_or(path);
-    if serve_product_font(stream, method, path, CORS_HEADERS)? {
+    if serve_product_font(stream, method, path)? {
         return Ok(());
     }
     if let Some(id) = path.strip_prefix("/page/") {
@@ -90,7 +90,9 @@ fn handle_request(stream: &mut Connection) -> io::Result<()> {
     write_response(stream, method, 404, "text/plain", b"Not Found")
 }
 
-fn write_response(
+// This origin and its font route expire when the server stops. The page
+// store and verified assets handle retries without leaving stale disk copies.
+pub(super) fn write_response(
     stream: &mut Connection,
     method: &str,
     status: u16,
@@ -105,7 +107,7 @@ fn write_response(
         _ => "Not Found",
     };
     let headers = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{CORS_HEADERS}Connection: close\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{CORS_HEADERS}Connection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(headers.as_bytes())?;

@@ -4,6 +4,7 @@ import hashlib
 import json
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path, PurePosixPath
 
@@ -30,7 +31,7 @@ class HelpSourceIndexTest(unittest.TestCase):
     def test_package_is_content_addressed_and_retains_signed_vectors(self):
         vector = pack_vector([1.0, -1.0] + [0.0] * (DIMENSIONS - 2))
         self.assertEqual(vector[:2], bytes([127, 129]))
-        with tempfile.TemporaryDirectory() as temporary:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary:
             output = Path(temporary)
             entries = [{
                 "path": "src/lib.rs",

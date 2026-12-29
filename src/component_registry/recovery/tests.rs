@@ -180,7 +180,7 @@ fn record_tagged_by_a_replaced_key_is_preserved() {
 
 #[test]
 fn move_does_not_replace_existing_target() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-move-test-{}-{}",
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed)
@@ -201,7 +201,7 @@ fn move_does_not_replace_existing_target() {
 
 #[test]
 fn missing_invalid_or_mismatched_receipt_never_authorizes_inventory() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-recovery-proof-{}-{}",
         std::process::id(),
         SEQUENCE.fetch_add(1, Ordering::Relaxed)

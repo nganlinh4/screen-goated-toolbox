@@ -35,10 +35,11 @@ export function appMarkup() {
       <aside class="queue-rail">
         <div class="queue-header">
           <span class="control-label" data-i18n="queue"></span>
-          <span class="rail-actions"><button class="icon-button" id="deleteAllHistory" type="button" data-i18n-title="deleteAll">${ICONS.trash}</button><button class="icon-button add-button" id="addImagesButton" type="button" data-i18n-title="addImages">${ICONS.add}</button></span>
+          <button class="icon-button add-button" id="addImagesButton" type="button" data-i18n-title="addImages">${ICONS.add}</button>
         </div>
         <div class="queue-list" id="queueList"></div>
         <div class="queue-footer" id="queueFooter"></div>
+        <button class="history-clear" type="button" id="deleteAllHistory" hidden>${ICONS.trash}<span data-i18n="deleteAll"></span></button>
       </aside>
       <section class="model-stage" id="modelStage">
         <canvas id="modelCanvas" data-i18n-aria="preview"></canvas>

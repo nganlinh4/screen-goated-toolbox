@@ -108,36 +108,34 @@ impl Queue {
 static QUEUE: LazyLock<Option<Queue>> = LazyLock::new(|| {
     let (sender, receiver) = sync_channel::<QueuedEvent>(MAX_QUEUED_EVENTS);
     let reserved = Arc::new(AtomicUsize::new(0));
-    std::thread::Builder::new()
-        .name("sgt-realtime-events".into())
-        .spawn(move || {
-            while let Ok(item) = receiver.recv() {
-                if DISABLED.load(Ordering::SeqCst)
-                    || !should_dispatch(
-                        super::supervisor::current_generation(),
-                        super::state::REALTIME_SESSION_ID.load(Ordering::SeqCst),
-                        item.generation,
-                        item.session_id,
-                        &item.event,
-                    )
-                {
-                    continue;
-                }
-                IN_FLIGHT_SINCE.store(super::supervisor::now_ms().max(1), Ordering::SeqCst);
-                if matches!(item.event, ChildEvent::ResyncRequested) {
-                    super::parent::queue_snapshot();
-                } else {
-                    super::parent::handle_child_event(
-                        item.event.clone(),
-                        item.session_id,
-                        item.generation,
-                    );
-                }
-                IN_FLIGHT_SINCE.store(0, Ordering::SeqCst);
+    crate::bg_thread::spawn_named("sgt-realtime-events".into(), move || {
+        while let Ok(item) = receiver.recv() {
+            if DISABLED.load(Ordering::SeqCst)
+                || !should_dispatch(
+                    super::supervisor::current_generation(),
+                    super::state::REALTIME_SESSION_ID.load(Ordering::SeqCst),
+                    item.generation,
+                    item.session_id,
+                    &item.event,
+                )
+            {
+                continue;
             }
-        })
-        .ok()
-        .map(|_| Queue { sender, reserved })
+            IN_FLIGHT_SINCE.store(super::supervisor::now_ms().max(1), Ordering::SeqCst);
+            if matches!(item.event, ChildEvent::ResyncRequested) {
+                super::parent::queue_snapshot();
+            } else {
+                super::parent::handle_child_event(
+                    item.event.clone(),
+                    item.session_id,
+                    item.generation,
+                );
+            }
+            IN_FLIGHT_SINCE.store(0, Ordering::SeqCst);
+        }
+    })
+    .ok()
+    .map(|_| Queue { sender, reserved })
 });
 
 pub(super) fn is_disabled() -> bool {

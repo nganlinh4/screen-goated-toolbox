@@ -225,11 +225,11 @@ impl SettingsApp {
             .swap(false, Ordering::SeqCst)
         {
             self.view_mode = ViewMode::Global;
-            self.show_tts_modal = true;
+            self.settings_hub.open_voice();
         }
         if super::types::REQUEST_OPEN_DOWNLOADED_TOOLS.swap(false, Ordering::SeqCst) {
             self.view_mode = ViewMode::Global;
-            self.show_tools_modal = true;
+            self.settings_hub.open_tools();
         }
 
         // The editor's preset persists across Global/History focus so it can stay
@@ -298,10 +298,6 @@ impl SettingsApp {
                 }
             }
             DetailPane::Global => {
-                let usage_stats = {
-                    let app = self.app_state_ref.lock().unwrap();
-                    app.model_usage_stats.clone()
-                };
                 if render_global_settings(
                     ui,
                     &mut self.config,
@@ -309,17 +305,14 @@ impl SettingsApp {
                     &mut self.show_gemini_api_key,
                     &mut self.show_openrouter_api_key,
                     &mut self.show_nvidia_api_key,
-                    &usage_stats,
+                    || self.app_state_ref.lock().unwrap().model_usage_stats.clone(),
                     &self.updater,
                     &self.update_status,
                     &mut self.run_at_startup,
                     &mut self.startup,
                     self.current_admin_state,
                     text,
-                    &mut self.show_models_modal,
-                    &mut self.models_tab,
-                    &mut self.show_tts_modal,
-                    &mut self.show_tools_modal,
+                    &mut self.settings_hub,
                     &mut self.show_restore_defaults_modal,
                     &mut self.download_manager,
                 ) {
@@ -331,16 +324,13 @@ impl SettingsApp {
                     let app = self.app_state_ref.lock().unwrap();
                     app.history.clone()
                 };
-                if render_history_panel(
+                render_history_panel(
                     ui,
-                    &mut self.config,
                     &history_manager,
                     &mut self.search_query,
                     text,
                     content_bottom,
-                ) {
-                    self.save_and_sync();
-                }
+                );
             }
         }
     }

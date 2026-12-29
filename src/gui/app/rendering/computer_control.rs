@@ -53,6 +53,33 @@ impl SettingsApp {
                         }
                         close_requested = true;
                     }
+                    if !active
+                        && filled_button(
+                            ui,
+                            text.computer_control.start_text_only,
+                            theme.neutral_fill(),
+                            theme.on_surface(),
+                            16,
+                        )
+                        .clicked()
+                    {
+                        crate::overlay::computer_control::show_text_only();
+                        close_requested = true;
+                    }
+                    if !active
+                        && filled_button(
+                            ui,
+                            text.computer_control.gui_only,
+                            theme.neutral_fill(),
+                            theme.on_surface(),
+                            16,
+                        )
+                        .on_hover_text(text.computer_control.gui_only_hint)
+                        .clicked()
+                    {
+                        crate::overlay::computer_control::show_gui_only();
+                        close_requested = true;
+                    }
                 });
             },
         );

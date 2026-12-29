@@ -12,7 +12,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from dev_cache_paths import require_repo_or_managed_cache
+from dev_cache_paths import package_job_parent, require_repo_or_managed_cache
 from package_external_tools import authenticode
 
 
@@ -58,7 +58,7 @@ def verify_inventory(component: dict, data: bytes) -> None:
             raise RuntimeError("raw external tool has an invalid inventory")
         payloads = {files[0]["archivePath"]: data}
     else:
-        with tempfile.TemporaryFile() as temporary:
+        with tempfile.TemporaryFile(dir=package_job_parent()) as temporary:
             temporary.write(data)
             temporary.seek(0)
             with zipfile.ZipFile(temporary) as archive:
@@ -114,7 +114,7 @@ def delivered_webview(webview: dict, assets: dict) -> dict:
         raise RuntimeError("WebView2 bootstrapper release size mismatch")
     url = remote["browser_download_url"]
     data = download_exact(url, webview["sizeBytes"], webview["sha256"])
-    with tempfile.TemporaryDirectory(prefix="sgt-webview-verify-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="sgt-webview-verify-", dir=package_job_parent()) as temporary:
         path = Path(temporary) / webview["asset"]
         path.write_bytes(data)
         signature = authenticode(path)

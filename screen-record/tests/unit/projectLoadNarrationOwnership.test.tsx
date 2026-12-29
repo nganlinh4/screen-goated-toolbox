@@ -13,6 +13,7 @@ import { assertAudioImportWriteAllowed, beginAudioImportWrite, finishAudioImport
 
 vi.mock('@/lib/ipc', () => ({ invoke: vi.fn(async () => undefined), logToHost: vi.fn() }));
 vi.mock('@/lib/projectManager', () => ({ projectManager: {
+  holdProject: () => () => undefined,
   loadProject: vi.fn(), getProjects: vi.fn(async () => []), setActiveProjectId: vi.fn(), invalidateEditorWrites: vi.fn(),
 } }));
 vi.mock('@/hooks/useSettings', () => ({ useSettings: () => ({ t: { projectSaveFailed: 'save failed' } }) }));

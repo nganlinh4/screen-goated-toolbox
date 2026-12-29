@@ -1,12 +1,10 @@
 import type { Project, ProjectComposition } from "@/types/video";
-import { invoke } from "@/lib/ipc";
-import { hasStoredProjectMedia } from '@/lib/projectRetention';
+import { canPrune, ProjectRetention, type Removal } from "@/lib/projectRetention";
+import { notifyUserError } from "@/lib/userNotifications";
+export { normalizeProjectLimit } from "@/lib/projectRetention";
+import { deleteProjectFiles } from "@/lib/projectFileCleanup";
 import { forgetStoredProjectMedia, omitUnchangedProjectMedia, rememberStoredProjectMedia } from "@/lib/projectStoredMedia";
 import { assertAudioImportWriteAllowed, audioProjectWriteGuard, isAudioImportWriteAllowed, markAudioImportCommitted, subscribeAudioImportWriteInvalidation, type AudioImportWriteFence } from './audioImportWriteFence';
-import {
-  ownedSnapshotClipMediaPaths,
-  type SnapshotClipMediaPaths,
-} from "@/lib/mediaServer";
 import {
   APP_META_STORE,
   buildCompositionAssetKey,
@@ -41,16 +39,17 @@ import {
 } from "@/lib/projectMetadata";
 
 class ProjectManager {
-  private limit = normalizeProjectLimit(
-    (window as any).__SR_INITIAL_PROJECT_LIMIT__,
-  );
+  private readonly retention = new ProjectRetention();
   private migrationPromise: Promise<void> | null = null;
   private readonly writes = new ProjectWriteCoordinator();
-  private activeProjectId: string | null = null;
   private pruning: Promise<void> = Promise.resolve();
 
   setActiveProjectId(projectId: string | null): void {
-    this.activeProjectId = projectId;
+    this.retention.setActive(projectId);
+  }
+
+  holdProject(id: string) {
+    return this.retention.hold(id);
   }
 
   createEditorWriteIntent(projectId: string): ProjectWriteIntent {
@@ -65,22 +64,13 @@ class ProjectManager {
     return this.writes.isLatest(intent);
   }
 
-  async setLimit(newLimit: number): Promise<void> {
-    const limit = normalizeProjectLimit(newLimit);
-    await invoke("set_project_limit", { limit });
-    this.limit = limit;
-    await this.pruneProjects();
-  }
-
-  applyHostLimit(newLimit: number) {
-    this.limit = normalizeProjectLimit(newLimit);
-    void this.pruneProjects().then(() => {
-      window.dispatchEvent(new Event("sr-project-retention-changed"));
-    }).catch((error) => console.error("Failed to apply project retention", error));
-  }
-
-  getLimit(): number {
-    return this.limit;
+  async applyHostLimit(limit: number, includeRecordings = false): Promise<void> {
+    if (!this.retention.update(limit, includeRecordings)) return;
+    // Initial migration also enforces the current limit.
+    const initialScan = !this.migrationPromise;
+    await this.ensureProjectStoreReady();
+    if (!initialScan) await this.pruneProjects();
+    window.dispatchEvent(new Event("sr-project-retention-changed"));
   }
 
   async getManagedCustomBackgroundUrls(): Promise<string[]> {
@@ -169,31 +159,50 @@ class ProjectManager {
   }
 
   async deleteProject(id: string): Promise<void> {
-    await this.ensureProjectStoreReady();
-    await this.deleteProjectQueued(id);
+    await this.deleteProjects([id]);
   }
 
-  private async deleteProjectQueued(id: string, retention = false): Promise<boolean> {
-    assertAudioImportWriteAllowed(id, true);
-    if (!retention) this.invalidateEditorWrites(id);
-    const result = await this.writes.enqueue(id, async () => {
-      assertAudioImportWriteAllowed(id, true);
-      const project = await this.loadProjectRecord(id);
-      if (!project || (retention && (id === this.activeProjectId || await hasStoredProjectMedia(project)
-        || id === this.activeProjectId))) {
-        return false;
+  async deleteProjects(ids: readonly string[]): Promise<void> {
+    await this.ensureProjectStoreReady();
+    const removed: StoredProjectRecord[] = [];
+    try {
+      for (const id of new Set(ids)) {
+        const project = await this.deleteProjectQueued(id);
+        if (project) removed.push(project);
       }
-      if (retention) this.invalidateEditorWrites(id);
-      await idbDeleteProjectBundle(id, project, () => isAudioImportWriteAllowed(id),
-        (listener) => subscribeAudioImportWriteInvalidation(id, undefined, listener));
-      forgetStoredProjectMedia(id);
-      if (!retention) await this.deleteProjectFiles(project);
-      return true;
-    });
-    if (!result.applied) {
-      throw new Error(`Failed to delete project ${id}`);
+    } finally {
+      // Also reclaim committed deletions if a later entry is busy.
+      if (removed.length) await deleteProjectFiles(removed, await this.getProjectRecords());
     }
-    return result.value === true;
+  }
+
+  private async deleteProjectQueued(id: string, removal?: Removal): Promise<StoredProjectRecord | null> {
+    if (!removal) {
+      assertAudioImportWriteAllowed(id, true);
+      this.invalidateEditorWrites(id);
+    }
+    const result = await this.writes.enqueue(id, async () => {
+      if (removal && !removal.allowed()) return null;
+      assertAudioImportWriteAllowed(id, true);
+      const project = removal?.target ?? await this.loadProjectRecord(id);
+      if (!project) return null;
+      const guard = audioProjectWriteGuard(id, true, undefined, removal?.allowed, removal?.onInvalidated);
+      try {
+        const deleted = await idbDeleteProjectBundle(
+          id, project, guard.isCurrent, guard.subscribe,
+          removal ? tx => canPrune(tx, project, removal.policy) : undefined,
+        );
+        if (!deleted) return null;
+      } catch (error) {
+        if (removal && !guard.isCurrent()) return null;
+        throw error;
+      }
+      if (removal) this.invalidateEditorWrites(id);
+      forgetStoredProjectMedia(id);
+      return project;
+    });
+    if (!result.applied) throw new Error(`Failed to delete project ${id}`);
+    return result.value ?? null;
   }
 
   async updateProject(
@@ -236,7 +245,6 @@ class ProjectManager {
       },
       intent,
     );
-    if (result.applied && result.value) await this.pruneProjects();
     return result.applied && result.value === true;
   }
 
@@ -340,9 +348,12 @@ class ProjectManager {
 
   private async ensureProjectStoreReady(): Promise<void> {
     if (!this.migrationPromise) {
-      this.migrationPromise = this.migrateLegacyProjectStorage().finally(() => {
-        this.migrationPromise = null;
-      });
+      this.migrationPromise = this.migrateLegacyProjectStorage()
+        .then(() => this.pruneProjects())
+        .catch((error) => {
+          this.migrationPromise = null;
+          throw error;
+        });
     }
     await this.migrationPromise;
   }
@@ -372,7 +383,6 @@ class ProjectManager {
       await this.deleteLegacyInlineProjectData(legacyProject.id);
     }
 
-    await this.pruneProjects();
     localStorage.removeItem(LEGACY_PROJECTS_KEY);
     await this.setMetaValue(PROJECT_MIGRATION_KEY, true);
   }
@@ -421,59 +431,32 @@ class ProjectManager {
     } as StoredProjectRecord;
   }
 
-  private async pruneProjects(): Promise<void> {
-    const pending = this.pruning.catch(() => {}).then(() => this.pruneProjectsNow());
-    this.pruning = pending;
-    await pending;
+  private pruneProjects(): Promise<void> {
+    // A cleanup failure must never turn a successful recording into a failed save.
+    this.pruning = this.pruning.then(() => this.pruneProjectsNow())
+      .catch(error => { notifyUserError("projectDeleteFailed", error); });
+    return this.pruning;
   }
 
   private async pruneProjectsNow(): Promise<void> {
-    // Counting keys is cheap; only read every record when something can be pruned.
-    if (await idbCount(PROJECTS_STORE) <= this.limit) return;
+    const saved = this.retention.current;
+    if (await idbCount(PROJECTS_STORE) <= saved.limit) return;
     const projects = sortProjectsByDisplayOrder(await this.getProjectRecords());
-    let count = projects.length;
-    for (const project of [...projects].reverse()) {
-      if (count <= this.limit) break;
-      if (project.id !== this.activeProjectId && await this.deleteProjectQueued(project.id, true)) {
-        count -= 1;
+    // Protected older projects may exceed the target. Never substitute a
+    // newer project for a protected one, even when saving a new recording.
+    const removed: StoredProjectRecord[] = [];
+    try {
+      for (const project of projects.slice(saved.limit).reverse()) {
+        if (saved !== this.retention.current) break;
+        const removal = this.retention.removal(saved, project);
+        if (removal && await this.deleteProjectQueued(project.id, removal)) {
+          removed.push(project);
+        }
       }
-    }
-  }
-
-  private async deleteProjectFiles(
-    project: Project | StoredProjectRecord | null | undefined,
-  ): Promise<void> {
-    await this.deleteCompositionSnapshotFiles(
-      [
-        ...(project?.composition?.clips ?? []),
-        ...(project?.composition?.retainedRemovedClips ?? []),
-      ],
-      [
-        project?.rawVideoPath,
-        (project as Project | null | undefined)?.rawMicAudioPath,
-        project?.rawWebcamVideoPath,
-      ],
-    );
-    // Delete the root raw media files too (lived in `recordings/`).
-    // Previously only ProjectsView.tsx did this, and it only covered
-    // rawVideoPath — rawWebcamVideoPath and rawMicAudioPath were leaking.
-    const rootRawPaths = [
-      project?.rawVideoPath,
-      project?.rawWebcamVideoPath,
-      (project as Project | null | undefined)?.rawMicAudioPath,
-      ...(project?.composition?.audioSegments ?? []).map(
-        (segment) => segment.rawAudioPath,
-      ),
-      ...(project?.composition?.narrationSegments ?? []).map(
-        (segment) => segment.rawAudioPath,
-      ),
-    ];
-    for (const path of new Set(rootRawPaths)) {
-      if (!path) continue;
-      try {
-        await invoke("delete_file", { path });
-      } catch {
-        // ignore cleanup failures
+    } finally {
+      if (removed.length && saved.includeRecordings) {
+        // Re-read live references once per batch, including intervening saves.
+        await deleteProjectFiles(removed, await this.getProjectRecords());
       }
     }
   }
@@ -556,28 +539,6 @@ class ProjectManager {
     return idbGet("webcam_videos", id);
   }
 
-  private async deleteCompositionSnapshotFiles(
-    clips: Array<SnapshotClipMediaPaths & { role?: string }> | undefined,
-    rootPaths: ReadonlyArray<string | undefined>,
-  ): Promise<void> {
-    if (!Array.isArray(clips)) return;
-    for (const clip of clips) {
-      if (!clip || clip.role !== "snapshot") continue;
-      for (const path of ownedSnapshotClipMediaPaths(clip, rootPaths)) {
-        try {
-          await invoke("delete_file", { path });
-        } catch {
-          // ignore cleanup failures for orphaned snapshot files
-        }
-      }
-    }
-  }
-}
-
-export function normalizeProjectLimit(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value)
-    ? Math.min(100, Math.max(10, Math.round(value)))
-    : 50;
 }
 
 export const projectManager = new ProjectManager();

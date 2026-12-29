@@ -10,6 +10,7 @@ use crate::gui::locale::LocaleText;
 use crate::gui::theme::AppTheme;
 use crate::usage_stats::UsageStore;
 use eframe::egui::{self, Color32};
+use std::cell::LazyCell;
 
 use super::custom_models::render_custom_models_body;
 use super::model_priority::render_model_priority_body;
@@ -57,16 +58,6 @@ impl ModelsTab {
             Self::Custom => theme.btn_tools(),
         }
     }
-
-    /// Supporting copy for this tab. More than one line means the header
-    /// crossfades between them.
-    fn descriptions(self, usage_stats: &UsageStore, text: &LocaleText) -> Vec<&'static str> {
-        match self {
-            Self::Priority => vec![text.model_catalog.model_priority_skip_hint],
-            Self::Usage => usage_descriptions(usage_stats, text),
-            Self::Custom => vec![text.model_catalog.custom_models_desc],
-        }
-    }
 }
 
 /// State the hub needs from the enclosing app, grouped to keep the call short.
@@ -89,7 +80,7 @@ pub struct ProviderEnabled {
 pub fn render_models_modal(
     ui: &mut egui::Ui,
     config: &mut Config,
-    usage_stats: &UsageStore,
+    usage_stats: impl FnOnce() -> UsageStore,
     text: &LocaleText,
     providers: ProviderEnabled,
     state: ModelsHubState<'_>,
@@ -101,6 +92,8 @@ pub fn render_models_modal(
 
     let theme = AppTheme::from_ui(ui);
     let layout = usage_dialog_layout(ui.ctx().content_rect().size());
+    // Share a single snapshot between the header and table only on the Usage tab.
+    let usage_stats = LazyCell::new(usage_stats);
     let mut changed = false;
 
     let modal = crate::gui::widgets::material_modal(
@@ -110,7 +103,7 @@ pub fn render_models_modal(
         |ui| {
             ui.set_width(layout.width);
 
-            render_header(ui, &theme, text, usage_stats, tab, show_modal);
+            render_header(ui, &theme, text, &usage_stats, tab, show_modal);
             ui.add_space(10.0);
 
             // The body caps at the viewport-derived height (the scrolling tabs
@@ -135,7 +128,7 @@ pub fn render_models_modal(
                     }
                     ModelsTab::Usage => render_usage_body(
                         ui,
-                        usage_stats,
+                        &usage_stats,
                         text,
                         &config.ui_language,
                         providers,
@@ -165,11 +158,10 @@ fn render_header(
     ui: &mut egui::Ui,
     theme: &AppTheme,
     text: &LocaleText,
-    usage_stats: &UsageStore,
+    usage_stats: &LazyCell<UsageStore, impl FnOnce() -> UsageStore>,
     tab: &mut ModelsTab,
     show_modal: &mut bool,
 ) {
-    let descriptions = tab.descriptions(usage_stats, text);
     ui.horizontal(|ui| {
         ui.label(
             egui::RichText::new(text.model_catalog.models_hub_button)
@@ -179,6 +171,11 @@ fn render_header(
         );
         ui.add_space(10.0);
         render_tab_bar(ui, theme, text, tab);
+        let descriptions = match *tab {
+            ModelsTab::Priority => vec![text.model_catalog.model_priority_skip_hint],
+            ModelsTab::Usage => usage_descriptions(usage_stats, text),
+            ModelsTab::Custom => vec![text.model_catalog.custom_models_desc],
+        };
 
         // Close is pinned right; the description fills whatever is left and
         // truncates rather than pushing the layout.

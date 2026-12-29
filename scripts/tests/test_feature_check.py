@@ -1,5 +1,6 @@
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -78,7 +79,7 @@ class FeatureCheckTests(unittest.TestCase):
                 }
             ],
         }
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as tmp:
             result = fc.run_live_case("mini-apps", live_spec, "host.exe", None, Path(tmp), ROOT)
         self.assertEqual(result["status"], "skipped")
         self.assertFalse(result["ok"])
@@ -124,7 +125,7 @@ class FeatureCheckTests(unittest.TestCase):
         ]
 
         for label, case_id, steps, expected_needle in failing_cases:
-            with tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory(dir=unit_test_parent()) as tmp:
                 live_dir = Path(tmp)
                 if case_id == "back-magazine":
                     (live_dir / "preset-inputs").mkdir(parents=True, exist_ok=True)
@@ -147,7 +148,7 @@ class FeatureCheckTests(unittest.TestCase):
                 self.assertIn(expected_needle, res["reason"], label)
 
         # Valid multi-step preset with an input_adapter step 0 and rule-bearing text step 1 passes.
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as tmp:
             live_dir = Path(tmp)
 
             def fake_multistep(cmd, cwd, env, **kwargs):
@@ -224,7 +225,7 @@ class FeatureCheckTests(unittest.TestCase):
                 {"feature": "speech", "tier": "failure", "status": "pass", "ok": True, "seconds": 1.0},
             ]
         }
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as tmp:
             report = fc.write_report(Path(tmp), payload, earlier)
             content = report.read_text(encoding="utf-8")
             self.assertIn("1/3</b> passed, <b>1</b> skipped, <b>1</b> failed", content)

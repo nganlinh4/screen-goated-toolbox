@@ -30,7 +30,7 @@ if (!/^[a-z0-9_]+$/.test(snakeName)) {
 }
 
 const kebabName = snakeName.replaceAll('_', '-');
-const sourceUrl = `https://api.iconify.design/material-symbols:${kebabName}-rounded.svg`;
+const sourceUrl = `https://api.iconify.design/material-symbols/${kebabName}-rounded.svg`;
 const response = await fetch(sourceUrl);
 if (!response.ok) {
   fail(`Failed to download ${sourceUrl}: HTTP ${response.status}`);

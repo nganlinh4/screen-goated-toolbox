@@ -93,9 +93,7 @@ impl Operation {
             }
             operations.insert(id, Arc::clone(&operation));
             if !WATCHDOG_RUNNING.swap(true, Ordering::AcqRel)
-                && std::thread::Builder::new()
-                    .name("sgt-text-delivery-watchdog".into())
-                    .spawn(watchdog)
+                && crate::bg_thread::spawn_named("sgt-text-delivery-watchdog".into(), watchdog)
                     .is_err()
             {
                 WATCHDOG_RUNNING.store(false, Ordering::Release);

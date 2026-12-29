@@ -6,7 +6,7 @@ fn test_claim(queue: &Path) -> io::Result<Option<ClaimedRequest>> {
 
 #[test]
 fn replacement_during_claimed_request_read_survives_cleanup() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -27,7 +27,7 @@ fn replacement_during_claimed_request_read_survives_cleanup() {
 
 #[test]
 fn claim_moves_opened_request_when_public_path_is_replaced() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-source-swap-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -55,7 +55,7 @@ fn claim_moves_opened_request_when_public_path_is_replaced() {
 
 #[test]
 fn oversized_claim_is_bounded_and_removed() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-limit-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -77,7 +77,7 @@ fn oversized_claim_is_bounded_and_removed() {
 
 #[test]
 fn temporary_read_failure_keeps_claim_for_retry() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-retry-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -99,7 +99,7 @@ fn temporary_read_failure_keeps_claim_for_retry() {
 
 #[test]
 fn unreadable_request_does_not_block_prior_work_or_newer_valid_request() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-stalled-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -136,7 +136,7 @@ fn unreadable_request_does_not_block_prior_work_or_newer_valid_request() {
 
 #[test]
 fn malformed_claim_cleanup_is_retried_after_lock_is_released() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-malformed-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -170,7 +170,7 @@ fn malformed_claim_cleanup_is_retried_after_lock_is_released() {
 
 #[test]
 fn dispatched_claim_cleanup_is_retried_after_lock_is_released() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-dispatched-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -197,7 +197,7 @@ fn dispatched_claim_cleanup_is_retried_after_lock_is_released() {
 
 #[test]
 fn failed_claim_rename_retries_cleanup_without_removing_request() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-rename-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -236,7 +236,7 @@ fn failed_claim_rename_retries_cleanup_without_removing_request() {
 
 #[test]
 fn completed_cleanup_disarms_drop_before_path_is_recreated() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-disarmed-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -258,7 +258,7 @@ fn completed_cleanup_disarms_drop_before_path_is_recreated() {
 
 #[test]
 fn partial_cleanup_never_removes_recreated_file_on_retry() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-partial-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -281,7 +281,7 @@ fn partial_cleanup_never_removes_recreated_file_on_retry() {
 
 #[test]
 fn replacement_before_cleanup_is_not_deleted() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-replaced-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -304,7 +304,7 @@ fn replacement_before_cleanup_is_not_deleted() {
 
 #[test]
 fn deleted_original_identity_remains_pinned_until_cleanup() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-pinned-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)
@@ -330,7 +330,7 @@ fn deleted_original_identity_remains_pinned_until_cleanup() {
 
 #[test]
 fn changed_claim_target_is_retained_when_identity_cannot_be_proven() {
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lab-queue-changed-{}-{}",
         std::process::id(),
         NEXT_CLAIM.fetch_add(1, Ordering::Relaxed)

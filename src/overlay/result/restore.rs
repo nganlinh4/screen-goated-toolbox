@@ -209,7 +209,7 @@ fn spawn_restored_source_group(
     snapshot: super::scene_compositor::SourceGroupRestoreSnapshot,
 ) -> bool {
     let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _com = crate::com_scope::ComScope::enter(
             windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
         );
@@ -295,7 +295,7 @@ fn spawn_restored_source_group(
 fn spawn_restored_window(window: RestorableWindowSnapshot) -> Option<HWND> {
     let (tx, rx) = std::sync::mpsc::channel();
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _com = crate::com_scope::ComScope::enter(
             windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
         );

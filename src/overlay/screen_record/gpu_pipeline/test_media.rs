@@ -30,7 +30,7 @@ impl Drop for TestDir {
 pub(in crate::overlay::screen_record) fn test_dir(label: &str) -> TestDir {
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).unwrap();
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "sgt-{label}-{}-{}",
         std::process::id(),
         u64::from_ne_bytes(random)

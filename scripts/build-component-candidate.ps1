@@ -4,6 +4,9 @@ param(
     [ValidateSet(
         "creation",
         "web-assets",
+        "fonts",
+        "result-assets",
+        "android-web-assets",
         "recorder",
         "local-asr",
         "vc-runtime",
@@ -14,7 +17,7 @@ param(
     [switch]$Stage,
     [string]$CacheRoot,
     [ValidateRange(5, 200)]
-    [int]$CacheLimitGiB = 28,
+    [int]$CacheLimitGiB = 40,
     [switch]$SkipCacheMaintenance,
     [switch]$SkipNpmInstall
 )
@@ -49,6 +52,11 @@ Remove-Item Env:SGT_STAGING_DELIVERY_ROOT -ErrorAction SilentlyContinue
 $manifestName = $null
 $trackedRelative = $null
 switch ($Component) {
+    { $_ -in @("fonts", "result-assets", "android-web-assets") } {
+        & py -3 (Join-Path $PSScriptRoot "package_ui_assets.py") --component $Component --output-dir $output
+        $manifestName = "$Component.packages.json"
+        $trackedRelative = "component-delivery/$Component-v1.json"
+    }
     "creation" {
         & (Join-Path $PSScriptRoot "build-creation-windows-pack.ps1") `
             -OutputDir $output -CargoTargetDir $cargoTarget `
@@ -58,6 +66,7 @@ switch ($Component) {
     }
     "web-assets" {
         $arguments = @{ OutputDir = $output }
+        if ($Select.Count) { $arguments.Select = $Select }
         if ($SkipNpmInstall) { $arguments.SkipNpmInstall = $true }
         & (Join-Path $PSScriptRoot "build-web-asset-packs.ps1") @arguments
         $manifestName = "sgt_web_assets.packages.json"

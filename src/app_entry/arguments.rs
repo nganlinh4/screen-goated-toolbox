@@ -2,11 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
 fn ui_test_temp_root() -> PathBuf {
-    if crate::paths::runtime_state_root().is_some() {
-        crate::paths::app_temp_dir()
-    } else {
-        std::env::temp_dir()
-    }
+    crate::paths::app_temp_dir()
 }
 
 pub(super) const PROCESS_WITH_SGT_FLAG: &str = "--process-with-sgt";
@@ -356,8 +352,8 @@ mod tests {
             b'x' as u16,
             b't' as u16,
         ]);
-        let directory =
-            std::env::temp_dir().join(format!("sgt-argument-utf16-{}", std::process::id()));
+        let directory = crate::paths::test_scratch_dir()
+            .join(format!("sgt-argument-utf16-{}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         let path = directory.join(file_name);
         std::fs::write(&path, b"test").unwrap();
@@ -439,7 +435,7 @@ mod tests {
 
     #[test]
     fn screen_translate_lab_queue_requires_an_absolute_directory() {
-        let directory = std::env::temp_dir();
+        let directory = crate::paths::test_scratch_dir();
         assert_eq!(
             args(&[
                 "sgt.exe",

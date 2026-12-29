@@ -1,7 +1,6 @@
 use super::super::contract::DetectedTextRegion;
 use super::super::geometry::PixelRegion;
 use anyhow::{Context, Result};
-use image::{ExtendedColorType, ImageEncoder as _, codecs::jpeg::JpegEncoder};
 use std::path::Path;
 
 pub(super) fn save_detector_preview(
@@ -9,7 +8,7 @@ pub(super) fn save_detector_preview(
     source_jpeg: &[u8],
     candidates: &[DetectedTextRegion],
 ) -> Result<()> {
-    let mut image = image::load_from_memory(source_jpeg)
+    let mut image = crate::image_decode::load_from_memory(source_jpeg)
         .context("decode detector evidence source")?
         .to_rgba8();
     let (width, height) = image.dimensions();
@@ -53,25 +52,21 @@ fn draw_box(image: &mut image::RgbaImage, region: PixelRegion) {
 }
 
 pub(super) fn spawn_write(path: std::path::PathBuf, bytes: Vec<u8>) {
-    std::thread::Builder::new()
-        .name("sgt-screen-translate-evidence-source".to_string())
-        .spawn(move || {
+    crate::bg_thread::spawn_named(
+        "sgt-screen-translate-evidence-source".to_string(),
+        move || {
             if let Err(error) = std::fs::write(path, bytes) {
                 crate::log_info!("[Screen Translate] source evidence failed: {error}");
             }
-        })
-        .ok();
+        },
+    )
+    .ok();
 }
 
 pub(super) fn save_jpeg(path: &std::path::Path, image: &image::RgbaImage) -> Result<()> {
-    let rgb = image::DynamicImage::ImageRgba8(image.clone()).to_rgb8();
-    let file = std::fs::File::create(path)?;
-    JpegEncoder::new_with_quality(file, 88).write_image(
-        rgb.as_raw(),
-        rgb.width(),
-        rgb.height(),
-        ExtendedColorType::Rgb8,
-    )?;
+    let bytes =
+        crate::image_decode::encode_jpeg_rgba(image.as_raw(), image.width(), image.height(), 88)?;
+    std::fs::write(path, bytes)?;
     Ok(())
 }
 
@@ -82,40 +77,32 @@ pub(super) fn spawn_source(
     encoded: Vec<u8>,
 ) -> std::io::Result<std::thread::JoinHandle<()>> {
     let directory = directory.to_path_buf();
-    std::thread::Builder::new()
-        .name("sgt-screen-translate-evidence-source".into())
-        .spawn(move || {
-            let result = (|| -> Result<()> {
-                if encoded.starts_with(b"\x89PNG") {
-                    std::fs::write(directory.join("source.png"), &encoded)?;
-                }
-                std::fs::write(directory.join("source.jpg"), source_jpeg(&encoded)?)?;
-                Ok(())
-            })();
-            if let Err(error) = result {
-                crate::log_info!("[Screen Translate] source evidence failed: {error:#}");
+    crate::bg_thread::spawn_named("sgt-screen-translate-evidence-source".into(), move || {
+        let result = (|| -> Result<()> {
+            if encoded.starts_with(b"\x89PNG") {
+                std::fs::write(directory.join("source.png"), &encoded)?;
             }
-        })
+            std::fs::write(directory.join("source.jpg"), source_jpeg(&encoded)?)?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            crate::log_info!("[Screen Translate] source evidence failed: {error:#}");
+        }
+    })
 }
 
 fn source_jpeg(encoded: &[u8]) -> Result<Vec<u8>> {
     if !encoded.starts_with(b"\x89PNG") {
         return Ok(encoded.to_vec());
     }
-    let rgb = image::load_from_memory(encoded)?.to_rgb8();
-    let mut bytes = Vec::new();
-    JpegEncoder::new_with_quality(&mut bytes, 95).write_image(
-        rgb.as_raw(),
-        rgb.width(),
-        rgb.height(),
-        ExtendedColorType::Rgb8,
-    )?;
-    Ok(bytes)
+    let rgb = crate::image_decode::load_from_memory(encoded)?.to_rgb8();
+    crate::image_decode::encode_jpeg_rgb(rgb.as_raw(), rgb.width(), rgb.height(), 95)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{ExtendedColorType, ImageEncoder as _};
 
     #[test]
     fn viewer_encoding_accepts_lossless_input_and_preserves_existing_jpeg() {
@@ -130,7 +117,7 @@ mod tests {
             .unwrap();
         let jpeg = source_jpeg(&png).unwrap();
         assert_eq!(
-            image::load_from_memory(&jpeg)
+            crate::image_decode::load_from_memory(&jpeg)
                 .unwrap()
                 .to_rgb8()
                 .dimensions(),

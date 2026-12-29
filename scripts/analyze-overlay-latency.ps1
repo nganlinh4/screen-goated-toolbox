@@ -1,6 +1,6 @@
 # Capture with SGT_VERBOSE_LOGS=1 to include intermediate rendering phases.
 param(
-    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'SGT\logs\session.log'),
+    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'screen-goated-toolbox\logs\session.log'),
     [int]$Last = 20,
     [double]$MaxAppAfterProviderMs = 0,
     [switch]$Json

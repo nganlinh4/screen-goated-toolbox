@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn spilled_blocks_mix_exactly_like_one_in_memory_timeline() {
-        let dir = std::env::temp_dir().join(format!("sgt-mix-buffer-{}", std::process::id()));
+        let dir = crate::paths::test_scratch_dir().join(format!("sgt-mix-buffer-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let spill = dir.join("mix.f32");
         let channels = MIX_OUTPUT_CHANNELS as usize;
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn silent_mix_reports_no_audio_and_needs_no_scratch() {
-        let spill = std::env::temp_dir().join(format!("sgt-mix-silent-{}.f32", std::process::id()));
+        let spill = crate::paths::test_scratch_dir().join(format!("sgt-mix-silent-{}.f32", std::process::id()));
         let mut mixer = FloatMixBuffer::new(2, 1.0, spill.clone());
         mixer.mix_f32_at_frame(10, &[0.0; 64], 2).unwrap();
         assert!(!mixer.has_audio());

@@ -274,7 +274,7 @@ mod tests {
         fn new() -> Self {
             let mut random = [0u8; 8];
             getrandom::fill(&mut random).unwrap();
-            let path = std::env::temp_dir().join(format!(
+            let path = crate::paths::test_scratch_dir().join(format!(
                 "sgt-export-audio-test-{}-{}",
                 std::process::id(),
                 u64::from_ne_bytes(random)

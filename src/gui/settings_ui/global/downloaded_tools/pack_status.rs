@@ -84,20 +84,18 @@ fn snapshot<T: Copy + Send + 'static>(
     state.value = None;
     if let Some(generation) = state.begin() {
         let worker_ctx = ctx.clone();
-        let launched = std::thread::Builder::new()
-            .name("sgt-pack-status".into())
-            .spawn(move || {
-                let value = std::panic::catch_unwind(scan).ok().and_then(Result::ok);
-                let failed = value.is_none();
-                cache
-                    .lock()
-                    .unwrap_or_else(|error| error.into_inner())
-                    .finish(generation, value);
-                worker_ctx.request_repaint();
-                if failed {
-                    worker_ctx.request_repaint_after(TTL);
-                }
-            });
+        let launched = crate::bg_thread::spawn_named("sgt-pack-status".into(), move || {
+            let value = std::panic::catch_unwind(scan).ok().and_then(Result::ok);
+            let failed = value.is_none();
+            cache
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .finish(generation, value);
+            worker_ctx.request_repaint();
+            if failed {
+                worker_ctx.request_repaint_after(TTL);
+            }
+        });
         if launched.is_err() {
             state.finish(generation, None);
             ctx.request_repaint_after(TTL);

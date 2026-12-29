@@ -3,7 +3,6 @@ use super::UsageTipSection;
 pub struct WorkspaceLocaleText {
     pub history_btn: &'static str,
     pub history_title: &'static str,
-    pub max_items_label: &'static str,
     pub history_empty: &'static str,
     pub history_write_failed: &'static str,
     pub history_load_failed: &'static str,

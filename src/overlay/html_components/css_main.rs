@@ -80,7 +80,7 @@ pub fn get(glow_color: &str, font_size: u32, is_dark: bool) -> String {
 
     let _ = surface_tint; // Used for future surface tint effects
 
-    format!(
+    sgt_templates::packed_format!(
         r###"        * {{ margin: 0; padding: 0; box-sizing: border-box; }}
         html, body {{
             height: 100%;

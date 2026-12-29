@@ -22,7 +22,7 @@ pub fn refresh_artifact_proof(tool: &str, output_path: &str) -> Result<(), Strin
         Ok(None) | Err(_) => {
             let tool = tool.to_string();
             let output_path = output_path.to_string();
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 let result =
                     locking::acquire().and_then(|_guard| refresh_at(&path, &tool, &output_path));
                 if let Err(error) = result {

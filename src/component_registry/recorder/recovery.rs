@@ -474,7 +474,7 @@ fn recovery_root() -> PathBuf {
 
 #[cfg(test)]
 fn recovery_root() -> PathBuf {
-    std::env::temp_dir().join(format!(
+    crate::paths::test_scratch_dir().join(format!(
         "screen-goated-toolbox-recorder-recovery-tests-{}",
         std::process::id()
     ))

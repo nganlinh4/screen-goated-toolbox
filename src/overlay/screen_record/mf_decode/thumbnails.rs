@@ -129,10 +129,13 @@ pub fn generate_thumbnails(
             };
             let resized =
                 image::imageops::resize(&img, 160, 90, image::imageops::FilterType::Triangle);
-            let mut jpg = Vec::new();
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 60);
-            enc.encode_image(&image::DynamicImage::ImageRgba8(resized))
-                .map_err(|e| format!("JpegEncoder: {e}"))?;
+            let jpg = crate::image_decode::encode_jpeg_rgba(
+                resized.as_raw(),
+                resized.width(),
+                resized.height(),
+                60,
+            )
+            .map_err(|e| format!("JpegEncoder: {e}"))?;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&jpg);
             Ok(format!("data:image/jpeg;base64,{b64}"))
         })();
@@ -279,11 +282,13 @@ pub fn generate_thumbnails_at_times(
                 thumb_height,
                 image::imageops::FilterType::Triangle,
             );
-            let mut jpg = Vec::new();
-            let mut enc =
-                image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, jpeg_quality);
-            enc.encode_image(&image::DynamicImage::ImageRgba8(resized))
-                .map_err(|e| format!("JpegEncoder: {e}"))?;
+            let jpg = crate::image_decode::encode_jpeg_rgba(
+                resized.as_raw(),
+                resized.width(),
+                resized.height(),
+                jpeg_quality,
+            )
+            .map_err(|e| format!("JpegEncoder: {e}"))?;
             let b64 = base64::engine::general_purpose::STANDARD.encode(&jpg);
             Ok(format!("data:image/jpeg;base64,{b64}"))
         })();

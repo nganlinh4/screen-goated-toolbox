@@ -11,28 +11,26 @@ const MIN_SYNC_INTERVAL: Duration = Duration::from_millis(8);
 static PENDING: LazyLock<Mutex<HashSet<isize>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static SIGNAL: LazyLock<SyncSender<()>> = LazyLock::new(|| {
     let (sender, receiver) = sync_channel(1);
-    std::thread::Builder::new()
-        .name("sgt-result-sync".to_string())
-        .spawn(move || {
-            let mut last_sync = Instant::now() - MIN_SYNC_INTERVAL;
-            while receiver.recv().is_ok() {
-                let remaining = MIN_SYNC_INTERVAL.saturating_sub(last_sync.elapsed());
-                if !remaining.is_zero() {
-                    std::thread::sleep(remaining);
-                }
-                while receiver.try_recv().is_ok() {}
-                let windows: Vec<_> = PENDING.lock().unwrap().drain().collect();
-                for id in windows {
-                    let hwnd = HWND(id as *mut std::ffi::c_void);
-                    if unsafe { IsWindow(Some(hwnd)).as_bool() } {
-                        let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
-                        sync_window(hwnd, visible);
-                    }
-                }
-                last_sync = Instant::now();
+    crate::bg_thread::spawn_named("sgt-result-sync".to_string(), move || {
+        let mut last_sync = Instant::now() - MIN_SYNC_INTERVAL;
+        while receiver.recv().is_ok() {
+            let remaining = MIN_SYNC_INTERVAL.saturating_sub(last_sync.elapsed());
+            if !remaining.is_zero() {
+                std::thread::sleep(remaining);
             }
-        })
-        .expect("failed to start result sync thread");
+            while receiver.try_recv().is_ok() {}
+            let windows: Vec<_> = PENDING.lock().unwrap().drain().collect();
+            for id in windows {
+                let hwnd = HWND(id as *mut std::ffi::c_void);
+                if unsafe { IsWindow(Some(hwnd)).as_bool() } {
+                    let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+                    sync_window(hwnd, visible);
+                }
+            }
+            last_sync = Instant::now();
+        }
+    })
+    .expect("failed to start result sync thread");
     sender
 });
 

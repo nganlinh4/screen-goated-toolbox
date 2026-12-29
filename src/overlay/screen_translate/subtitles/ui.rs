@@ -26,7 +26,7 @@ struct Editor {
 thread_local! { static EDITOR: RefCell<Option<Editor>> = const { RefCell::new(None) }; }
 
 pub(super) fn launch(session: Arc<Session>) {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let _com = crate::com_scope::ComScope::enter(
             windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
         );

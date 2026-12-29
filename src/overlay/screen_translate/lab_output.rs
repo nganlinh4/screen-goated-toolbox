@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn staging_preserves_existing_output_until_publication_and_cleans_up() {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-lab-output-{}-{}",
             std::process::id(),
             NEXT_TEMP.fetch_add(1, Ordering::Relaxed)

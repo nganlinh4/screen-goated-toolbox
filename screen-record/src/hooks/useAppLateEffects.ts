@@ -274,7 +274,7 @@ export function useAppLateEffects(args: AppLateEffectsArgs) {
     try {
       await deleteProjectAfterClosingActive(id, currentProjectId, {
         closeProject: handleCloseProject,
-        deleteProject: (projectId) => projectManager.deleteProject(projectId),
+        deleteProjects: (ids) => projectManager.deleteProjects(ids),
         reloadProjects: projects.loadProjects,
       });
     } catch (error) {
@@ -290,7 +290,7 @@ export function useAppLateEffects(args: AppLateEffectsArgs) {
         currentProjectId,
         {
           closeProject: handleCloseProject,
-          deleteProject: (projectId) => projectManager.deleteProject(projectId),
+          deleteProjects: (ids) => projectManager.deleteProjects(ids),
           reloadProjects: projects.loadProjects,
         },
       );

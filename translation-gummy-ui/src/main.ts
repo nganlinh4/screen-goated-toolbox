@@ -1,8 +1,8 @@
 import "./styles.css";
+import "./transcripts.css";
 import type { HotkeyItem, TranslationGummyState } from "./types";
 import { renderTranscripts, updateTranscriptScrollAffinity } from "./transcripts";
 import { installAudioMeter } from "./audio-meter";
-import { DragHold } from "../../ui-shared/drag-hold";
 import { materialSymbolSvg } from "../../ui-shared/material-symbols";
 
 const ICON = {
@@ -56,7 +56,7 @@ const state = {
   guideShown: false,
 };
 // Host snapshots carry the committed limit and must not move the thumb mid-drag.
-const transcriptLimitHold = new DragHold<number>();
+let clearing = false;
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("App root not found");
@@ -124,11 +124,6 @@ app.innerHTML = `
       <section class="transcript-card">
         <div class="transcript-toolbar">
           <span class="transcript-toolbar-title" id="transcriptTitle"></span>
-          <label class="transcript-limit-control">
-            <span id="transcriptLimitLabel"></span>
-            <input id="transcriptLimit" type="range" min="20" max="200" step="10">
-            <output id="transcriptLimitValue"></output>
-          </label>
           <button class="text-btn transcript-clear" id="transcriptClear" type="button"></button>
         </div>
         <div class="transcript-curtain">
@@ -174,9 +169,6 @@ const el = {
   transcriptMessage: document.querySelector<HTMLElement>("#transcriptMessage")!,
   transcriptBody: document.querySelector<HTMLElement>("#transcriptBody")!,
   transcriptTitle: document.querySelector<HTMLElement>("#transcriptTitle")!,
-  transcriptLimitLabel: document.querySelector<HTMLElement>("#transcriptLimitLabel")!,
-  transcriptLimit: document.querySelector<HTMLInputElement>("#transcriptLimit")!,
-  transcriptLimitValue: document.querySelector<HTMLOutputElement>("#transcriptLimitValue")!,
   transcriptClear: document.querySelector<HTMLButtonElement>("#transcriptClear")!,
   visualizerCanvas: document.querySelector<HTMLCanvasElement>("#visualizerCanvas")!,
 };
@@ -281,8 +273,6 @@ function render(payload: TranslationGummyState) {
     el.secondAccent.placeholder = payload.strings.accentLabel;
     el.secondTone.placeholder = payload.strings.toneLabel;
     setText(el.applyBtn, payload.strings.apply);
-    setText(el.transcriptTitle, payload.strings.transcriptTitle);
-    setText(el.transcriptLimitLabel, payload.strings.maxItems);
     setText(el.transcriptClear, payload.strings.clearAll);
   }
 
@@ -299,10 +289,8 @@ function render(payload: TranslationGummyState) {
   el.applyBtn.hidden = !payload.dirty;
   el.applyBtn.disabled = !payload.dirty || !payload.canApply;
   el.toggleBtn.disabled = !(payload.isRunning || payload.canToggle);
-  const transcriptLimit = String(transcriptLimitHold.present(payload.transcriptLimit));
-  el.transcriptLimit.value = transcriptLimit;
-  el.transcriptLimitValue.value = transcriptLimit;
-  el.transcriptClear.disabled = payload.transcripts.length === 0;
+  setText(el.transcriptTitle, payload.strings.transcriptTitle + " · " + payload.transcripts.length);
+  el.transcriptClear.disabled = clearing || !payload.transcripts.length;
 
   if (document.activeElement !== el.firstLanguage) el.firstLanguage.value = payload.draft.first.language ?? "";
   if (document.activeElement !== el.firstAccent) el.firstAccent.value = payload.draft.first.accent ?? "";
@@ -492,21 +480,19 @@ el.minimizeBtn.addEventListener("click", () => void invoke("minimize_window"));
 el.closeBtn.addEventListener("click", () => void invoke("close_window"));
 el.applyBtn.addEventListener("click", () => void invoke("apply"));
 el.toggleBtn.addEventListener("click", () => void invoke("toggle_run"));
-el.transcriptLimit.addEventListener("input", () => {
-  transcriptLimitHold.hold(Number(el.transcriptLimit.value));
-  el.transcriptLimitValue.value = el.transcriptLimit.value;
+el.transcriptClear.addEventListener("click", async () => {
+  if (clearing || !state.payload?.transcripts.length) return;
+  clearing = true;
+  el.transcriptClear.disabled = true;
+  try {
+    await invoke("clear_transcripts");
+  } catch (error) {
+    setText(el.transcriptMessage, String(error));
+  } finally {
+    clearing = false;
+    el.transcriptClear.disabled = !state.payload?.transcripts.length;
+  }
 });
-el.transcriptLimit.addEventListener("change", () => {
-  transcriptLimitHold.release();
-  void invoke("set_transcript_limit", { limit: Number(el.transcriptLimit.value) });
-});
-// A drag released on its starting value fires no change event.
-el.transcriptLimit.addEventListener("blur", () => {
-  if (!transcriptLimitHold.active) return;
-  transcriptLimitHold.release();
-  if (state.payload) render(state.payload);
-});
-el.transcriptClear.addEventListener("click", () => void invoke("clear_transcripts"));
 
 document.addEventListener("keydown", (event) => {
   if (!state.hotkeyCaptureArmed) return;

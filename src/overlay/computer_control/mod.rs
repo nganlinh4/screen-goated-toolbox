@@ -26,5 +26,5 @@ pub(crate) fn shutdown_grounder() {
     grounder::shutdown();
 }
 
-pub use host::lifecycle::{is_active, show_overlay, stop_overlay};
+pub use host::lifecycle::{is_active, show_gui_only, show_overlay, show_text_only, stop_overlay};
 pub(crate) use leftovers::clear_retained_history;

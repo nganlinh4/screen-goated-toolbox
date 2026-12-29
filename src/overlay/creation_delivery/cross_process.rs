@@ -173,18 +173,8 @@ fn commit_and_cancellation_preserve_distinct_work_across_processes() {
         }
         return;
     }
-    let root = std::env::temp_dir().join(format!(
-        "sgt-delivery-process-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
-    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    assert!(root.starts_with(&temp) && root != temp);
+    let scratch = crate::paths::TestTempDir::new("delivery-process");
+    let root = std::fs::canonicalize(scratch.path()).unwrap();
     wait_success(child(&root, "setup", false));
     let cancellation = child(&root, "cancel", true);
     wait_for(&root.join("cancel-locked"));
@@ -199,7 +189,6 @@ fn commit_and_cancellation_preserve_distinct_work_across_processes() {
     wait_success(cancellation);
     wait_success(committed);
     wait_success(child(&root, "verify", false));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn preserve_published(root: &Path) {
@@ -271,18 +260,7 @@ fn preserve_published(root: &Path) {
 
 #[test]
 fn a_published_result_wins_a_later_cancel_without_losing_history() {
-    let root = std::env::temp_dir().join(format!(
-        "sgt-delivery-published-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&root).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
-    let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
-    assert!(root.starts_with(&temp) && root != temp);
+    let scratch = crate::paths::TestTempDir::new("delivery-published");
+    let root = std::fs::canonicalize(scratch.path()).unwrap();
     wait_success(child(&root, "published", false));
-    std::fs::remove_dir_all(root).unwrap();
 }

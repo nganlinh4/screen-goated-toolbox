@@ -24,13 +24,12 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
         );
         ui.add_space(4.0);
 
-        ui.horizontal(|ui| {
-            ui.label(
-                text.auxiliary
-                    .managed_tools
-                    .tool_desc_downloadable_pointer_collections,
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        super::utils::tool_actions(
+            ui,
+            text.auxiliary
+                .managed_tools
+                .tool_desc_downloadable_pointer_collections,
+            |ui| {
                 if downloading_count > 0 {
                     ui.spinner();
                     ui.label(
@@ -54,7 +53,7 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
                 if summary.total_count == 0 {
                     ui.label(
                         egui::RichText::new(text.auxiliary.managed_tools.tool_status_missing)
-                            .color(egui::Color32::GRAY),
+                            .color(theme.on_surface_variant()),
                     );
                     return;
                 }
@@ -72,44 +71,34 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
                     });
                 }
 
-                if summary.downloaded_count == 0 {
-                    if ui
-                        .button(text.auxiliary.managed_tools.tool_bg_action_download_all)
-                        .clicked()
-                    {
+                let managed = &text.auxiliary.managed_tools;
+                if summary.downloaded_count < summary.total_count {
+                    let label = if summary.downloaded_count == 0 {
+                        managed.tool_bg_action_download_all
+                    } else {
+                        managed.tool_bg_action_download_rest
+                    };
+                    if ui.button(label).clicked() {
                         start_missing_with_badge(text);
                     }
-                } else if summary.downloaded_count < summary.total_count {
+                }
+                // Partial and pre-pinning packs still occupy disk even when the
+                // gallery has no complete collection to display.
+                if summary.downloaded_bytes > 0 || summary.downloaded_count > 0 {
+                    let label = if summary.downloaded_count == summary.total_count {
+                        managed.tool_bg_action_delete_all
+                    } else {
+                        managed.tool_bg_action_delete_downloaded
+                    };
                     if ui
-                        .button(text.auxiliary.managed_tools.tool_bg_action_download_rest)
-                        .clicked()
-                    {
-                        start_missing_with_badge(text);
-                    }
-                    if ui
-                        .button(
-                            egui::RichText::new(
-                                text.auxiliary
-                                    .managed_tools
-                                    .tool_bg_action_delete_downloaded,
-                            )
-                            .color(theme.danger_text()),
-                        )
+                        .button(egui::RichText::new(label).color(theme.danger_text()))
                         .clicked()
                     {
                         start_pack_removal(text);
                     }
-                } else if ui
-                    .button(
-                        egui::RichText::new(text.auxiliary.managed_tools.tool_bg_action_delete_all)
-                            .color(theme.danger_text()),
-                    )
-                    .clicked()
-                {
-                    start_pack_removal(text);
                 }
-            });
-        });
+            },
+        );
 
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -131,7 +120,7 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
                     } else if summary.downloaded_count > 0 {
                         theme.warning()
                     } else {
-                        egui::Color32::GRAY
+                        theme.on_surface_variant()
                     };
                 ui.label(egui::RichText::new(count_text).color(color));
             });
@@ -168,7 +157,7 @@ fn start_missing_with_badge(text: &LocaleText) {
         .managed_tools
         .tool_downloadable_pointer_collections
         .to_string();
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(&name);
         while let Ok(summary) = pointer_gallery::scan_downloaded_collections() {
             badge.report(summary.downloaded_count as u64, summary.total_count as u64);

@@ -2,8 +2,8 @@ use crate::overlay::app_window_host;
 use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use wry::DragDropEvent;
 use wry::WebViewBuilderExtWindows;
-use wry::{DragDropEvent, WebViewBuilder};
 
 /// CSS pixels.
 const MIN_WINDOW_WIDTH: f64 = 760.0;
@@ -69,9 +69,9 @@ pub(super) fn show() {
     }
     if let Some(generation) = super::WINDOW.try_claim() {
         crate::overlay::creation_close::reset_product(super::product_key());
-        std::thread::spawn(move || unsafe { internal_create_loop(generation) });
+        crate::bg_thread::spawn(move || unsafe { internal_create_loop(generation) });
     }
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         for _ in 0..100 {
             std::thread::sleep(std::time::Duration::from_millis(100));
             if let Some(hwnd) = super::WINDOW.ready_hwnd() {
@@ -173,6 +173,7 @@ unsafe extern "system" fn window_proc(
                 super::WEBVIEW.with(|webview| {
                     *webview.borrow_mut() = None;
                 });
+                super::ASSET_PACK.with(|slot| *slot.borrow_mut() = None);
                 super::WINDOW.release_window(hwnd);
                 PostQuitMessage(0);
                 LRESULT(0)
@@ -241,7 +242,17 @@ unsafe fn internal_create_loop(generation: u64) {
         ),
     );
 
-    let inlined_html = super::assets::build_inlined_html();
+    let (inlined_html, web_asset_pack) = match super::assets::build_inlined_html() {
+        Ok(assets) => assets,
+        Err(error) => {
+            crate::log_info!("[Creation window] Could not open interface assets: {error}");
+            unsafe {
+                let _ = DestroyWindow(hwnd);
+            }
+            super::WINDOW.release(generation);
+            return;
+        }
+    };
     let page_url = crate::overlay::html_components::font_manager::store_html_page(inlined_html);
 
     let webview_result = super::WEB_CONTEXT.with(|context| {
@@ -257,7 +268,10 @@ unsafe fn internal_create_loop(generation: u64) {
             let init = crate::overlay::webview_init::acquire(product_key);
             let url = page_url.as_deref().unwrap_or("about:blank");
             let allowed_url = url.to_string();
-            let mut builder = WebViewBuilder::new_with_web_context(context_ref.as_mut().unwrap())
+            let mut builder = context_ref
+                .as_mut()
+                .unwrap()
+                .builder()
                 .with_background_color(background)
                 .with_asynchronous_custom_protocol(
                     "sgtcreation".to_string(),
@@ -297,6 +311,7 @@ unsafe fn internal_create_loop(generation: u64) {
             &webview,
         );
         super::WEBVIEW.with(|slot| *slot.borrow_mut() = Some(webview));
+        super::ASSET_PACK.with(|slot| *slot.borrow_mut() = Some(web_asset_pack));
         Ok::<(), wry::Error>(())
     });
     if let Err(error) = webview_result {

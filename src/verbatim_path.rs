@@ -2,6 +2,45 @@
 
 use std::path::Path;
 
+/// Encodes a path for direct Win32 file APIs without a trailing NUL. Unlike
+/// std::fs these APIs do not automatically handle long local and UNC paths.
+/// The final name may not exist yet, so never canonicalize the destination.
+pub(crate) fn wide_for_file_api(path: &Path) -> std::io::Result<Vec<u16>> {
+    use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+    use std::path::{Component, Prefix};
+    let units: Vec<_> = path.as_os_str().encode_wide().collect();
+    let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidInput);
+    if units.contains(&0) {
+        return Err(invalid());
+    }
+    if units.len() < 248 || !path.is_absolute() {
+        return Ok(units);
+    }
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return Err(invalid());
+    };
+    let (start, skip) = match prefix.kind() {
+        Prefix::Disk(_) => (r"\\?\", 0),
+        Prefix::UNC(..) => (r"\\?\UNC\", 2),
+        _ => return Ok(units),
+    };
+    let extended: Vec<_> = start
+        .encode_utf16()
+        .chain(units[skip..].iter().map(|&unit| {
+            if unit == b'/' as u16 {
+                b'\\' as u16
+            } else {
+                unit
+            }
+        }))
+        .collect();
+    let name = std::ffi::OsString::from_wide(&extended);
+    if ordinary_namespace(Path::new(&name), extended.clone()).is_none() {
+        return Err(invalid());
+    }
+    Ok(extended)
+}
+
 /// Return the ordinary-namespace spelling of `path`, or `None` when removing
 /// the verbatim prefix would let Win32 normalization change which file it
 /// names (empty, `.`/`..`, trailing dot or space components, or `/`).
@@ -55,6 +94,23 @@ pub(crate) fn display_path(path: &Path) -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_api_paths_preserve_local_and_unc_names_without_resolving_them() {
+        for (base, prefix) in [
+            (r"C:\", r"\\?\C:\"),
+            (r"\\host\share\", r"\\?\UNC\host\share\"),
+        ] {
+            let tail = "segment/".repeat(40) + "file";
+            let input = Path::new(base).join(&tail);
+            let wide = wide_for_file_api(&input).unwrap();
+            let expected = prefix.to_owned() + &tail.replace('/', "\\");
+            assert_eq!(String::from_utf16(&wide).unwrap(), expected);
+            assert_eq!(wide_for_file_api(Path::new(&expected)).unwrap(), wide);
+            assert!(wide_for_file_api(&input.join("ambiguous.")).is_err());
+        }
+        assert!(wide_for_file_api(Path::new("a\0b")).is_err());
+    }
 
     #[test]
     fn display_path_strips_only_unambiguous_verbatim_prefixes() {

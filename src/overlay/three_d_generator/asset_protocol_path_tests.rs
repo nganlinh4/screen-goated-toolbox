@@ -5,7 +5,7 @@ use super::*;
 fn model_validation_rejects_a_same_directory_symlink() {
     use std::os::windows::fs::symlink_file;
 
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-glb-same-directory-link-{}",
         std::process::id()
     ));

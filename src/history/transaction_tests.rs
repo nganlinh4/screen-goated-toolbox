@@ -25,7 +25,7 @@ fn manager(
 
 fn root() -> std::path::PathBuf {
     let sequence = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!(
+    let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-history-commit-{}-{sequence}",
         std::process::id()
     ));

@@ -139,7 +139,7 @@ pub fn create_streaming_overlay(preset: &Preset) -> Option<HWND> {
         .unwrap_or_else(|_| "en".to_string());
     let listening_text = realtime_listening_text(&ui_language);
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let (rect, _) = calculate_result_rects(&preset_for_thread);
 
         let active_block = audio_index.and_then(|index| preset_for_thread.blocks.get(index));

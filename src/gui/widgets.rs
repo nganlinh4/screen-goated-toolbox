@@ -356,6 +356,9 @@ fn filled_icon_button_with_spacing(
     );
 
     let (button_rect, response) = ui.allocate_exact_size(button_size, egui::Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+    });
 
     // Material state layer: blend the resting fill toward the on-color.
     let surface = if response.is_pointer_button_down_on() {

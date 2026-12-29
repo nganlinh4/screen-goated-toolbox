@@ -168,7 +168,7 @@ mod tests {
     impl TestRoot {
         fn new(label: &str) -> Self {
             let name = format!("control-leftovers-{label}-{}", std::process::id());
-            let root = std::env::temp_dir().join(name);
+            let root = crate::paths::test_scratch_dir().join(name);
             let _ = std::fs::remove_dir_all(&root);
             Self(root)
         }

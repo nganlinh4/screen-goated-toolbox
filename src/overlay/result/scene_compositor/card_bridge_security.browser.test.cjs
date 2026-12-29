@@ -6,8 +6,7 @@ const { createRequire } = require('node:module');
 
 const root = path.resolve(__dirname, '../../../..');
 const { chromium } = createRequire(path.join(root, 'screen-record/package.json'))('@playwright/test');
-const bridgeSource = fs.readFileSync(path.join(__dirname, 'card_bridge.rs'), 'utf8');
-const bridge = bridgeSource.match(/const BRIDGE: &str = r#"([\s\S]*?)"#;/)[1];
+const bridge = fs.readFileSync(path.join(__dirname, 'card_bridge.html'), 'utf8').trimEnd();
 const scene = fs.readFileSync(path.join(__dirname, 'scene_runtime.js'), 'utf8') +
   fs.readFileSync(path.join(__dirname, 'scene_frame_runtime.js'), 'utf8');
 const diagnosticPolicy = scene.slice(scene.indexOf('let frameDiagnosticStart'), scene.indexOf('function reportCardDiagnostic'));

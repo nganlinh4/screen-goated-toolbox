@@ -87,7 +87,7 @@ pub fn start_processing_pipeline(
     let graph_explicit = preset.graph_explicit;
     let preset_id = preset.id.clone();
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let mut png_data = Vec::new();
         let _ = cropped_img.write_to(
             &mut std::io::Cursor::new(&mut png_data),
@@ -144,7 +144,7 @@ pub fn start_processing_pipeline_parallel(
     let graph_explicit = preset.graph_explicit;
     let preset_id = preset.id.clone();
 
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         if let Ok(Some((_cropped_img, original_bytes))) = rx.recv() {
             let context = RefineContext::Image(original_bytes);
             let chain_id = generate_chain_id();
@@ -186,9 +186,9 @@ fn spawn_processing_window(
     screen_rect: RECT,
     run: impl FnOnce(Option<ProcessingIndicator>) + Send + 'static,
 ) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let (processing_hwnd, indicator) = open_processing_indicator(screen_rect);
-        std::thread::spawn(move || run(indicator));
+        crate::bg_thread::spawn(move || run(indicator));
         pump_until_window_closed(processing_hwnd);
     })
 }

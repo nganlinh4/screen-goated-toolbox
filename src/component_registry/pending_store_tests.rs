@@ -5,7 +5,7 @@ struct TestStore(PathBuf);
 
 impl TestStore {
     fn new() -> Self {
-        let parent = std::env::temp_dir().canonicalize().unwrap();
+        let parent = crate::paths::test_scratch_dir().canonicalize().unwrap();
         let mut nonce = [0_u8; 8];
         getrandom::fill(&mut nonce).unwrap();
         let root = parent.join(format!(

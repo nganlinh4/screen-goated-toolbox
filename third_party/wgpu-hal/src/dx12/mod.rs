@@ -682,6 +682,70 @@ enum MemoryArchitecture {
     NonUnified,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(super) enum HlslShaderModel {
+    V5_1,
+    V6_0,
+    V6_1,
+    V6_2,
+    V6_3,
+    V6_4,
+    V6_5,
+    V6_6,
+    V6_7,
+    V6_8,
+    V6_9,
+}
+
+impl HlslShaderModel {
+    pub(super) const fn to_str(self) -> &'static str {
+        match self {
+            Self::V5_1 => "5_1",
+            Self::V6_0 => "6_0",
+            Self::V6_1 => "6_1",
+            Self::V6_2 => "6_2",
+            Self::V6_3 => "6_3",
+            Self::V6_4 => "6_4",
+            Self::V6_5 => "6_5",
+            Self::V6_6 => "6_6",
+            Self::V6_7 => "6_7",
+            Self::V6_8 => "6_8",
+            Self::V6_9 => "6_9",
+        }
+    }
+
+    #[cfg(feature = "naga-hlsl-out")]
+    pub(super) const fn to_naga(self) -> naga::back::hlsl::ShaderModel {
+        match self {
+            Self::V5_1 => naga::back::hlsl::ShaderModel::V5_1,
+            Self::V6_0 => naga::back::hlsl::ShaderModel::V6_0,
+            Self::V6_1 => naga::back::hlsl::ShaderModel::V6_1,
+            Self::V6_2 => naga::back::hlsl::ShaderModel::V6_2,
+            Self::V6_3 => naga::back::hlsl::ShaderModel::V6_3,
+            Self::V6_4 => naga::back::hlsl::ShaderModel::V6_4,
+            Self::V6_5 => naga::back::hlsl::ShaderModel::V6_5,
+            Self::V6_6 => naga::back::hlsl::ShaderModel::V6_6,
+            Self::V6_7 => naga::back::hlsl::ShaderModel::V6_7,
+            Self::V6_8 => naga::back::hlsl::ShaderModel::V6_8,
+            Self::V6_9 => naga::back::hlsl::ShaderModel::V6_9,
+        }
+    }
+}
+
+pub(super) const fn shader_stage_to_hlsl_str(stage: naga::ShaderStage) -> &'static str {
+    match stage {
+        naga::ShaderStage::Vertex => "vs",
+        naga::ShaderStage::Fragment => "ps",
+        naga::ShaderStage::Compute => "cs",
+        naga::ShaderStage::Task => "as",
+        naga::ShaderStage::Mesh => "ms",
+        naga::ShaderStage::RayGeneration
+        | naga::ShaderStage::AnyHit
+        | naga::ShaderStage::ClosestHit
+        | naga::ShaderStage::Miss => "lib",
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct PrivateCapabilities {
     instance_flags: wgt::InstanceFlags,
@@ -692,7 +756,7 @@ struct PrivateCapabilities {
     heap_create_not_zeroed: bool,
     casting_fully_typed_format_supported: bool,
     suballocation_supported: bool,
-    shader_model: naga::back::hlsl::ShaderModel,
+    shader_model: HlslShaderModel,
     max_sampler_descriptor_heap_size: u32,
     unrestricted_buffer_texture_copy_pitch_supported: bool,
 }
@@ -797,6 +861,7 @@ pub struct Device {
     compiler_container: Arc<shader_compilation::CompilerContainer>,
     shader_cache: Mutex<ShaderCache>,
     counters: Arc<wgt::HalCounters>,
+    #[cfg(feature = "naga-hlsl-out")]
     limits: wgt::Limits,
 }
 
@@ -1325,6 +1390,8 @@ pub struct PipelineLayout {
     // Storing for each associated bind group, which tables we created
     // in the root signature. This is required for binding descriptor sets.
     bind_group_infos: [Option<BindGroupInfo>; crate::MAX_BIND_GROUPS],
+    shader_model: HlslShaderModel,
+    #[cfg(feature = "naga-hlsl-out")]
     naga_options: naga::back::hlsl::Options,
 }
 
@@ -1334,6 +1401,7 @@ impl crate::DynPipelineLayout for PipelineLayout {}
 pub struct ShaderModule {
     source: ShaderModuleSource,
     raw_name: Option<alloc::ffi::CString>,
+    #[cfg(feature = "naga-hlsl-out")]
     runtime_checks: wgt::ShaderRuntimeChecks,
 }
 
@@ -1350,7 +1418,7 @@ pub(super) struct ShaderCacheKey {
     source: String,
     entry_point: String,
     stage: naga::ShaderStage,
-    shader_model: naga::back::hlsl::ShaderModel,
+    shader_model: HlslShaderModel,
 }
 
 pub(super) struct ShaderCacheValue {

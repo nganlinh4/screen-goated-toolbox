@@ -1,0 +1,350 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 3c2d843e..a08b054f 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -163,14 +163,6 @@ version = "1.1"
+ [dependencies.unicode-segmentation]
+ version = "1.13"
+ 
+-[dependencies.vello_cpu]
+-version = "0.1.0"
+-features = [
+-    "std",
+-    "u8_pipeline",
+-    "f32_pipeline",
+-]
+-default-features = false
+ 
+ [dev-dependencies.criterion]
+ version = "0.8.2"
+diff --git a/src/text/font.rs b/src/text/font.rs
+index 12885596..6f34005d 100644
+--- a/src/text/font.rs
++++ b/src/text/font.rs
+@@ -5,7 +5,6 @@ use emath::{GuiRounding as _, OrderedFloat, Vec2, vec2};
+ use self_cell::self_cell;
+ use skrifa::{GlyphId, MetadataProvider as _};
+ use std::collections::BTreeMap;
+-use vello_cpu::{color, kurbo};
+ 
+ use crate::{
+     TextOptions, TextureAtlas,
+@@ -231,11 +230,7 @@ impl FontCell {
+             "Can't allocate glyph for id 0"
+         );
+ 
+-        let mut path = kurbo::BezPath::new();
+-        let mut pen = VelloPen {
+-            path: &mut path,
+-            x_offset: bin.as_float() as f64,
+-        };
++        let mut pen = OutlineRasterizer::new(bin.as_float());
+ 
+         self.with_dependent_mut(|_, font_data| {
+             let outline = font_data.outline_glyphs.get(glyph_id)?;
+@@ -263,40 +258,21 @@ impl FontCell {
+             Some(())
+         })?;
+ 
+-        let bounds = path.control_box().expand();
+-        let width = bounds.width() as u16;
+-        let height = bounds.height() as u16;
+-
+-        let uv_rect = if width == 0 || height == 0 {
+-            UvRect::default()
+-        } else {
+-            let mut ctx = vello_cpu::RenderContext::new(width, height);
+-            ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
+-            ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);
+-            ctx.fill_path(&path);
+-            let mut dest = vello_cpu::Pixmap::new(width, height);
+-            let mut resources = vello_cpu::Resources::new();
+-            ctx.render(&mut dest, &mut resources);
+-
++        let uv_rect = if let Some((x0, y0, width, height)) = pen.bounds() {
++            let alpha = pen.rasterize(x0, y0, width as usize, height as usize);
+             let glyph_pos = {
+                 let color_transfer_function = atlas.options().color_transfer_function;
+                 let (glyph_pos, image) = atlas.allocate((width as usize, height as usize));
+-                let pixels = dest.data_as_u8_slice();
+                 for y in 0..height as usize {
+                     for x in 0..width as usize {
+-                        let pixel_offset = 4 * ((y * width as usize) + x);
++                        let a = alpha[y * width as usize + x];
+                         image[(x + glyph_pos.0, y + glyph_pos.1)] = color_transfer_function
+-                            .to_atlas_color(Color32::from_rgba_premultiplied(
+-                                pixels[pixel_offset],
+-                                pixels[pixel_offset + 1],
+-                                pixels[pixel_offset + 2],
+-                                pixels[pixel_offset + 3],
+-                            ));
++                            .to_atlas_color(Color32::from_rgba_premultiplied(a, a, a, a));
+                     }
+                 }
+                 glyph_pos
+             };
+-            let offset_in_pixels = vec2(bounds.x0 as f32, bounds.y0 as f32);
++            let offset_in_pixels = vec2(x0, y0);
+             let offset =
+                 offset_in_pixels / metrics.pixels_per_point + metrics.y_offset_in_points * Vec2::Y;
+             UvRect {
+@@ -308,43 +284,243 @@ impl FontCell {
+                     (glyph_pos.1 + height as usize) as u16,
+                 ],
+             }
++        } else {
++            UvRect::default()
+         };
+ 
+         Some(GlyphAllocation { uv_rect })
+     }
+ }
+ 
+-struct VelloPen<'a> {
+-    path: &'a mut kurbo::BezPath,
+-    x_offset: f64,
++struct OutlineRasterizer {
++    x_offset: f32,
++    start: [f32; 2],
++    cur: [f32; 2],
++    has_subpath: bool,
++    edges: Vec<[f32; 4]>,
++    min_x: f32,
++    min_y: f32,
++    max_x: f32,
++    max_y: f32,
++}
++
++impl OutlineRasterizer {
++    fn new(x_offset: f32) -> Self {
++        Self {
++            x_offset,
++            start: [0.0, 0.0],
++            cur: [0.0, 0.0],
++            has_subpath: false,
++            edges: Vec::with_capacity(64),
++            min_x: f32::INFINITY,
++            min_y: f32::INFINITY,
++            max_x: f32::NEG_INFINITY,
++            max_y: f32::NEG_INFINITY,
++        }
++    }
++
++    #[inline]
++    fn include_point(&mut self, x: f32, y: f32) {
++        self.min_x = self.min_x.min(x);
++        self.min_y = self.min_y.min(y);
++        self.max_x = self.max_x.max(x);
++        self.max_y = self.max_y.max(y);
++    }
++
++    #[inline]
++    fn push_edge(&mut self, x0: f32, y0: f32, x1: f32, y1: f32) {
++        self.include_point(x0, y0);
++        self.include_point(x1, y1);
++        if (y0 - y1).abs() > 1e-6 {
++            self.edges.push([x0, y0, x1, y1]);
++        }
++    }
++
++    fn bounds(&self) -> Option<(f32, f32, u16, u16)> {
++        if self.edges.is_empty()
++            || !self.min_x.is_finite()
++            || !self.min_y.is_finite()
++            || !self.max_x.is_finite()
++            || !self.max_y.is_finite()
++        {
++            return None;
++        }
++        let x0 = self.min_x.floor();
++        let y0 = self.min_y.floor();
++        let x1 = self.max_x.ceil();
++        let y1 = self.max_y.ceil();
++        let width = (x1 - x0).max(0.0) as u16;
++        let height = (y1 - y0).max(0.0) as u16;
++        if width == 0 || height == 0 {
++            return None;
++        }
++        Some((x0, y0, width, height))
++    }
++
++    fn rasterize(&self, x0: f32, y0: f32, width: usize, height: usize) -> Vec<u8> {
++        let stride = width + 1;
++        let mut cov = vec![0.0_f32; height * stride];
++
++        for &[ax_raw, ay_raw, bx_raw, by_raw] in &self.edges {
++            let ax = ax_raw - x0;
++            let ay = ay_raw - y0;
++            let bx = bx_raw - x0;
++            let by = by_raw - y0;
++
++            let (dir, sx, sy, ex, ey) = if ay < by {
++                (1.0_f32, ax, ay, bx, by)
++            } else {
++                (-1.0_f32, bx, by, ax, ay)
++            };
++            let dy_total = ey - sy;
++            if dy_total <= 1e-6 {
++                continue;
++            }
++            let dxdy = (ex - sx) / dy_total;
++            let row_start = (sy.floor() as isize).max(0) as usize;
++            let row_end = (ey.ceil() as isize).clamp(0, height as isize) as usize;
++
++            for row in row_start..row_end {
++                let row_f = row as f32;
++                let py0 = sy.max(row_f);
++                let py1 = ey.min(row_f + 1.0);
++                let dy = py1 - py0;
++                if dy <= 0.0 {
++                    continue;
++                }
++                let px0 = sx + (py0 - sy) * dxdy;
++                let px1 = sx + (py1 - sy) * dxdy;
++                let (lx, rx) = if px0 <= px1 { (px0, px1) } else { (px1, px0) };
++                let row_off = row * stride;
++                let col_start = lx.floor() as isize;
++                let col_end = rx.floor() as isize;
++
++                if col_start == col_end {
++                    let sdy = dir * dy;
++                    if col_start < 0 {
++                        cov[row_off] += sdy;
++                    } else if (col_start as usize) < width {
++                        let xm = 0.5 * (lx + rx);
++                        let frac = ((col_start as f32 + 1.0) - xm).clamp(0.0, 1.0);
++                        let c = col_start as usize;
++                        cov[row_off + c] += sdy * frac;
++                        cov[row_off + c + 1] += sdy * (1.0 - frac);
++                    }
++                } else {
++                    let span = rx - lx;
++                    let dy_per_x = dy / span;
++                    let last_col = (rx.ceil() as isize - 1).max(col_start);
++                    for col in col_start..=last_col {
++                        let col_f = col as f32;
++                        let cx0 = lx.max(col_f);
++                        let cx1 = rx.min(col_f + 1.0);
++                        let cdx = cx1 - cx0;
++                        if cdx <= 0.0 {
++                            continue;
++                        }
++                        let sdy = dir * cdx * dy_per_x;
++                        if col < 0 {
++                            cov[row_off] += sdy;
++                        } else if (col as usize) < width {
++                            let xm = 0.5 * (cx0 + cx1);
++                            let frac = ((col_f + 1.0) - xm).clamp(0.0, 1.0);
++                            let c = col as usize;
++                            cov[row_off + c] += sdy * frac;
++                            cov[row_off + c + 1] += sdy * (1.0 - frac);
++                        }
++                    }
++                }
++            }
++        }
++
++        let mut alpha = vec![0_u8; width * height];
++        for row in 0..height {
++            let row_off = row * stride;
++            let dst_off = row * width;
++            let mut acc = 0.0_f32;
++            for col in 0..width {
++                acc += cov[row_off + col];
++                alpha[dst_off + col] = (acc.abs().min(1.0) * 255.0 + 0.5) as u8;
++            }
++        }
++        alpha
++    }
+ }
+ 
+-impl skrifa::outline::OutlinePen for VelloPen<'_> {
++impl skrifa::outline::OutlinePen for OutlineRasterizer {
+     fn move_to(&mut self, x: f32, y: f32) {
+-        self.path.move_to((x as f64 + self.x_offset, -y as f64));
++        if self.has_subpath {
++            self.push_edge(self.cur[0], self.cur[1], self.start[0], self.start[1]);
++        }
++        let p = [x + self.x_offset, -y];
++        self.start = p;
++        self.cur = p;
++        self.has_subpath = true;
+     }
+ 
+     fn line_to(&mut self, x: f32, y: f32) {
+-        self.path.line_to((x as f64 + self.x_offset, -y as f64));
++        let p = [x + self.x_offset, -y];
++        self.push_edge(self.cur[0], self.cur[1], p[0], p[1]);
++        self.cur = p;
+     }
+ 
+     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+-        self.path.quad_to(
+-            (cx0 as f64 + self.x_offset, -cy0 as f64),
+-            (x as f64 + self.x_offset, -y as f64),
+-        );
++        let p0 = self.cur;
++        let p1 = [cx0 + self.x_offset, -cy0];
++        let p2 = [x + self.x_offset, -y];
++        let ddx = p0[0] - 2.0 * p1[0] + p2[0];
++        let ddy = p0[1] - 2.0 * p1[1] + p2[1];
++        let err = 0.25 * ddx.hypot(ddy);
++        let steps = (err / 0.1).sqrt().ceil().clamp(1.0, 64.0) as usize;
++        let inv = 1.0 / steps as f32;
++        let mut prev = p0;
++        for i in 1..=steps {
++            let t = i as f32 * inv;
++            let u = 1.0 - t;
++            let nx = u * u * p0[0] + 2.0 * u * t * p1[0] + t * t * p2[0];
++            let ny = u * u * p0[1] + 2.0 * u * t * p1[1] + t * t * p2[1];
++            self.push_edge(prev[0], prev[1], nx, ny);
++            prev = [nx, ny];
++        }
++        self.cur = p2;
+     }
+ 
+     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+-        self.path.curve_to(
+-            (cx0 as f64 + self.x_offset, -cy0 as f64),
+-            (cx1 as f64 + self.x_offset, -cy1 as f64),
+-            (x as f64 + self.x_offset, -y as f64),
+-        );
++        let p0 = self.cur;
++        let p1 = [cx0 + self.x_offset, -cy0];
++        let p2 = [cx1 + self.x_offset, -cy1];
++        let p3 = [x + self.x_offset, -y];
++        let d1 = (p0[0] - 2.0 * p1[0] + p2[0]).hypot(p0[1] - 2.0 * p1[1] + p2[1]);
++        let d2 = (p1[0] - 2.0 * p2[0] + p3[0]).hypot(p1[1] - 2.0 * p2[1] + p3[1]);
++        let err = 0.75 * d1.max(d2);
++        let steps = (err / 0.1).sqrt().ceil().clamp(1.0, 64.0) as usize;
++        let inv = 1.0 / steps as f32;
++        let mut prev = p0;
++        for i in 1..=steps {
++            let t = i as f32 * inv;
++            let u = 1.0 - t;
++            let u2 = u * u;
++            let t2 = t * t;
++            let nx = u2 * u * p0[0]
++                + 3.0 * u2 * t * p1[0]
++                + 3.0 * u * t2 * p2[0]
++                + t2 * t * p3[0];
++            let ny = u2 * u * p0[1]
++                + 3.0 * u2 * t * p1[1]
++                + 3.0 * u * t2 * p2[1]
++                + t2 * t * p3[1];
++            self.push_edge(prev[0], prev[1], nx, ny);
++            prev = [nx, ny];
++        }
++        self.cur = p3;
+     }
+ 
+     fn close(&mut self) {
+-        self.path.close_path();
++        if self.has_subpath {
++            self.push_edge(self.cur[0], self.cur[1], self.start[0], self.start[1]);
++            self.cur = self.start;
++            self.has_subpath = false;
++        }
+     }
+ }
+ 

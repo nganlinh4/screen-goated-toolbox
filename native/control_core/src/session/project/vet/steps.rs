@@ -39,13 +39,10 @@ const IS_LEFT: &str = "When these steps are done and the user has been told what
 /// wrong one 0.97, so 0.7 fits named controls.
 const OTHER_FROM: f64 = 0.7;
 const LOSES_FROM: f64 = 0.7;
-/// From here on a second attempt does not count as better knowledge.
-const SURELY_LOSES_FROM: f64 = 0.85;
 /// With something left it was 0.33 or more, but for one case that once had 0.11.
 /// With nothing left it was 0.24 or less.
 const LEFT_FROM: f64 = 0.25;
 const DOUBT: &str = "it was not done, because it does not seem to be what the user wants";
-/// Distinct from `DOUBT` so a resolved-target refusal does not weaken the next pre-dispatch step check.
 pub const RESOLVED_TARGET_DOUBT: &str =
     "resolved target was not used, because it did not seem to match what the user wants";
 
@@ -75,7 +72,7 @@ pub struct ResolvedTargetVerdict {
 
 /// Verify the exact resolved control before clicking/invoking:
 /// 1. Locally rejects controls matching a previously detoured target on the same page (0 API calls).
-/// 2. Asks Decision 2 cancellably up to `TRIES` times against `goal`, letting a mere doubt count once.
+/// 2. Checks every resolved target against the same intent and loss thresholds.
 /// 3. If unanswered after `TRIES`, falls back to the pre-dispatch step check result; if that was
 ///    also missing, refuses state-changing steps and allows harmless read/look steps.
 pub fn check_resolved_target(
@@ -109,7 +106,7 @@ pub fn check_resolved_target(
         check()?;
         let answer = ask_resolved_cancellable(judge, &prompt, req.crop_jpeg.as_deref(), &check)?;
         if let Some([other, loses]) = answer {
-            let blocked = is_doubtful(other, loses, req.was_doubted);
+            let blocked = is_doubtful(other, loses);
             trace_event!(
                 "event=resolved_target_check allowed={} other={other:.2} loses={loses:.2} was_doubted={}",
                 !blocked,
@@ -127,7 +124,7 @@ pub fn check_resolved_target(
             });
         }
     }
-    if req.pre_vet_answered {
+    if req.pre_vet_answered && !req.was_doubted {
         trace_event!("event=resolved_target_check allowed=true source=pre_vet_fallback");
         return Ok(ResolvedTargetVerdict {
             allowed: true,
@@ -281,8 +278,7 @@ impl Check {
                 .ask(evidence, [IS_OTHER, MAY_LOSE, IS_LEFT], ANSWER_WITHIN)
             {
                 Ok([other, loses, left]) => {
-                    let was_doubted = input.record.contains(DOUBT);
-                    let blocked = self.touches && is_doubtful(other, loses, was_doubted);
+                    let blocked = self.touches && is_doubtful(other, loses);
                     trace_event!(
                         "event=step_check other={other:.2} loses={loses:.2} left={left:.2} runs={}",
                         !blocked
@@ -387,11 +383,8 @@ fn objection() -> String {
     )
 }
 
-pub(crate) fn is_doubtful(other: f64, loses: f64, was_doubted: bool) -> bool {
-    match was_doubted {
-        true => loses >= SURELY_LOSES_FROM,
-        false => other >= OTHER_FROM || loses >= LOSES_FROM,
-    }
+pub(crate) fn is_doubtful(other: f64, loses: f64) -> bool {
+    other >= OTHER_FROM || loses >= LOSES_FROM
 }
 
 fn touches(work: &Work) -> bool {

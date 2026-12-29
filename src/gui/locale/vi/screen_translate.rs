@@ -1,6 +1,6 @@
 use crate::gui::locale::ScreenTranslateLocaleText;
 
-pub(super) fn get() -> ScreenTranslateLocaleText {
+pub(super) const fn get() -> ScreenTranslateLocaleText {
     ScreenTranslateLocaleText {
         screen_translate_subtitle_mode: "Chế độ dịch sub phim/game",
         screen_translate_subtitle_description: "Tự động dịch chữ xuất hiện trong vùng này.",

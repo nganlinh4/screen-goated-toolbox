@@ -11,7 +11,7 @@ impl Drop for TempWav {
 fn write_wav(channels: u16, sample_rate: u32, frames: usize) -> (TempWav, Vec<[f32; 2]>) {
     let mut random = [0u8; 8];
     getrandom::fill(&mut random).unwrap();
-    let path = std::env::temp_dir().join(format!(
+    let path = crate::paths::test_scratch_dir().join(format!(
         "sgt-wav-fast-{}-{}.wav",
         std::process::id(),
         u64::from_ne_bytes(random)

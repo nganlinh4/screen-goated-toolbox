@@ -19,7 +19,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::paths::test_scratch_dir().join(format!(
             "sgt-config-unreadable-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)

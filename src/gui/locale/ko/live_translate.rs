@@ -1,6 +1,6 @@
 use crate::gui::locale::LiveTranslateLocaleText;
 
-pub(super) fn get() -> LiveTranslateLocaleText {
+pub(super) const fn get() -> LiveTranslateLocaleText {
     LiveTranslateLocaleText {
         live_translate_title: "실시간 번역",
         live_translate_btn: "실시간 번역",

@@ -92,7 +92,7 @@ pub fn handle_paste(ctx: &egui::Context) -> bool {
     if let Some(img_bytes) = get_clipboard_image_bytes() {
         // Decoding stays off the UI thread and goes through the shared bounded
         // decoder; an undecodable image still falls back to clipboard text.
-        std::thread::spawn(move || match decode_pasted_image(&img_bytes) {
+        crate::bg_thread::spawn(move || match decode_pasted_image(&img_bytes) {
             Ok(rgba) => super::process_image_content(rgba),
             Err(error) => {
                 crate::log_info!("[paste] clipboard image rejected: {error:#}");
@@ -107,7 +107,7 @@ pub fn handle_paste(ctx: &egui::Context) -> bool {
     if let Some(text) = get_clipboard_text()
         && !text.is_empty()
     {
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || {
             super::process_text_content(text);
         });
         return true;

@@ -1,12 +1,13 @@
 use std::path::{Path, PathBuf};
 
+mod archive_outputs;
 mod collections;
 mod github_pins;
 mod maps;
 
 /// Packs downloaded before sources were digest-pinned stay in the legacy
 /// per-id folders; only bytes that passed verification ever enter this store.
-const VERIFIED_PACKS_DIR: &str = "verified-packs";
+pub(super) const VERIFIED_PACKS_DIR: &str = "verified-packs";
 
 pub(super) const REQUIRED_FILES: [&str; 17] = [
     "pointer.cur",
@@ -108,11 +109,19 @@ pub(crate) struct CursorCollectionSpec {
 }
 
 impl CursorCollectionSpec {
+    pub(super) fn archive(self) -> Option<(&'static str, PinnedBytes)> {
+        match self.source {
+            CollectionSource::Github(_) => None,
+            CollectionSource::ZipArchive { pin, .. } => Some(("_source.zip", pin)),
+            CollectionSource::RarArchive { pin, .. } => Some(("_source.rar", pin)),
+        }
+    }
+
     pub(crate) fn local_dir(self, cache_root: &Path) -> PathBuf {
         cache_root.join(VERIFIED_PACKS_DIR).join(self.id)
     }
 
-    /// Unverified folder from before digest pinning; never read, only removed.
+    /// Legacy files are never applied. Removal requires matching catalog bytes.
     pub(crate) fn legacy_dir(self, cache_root: &Path) -> PathBuf {
         cache_root.join(self.id)
     }
@@ -127,6 +136,48 @@ pub(super) fn source_name_for_file(spec: CursorCollectionSpec, local_name: &str)
 
 pub(super) fn collections() -> &'static [CursorCollectionSpec] {
     &collections::COLLECTIONS
+}
+
+// The catalog pins source archives. Per-output pins also identify an unchanged
+// cursor when its source archive has already been discarded.
+type ArchiveInventory = (
+    &'static str,
+    &'static str,
+    [(u32, [u8; 32]); REQUIRED_FILES.len()],
+);
+
+// Store raw hashes, keeping the readable hex in generated source only.
+const fn output(size: u32, digest: &str) -> (u32, [u8; 32]) {
+    assert!(digest.len() == 64 && size > 0);
+    let mut hash = [0; 32];
+    let mut rest = digest;
+    let mut index = 0;
+    while index < hash.len() {
+        let (byte, next) = rest.split_at(2);
+        let Ok(value) = u8::from_str_radix(byte, 16) else {
+            panic!("invalid cursor digest");
+        };
+        hash[index] = value;
+        rest = next;
+        index += 1;
+    }
+    (size, hash)
+}
+
+impl CursorCollectionSpec {
+    pub(super) fn output_pin(self, index: usize) -> Option<(u64, std::borrow::Cow<'static, str>)> {
+        if let CollectionSource::Github(source) = self.source {
+            let file = source.file_pin(index);
+            return Some((file.size, file.sha256.into()));
+        }
+        let (_, archive) = self.archive()?;
+        let (_, _, files) = archive_outputs::ARCHIVES
+            .iter()
+            .find(|(id, digest, _)| *id == self.id && *digest == archive.sha256)?;
+        let (size, digest) = files[index];
+        let digest = sha2::digest::Output::<sha2::Sha256>::from(digest);
+        Some((size.into(), format!("{digest:x}").into()))
+    }
 }
 
 #[cfg(test)]

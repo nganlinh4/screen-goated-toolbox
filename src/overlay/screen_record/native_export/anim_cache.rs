@@ -10,20 +10,12 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
-
 use super::config::AnimatedCursorSlotData;
 use super::staging;
-
-const MAGIC: &[u8; 8] = b"SGT_ANIM";
-const FORMAT_VERSION: u32 = 2;
+use crate::overlay::screen_record::cursor_cache::{
+    self, FORMAT_VERSION, MAGIC, MAX_CACHE_FILE_BYTES, MAX_FRAME_BYTES, MAX_FRAMES,
+};
 const TILE: u32 = 512;
-const MAX_FRAMES: usize = 240;
-const MAX_CACHE_FILE_BYTES: u64 = 256 * 1024 * 1024;
-const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
-const MAX_CACHE_FILES: usize = 64;
-const MAX_CACHE_TREE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-static CACHE_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 fn cache_dir() -> Option<PathBuf> {
     super::super::runtime_paths::optional_local_data_dir()
@@ -32,11 +24,7 @@ fn cache_dir() -> Option<PathBuf> {
 
 fn cache_path(slot_id: u32, svg_hash: &str) -> Option<PathBuf> {
     if slot_id >= super::super::embedded_assets::CURSOR_ATLAS_SLOT_COUNT
-        || svg_hash.is_empty()
-        || svg_hash.len() > 16
-        || !svg_hash
-            .bytes()
-            .all(|value| value.is_ascii_lowercase() || value.is_ascii_digit())
+        || !cursor_cache::valid_hash(svg_hash)
     {
         return None;
     }
@@ -48,7 +36,8 @@ fn cache_path(slot_id: u32, svg_hash: &str) -> Option<PathBuf> {
 /// frames and returns the preview PNG bytes for JS to reconstruct canvases.
 pub fn load_cache(slot_id: u32, svg_hash: &str) -> Option<CacheLoadResult> {
     let path = cache_path(slot_id, svg_hash)?;
-    let metadata = fs::metadata(&path).ok()?;
+    let _guards = crate::overlay::storage_files::guard_ancestors(path.parent()?).ok()??;
+    let metadata = fs::symlink_metadata(&path).ok()?;
     if !metadata.is_file() || metadata.len() > MAX_CACHE_FILE_BYTES {
         return None;
     }
@@ -75,7 +64,7 @@ pub struct CacheLoadResult {
     pub loop_duration: f64,
     pub natural_width: u32,
     pub natural_height: u32,
-    /// PNG-encoded preview frames (128×128) for JS to reconstruct canvases.
+    /// Frozen SVG preview frames, or PNG frames from an earlier cache.
     pub preview_pngs: Vec<Vec<u8>>,
 }
 
@@ -88,70 +77,16 @@ struct ParsedCache {
 }
 
 fn parse_cache_file(data: &[u8], expected_slot: u32) -> Option<ParsedCache> {
-    let mut pos = 0;
-
-    // Magic
-    if data.len() < 8 || &data[0..8] != MAGIC {
-        return None;
-    }
-    pos += 8;
-
-    let read_u32 = |p: &mut usize| -> Option<u32> {
-        if *p + 4 > data.len() {
-            return None;
-        }
-        let v = u32::from_le_bytes(data[*p..*p + 4].try_into().ok()?);
-        *p += 4;
-        Some(v)
-    };
-    let read_f64 = |p: &mut usize| -> Option<f64> {
-        if *p + 8 > data.len() {
-            return None;
-        }
-        let v = f64::from_le_bytes(data[*p..*p + 8].try_into().ok()?);
-        *p += 8;
-        Some(v)
-    };
-
-    let version = read_u32(&mut pos)?;
-    if version != FORMAT_VERSION {
-        return None;
-    }
-    let slot_id = read_u32(&mut pos)?;
-    if slot_id != expected_slot {
-        return None;
-    }
-    let loop_duration = read_f64(&mut pos)?;
-    let natural_width = read_u32(&mut pos)?;
-    let natural_height = read_u32(&mut pos)?;
-    let export_count = read_u32(&mut pos)? as usize;
-    let preview_count = read_u32(&mut pos)? as usize;
-    if export_count == 0
-        || export_count > MAX_FRAMES
-        || preview_count > MAX_FRAMES
-        || export_count != preview_count
-        || !loop_duration.is_finite()
-        || loop_duration <= 0.0
-        || natural_width == 0
-        || natural_height == 0
-        || natural_width > 16_384
-        || natural_height > 16_384
-    {
-        return None;
-    }
-
+    let mut export = Vec::new();
+    let mut previews = Vec::new();
+    let (loop_duration, natural_width, natural_height) = cursor_cache::inspect(
+        &mut std::io::Cursor::new(data), data.len() as u64, expected_slot,
+        |is_export, range| if is_export { export.push(range) } else { previews.push(range) }
+    ).ok()??;
     let expected_rgba = (TILE * TILE * 4) as usize;
-
-    // Read export frames (PNG → decode to RGBA)
-    let mut export_rgba_frames = Vec::with_capacity(export_count);
-    for _ in 0..export_count {
-        let png_len = read_u32(&mut pos)? as usize;
-        if png_len == 0 || png_len > MAX_FRAME_BYTES || pos.checked_add(png_len)? > data.len() {
-            return None;
-        }
-        let png_data = &data[pos..pos + png_len];
-        pos += png_len;
-
+    let mut export_rgba_frames = Vec::with_capacity(export.len());
+    for range in export {
+        let png_data = &data[range];
         let img = image::load_from_memory(png_data).ok()?;
         let rgba = if img.width() == TILE && img.height() == TILE {
             img.into_rgba8().into_raw()
@@ -170,16 +105,7 @@ fn parse_cache_file(data: &[u8], expected_slot: u32) -> Option<ParsedCache> {
         export_rgba_frames.push(rgba);
     }
 
-    // Read preview frames (kept as PNG bytes — JS decodes them)
-    let mut preview_pngs = Vec::with_capacity(preview_count);
-    for _ in 0..preview_count {
-        let png_len = read_u32(&mut pos)? as usize;
-        if png_len == 0 || png_len > MAX_FRAME_BYTES || pos.checked_add(png_len)? > data.len() {
-            return None;
-        }
-        preview_pngs.push(data[pos..pos + png_len].to_vec());
-        pos += png_len;
-    }
+    let preview_pngs = previews.into_iter().map(|range| data[range].to_vec()).collect();
 
     Some(ParsedCache {
         loop_duration,
@@ -227,22 +153,6 @@ pub fn save_cache(
     if encoded_bytes as u64 > MAX_CACHE_FILE_BYTES {
         return Err("cursor animation cache exceeds the 256 MiB limit".to_string());
     }
-    let _write_guard = CACHE_WRITE_LOCK.lock().unwrap();
-    let dir = cache_dir().ok_or("no local data dir")?;
-    fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
-
-    // Remove any old cache files for this slot (different hash).
-    if let Ok(entries) = fs::read_dir(&dir) {
-        let prefix = format!("slot_{slot_id}_");
-        for entry in entries.flatten() {
-            let name = entry.file_name();
-            let name_str = name.to_string_lossy();
-            if name_str.starts_with(&prefix) && name_str.ends_with(".bin") {
-                let _ = fs::remove_file(entry.path());
-            }
-        }
-    }
-
     let mut buf: Vec<u8> = Vec::with_capacity(encoded_bytes);
     buf.extend_from_slice(MAGIC);
     buf.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
@@ -261,31 +171,6 @@ pub fn save_cache(
         buf.extend_from_slice(&(png.len() as u32).to_le_bytes());
         buf.extend_from_slice(png);
     }
-
-    let temp_path = dir.join(format!(
-        ".cursor-cache-{}-{}-{}.part",
-        std::process::id(),
-        slot_id,
-        chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()
-    ));
-    let mut temp = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp_path)
-        .map_err(|e| format!("create cursor cache temp: {e}"))?;
-    use std::io::Write as _;
-    if let Err(error) = temp.write_all(&buf).and_then(|_| temp.sync_all()) {
-        drop(temp);
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("write cursor cache temp: {error}"));
-    }
-    drop(temp);
-    let _ = fs::remove_file(&path);
-    if let Err(error) = fs::rename(&temp_path, &path) {
-        let _ = fs::remove_file(&temp_path);
-        return Err(format!("publish cursor cache: {error}"));
-    }
-    prune_cache_dir(&dir, &path);
 
     // Also decode export PNGs to RGBA and populate the persistent store.
     let expected_rgba = (TILE * TILE * 4) as usize;
@@ -316,40 +201,10 @@ pub fn save_cache(
         frames: rgba_frames,
     })?;
 
-    Ok(())
-}
-
-fn prune_cache_dir(dir: &std::path::Path, keep: &std::path::Path) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut files = entries
-        .flatten()
-        .filter_map(|entry| {
-            let metadata = entry.metadata().ok()?;
-            (metadata.is_file()
-                && entry.path() != keep
-                && entry.file_name().to_string_lossy().starts_with("slot_")
-                && entry.file_name().to_string_lossy().ends_with(".bin"))
-            .then(|| (metadata.modified().ok(), metadata.len(), entry.path()))
-        })
-        .collect::<Vec<_>>();
-    files.sort_by_key(|(modified, _, _)| *modified);
-    let mut total = files
-        .iter()
-        .map(|(_, bytes, _)| *bytes)
-        .sum::<u64>()
-        .saturating_add(fs::metadata(keep).map(|meta| meta.len()).unwrap_or(0));
-    let mut count = files.len().saturating_add(1);
-    for (_, bytes, path) in files {
-        if count <= MAX_CACHE_FILES && total <= MAX_CACHE_TREE_BYTES {
-            break;
-        }
-        if fs::remove_file(path).is_ok() {
-            count = count.saturating_sub(1);
-            total = total.saturating_sub(bytes);
-        }
+    if let Err(error) = cursor_cache::publish(&path, slot_id, &buf) {
+        crate::log_info!("[Recorder] Cursor frame cache skipped: {error}");
     }
+    Ok(())
 }
 
 #[cfg(test)]

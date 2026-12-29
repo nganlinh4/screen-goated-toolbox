@@ -442,7 +442,6 @@ export function AppView(props: AppViewProps) {
         projects={projects.projects}
         onBeginProjectOpen={beginProjectInteractionShield}
         onLoadProject={handleLoadProjectFromGrid}
-        onProjectsChange={projects.loadProjects}
         onClearProjects={handleClearProjects}
         onDeleteProject={handleDeleteProject}
         onRenameProject={handleRenameProject}

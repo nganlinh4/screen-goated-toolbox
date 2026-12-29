@@ -107,7 +107,7 @@ impl CaptureHandler {
         }
 
         if let Some(encoder) = self.encoder.lock().take() {
-            std::thread::spawn(move || {
+            crate::bg_thread::spawn(move || {
                 let audio_wait = Instant::now();
                 while (!AUDIO_ENCODING_FINISHED.load(Ordering::SeqCst)
                     || !MIC_AUDIO_ENCODING_FINISHED.load(Ordering::SeqCst))

@@ -13,7 +13,7 @@ struct TestRoot(PathBuf);
 
 impl TestRoot {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::paths::test_scratch_dir().join(format!(
             "sgt-config-isolation-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -29,7 +29,7 @@ impl TestRoot {
 impl Drop for TestRoot {
     fn drop(&mut self) {
         let root = std::fs::canonicalize(&self.0).unwrap();
-        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let temp = std::fs::canonicalize(crate::paths::test_scratch_dir()).unwrap();
         assert!(root.starts_with(&temp) && root != temp);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -82,10 +82,7 @@ fn isolated_config_child() {
     let path = get_config_path();
     let local = root.join("local-app-data").join("screen-goated-toolbox");
     assert_eq!(crate::paths::app_runtime_local_data_dir(), local);
-    assert_eq!(
-        crate::paths::app_sgt_dir(),
-        root.join("local-app-data").join("SGT")
-    );
+    assert_eq!(crate::paths::app_sgt_dir(), local);
     #[cfg(not(feature = "recorder-worker"))]
     {
         let temporary = root.join("temp").join("screen-goated-toolbox");
@@ -155,7 +152,7 @@ fn isolated_config_child() {
     assert!(explicit.status().unwrap().success());
     assert_eq!(
         path,
-        root.join("roaming-state")
+        root.join("local-app-data")
             .join("screen-goated-toolbox")
             .join("config_v3.json")
     );
@@ -182,7 +179,7 @@ fn isolated_host_and_worker_use_only_their_selected_config() {
     let first = root.0.join("first");
     let second = root.0.join("second");
     let isolated_config = first
-        .join("roaming-state")
+        .join("local-app-data")
         .join("screen-goated-toolbox")
         .join("config_v3.json");
     std::fs::create_dir_all(isolated_config.parent().unwrap()).unwrap();
@@ -220,7 +217,7 @@ fn isolated_host_and_worker_use_only_their_selected_config() {
             "writer-a" | "writer-b"
         ));
         let second_path = second
-            .join("roaming-state")
+            .join("local-app-data")
             .join("screen-goated-toolbox")
             .join("config_v3.json");
         assert_eq!(saved(&second_path).api_key, "writer-c");

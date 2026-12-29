@@ -51,7 +51,7 @@ pub fn warmup() {
         return;
     }
 
-    std::thread::spawn(|| {
+    crate::bg_thread::spawn(|| {
         internal_create_window_loop();
     });
 }

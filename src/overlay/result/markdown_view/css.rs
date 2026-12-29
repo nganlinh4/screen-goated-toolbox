@@ -10,6 +10,9 @@ pub fn get_export_font_style() -> String {
 /// Raw cards load on the compositor's isolated card origin, including this font resource.
 pub fn get_compositor_font_style() -> String {
     let font_face = crate::overlay::result::scene_compositor::font::isolated_face_css();
+    if font_face.is_empty() {
+        return String::new();
+    }
     format!(
         r#"<style>
         {font_face}

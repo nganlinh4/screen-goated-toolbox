@@ -97,6 +97,7 @@ scope here. See [`docs/COMPONENT_DELIVERY.md`](docs/COMPONENT_DELIVERY.md) and
 
 ## Documentation
 
+- [Storage, retention limits and cleanup](docs/STORAGE.md)
 - [Development](docs/DEVELOPMENT.md)
 - [Release process](docs/RELEASING.md)
 - [Computer Control development contract](docs/COMPUTER_CONTROL_DEVELOPMENT.md)

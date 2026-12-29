@@ -9,8 +9,7 @@ pub(crate) enum Proof {
     Report,
     /// The picture has to change.
     Change,
-    /// Keys cannot miss. When the core expects nothing to look at, a change is
-    /// enough.
+    /// A changed screen after a key does not identify the resulting effect.
     Keys,
     /// It printed what came of it. Whether that is all that the user wants is for
     /// the judge to say.
@@ -52,13 +51,12 @@ impl Proof {
     }
 
     /// Whether finished work had its effect, as far as anyone can say yet.
-    /// `is_expected`: the core saw no need to look at it.
-    pub(crate) fn holds(self, has_changed: Option<bool>, is_expected: bool) -> bool {
+    pub(crate) fn holds(self, has_changed: Option<bool>, has_output: bool) -> bool {
         match self {
-            Self::Report | Self::Output => true,
+            Self::Report => true,
+            Self::Output => has_output,
             Self::Change => has_changed == Some(true),
-            Self::Keys => is_expected && has_changed == Some(true),
-            Self::Look => false,
+            Self::Keys | Self::Look => false,
         }
     }
 }
@@ -101,7 +99,9 @@ mod tests {
         let both = work(json!([{ "action": "scroll", "direction": "up" }, click]));
         assert!(!Proof::of(&both).holds(Some(true), true));
         let keys = Proof::of(&work(json!([{ "action": "press", "text": "f5" }])));
-        assert!(keys.holds(Some(true), true) && !keys.can_end());
+        assert!(!keys.holds(Some(true), true) && !keys.can_end());
+        assert!(!Proof::Output.holds(Some(true), false));
+        assert!(Proof::Output.holds(None, true));
         assert!(!keys.holds(Some(true), false) && !keys.holds(Some(false), true));
     }
 

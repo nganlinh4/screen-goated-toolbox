@@ -18,7 +18,7 @@ history keeps them, and a rule that still matters belongs here or in
 ## Benchmark day
 
 ```powershell
-$day = "target/catalog-benchmark/day-2026-01-31"
+$day = "$env:LOCALAPPDATA/SGT-Development/checkpoints/catalog-benchmark/day-2026-01-31"
 py -3 scripts/catalog_model_discovery.py --output "$day/catalog-model-discovery.json"
 py -3 scripts/catalog_benchmark_day.py build   $day
 py -3 scripts/catalog_benchmark_day.py run     $day
@@ -26,6 +26,12 @@ py -3 scripts/catalog_benchmark_day.py recover $day
 py -3 scripts/catalog_benchmark_day.py packets $day
 py -3 scripts/catalog_benchmark_day.py finish  $day --reviewer "Claude agent"
 ```
+
+The day contains durable evidence. Its debug executable lives under
+`SGT-Development/cache/evidence/catalog-tests-<key>` and expires after 14
+inactive days. Run the build command again if it expires. On this checkout the
+default history reader also includes compatible legacy runs under
+`target/catalog-benchmark` without moving them.
 
 1. **Candidates.** To test uncataloged endpoints, save a superset of the catalog
    as `candidate-catalog.json` in the day folder before `build`. That debug binary

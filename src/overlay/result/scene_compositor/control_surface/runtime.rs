@@ -1,7 +1,8 @@
 //! JavaScript for controls rendered by the shared result scene compositor.
 
 pub fn get_javascript() -> &'static str {
-    r#"
+    sgt_templates::packed_str!(
+        r#"
 window.registeredWindows = {}; window.L10N = #L10N_JSON#;
 window.iconSvgs = #ICON_SVGS_JSON#;
 let lastVisibleState = new Map();
@@ -355,4 +356,5 @@ function action(hwnd, cmd) {
 
 window.updateButtonOpacity = updateButtonOpacity;
 "#
+    )
 }

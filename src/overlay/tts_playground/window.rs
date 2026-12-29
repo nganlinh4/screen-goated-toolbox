@@ -7,7 +7,6 @@ use crate::win_types::HwndWrapper;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
-use wry::WebViewBuilder;
 
 pub(super) fn show() {
     let action = super::WINDOW_LIFECYCLE
@@ -16,7 +15,7 @@ pub(super) fn show() {
         .show();
     match action {
         super::lifecycle::ShowAction::Start => {
-            std::thread::spawn(internal_create_loop_entry);
+            crate::bg_thread::spawn(internal_create_loop_entry);
         }
         super::lifecycle::ShowAction::Post(hwnd, generation) => unsafe {
             let _ = PostMessageW(
@@ -254,7 +253,10 @@ unsafe fn internal_create_loop() {
             let init = crate::overlay::webview_init::acquire("tts-playground");
             let expected_page = page_url.clone();
             let window_id = hwnd.0 as isize;
-            let builder = WebViewBuilder::new_with_web_context(context_ref.as_mut().unwrap())
+            let builder = context_ref
+                .as_mut()
+                .unwrap()
+                .builder()
                 .with_background_color(background)
                 .with_initialization_script(&init_script)
                 .with_ipc_handler(move |request: wry::http::Request<String>| {
@@ -348,7 +350,7 @@ fn internal_create_loop_entry() {
         .unwrap_or_else(|error| error.into_inner())
         .thread_finished()
     {
-        std::thread::spawn(internal_create_loop_entry);
+        crate::bg_thread::spawn(internal_create_loop_entry);
     }
 }
 
@@ -357,7 +359,7 @@ fn internal_create_loop_entry() {
 /// (no post) when nothing is playing, so it costs nothing at rest.
 fn spawn_playback_ticker(hwnd: HWND, generation: usize) {
     let target = crate::win_types::SendHwnd(hwnd);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         // Capture the whole SendHwnd (Send) rather than the bare HWND field.
         let target = target;
         loop {

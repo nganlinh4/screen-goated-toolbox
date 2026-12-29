@@ -288,9 +288,9 @@ pub fn steps_schema() -> Value {
             "action": { "type": "STRING", "description": "select_tab activates an existing tab by title \
                 without navigation. close_tab closes an existing tab by title (restoring the previous active \
                 tab when closing a background tab; always pass each explicit tab title when closing multiple \
-                tabs) without clicking coordinates. switch_to activates an existing window by title. \
+                tabs) without clicking coordinates. switch_to activates a listed window by reference or title. \
                 hover glides the mouse pointer to a target without clicking to reveal auto-hiding controls, \
-                menus, or tooltips. middle_click performs a middle mouse click. click invokes a control. \
+                menus, or tooltips. middle_click performs a middle mouse click. click invokes a control. replace_text sets a complete field value. type inserts at the caret. \
                 Use turn_on or turn_off for binary states. read_text puts the text of the page or window \
                 in front, or of its target, into the report; it is how a batch finds something out. scroll_to brings words from the text of the page \
                 in front into view at once, from anywhere in it. keep_scrolling performs smooth continuous \
@@ -313,10 +313,10 @@ pub fn steps_schema() -> Value {
             "x": number("0 to 1000, left to right, in the latest picture"),
             "y": number("0 to 1000, top to bottom"),
             "text": text("For select_tab or close_tab, tab title or unique part (optional for \
-                close_tab to close the active tab). For switch_to, window title. For scroll_to, a few \
+                close_tab to close the active tab). For switch_to, listed reference or window title. For scroll_to, a few \
                 words of one line, exactly as in the text of the page. For read_text, optional words to read around. \
                 Also content for typing, key sequence for press/hold_key, resource name or path for open."),
-            "window": text("Optional owner title for select_tab or close_tab. Omit unless known."),
+            "window": text("Optional owner reference or title for select_tab or close_tab. Omit unless known."),
             "optional": { "type": "BOOLEAN", "description": "true: go on without this step when its target is not there" },
             "table": { "type": "ARRAY", "items": {
                 "type": "ARRAY", "items": { "type": "STRING" }

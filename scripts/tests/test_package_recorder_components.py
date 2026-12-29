@@ -4,6 +4,7 @@ import importlib.util
 import base64
 import sys
 import tempfile
+from scripts.dev_cache_paths import unit_test_parent
 import unittest
 from pathlib import Path
 
@@ -24,7 +25,7 @@ class RecorderPackageContractTests(unittest.TestCase):
         packages = [{"name": "fixture", "version": "1", "licenseExpression": "MPL-2.0", "files": []}]
         with self.assertRaisesRegex(RuntimeError, "complete MPL-2.0 text is missing"):
             MODULE.complete_license_inventory("fixture", packages)
-        with tempfile.TemporaryDirectory() as raw_temp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as raw_temp:
             license_path = Path(raw_temp) / "MPL-2.0.txt"
             license_path.write_bytes(b"Mozilla Public License Version 2.0\n")
             text = MODULE.license_record(license_path)
@@ -40,7 +41,7 @@ class RecorderPackageContractTests(unittest.TestCase):
             })
 
     def test_package_is_deterministic_and_content_addressed(self) -> None:
-        with tempfile.TemporaryDirectory() as raw_temp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as raw_temp:
             temp = Path(raw_temp)
             output = temp / "output"
             output.mkdir()
@@ -81,7 +82,7 @@ class RecorderPackageContractTests(unittest.TestCase):
         self.assertEqual("5.5.0", current["version"])
 
     def test_package_rejects_unsafe_inventory_paths(self) -> None:
-        with tempfile.TemporaryDirectory() as raw_temp:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as raw_temp:
             temp = Path(raw_temp)
             output = temp / "output"
             output.mkdir()

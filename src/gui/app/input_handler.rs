@@ -98,13 +98,11 @@ fn spawn_drop_selector(
     guard: file_load::SelectionGuard<'static>,
     work: impl FnOnce() + Send + 'static,
 ) {
-    if std::thread::Builder::new()
-        .name("dropped-file-selector".into())
-        .spawn(move || {
-            let _guard = guard;
-            work();
-        })
-        .is_err()
+    if crate::bg_thread::spawn_named("dropped-file-selector".into(), move || {
+        let _guard = guard;
+        work();
+    })
+    .is_err()
     {
         notify_drop_error(file_load::DropError::ProcessingFailed);
     }

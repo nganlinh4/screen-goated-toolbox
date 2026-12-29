@@ -14,14 +14,12 @@ const RESULT_START_BUDGET: Duration = Duration::from_secs(10);
 /// Requires an installed WebView2 runtime. Safe to call more than once.
 pub(crate) fn begin() {
     super::result::scene_compositor::warmup();
-    let started = std::thread::Builder::new()
-        .name("sgt-overlay-warm-start".to_string())
-        .spawn(|| {
-            // One browser start at a time, so warming never competes with the
-            // rest of application startup for more than one renderer's work.
-            super::result::scene_compositor::wait_until_ready(RESULT_START_BUDGET);
-            super::status_compositor::warmup();
-        });
+    let started = crate::bg_thread::spawn_named("sgt-overlay-warm-start".to_string(), || {
+        // One browser start at a time, so warming never competes with the
+        // rest of application startup for more than one renderer's work.
+        super::result::scene_compositor::wait_until_ready(RESULT_START_BUDGET);
+        super::status_compositor::warmup();
+    });
     if let Err(error) = started {
         crate::log_info!("[WarmStart] status renderer stays on demand: {error}");
     }

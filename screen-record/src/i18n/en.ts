@@ -53,6 +53,8 @@ const en = {
   reloadRecorder: 'Reload recorder',
   projectRenameFailed: 'Could not rename the project.',
   projectDeleteFailed: 'Could not delete the project.',
+  projectMediaDeleteFailed: 'The project was removed. Some media files could not be deleted.',
+  backgroundListUnavailable: 'Could not save recent backgrounds. Automatic background cleanup paused.',
   projectClearFailed: 'Could not clear the projects.',
   projectSaveFailed: 'Could not save the current project.',
   exportUnknownFailure: 'Export stopped because of an unexpected problem. The details were written to the app log; try again, or restart the app if it keeps failing.',

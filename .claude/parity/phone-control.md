@@ -873,6 +873,12 @@ the same versioned catalog boundary.
 
 ### Viewport visibility and post-resolution target vetting
 
+Both hosts use the same Rust planner. A conclusive quick decision skips the
+planner request. Each consultation uses at most two distinct available workers
+in catalog order. Recovery increases evidence quality and reasoning effort while
+keeping the working chain first. Repeated attempts use the same target and
+effect checks as the first attempt. See `parity-fixtures/phone-control/model-chain.json`.
+
 Every semantic or visual target resolved by `do` or `batch` must pass viewport
 visibility and post-resolution vetting before input dispatch. Off-screen targets
 return `target_offscreen` and mismatched/stale targets return `stale_target`, both

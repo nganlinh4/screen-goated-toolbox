@@ -10,6 +10,24 @@
 - Shared fixtures: [translation-gummy](../../parity-fixtures/translation-gummy)
 
 ## Contract
+
+- Transcript history retains 50 rows by default, configurable from 20 to 200.
+  Android installations without a saved preference and more than 50 existing
+  rows inherit their previous 200-row allowance. This avoids truncating a
+  longer history on upgrade. The limit is independent of unfinished language
+  edits. Only a committed setting authorizes pruning.
+- Keep the newest rows, counting session separators. Discard the remainder of
+  a pair split at the boundary. Preserve standalone outputs. Remove leading
+  and consecutive separators after trimming or deleting a group. Deleting
+  either row of a pair removes both by current ID. Clear removes the list.
+  Neither operation ends the active session.
+- Storage & cleanup is the only place to set the transcript limit. Commit a
+  changed value on release without a separate Apply step. Keep transcript
+  deletion and clear actions beside the rows. Changing the limit must work
+  with the tool closed and preserve live sessions and pending language edits.
+  Preserve malformed snapshots. Identify a transcript read or save failure
+  by name wherever it appears, including Android Storage. Give a next step
+  without displaying or logging any transcript content.
 - Local speech activity uses the shared noise-relative policy in `parity-fixtures/preset-system/microphone-activity.json`; `speechRms` is the maximum threshold, not a fixed quiet-speech gate.
 
 - Two profiles each require a language and may add accent/tone.

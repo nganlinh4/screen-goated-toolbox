@@ -31,34 +31,85 @@ pub fn save_wav(default_filename: &str, wav_bytes: &[u8]) -> Result<PathBuf, Str
 /// user-chosen path. Uses the FFmpeg dependency manager so an automatic
 /// download happens if missing.
 #[cfg(not(feature = "recorder-worker"))]
-pub fn save_mp3(default_filename: &str, wav_bytes: &[u8], clip_id: u64) -> Result<PathBuf, String> {
+pub fn save_mp3(default_filename: &str, wav_bytes: &[u8]) -> Result<PathBuf, String> {
     let ffmpeg =
         crate::gui::settings_ui::download_manager::ffmpeg_dependency::acquire_ffmpeg_with_badge()?;
     let output_path = save_file_dialog(default_filename, "MP3 Audio (*.mp3)", "*.mp3", "mp3")?;
-    let temp_wav = std::env::temp_dir().join(format!("sgt_tts_playground_{clip_id}.wav"));
-    std::fs::write(&temp_wav, wav_bytes).map_err(|err| err.to_string())?;
+    encode_mp3(&ffmpeg.executable(), wav_bytes, &output_path)?;
+    Ok(output_path)
+}
 
-    let output = crate::system_command::background_command(ffmpeg.executable())
+#[cfg(not(feature = "recorder-worker"))]
+fn encode_mp3(
+    ffmpeg: &std::path::Path,
+    wav_bytes: &[u8],
+    path: &std::path::Path,
+) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    let mut child = crate::system_command::background_command(ffmpeg)
         .args([
+            "-nostdin",
+            "-hide_banner",
+            "-v",
+            "error",
+            "-nostats",
+            "-xerror",
             "-y",
+        ])
+        .args([
+            "-f",
+            "wav",
             "-i",
-            temp_wav.to_str().unwrap_or(""),
+            "pipe:0",
             "-codec:a",
             "libmp3lame",
             "-b:a",
             "192k",
-            output_path.to_str().unwrap_or(""),
         ])
-        .output()
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .map_err(|err| format!("Failed to launch FFmpeg: {err}"))?;
-
-    let _ = std::fs::remove_file(&temp_wav);
-
+    let mut input = child.stdin.take().expect("piped FFmpeg input");
+    // Drain diagnostics while sending the clip. Both pipes have finite capacity.
+    let (output, sent) = std::thread::scope(|scope| {
+        let sender = std::thread::Builder::new()
+            .name("mp3-input".to_owned())
+            .spawn_scoped(scope, move || input.write_all(wav_bytes));
+        let output = child.wait_with_output();
+        let sent = sender.and_then(|thread| {
+            thread
+                .join()
+                .unwrap_or_else(|_| Err(std::io::Error::other("audio writer stopped")))
+        });
+        (output, sent)
+    });
+    let output = output.map_err(|error| format!("FFmpeg MP3 export failed: {error}"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(format!("FFmpeg MP3 export failed: {stderr}"));
     }
-    Ok(output_path)
+    sent.map_err(|error| format!("Failed to send WAV data: {error}"))
+}
+
+#[cfg(all(test, not(feature = "recorder-worker")))]
+#[test]
+#[ignore = "requires an installed FFmpeg via SGT_TEST_FFMPEG"]
+fn mp3_export_streams_long_clips_and_surfaces_input_errors() {
+    let ffmpeg = PathBuf::from(std::env::var_os("SGT_TEST_FFMPEG").unwrap());
+    let root = crate::paths::TestTempDir::new("mp3-export");
+    let out = root.join("export.mp3");
+    let wav = crate::api::audio::encode_wav(&vec![0; 24_000 * 30], 24_000, 1);
+    encode_mp3(&ffmpeg, &wav, &out).unwrap();
+    let bytes = std::fs::read(&out).unwrap();
+    assert!(bytes.len() > 500_000);
+    assert!(encode_mp3(&ffmpeg, &vec![0; wav.len()], &out).is_err());
+    assert_eq!(std::fs::read(&out).unwrap(), bytes);
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
 }
 
 #[cfg(not(feature = "recorder-worker"))]

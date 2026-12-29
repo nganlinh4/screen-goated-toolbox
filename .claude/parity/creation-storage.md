@@ -12,6 +12,13 @@
 
 ## Behavior Contract
 
+- Clearing a tool's saved results is a single user action. Both platforms
+  check the entire selection before deleting any file. A changed file or
+  shared reference blocks deletion. A legacy entry without an ownership
+  proof can leave history without removing its files. On Windows the host
+  commits verified deletion intents together. Recovery
+  still verifies each primary and its companion together. A partial failure
+  refreshes the current list on both platforms.
 - An accepted dispatch retains its frozen request, artifact and ownership proof
   until its handoff finishes or its cancellation cleanup is proved complete.
 - A temporarily unavailable destination suspends that handoff without invalidating

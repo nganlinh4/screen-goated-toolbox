@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use image::ImageEncoder as _;
 use serde::Deserialize;
 
 use super::contract::{
@@ -59,7 +58,7 @@ pub(super) fn start(value: serde_json::Value, admission: super::LabSnapshot) {
         .get("done")
         .and_then(|item| item.as_str())
         .map(PathBuf::from);
-    std::thread::spawn(move || {
+    crate::bg_thread::spawn(move || {
         let owner = std::cell::Cell::new(None);
         let result = match (run_directory, output) {
             (Some(run_directory), Some(output)) => {
@@ -108,7 +107,7 @@ fn replay(
         .find(|path| path.is_file())
         .context("replay source is missing")?;
     let record_path = run_directory.join("run.json");
-    let image = image::open(&source_path)
+    let image = crate::image_decode::load_from_file(&source_path)
         .with_context(|| format!("open replay source {}", source_path.display()))?
         .to_rgba8();
     let record: ReplayRecord = serde_json::from_slice(&std::fs::read(&record_path)?)?;
@@ -175,14 +174,8 @@ fn replay(
         "replay request was superseded"
     );
     let (image, _) = super::evidence_capture::capture_stable_selection(selection)?;
-    let image = image::DynamicImage::ImageRgba8(image).to_rgb8();
-    let mut encoded = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 88).write_image(
-        image.as_raw(),
-        image.width(),
-        image.height(),
-        image::ExtendedColorType::Rgb8,
-    )?;
+    let encoded =
+        crate::image_decode::encode_jpeg_rgba(image.as_raw(), image.width(), image.height(), 88)?;
     let mut staged_output = super::lab_output::StagedFile::new(output, &encoded)?;
     let mut staged_done = done
         .filter(|path| path.is_absolute())
