@@ -14,6 +14,7 @@ import dev.screengoated.toolbox.mobile.ui.isEnabled
 import dev.screengoated.toolbox.mobile.ui.withEnabled
 import dev.screengoated.toolbox.mobile.preset.PresetProviderSettings
 import java.io.File
+import java.security.MessageDigest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -265,15 +266,41 @@ class MobileShellParityTest {
         assertEquals(case.getValue("expected_dark_asset").jsonPrimitive.content, MobileBrandAssets.WINDOWS_DARK_ICON_SOURCE)
         assertEquals(case.getValue("expected_light_asset").jsonPrimitive.content, MobileBrandAssets.WINDOWS_LIGHT_ICON_SOURCE)
 
-        assertEquals(
-            File(repoRoot(), MobileBrandAssets.WINDOWS_DARK_ICON_SOURCE).readBytes().toList(),
-            File(repoRoot(), "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_dark.png").readBytes().toList(),
-        )
-        assertEquals(
-            File(repoRoot(), MobileBrandAssets.WINDOWS_LIGHT_ICON_SOURCE).readBytes().toList(),
-            File(repoRoot(), "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_light.png").readBytes().toList(),
-        )
+        val manifest = json.parseToJsonElement(
+            File(repoRoot(), "mobile/scripts/brand_drawables_manifest.json").readText(),
+        ).jsonObject.getValue("entries").jsonObject
+
+        fun verifyEntry(key: String, expectedSource: String) {
+            val entry = manifest.getValue(key).jsonObject
+            assertEquals(expectedSource, entry.getValue("source").jsonPrimitive.content)
+            assertEquals(
+                "Run py -3 mobile/scripts/sync_brand_drawables.py after updating $expectedSource",
+                entry.getValue("sourceSha256").jsonPrimitive.content,
+                sha256Hex(File(repoRoot(), expectedSource).readBytes()),
+            )
+            for ((pathField, shaField) in listOf("icon" to "iconSha256", "splash" to "splashSha256")) {
+                val webpBytes = File(repoRoot(), entry.getValue(pathField).jsonPrimitive.content).readBytes()
+                assertEquals(
+                    "RIFF",
+                    webpBytes.copyOfRange(0, 4).decodeToString(),
+                )
+                assertEquals(
+                    "WEBP",
+                    webpBytes.copyOfRange(8, 12).decodeToString(),
+                )
+                assertEquals(
+                    entry.getValue(shaField).jsonPrimitive.content,
+                    sha256Hex(webpBytes),
+                )
+            }
+        }
+
+        verifyEntry("dark", MobileBrandAssets.WINDOWS_DARK_ICON_SOURCE)
+        verifyEntry("light", MobileBrandAssets.WINDOWS_LIGHT_ICON_SOURCE)
     }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     @Test
     fun toolsTabOwnsItsScrollAndViewportFooter() {
@@ -301,6 +328,23 @@ class MobileShellParityTest {
 
     private fun mobileShellFixtureCase(name: String) =
         fixtureCase("parity-fixtures/mobile-shell/ui-language-theme.json", name)
+
+    @Test
+    fun settingsRestoreHasNoCollectionMutationCallback() {
+        val policy = loadFixture("parity-fixtures/mobile-shell/ui-language-theme.json")
+            .getValue("restoreDefaults").jsonObject
+        assertTrue(policy.getValue("preserveRetention").jsonPrimitive.boolean)
+        assertFalse(policy.getValue("deleteLocalDataByDefault").jsonPrimitive.boolean)
+        val app = File(repoRoot(), "mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile")
+        val restore = File(app, "ui/SgtMobileApp.kt").readText()
+            .substringAfter("onResetDefaults = {").substringBefore("},")
+        assertTrue(restore.contains("onRestoreAppSettingsDefaults()"))
+        assertFalse(restore.contains("history", ignoreCase = true))
+        assertFalse(restore.contains("creation", ignoreCase = true))
+        val settings = File(app, "MainViewModel.kt").readText()
+            .substringAfter("fun restoreAppSettingsDefaults() {").substringBefore("}")
+        assertFalse(settings.contains("historyRepository"))
+    }
 
     private fun credentialsFixtureCase(name: String) =
         fixtureCase("parity-fixtures/mobile-shell/credentials-provider-order.json", name)

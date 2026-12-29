@@ -49,30 +49,22 @@ Set `JAVA_HOME`, `ANDROID_HOME`, and `ANDROID_SDK_ROOT` for the local installati
 
 ## Android Video Downloader development
 
-The Full flavor uses SGT's public [youtubedl-android repository](https://github.com/nganlinh4/youtubedl-android).
-Run the clone command from the directory containing the SGT checkout.
+The Full flavor is completely self-contained in this repository — no sibling
+`youtubedl-android` checkout is required to build or test Android.
 
-```sh
-git clone https://github.com/nganlinh4/youtubedl-android.git
-```
-
-```text
-<any parent folder>/
-  screen-goated-toolbox/
-    mobile/
-  youtubedl-android/
-```
-
-Gradle uses the sibling checkout for both the composite build and the bundled
-native launchers. To reproduce CI locally, use the commit pinned in the
-[Android CI workflow](../.github/workflows/development.yml).
-
-The [Android agent rules](AGENTS.md#owned-downloader-dependency) define ownership
-and push authority. For a fix in the shared library, follow these steps.
-
-1. Implement and verify the fix in `youtubedl-android`, then commit and push it to that repository's `origin`.
-2. Update the Android CI checkout pin to the pushed commit. If any native launcher bytes changed, update their sizes and SHA-256 hashes in the [launcher contract](androidApp/gradle/runtime-delivery.gradle.kts).
-3. With the sibling checkout at that commit, run the [Full unit tests and debug build](#build-and-test-on-windows).
+- App-side download orchestration, yt-dlp PGP verification, and on-demand
+  runtime installation live under `mobile/androidApp/src/full/java/dev/screengoated/toolbox/mobile/downloader/`.
+- The four 16 KB-aligned native `dlopen` launchers (`libpython.so`,
+  `libqjs_runner.so`, `libffmpeg.so`, `libffprobe.so`) are compiled directly
+  from `mobile/androidApp/native/downloader_launchers/*.c` by Gradle task
+  `stageFullDownloaderLaunchers` in `androidApp/gradle/runtime-delivery.gradle.kts`
+  and verified for AArch64 PIE, 16 KB `PT_LOAD`
+  alignment, and minimal `DT_NEEDED` by `verifyFullDownloaderLaunchers`.
+- The downloadable Python/QuickJS/FFmpeg runtime archives are pinned by exact
+  size and SHA-256 in `mobile/androidApp/delivery/downloader-runtime.json`.
+  Clone [nganlinh4/youtubedl-android](https://github.com/nganlinh4/youtubedl-android)
+  into `%LOCALAPPDATA%\SGT-Development\` only when rebuilding those upstream
+  runtime zips.
 
 ## Build and test on Windows
 
@@ -242,17 +234,19 @@ Copied outputs:
 - `target/release/ScreenGoatedToolbox_v<VERSION>.apk`
 - `target/release/ScreenGoatedToolbox_v<VERSION>.aab` when `-IncludeAab` is used.
 
-Before publishing a Full build whose downloader manifest changes, prepare the
-two custom archives and upload the printed, uniquely named files without
-replacing an existing runtime-bundles asset:
+To verify the Full downloader archives against the pinned delivery manifest,
+run the following command from the repository root.
 
 ```powershell
 .\mobile\scripts\prepare-downloader-runtime-bundles.ps1
 ```
 
-The script verifies its source archives against the build manifest before it
-copies anything. Full asset merging fails when the delivery manifest is absent
-or violates the immutable URL/identity contract.
+The script reads the published Python and FFmpeg bundles into a new managed
+cache job. It checks size, SHA-256, inventory and required paths before writing
+`delivery.json`. Pass `-PythonArchive` and `-FfmpegArchive` to check local
+archives instead. The Python pack includes both QuickJS libraries required by
+the Full launcher. Follow [component delivery](../docs/COMPONENT_DELIVERY.md)
+for changed bundles.
 
 ## Play on-demand delivery
 

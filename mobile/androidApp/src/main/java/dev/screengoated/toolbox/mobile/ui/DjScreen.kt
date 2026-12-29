@@ -13,18 +13,34 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.screengoated.toolbox.mobile.service.dj.DjJsBridge
 import dev.screengoated.toolbox.mobile.service.dj.DjWebViewHolder
-import java.io.FileNotFoundException
+import dev.screengoated.toolbox.mobile.uiassets.AndroidWebAssets
+import dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+import dev.screengoated.toolbox.mobile.uiassets.VerifiedAssetPackStore
+import java.io.File
+import java.io.FileInputStream
 import java.net.URI
 import java.util.Locale
 
@@ -38,6 +54,44 @@ internal fun DjScreen(
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
+    var retryToken by remember { mutableIntStateOf(0) }
+    val bundleState by produceState<Result<File>?>(
+        initialValue = null,
+        key1 = retryToken,
+    ) {
+        value = null
+        value = runCatching { AndroidWebAssets.ensurePromptDj(appContext) }
+    }
+    val bundleDir = bundleState?.getOrNull()
+    if (bundleDir == null) {
+        BackHandler { onBack() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bundleState?.isFailure == true) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    Text(
+                        text = bundleState?.exceptionOrNull()?.message ?: "Download failed",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Button(onClick = { retryToken++ }) {
+                        Text("Retry")
+                    }
+                }
+            } else {
+                CircularProgressIndicator()
+            }
+        }
+        return
+    }
+
     val handler = remember { Handler(Looper.getMainLooper()) }
     val jsBridge = remember { DjJsBridge(appContext) }
 
@@ -89,7 +143,7 @@ internal fun DjScreen(
     val escapedKey = remember(apiKey) { escapeJs(apiKey) }
     val theme = if (isDark) "dark" else "light"
 
-    DisposableEffect(webView) {
+    DisposableEffect(webView, bundleDir) {
         // Re-add the JS bridge once per screen entry so the current
         // DjJsBridge instance is active. addJavascriptInterface replaces
         // any previous binding with the same name.
@@ -135,15 +189,20 @@ internal fun DjScreen(
                 if (url.scheme != "https" || url.host != DJ_ASSET_HOST) return null
 
                 val assetPath = djAssetPathFor(url.path ?: return null) ?: return null
-                return try {
+                if (assetPath == "GoogleSansFlex.woff") {
+                    val stream = ProductFonts.openWebFont(appContext) ?: return null
+                    return WebResourceResponse("font/woff", null, stream)
+                }
+                val relative = assetPath.removePrefix("promptdj/")
+                val file = VerifiedAssetPackStore.resolveSafeFile(bundleDir, relative) ?: return null
+                if (!file.isFile) return null
+                return runCatching {
                     WebResourceResponse(
                         mimeTypeForAsset(assetPath),
                         "UTF-8",
-                        appContext.assets.open(assetPath),
+                        FileInputStream(file),
                     )
-                } catch (_: FileNotFoundException) {
-                    null
-                }
+                }.getOrNull()
             }
         }
 

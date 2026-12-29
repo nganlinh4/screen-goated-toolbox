@@ -273,8 +273,8 @@ class MainViewModel(
         historyRepository.updateMaxItems(value)
     }
 
-    fun resetHistoryDefaults() {
-        historyRepository.resetSettingsToDefaults()
+    fun onHistoryMaxCreationItemsChanged(value: Int) {
+        historyRepository.updateMaxCreationItems(value)
     }
 
     fun deleteHistoryItem(id: Long) {

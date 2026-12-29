@@ -9,18 +9,20 @@
       "sizeBytes": 3072469
     },
     {
-      "asset": "sgt-downloader-python-arm64-0.18.2-dd876a07e5e1cd81.zip",
-      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-downloader-python-arm64-0.18.2-dd876a07e5e1cd81.zip",
-      "entryCount": 1034,
+      "asset": "sgt-downloader-python-arm64-0.18.2-3cae4e62b6f6dc6e.zip",
+      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-downloader-python-arm64-0.18.2-3cae4e62b6f6dc6e.zip",
+      "entryCount": 1036,
       "requiredPaths": [
         "usr/lib/libpython3.11.so.1.0",
+        "usr/lib/libqjs.so",
+        "usr/lib/libqjs_real.so",
         "usr/etc/tls/cert.pem",
         "usr/lib/python3.11/site-packages/yt_dlp_ejs/__init__.py"
       ],
       "role": "python",
-      "sha256": "dd876a07e5e1cd8128d4bc2496b0575c0ff56f19712c39480157b6c392a12b09",
-      "sizeBytes": 11695101,
-      "uncompressedBytes": 32204898
+      "sha256": "3cae4e62b6f6dc6e11ca077de299a54ef966ab7a1b5291cb42c6c5b8c4ffbc0a",
+      "sizeBytes": 12249081,
+      "uncompressedBytes": 33382882
     },
     {
       "asset": "sgt-downloader-ffmpeg-arm64-0.18.2-acddcd9822687635.zip",

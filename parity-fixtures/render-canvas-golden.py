@@ -19,6 +19,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from dev_cache_paths import unit_test_parent
+
 CANDIDATES = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -34,7 +37,7 @@ def find_browser(explicit: str | None) -> str:
 
 
 def render(browser: str, page: Path) -> dict:
-    with tempfile.TemporaryDirectory() as profile:
+    with tempfile.TemporaryDirectory(dir=unit_test_parent()) as profile:
         dom = subprocess.run(
             [
                 browser,

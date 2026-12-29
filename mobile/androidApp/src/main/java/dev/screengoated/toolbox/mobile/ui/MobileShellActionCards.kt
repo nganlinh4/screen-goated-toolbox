@@ -32,10 +32,20 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
+
+internal val SettingsBadgeSize = 44.dp
+
+@Composable
+internal fun settingsActionTitleStyle() =
+    MaterialTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading)
 
 @Composable
 internal fun SettingsActionButton(
@@ -45,6 +55,7 @@ internal fun SettingsActionButton(
     modifier: Modifier = Modifier,
     morphStyle: SettingsActionMorphStyle = SettingsActionMorphStyle.PRIORITY,
     destructive: Boolean = false,
+    stackIcon: Boolean = false,
 ) {
     val accent = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     val interactionSource = remember { MutableInteractionSource() }
@@ -57,26 +68,23 @@ internal fun SettingsActionButton(
         ),
         label = "settings-action-morph",
     )
+    val style = settingsActionTitleStyle()
+    val labelHeight = with(LocalDensity.current) { style.lineHeight.toDp() * 2 }
     ExpressiveSettingsCard(
         accent = accent,
-        modifier = modifier,
+        modifier = modifier.clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ShellSpacing.itemGap),
-        ) {
+        val badge: @Composable () -> Unit = {
             MorphingShapeBadge(
                 morphPair = morphStyle.pair,
                 progress = morphProgress,
                 containerColor = lerp(accent.copy(alpha = 0.18f), accent.copy(alpha = 0.28f), morphProgress),
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(SettingsBadgeSize),
             ) {
                 Icon(
                     painter = painterResource(icon),
@@ -85,16 +93,26 @@ internal fun SettingsActionButton(
                     tint = accent,
                 )
             }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 48.dp),
-                contentAlignment = Alignment.CenterStart,
+        }
+        if (stackIcon) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                SettingsCardTitle(
-                    text = text,
-                    maxLines = 2,
-                )
+                badge()
+                Box(Modifier.defaultMinSize(minHeight = labelHeight), contentAlignment = Alignment.Center) {
+                    Text(text, modifier = Modifier.fillMaxWidth(), style = style, textAlign = TextAlign.Center)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = maxOf(48.dp, labelHeight)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(ShellSpacing.itemGap),
+            ) {
+                badge()
+                Text(text, modifier = Modifier.weight(1f), style = style, maxLines = 2)
             }
         }
     }

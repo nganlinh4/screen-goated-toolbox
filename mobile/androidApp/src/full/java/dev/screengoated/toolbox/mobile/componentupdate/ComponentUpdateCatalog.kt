@@ -48,7 +48,7 @@ internal object ComponentUpdateCatalog {
         loadCached(context)
         val candidate = ComponentUpdateNetwork.fetchHighest(
             context = requireNotNull(context.applicationContext),
-            minimumSequence = active?.sequence ?: 0L,
+            minimumSequence = active?.sequence ?: BuildConfig.CATALOG_SEQUENCE,
             hostVersion = BuildConfig.VERSION_NAME,
         ) ?: return@synchronized false
         ComponentUpdateCache.store(

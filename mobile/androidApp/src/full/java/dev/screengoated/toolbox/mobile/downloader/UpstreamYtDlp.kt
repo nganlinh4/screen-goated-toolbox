@@ -14,12 +14,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.bouncycastle.openpgp.PGPObjectFactory
-import org.bouncycastle.openpgp.PGPPublicKeyRingCollection
-import org.bouncycastle.openpgp.PGPSignatureList
-import org.bouncycastle.openpgp.PGPUtil
-import org.bouncycastle.openpgp.operator.bc.BcKeyFingerprintCalculator
-import org.bouncycastle.openpgp.operator.bc.BcPGPContentVerifierBuilderProvider
 import org.json.JSONObject
 
 @ConsistentCopyVisibility
@@ -138,20 +132,10 @@ internal class UpstreamYtDlp(
 }
 
 internal fun verifyYtDlpChecksum(key: InputStream, checksums: ByteArray, detachedSignature: ByteArray): String {
-    val fingerprint = BcKeyFingerprintCalculator()
-    val keys = PGPPublicKeyRingCollection(PGPUtil.getDecoderStream(key), fingerprint)
-    val signature = PGPUtil.getDecoderStream(detachedSignature.inputStream()).use { decoded ->
-        val packets = PGPObjectFactory(decoded, fingerprint)
-        val signatures = packets.nextObject() as? PGPSignatureList
-        require(signatures?.size() == 1 && packets.nextObject() == null) {
-            "The yt-dlp release must contain one detached checksum signature"
-        }
-        requireNotNull(signatures)[0]
+    val keyBytes = key.readBytes()
+    check(OpenPgpVerifier.verifyDetachedSignature(keyBytes, checksums, detachedSignature)) {
+        "The yt-dlp release checksum signature is invalid"
     }
-    val signer = requireNotNull(keys.getPublicKey(signature.keyID)) { "Unknown yt-dlp release signing key" }
-    signature.init(BcPGPContentVerifierBuilderProvider(), signer)
-    signature.update(checksums)
-    check(signature.verify()) { "The yt-dlp release checksum signature is invalid" }
     return requireNotNull(
         checksums.decodeToString().lineSequence().mapNotNull(SUM_LINE::matchEntire).singleOrNull()?.groupValues?.get(1),
     ) { "The signed checksums are missing the yt-dlp executable" }

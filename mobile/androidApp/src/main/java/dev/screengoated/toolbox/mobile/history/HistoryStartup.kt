@@ -8,12 +8,12 @@ internal fun <T> withHistoryStartup(
     persistence: HistoryStorage,
     closePersistence: () -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    onMaxItemsChanged: () -> Unit = {},
+    onCreationLimitChanged: suspend () -> Unit = {},
     build: (HistoryRepository) -> T,
 ): T {
     var history: HistoryRepository? = null
     try {
-        val repository = HistoryRepository(persistence, dispatcher, deferStartupPrune = true, onMaxItemsChanged)
+        val repository = HistoryRepository(persistence, dispatcher, deferStartupPrune = true, onCreationLimitChanged)
         history = repository
         val result = build(repository)
         repository.completeDeferredStartup()

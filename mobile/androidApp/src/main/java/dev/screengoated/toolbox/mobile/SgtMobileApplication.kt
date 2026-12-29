@@ -5,11 +5,13 @@ import android.content.Context
 import dev.screengoated.toolbox.mobile.creation.worker.CreationWorkerProcess
 import dev.screengoated.toolbox.mobile.componentupdate.ComponentUpdateCatalog
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog
+import dev.screengoated.toolbox.mobile.shared.io.initializePrivateStorage
 import dev.screengoated.toolbox.mobile.storage.SecureBootstrap
 
 class SgtMobileApplication : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        initializePrivateStorage(base)
         CreationWorkerProcess.configureWebViewDataDirectory()
         installDistributionRuntime(this)
     }

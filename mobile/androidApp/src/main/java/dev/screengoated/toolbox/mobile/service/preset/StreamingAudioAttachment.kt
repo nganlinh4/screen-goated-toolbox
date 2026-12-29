@@ -1,9 +1,15 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
 import java.io.File
-import java.io.RandomAccessFile
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption.CREATE_NEW
+import java.nio.file.StandardOpenOption.DELETE_ON_CLOSE
+import java.nio.file.StandardOpenOption.READ
+import java.nio.file.StandardOpenOption.WRITE
+import java.util.UUID
 
 internal enum class AudioAttachmentAppend { APPENDED, OMITTED, OMITTED_CONTINUING, LIMIT_REACHED, IGNORED }
 
@@ -12,8 +18,12 @@ internal class StreamingAudioAttachment(
     directory: File,
     private val limit: Int = 16_000 * 60 * 10,
 ) {
-    private val file = File.createTempFile("preset-audio-", ".pcm", directory)
-    private var output: RandomAccessFile? = RandomAccessFile(file, "rw")
+    // Never reopen the spool by name. The OS can release it even on process death.
+    private var output: FileChannel? = FileChannel.open(
+        directory.toPath().resolve("preset-audio-${UUID.randomUUID()}.pcm"),
+        CREATE_NEW, READ, WRITE, DELETE_ON_CLOSE,
+    )
+    private var pcm = ByteBuffer.allocate(0)
     private var count = 0
     private var limitReached = false
     private var fallbackToFinite = false
@@ -34,10 +44,15 @@ internal class StreamingAudioAttachment(
             limitReached = true
             return AudioAttachmentAppend.LIMIT_REACHED
         }
-        val bytes = ByteArray(chunk.size * 2)
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        chunk.forEach { buffer.putShort(it) }
-        output!!.write(bytes)
+        val required = chunk.size * 2
+        if (pcm.capacity() < required) pcm = ByteBuffer.allocate(required).order(ByteOrder.LITTLE_ENDIAN)
+        pcm.clear()
+        chunk.forEach { pcm.putShort(it) }
+        pcm.flip()
+        val channel = checkNotNull(output)
+        while (pcm.hasRemaining()) {
+            if (channel.write(pcm) <= 0) throw IOException("Could not write audio attachment")
+        }
         count += chunk.size
         return AudioAttachmentAppend.APPENDED
     }
@@ -62,8 +77,10 @@ internal class StreamingAudioAttachment(
         header.putShort(1).putShort(1).putInt(16_000).putInt(32_000)
         header.putShort(2).putShort(16)
         header.put("data".toByteArray(Charsets.US_ASCII)).putInt(dataSize)
-        input.seek(0)
-        input.readFully(bytes, 44, dataSize)
+        input.position(0)
+        while (header.hasRemaining()) {
+            if (input.read(header) <= 0) throw IOException("Incomplete audio attachment")
+        }
         return bytes
     }
 
@@ -75,7 +92,7 @@ internal class StreamingAudioAttachment(
             output?.close()
         } finally {
             output = null
-            file.delete()
+            pcm = ByteBuffer.allocate(0)
         }
     }
 }

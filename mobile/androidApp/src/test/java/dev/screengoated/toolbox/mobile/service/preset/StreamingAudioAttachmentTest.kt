@@ -7,6 +7,25 @@ import org.junit.rules.TemporaryFolder
 import dev.screengoated.toolbox.mobile.preset.PresetAudioCodec
 
 class StreamingAudioAttachmentTest {
+    @Test fun smallerChunksAfterPlaybackDoNotReuseStaleBytes() {
+        val attachment = StreamingAudioAttachment(temporary.root, 16)
+        try {
+            attachment.append(shortArrayOf(1, 2, 3, 4), false)
+            assertArrayEquals(shortArrayOf(1, 2, 3, 4), PresetAudioCodec.decodePcm16MonoWav(attachment.toWavBytes()))
+            attachment.append(shortArrayOf(5), false)
+            attachment.append(shortArrayOf(), false)
+            attachment.append(shortArrayOf(6, 7), false)
+            assertArrayEquals(
+                shortArrayOf(1, 2, 3, 4, 5, 6, 7),
+                PresetAudioCodec.decodePcm16MonoWav(attachment.toWavBytes()),
+            )
+        } finally {
+            attachment.clear()
+            attachment.clear()
+        }
+        assertTrue(temporary.root.listFiles().orEmpty().isEmpty())
+    }
+
     @get:Rule val temporary = TemporaryFolder()
 
     @Test fun longSessionOmitsAttachmentAndDeletesSpool() {

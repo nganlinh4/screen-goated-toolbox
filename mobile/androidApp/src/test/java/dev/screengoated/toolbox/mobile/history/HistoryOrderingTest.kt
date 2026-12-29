@@ -4,6 +4,7 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.first
@@ -209,15 +210,68 @@ class HistoryOrderingTest {
     }
 
     @Test
+    fun storageRefreshWaitsForBothMediaRemovalAndCreationCleanup() = runTest {
+        val delegate = historyTestPersistence(paths(), Json)
+        val snapshot = List(12) { HistoryItem(it.toLong(), "now", HistoryType.TEXT, "value", "$it.txt") }
+        val creation = CompletableDeferred<Unit>()
+        val removed = mutableListOf<Long>()
+        lateinit var repository: HistoryRepository
+        val store = object : HistoryStorage by delegate {
+            override fun loadDatabase() = StoredHistoryDatabase(items = snapshot)
+            override fun saveSettings(settings: HistorySettings) = HistoryWriteResult.COMMITTED
+            override fun saveDatabase(database: StoredHistoryDatabase) = HistoryWriteResult.COMMITTED
+            override fun removeMedia(item: HistoryItem) {
+                assertEquals(2, repository.state.value.pendingCleanups)
+                assertEquals(0L, repository.state.value.cleanupRevision)
+                removed.add(item.id)
+            }
+        }
+        repository = HistoryRepository(store, StandardTestDispatcher(testScheduler)) { creation.await() }
+        repository.updateMaxCreationItems(10)
+        repository.updateMaxItems(10)
+        advanceUntilIdle()
+        assertEquals(10, repository.state.value.items.size)
+        assertEquals(2, removed.size)
+        assertEquals(1, repository.state.value.pendingCleanups)
+        assertEquals(1L, repository.state.value.cleanupRevision)
+        creation.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(0, repository.state.value.pendingCleanups)
+        assertEquals(2L, repository.state.value.cleanupRevision)
+    }
+
+    @Test
+    fun rejectedLimitWritesCannotAuthorizePruningEitherCollection() = runTest {
+        val delegate = historyTestPersistence(paths(), Json)
+        val snapshot = List(14) { HistoryItem(it.toLong(), "now", HistoryType.TEXT, "value", "$it.txt") }
+        val store = object : HistoryStorage by delegate {
+            override fun loadDatabase() = StoredHistoryDatabase(items = snapshot)
+            override fun saveSettings(settings: HistorySettings) = HistoryWriteResult.REJECTED
+        }
+        var prunes = 0
+        val repository = HistoryRepository(store, StandardTestDispatcher(testScheduler)) { prunes++ }
+        repository.updateMaxItems(10)
+        repository.updateMaxCreationItems(10)
+        advanceUntilIdle()
+        assertEquals(0, prunes)
+        assertEquals(0, repository.state.value.pendingCleanups)
+        assertEquals(0L, repository.state.value.cleanupRevision)
+        assertEquals(snapshot, repository.state.value.items)
+        assertEquals(DEFAULT_HISTORY_LIMIT, repository.state.value.maxItems)
+        assertEquals(DEFAULT_HISTORY_LIMIT, repository.state.value.maxCreationItems)
+        assertEquals(HistoryStorageError.WRITE_FAILED, repository.state.value.storageError)
+    }
+
+    @Test
     fun maintenanceFailureKeepsCommittedPolicyAndDoesNotStopTheWorker() = runTest {
         val delegate = historyTestPersistence(paths(), Json)
         val repository = HistoryRepository(delegate, StandardTestDispatcher(testScheduler)) {
             throw java.io.IOException("Synthetic maintenance failure")
         }
-        repository.updateMaxItems(10)
+        repository.updateMaxCreationItems(10)
         advanceUntilIdle()
-        assertEquals(10, repository.state.value.maxItems)
-        assertEquals(10, delegate.loadSettings().maxItems)
+        assertEquals(10, repository.state.value.maxCreationItems)
+        assertEquals(10, delegate.loadSettings().creationLimit)
         assertEquals(HistoryStorageError.WRITE_FAILED, repository.state.value.storageError)
         repository.saveText("new", "source")
         advanceUntilIdle()

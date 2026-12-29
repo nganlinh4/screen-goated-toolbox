@@ -29,6 +29,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -101,10 +103,10 @@ internal fun groupEntries(items: List<TranslationGummyTranscriptItem>): List<Tra
 
 @Composable
 internal fun TranscriptCard(
-    transcripts: List<TranslationGummyTranscriptItem>,
-    emptyLabel: String,
-    inputChip: String,
-    outputChip: String,
+    state: TranslationGummyState,
+    locale: MobileLocaleText,
+    onDelete: (Long) -> Unit,
+    onClear: () -> Unit,
     accent: Color,
     listState: androidx.compose.foundation.lazy.LazyListState,
     modifier: Modifier = Modifier,
@@ -117,13 +119,15 @@ internal fun TranscriptCard(
         ),
         modifier = modifier,
     ) {
+        val transcripts = state.transcripts
+        TranscriptControls(state, locale, onClear)
         if (transcripts.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    emptyLabel,
+                    locale.translationGummyNoTranscriptYet,
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
@@ -143,9 +147,24 @@ internal fun TranscriptCard(
                         is TranscriptEntry.Sep -> -e.id
                     }
                 }) { idx ->
-                    when (val entry = entries[idx]) {
-                        is TranscriptEntry.Sep -> DashedSeparator(entry.time)
-                        is TranscriptEntry.Pair -> ChatBubble(entry, accent)
+                    val entry = entries[idx]
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            when (entry) {
+                                is TranscriptEntry.Sep -> DashedSeparator(entry.time)
+                                is TranscriptEntry.Pair -> ChatBubble(entry, accent, locale)
+                            }
+                        }
+                        IconButton(
+                            enabled = !state.transcriptReadFailed,
+                            onClick = { onDelete(when (entry) {
+                                is TranscriptEntry.Sep -> entry.id
+                                is TranscriptEntry.Pair -> entry.id
+                            }) },
+                        ) {
+                            Icon(painterResource(R.drawable.ms_delete), locale.historyDelete,
+                                modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }
@@ -154,7 +173,7 @@ internal fun TranscriptCard(
 }
 
 @Composable
-internal fun ChatBubble(pair: TranscriptEntry.Pair, accent: Color) {
+internal fun ChatBubble(pair: TranscriptEntry.Pair, accent: Color, locale: MobileLocaleText) {
     val surfaceLow = MaterialTheme.colorScheme.surfaceContainerLow
     val backgroundColor by animateColorAsState(
         targetValue = when (pair.placement) {
@@ -245,6 +264,7 @@ internal fun ChatBubble(pair: TranscriptEntry.Pair, accent: Color) {
                 if (pair.input.isNotBlank()) {
                     Text(
                         pair.input,
+                        modifier = Modifier.semantics { stateDescription = locale.translationGummyInputChip },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -252,6 +272,7 @@ internal fun ChatBubble(pair: TranscriptEntry.Pair, accent: Color) {
                 if (pair.output.isNotBlank()) {
                     Text(
                         pair.output,
+                        modifier = Modifier.semantics { stateDescription = locale.translationGummyOutputChip },
                         style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = outputColor,

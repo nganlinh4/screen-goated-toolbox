@@ -1,5 +1,10 @@
 {
   "schemaVersion": 1,
+  "historyClearCases": [
+    {"lastFile": "unchanged", "accepted": true, "keepFirst": false, "keepLast": false},
+    {"lastFile": "changed", "accepted": false, "keepFirst": true, "keepLast": true},
+    {"lastFile": "noProof", "accepted": true, "keepFirst": false, "keepLast": true}
+  ],
   "remainingOutputCases": [
     {"artifactBytes": 1024, "materializedBytes": null, "prepared": false, "expectedRemaining": 1024},
     {"artifactBytes": 1024, "materializedBytes": 0, "prepared": false, "expectedRemaining": 1024},

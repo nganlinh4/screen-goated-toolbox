@@ -190,11 +190,13 @@ internal fun reconcileRetainedSvgRenames(
     )
 }
 
-internal fun forgetRetainedSvgOriginal(index: File, record: CreationRetainedSvgOriginal) {
+internal fun forgetRetainedSvgOriginals(index: File, removed: Set<CreationRetainedSvgOriginal>) {
+    if (removed.isEmpty()) return
     val records = readRetainedSvgOriginals(index)
-    if (record !in records) return
+    val kept = records.filterNot { it in removed }
+    if (kept.size == records.size) return
     writeCreationIndexTextAtomically(
-        index, Json.encodeToString(records.filterNot { it == record }),
+        index, Json.encodeToString(kept),
         CREATION_SVG_ORIGINALS_MAX_BYTES, requireAtomic = true,
     )
 }

@@ -154,6 +154,7 @@ class AppContainer private constructor(
 
     init {
         modelFeedRepository.start()
+        dev.screengoated.toolbox.mobile.uiassets.UiAssetStores.warmInBackground(appContext, httpClient)
     }
 
     internal companion object {
@@ -163,7 +164,7 @@ class AppContainer private constructor(
             val settings = SecureSettingsStore(appContext, json)
             val persistence = HistoryPersistence(appContext, json)
             return withHistoryStartup(persistence, persistence::close,
-                onMaxItemsChanged = { CreationHistoryMaintenance.run(appContext) }) { history ->
+                onCreationLimitChanged = { CreationHistoryMaintenance.run(appContext) }) { history ->
                 AppContainer(appContext, json, history, settings)
             }
         }

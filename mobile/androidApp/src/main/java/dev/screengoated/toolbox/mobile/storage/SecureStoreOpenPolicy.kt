@@ -61,9 +61,10 @@ internal fun inspectSecureStoreXml(input: InputStream) {
     // Reject them before parsing so no DTD or entity can cause external access.
     check(!xml.contains("<!") && !xml.contains('\u0000')) { "Unsupported secure-store XML" }
     val names = mutableSetOf<String>()
-    val found = mutableSetOf<String>()
+    val foundLegacyKeysets = mutableSetOf<String>()
+    var foundV1Marker = false
     var depth = 0
-    var currentKeyset: String? = null
+    var currentTracked: String? = null
     val value = StringBuilder()
     val handler = object : DefaultHandler() {
         override fun resolveEntity(publicId: String?, systemId: String?): InputSource =
@@ -76,7 +77,9 @@ internal fun inspectSecureStoreXml(input: InputStream) {
                     check(qName == "string" && attrs.length == 1 && attrs.getQName(0) == "name")
                     val name = attrs.getValue(0)
                     check(names.add(name)) { "Duplicate secure-store entry" }
-                    currentKeyset = name.takeIf { it in KEYSETS }
+                    currentTracked = name.takeIf {
+                        it in KEYSETS || it == KeystoreEncryptedPreferences.FORMAT_MARKER_KEY
+                    }
                     value.setLength(0)
                 }
                 else -> error("Nested secure-store entry")
@@ -86,18 +89,28 @@ internal fun inspectSecureStoreXml(input: InputStream) {
 
         override fun characters(ch: CharArray, start: Int, length: Int) {
             if (depth == 1) check(ch.sliceArray(start until start + length).all { it.isWhitespace() })
-            if (depth == 2 && currentKeyset != null) value.append(ch, start, length)
+            if (depth == 2 && currentTracked != null) value.append(ch, start, length)
         }
 
         override fun endElement(uri: String?, localName: String?, qName: String?) {
-            if (depth == 2 && currentKeyset != null) {
-                check(value.isNotEmpty() && value.length % 2 == 0 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
-                found.add(checkNotNull(currentKeyset))
-                currentKeyset = null
+            if (depth == 2 && currentTracked != null) {
+                val tracked = checkNotNull(currentTracked)
+                if (tracked == KeystoreEncryptedPreferences.FORMAT_MARKER_KEY) {
+                    check(value.toString() == KeystoreEncryptedPreferences.FORMAT_MARKER_VALUE) {
+                        "Unsupported secure-store format marker"
+                    }
+                    foundV1Marker = true
+                } else {
+                    check(value.isNotEmpty() && value.length % 2 == 0 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' })
+                    foundLegacyKeysets.add(tracked)
+                }
+                currentTracked = null
             }
             depth--
         }
     }
     SAXParserFactory.newInstance().newSAXParser().parse(InputSource(StringReader(xml)), handler)
-    check(depth == 0 && found == KEYSETS) { "Existing secure-store keysets are unavailable" }
+    val validLegacy = foundLegacyKeysets == KEYSETS && !foundV1Marker
+    val validV1 = foundV1Marker && foundLegacyKeysets.isEmpty()
+    check(depth == 0 && (validLegacy || validV1)) { "Existing secure-store keysets are unavailable" }
 }

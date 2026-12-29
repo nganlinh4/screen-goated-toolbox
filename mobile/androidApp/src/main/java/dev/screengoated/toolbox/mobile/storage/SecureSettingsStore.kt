@@ -1,12 +1,8 @@
-@file:Suppress("DEPRECATION")
-
 package dev.screengoated.toolbox.mobile.storage
 
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
 import dev.screengoated.toolbox.mobile.shared.live.LiveSessionConfig
 import dev.screengoated.toolbox.mobile.translationgummy.TranslationGummyConfig
 import dev.screengoated.toolbox.mobile.translationgummy.TranslationGummyTranscriptItem
@@ -33,20 +29,16 @@ class SecureSettingsStore internal constructor(
             val storeExists = existingSecureStore { name -> secureStoreFileExists(sharedPrefs.resolve(name)) }
             requireExistingKeyIfStoreExists(storeExists) {
                 KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-                    .containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                    .containsAlias(KeystoreEncryptedPreferences.MASTER_KEY_ALIAS)
             }
             if (storeExists) {
                 Files.newInputStream(sharedPrefs.resolve("$SECURE_SETTINGS_PREFS_NAME.xml"), LinkOption.NOFOLLOW_LINKS)
                     .use(::inspectSecureStoreXml)
             }
-            EncryptedSharedPreferences.create(
-                context,
-                SECURE_SETTINGS_PREFS_NAME,
-                MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build(),
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            KeystoreEncryptedPreferences.open(
+                context = context,
+                prefName = SECURE_SETTINGS_PREFS_NAME,
+                storeExists = storeExists,
             )
         },
         json,
@@ -100,18 +92,23 @@ class SecureSettingsStore internal constructor(
         val payload = getString(KEY_TRANSLATION_GUMMY_TRANSCRIPTS, null)
             ?: getString(LEGACY_KEY_BILINGUAL_RELAY_TRANSCRIPTS, null)
             ?: return emptyList()
-        return runCatching {
-            json.decodeFromString<List<TranslationGummyTranscriptItem>>(payload)
-        }.getOrDefault(emptyList())
+        return json.decodeFromString<List<TranslationGummyTranscriptItem>>(payload)
     }
 
-    fun saveTranslationGummyTranscripts(transcripts: List<TranslationGummyTranscriptItem>) {
-        secureEdit {
-            putString(
+    fun loadTranslationGummyTranscriptLimit(): Int? =
+        getInt(KEY_TRANSLATION_GUMMY_LIMIT, -1).takeIf { it != -1 }
+
+    // Called only on the transcript persistence executor. Publish the limit
+    // and the corresponding snapshot together, and check the write outcome.
+    fun saveTranslationGummyTranscripts(transcripts: List<TranslationGummyTranscriptItem>, limit: Int) {
+        withSecureStoreAccess {
+            val editor = prefs.edit().putString(
                 KEY_TRANSLATION_GUMMY_TRANSCRIPTS,
                 json.encodeToString(transcripts),
             )
-            remove(LEGACY_KEY_BILINGUAL_RELAY_TRANSCRIPTS)
+            editor.putInt(KEY_TRANSLATION_GUMMY_LIMIT, limit)
+            editor.remove(LEGACY_KEY_BILINGUAL_RELAY_TRANSCRIPTS)
+            check(editor.commit()) { "Transcript storage unavailable" }
         }
     }
 
@@ -273,6 +270,7 @@ class SecureSettingsStore internal constructor(
         private const val KEY_SESSION_CONFIG = "session_config"
         private const val KEY_TRANSLATION_GUMMY_CONFIG = "translation_gummy_config"
         private const val KEY_TRANSLATION_GUMMY_TRANSCRIPTS = "translation_gummy_transcripts"
+        private const val KEY_TRANSLATION_GUMMY_LIMIT = "translation_gummy_transcript_limit"
         private const val LEGACY_KEY_BILINGUAL_RELAY_CONFIG = "bilingual_relay_config"
         private const val LEGACY_KEY_BILINGUAL_RELAY_TRANSCRIPTS = "bilingual_relay_transcripts"
         private const val KEY_GEMINI_API_KEY = "gemini_api_key"

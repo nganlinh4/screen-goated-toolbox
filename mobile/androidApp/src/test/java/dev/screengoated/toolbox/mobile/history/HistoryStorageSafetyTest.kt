@@ -59,7 +59,7 @@ class HistoryStorageSafetyTest {
             val repository = HistoryRepository(historyTestPersistence(paths, Json), StandardTestDispatcher(testScheduler))
             repository.saveText("new", "source")
             repository.updateMaxItems(10)
-            repository.resetSettingsToDefaults()
+            repository.updateMaxCreationItems(10)
             repository.clearAll()
             advanceUntilIdle()
             assertEquals(database, paths.databaseFile.readText())

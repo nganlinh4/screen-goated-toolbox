@@ -46,7 +46,11 @@ internal fun installUntrustedResultGestureBridge(
                 view,
                 "(function(){ if (window !== window.top) return; " +
                     "document.documentElement.setAttribute('data-sgt-native-audio-download','1'); " +
-                    presetHostedRawPageBootstrapScript(windowId, isDark) + " })();",
+                    presetHostedRawPageBootstrapScript(
+                        windowId = windowId,
+                        isDark = isDark,
+                        interactionJs = presetResultJavascript(view.context),
+                    ) + " })();",
                 WebViewCompat.INJECTION_EVENT_DOCUMENT_END,
                 origins,
                 world,

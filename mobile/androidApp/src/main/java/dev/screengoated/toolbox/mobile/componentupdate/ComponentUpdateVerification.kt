@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.componentupdate
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.BuildConfig
 import java.math.BigInteger
 import java.security.AlgorithmParameters
 import java.security.KeyFactory
@@ -38,7 +39,7 @@ internal fun verifyComponentCatalog(
     val root = JSONObject(catalog.toString(Charsets.UTF_8))
     require(root.getInt("schemaVersion") == 1 && root.getString("channel") == "stable")
     val sequence = root.getLong("sequence")
-    require(sequence > 0L)
+    require(sequence >= BuildConfig.CATALOG_SEQUENCE) { "Component catalog predates the installed host" }
     require(compareVersions(hostVersion, root.getString("minHostVersion")) >= 0)
     require(compareVersions(hostVersion, root.getString("maxHostVersionExclusive")) < 0)
     validateContracts(root)

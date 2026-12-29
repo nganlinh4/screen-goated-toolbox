@@ -44,6 +44,41 @@ class HistoryModelsTest {
     }
 
     @Test
+    fun limitsMigrateOnceAndQueuedChangesStayIndependent() = runTest {
+        val rule = json.parseToJsonElement(Files.readAllBytes(fixturePath()).decodeToString())
+            .jsonObject.getValue("retention").jsonObject
+        fun value(key: String) = rule.getValue(key).jsonPrimitive.int
+        val root = temporaryFolder.newFolder()
+        val paths = HistoryPaths(
+            rootDir = root, databaseFile = File(root, "history.json"),
+            settingsFile = File(root, "history_settings.json"), mediaDir = File(root, "history_media"),
+            supportsFolderOpen = true,
+        )
+        paths.settingsFile.writeText("""{"maxItems":${value("legacyMaxItems")},"hasExplicitMaxItems":true}""")
+        val delegate = historyTestPersistence(paths, json)
+        val writes = mutableListOf<HistorySettings>()
+        val storage = object : HistoryStorage by delegate {
+            override fun saveSettings(settings: HistorySettings): HistoryWriteResult {
+                writes.add(settings)
+                return delegate.saveSettings(settings)
+            }
+        }
+        var prunes = 0
+        val repo = HistoryRepository(storage, StandardTestDispatcher(testScheduler)) { prunes++ }
+        assertEquals(value("migratedCreationItems"), repo.state.value.maxCreationItems)
+        repo.updateMaxItems(value("libraryAfterApply"))
+        repo.updateMaxCreationItems(value("creationAfterApply"))
+        advanceUntilIdle()
+        assertEquals(1, prunes)
+        assertEquals(value("creationAfterLibraryChange"), writes.first().creationLimit)
+        assertEquals(value("libraryAfterCreationChange"), delegate.loadSettings().maxItems)
+        assertEquals(value("creationAfterApply"), delegate.loadSettings().creationLimit)
+        val reopened = HistoryRepository(storage, StandardTestDispatcher(testScheduler)) {}
+        assertEquals(value("libraryAfterApply"), reopened.state.value.maxItems)
+        assertEquals(value("creationAfterApply"), reopened.state.value.maxCreationItems)
+    }
+
+    @Test
     fun normalizeHistorySettingsMigratesLegacyImplicit200Default() {
         val case = fixtureCase("legacy_android_default_200_migrates_to_windows_default_50")
         val normalized = normalizeHistorySettings(
@@ -209,19 +244,6 @@ class HistoryModelsTest {
         assertEquals(
             pruneCase.getValue("expectedOrder").jsonArray.map { it.jsonPrimitive.content },
             pruneRepository.state.value.items.map { it.text },
-        )
-
-        val resetRepository = createRepository(dispatcher)
-        resetRepository.updateMaxItems(MAX_HISTORY_LIMIT)
-        advanceUntilIdle()
-        resetRepository.resetSettingsToDefaults()
-        advanceUntilIdle()
-        assertEquals(
-            fixtureCase("settings_reset_restores_history_default_50")
-                .getValue("expectedNormalizedMaxItems")
-                .jsonPrimitive
-                .int,
-            resetRepository.state.value.maxItems,
         )
 
         val deleteRepository = createRepository(dispatcher)

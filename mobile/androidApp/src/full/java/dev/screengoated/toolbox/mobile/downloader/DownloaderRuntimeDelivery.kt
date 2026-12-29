@@ -53,7 +53,8 @@ internal fun loadDownloaderRuntimeDelivery(context: Context): DownloaderRuntimeD
         ComponentUpdateCatalog.contract(
             "android-downloader-runtime-v1",
             setOf("android-full-arm64"),
-        )?.let { return@runCatching parseDownloaderRuntimeDelivery(it.toString()) }
+        )?.let { parseDownloaderRuntimeDelivery(it.toString()) }
+    }.getOrNull() ?: runCatching {
         context.assets.open("downloader-runtime/delivery.json").bufferedReader().use {
             parseDownloaderRuntimeDelivery(it.readText(), allowStaging = BuildConfig.DEBUG)
         }
@@ -118,6 +119,11 @@ internal fun parseDownloaderRuntimeDelivery(
                 }
                 require(entryCount != null && uncompressedBytes != null && requiredPaths.isNotEmpty()) {
                     "Downloader archive extraction contract is incomplete"
+                }
+                if (role == DownloaderArtifactRole.PYTHON) {
+                    require("usr/lib/libqjs.so" in requiredPaths && "usr/lib/libqjs_real.so" in requiredPaths) {
+                        "Python runtime does not support the installed QuickJS launcher"
+                    }
                 }
             }
             add(

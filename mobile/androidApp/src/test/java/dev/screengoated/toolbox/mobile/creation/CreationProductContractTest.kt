@@ -109,7 +109,7 @@ class CreationProductContractTest {
             )
             val history = loadFixture(path).objectAt("history")
             assertFalse(history.booleanAt("singleDeleteRequiresConfirmation"))
-            assertTrue(history.booleanAt("deleteAllRequiresConfirmation"))
+            assertFalse(history.booleanAt("deleteAllRequiresConfirmation"))
             assertEquals(
                 "current_tool_saved_results",
                 history.stringAt("deleteAllScope"),

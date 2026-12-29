@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -275,18 +276,18 @@ internal class CreationNativeViewModel(
     }
 
     fun deleteAllHistory() {
+        val previous = mutableState.getAndUpdate { current ->
+            if (current.history.isEmpty()) current else current.copy(deletingHistory = true)
+        }
+        if (previous.deletingHistory || previous.history.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { manager.deleteAllHistory(tool) }
-                .onSuccess {
-                    mutableState.update { current ->
-                        current.copy(history = emptyList(), selectedHistoryId = null)
-                    }
-                }
-                .onFailure { error ->
-                    // A partial clear deleted some entries; show what remains.
-                    showError(error)
-                    runCatching { refreshHistoryNow() }
-                }
+            try {
+                runCatching { manager.deleteAllHistory(tool) }.onFailure(::showError)
+                // Entries completed during deletion or left by a partial failure can remain.
+                runCatching { refreshHistoryNow() }.onFailure(::showError)
+            } finally {
+                mutableState.update { it.copy(deletingHistory = false) }
+            }
         }
     }
 

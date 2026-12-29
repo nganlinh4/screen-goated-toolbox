@@ -54,29 +54,20 @@ import dev.screengoated.toolbox.mobile.ui.theme.sgtColors
 import kotlinx.coroutines.launch
 
 /** Google Sans Flex family at a specific width-axis value. */
-private fun flexFontFamily(wdth: Int): FontFamily {
-    return FontFamily(
-        androidx.compose.ui.text.font.Font(
-            resId = R.font.google_sans_flex,
-            weight = FontWeight.Medium,
-            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
-                androidx.compose.ui.text.font.FontVariation.weight(FontWeight.Medium.weight),
-                androidx.compose.ui.text.font.FontVariation.Setting("ROND", 100f),
-                androidx.compose.ui.text.font.FontVariation.Setting("wdth", wdth.toFloat()),
-            ),
-        ),
+private fun flexFontFamily(wdth: Int): FontFamily =
+    dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(
+        wdth = wdth.toFloat(),
+        weight = FontWeight.Medium,
+        rond = 100f,
     )
-}
 
 /** Condense steps: 100 → 90 → 80 → 70 → 62. */
-internal val condensedFontSteps: List<Pair<Int, FontFamily>> by lazy {
-    listOf(100, 90, 80, 70, 62).map { wdth -> wdth to flexFontFamily(wdth) }
-}
+internal val condensedFontSteps: List<Pair<Int, FontFamily>>
+    get() = listOf(100, 90, 80, 70, 62).map { wdth -> wdth to flexFontFamily(wdth) }
 
 /** Stretch steps: 100 → 110 → 120 → 125. */
-private val stretchedFontSteps: List<Pair<Int, FontFamily>> by lazy {
-    listOf(100, 110, 120, 125).map { wdth -> wdth to flexFontFamily(wdth) }
-}
+private val stretchedFontSteps: List<Pair<Int, FontFamily>>
+    get() = listOf(100, 110, 120, 125).map { wdth -> wdth to flexFontFamily(wdth) }
 
 private fun fontFamilyForIndex(idx: Int): FontFamily = when {
     idx > 0 -> stretchedFontSteps.getOrElse(idx) { stretchedFontSteps.last() }.second

@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "cases": [
     {
       "name": "source_index_semantic_retrieval",
@@ -14,6 +14,10 @@
     {
       "name": "help_index_context",
       "persistent_verified_cache": true,
+      "compressed_cache_slots": 1,
+      "cache_manifest_max_bytes": 16384,
+      "persist_expanded": false,
+      "reuse_verified_on_update_failure": true,
       "filter_current_platform": true,
       "top_k": 20,
       "empty_terms_use_first_chunks": true,

@@ -70,6 +70,16 @@ internal fun buildOverlayWebView(
         settings.displayZoomControls = false
         settings.setSupportZoom(false)
         configureOverlayWebViewRendering(this)
+        webViewClient = object : android.webkit.WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+            ): android.webkit.WebResourceResponse? {
+                return dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+                    .interceptWebAssetRequest(request?.url, context.applicationContext)
+                    ?: super.shouldInterceptRequest(view, request)
+            }
+        }
         webChromeClient = object : WebChromeClient() {
             override fun onJsAlert(
                 view: WebView?,

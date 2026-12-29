@@ -16,6 +16,7 @@ internal class RealtimeOverlayHtmlBuilder(
     private val baseCss by lazy { asset("style.css") }
     private val baseMainJs by lazy { asset("main.js") + asset("main_part2.js") }
     private val baseLogicJs by lazy { asset("logic.js") }
+    private val baseMobileShimJs by lazy { asset("mobile_shim.js") }
     private val symbols = MaterialSymbolSvgs.fromAssets(context)
     private val htmlCache = LinkedHashMap<RealtimeOverlayPaneSettings, String>()
 
@@ -83,7 +84,7 @@ internal class RealtimeOverlayHtmlBuilder(
                     .replace("{{ENABLE_INLINE_DIFF}}", isTranslation.toString()),
             )
             append('\n')
-            append(overlayMobileShim())
+            append(baseMobileShimJs)
         }
     }
 

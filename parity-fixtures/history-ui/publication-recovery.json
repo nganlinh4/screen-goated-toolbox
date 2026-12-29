@@ -1,5 +1,10 @@
 {
   "schema_version": 1,
+  "private_route": {
+    "validate_root_and_descendants": true,
+    "legacy_requires_complete_identity_match": true,
+    "allow_suffix_only": false
+  },
   "cases": [
     {"name":"prepared_without_publication","fault":"unsupported_publication","expected_write":"REJECTED","expected_read":"old","expected_resume":"COMMITTED"},
     {"name":"uncertain_applied_publication","fault":"after_publication","expected_write":"UNAVAILABLE","expected_read":"new","expected_resume":"COMMITTED"},

@@ -47,7 +47,10 @@ abstract class BuildControlCoreNativeLibsTask : DefaultTask() {
             environment("CARGO_TARGET_${upper}_LINKER", clang.absolutePath)
             environment("CC_$lower", clang.absolutePath)
             environment("AR_$lower", llvmAr.absolutePath)
-            environment("CARGO_TARGET_${upper}_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+            environment(
+                "CARGO_TARGET_${upper}_RUSTFLAGS",
+                "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=safe",
+            )
         }
         val builtLib = targetDir.resolve("$triple/release/libsgt_control_core.so")
         require(builtLib.isFile) { "Expected Rust control core library missing: ${builtLib.absolutePath}" }
@@ -85,6 +88,10 @@ fun extractCargoPackageVersion(cargoToml: File): String {
 }
 
 val canonicalAppVersion = extractCargoPackageVersion(rootProject.projectDir.parentFile.resolve("Cargo.toml"))
+val catalogSources = rootProject.layout.projectDirectory.file("../component-delivery/update-catalog-v1.sources.json")
+val compiledCatalogSequence = (JsonSlurper().parseText(
+    providers.fileContents(catalogSources).asText.get()
+) as Map<*, *>)["sequence"] as Number
 val imageToSvgContractFile = rootProject.projectDir.parentFile
     .resolve("parity-fixtures/image-to-svg/state-contract.json")
 val imageToSvgContract = JsonSlurper().parse(imageToSvgContractFile) as Map<*, *>
@@ -143,46 +150,19 @@ val generatedComponentUpdateTrustAssets =
     layout.buildDirectory.dir("generated/componentUpdateTrustAssets")
 val generatedModelFeedTrustAssets =
     layout.buildDirectory.dir("generated/modelFeedTrustAssets")
-val generatedHelpIndexDeliveryAssets =
-    layout.buildDirectory.dir("generated/helpIndexDeliveryAssets")
 val generatedFullCreationRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullCreationRuntimeDeliveryAssets")
 val generatedFullDownloaderRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullDownloaderRuntimeDeliveryAssets")
-val generatedFullDownloaderLauncherJniLibs =
-    layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs")
+val generatedFullDownloaderLauncherJniLibs by extra(
+    layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs"),
+)
 val generatedControlCoreJniLibs =
     layout.buildDirectory.dir("generated/controlCoreJniLibs")
 val controlCoreCargoTargetDir =
     layout.buildDirectory.dir("rust-target")
-val sharedCreationModelViewerAssets = rootProject.projectDir.parentFile
-    .resolve("3d-generator-ui/viewer-dist")
-
-val generateHelpIndexDeliveryAssets by tasks.registering(Sync::class) {
-    val repoRoot = rootProject.projectDir.parentFile
-    val production = repoRoot.resolve("component-delivery/help-index-v1.json")
-    val channel = providers.environmentVariable("SGT_COMPONENT_DELIVERY_CHANNEL").orNull
-    val stagingRoot = providers.environmentVariable("SGT_STAGING_DELIVERY_ROOT").orNull
-    val staged = stagingRoot?.let { File(it).resolve("component-delivery/help-index-v1.json") }
-    val selected = staged?.takeIf { channel == "staging" && it.isFile } ?: production
-    if (channel !in listOf(null, "", "production", "staging")) {
-        error("Unsupported SGT_COMPONENT_DELIVERY_CHANNEL: $channel")
-    }
-    inputs.file(selected)
-    from(selected) {
-        into("help-assistant")
-        rename { "delivery.json" }
-    }
-    into(generatedHelpIndexDeliveryAssets)
-}
-
-if (providers.environmentVariable("SGT_COMPONENT_DELIVERY_CHANNEL").orNull == "staging") {
-    tasks.configureEach {
-        if (name.contains("Release", ignoreCase = false)) {
-            doFirst { error("Android release tasks cannot use staging component delivery") }
-        }
-    }
-}
+apply(from = file("gradle/host-delivery.gradle.kts"))
+val generateHostDeliveryAssets = tasks.named<Sync>("generateHostDeliveryAssets")
 
 val generatePresetOverlayAssets by tasks.registering(Exec::class) {
     val repoRoot = rootProject.projectDir.parentFile
@@ -224,7 +204,7 @@ val generatePresetOverlayAssets by tasks.registering(Exec::class) {
     inputs.file(iconsSource)
     inputs.dir(repoRoot.resolve("ui-shared/material-symbols"))
     inputs.file(generator)
-    inputs.dir(projectDir.resolve("src/main/assets/preset_overlay_static"))
+    inputs.dir(projectDir.resolve("src/main/preset_overlay_static"))
     outputs.dir(generatedPresetOverlayAssets)
     commandLine(
         "py", "-3", "-B", generator.absolutePath,
@@ -238,7 +218,7 @@ val generatePresetOverlayAssets by tasks.registering(Exec::class) {
         "--selection-source", selectionBadgeSource.absolutePath,
         "--text-input-source", textInputSources.resolve("styles.rs").absolutePath,
         "--icons-source", iconsSource.absolutePath,
-        "--static-assets", projectDir.resolve("src/main/assets/preset_overlay_static").absolutePath,
+        "--static-assets", projectDir.resolve("src/main/preset_overlay_static").absolutePath,
         "--output", generatedPresetOverlayAssets.get().asFile.absolutePath,
     )
 }
@@ -335,6 +315,7 @@ android {
             ?: canonicalVersionCode
         versionName = canonicalAppVersion
         buildConfigField("String", "CANONICAL_APP_VERSION", "\"$canonicalAppVersion\"")
+        buildConfigField("long", "CATALOG_SEQUENCE", "${compiledCatalogSequence.toLong()}L")
         buildConfigField("String", "PARITY_PROFILE", "\"windows-live-translate-v2\"")
         // Overlay (float-over-other-apps) shipped on every distribution, including Play.
         buildConfigField("boolean", "OVERLAY_SUPPORTED", "true")
@@ -429,6 +410,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             merges += "/META-INF/LICENSE.md"
+            excludes += "DebugProbesKt.bin"
+            excludes += "kotlin/*.kotlin_builtins"
+            excludes += "kotlin/**/*.kotlin_builtins"
+            excludes += "META-INF/*.version"
+            excludes += "META-INF/androidx/**/LICENSE.txt"
+            excludes += "/*.properties"
             // Orphaned Bouncy Castle resources retained through libadb's transitive
             // graph even though the corresponding providers are absent after R8.
             excludes += "/org/bouncycastle/pqc/crypto/picnic/lowmcL1.bin.properties"
@@ -439,16 +426,23 @@ android {
         }
     }
 
+    androidResources {
+        // SGT only ships English, Korean, and Vietnamese UI translations; strip ~80 unused
+        // AndroidX/material locale string tables from resources.arsc.
+        localeFilters += listOf("en", "ko", "vi")
+        // OkHttp 5 ships a 42 KiB compressed PublicSuffixDatabase.list asset only
+        // used by HttpUrl.topPrivateDomain() and CookieJar; SGT uses neither.
+        ignoreAssetsPattern = "!PublicSuffixDatabase.list:!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     sourceSets.named("main") {
         assets.directories.add(rootProject.projectDir.parentFile.resolve("parity-fixtures/tts-runtime").absolutePath)
-        // Saved models remain viewable after the removable creation runtime is uninstalled.
-        assets.directories.add(sharedCreationModelViewerAssets.absolutePath)
         assets.directories.add(generatedPresetOverlayAssets.get().asFile.absolutePath)
         kotlin.directories.add(generatedPresetModelCatalogSources.get().asFile.absolutePath)
         assets.directories.add(generatedPhoneControlContract.get().dir("assets").asFile.absolutePath)
         kotlin.directories.add(generatedPhoneControlContract.get().dir("kotlin").asFile.absolutePath)
         assets.directories.add(generatedModelFeedTrustAssets.get().asFile.absolutePath)
-        assets.directories.add(generatedHelpIndexDeliveryAssets.get().asFile.absolutePath)
+        assets.directories.add(generateHostDeliveryAssets.get().destinationDir.absolutePath)
         jniLibs.directories.add(generatedControlCoreJniLibs.get().asFile.absolutePath)
     }
     sourceSets.named("full") {
@@ -471,13 +465,13 @@ tasks.withType<Test>().configureEach {
 tasks.matching {
     it.name != generatePresetOverlayAssets.name &&
         it.name != generateModelFeedTrustAssets.name &&
-        it.name != generateHelpIndexDeliveryAssets.name &&
+        it.name != generateHostDeliveryAssets.name &&
         it.name != "verifyCreationModelViewerAssets" &&
         it.name.contains("Assets", ignoreCase = false)
 }.configureEach {
     dependsOn(generatePresetOverlayAssets)
     dependsOn(generateModelFeedTrustAssets)
-    dependsOn(generateHelpIndexDeliveryAssets)
+    dependsOn(generateHostDeliveryAssets)
 }
 
 tasks.matching {
@@ -513,6 +507,9 @@ tasks.matching {
         !it.name.contains("AndroidTest")
 }.configureEach {
     dependsOn(buildControlCoreNativeLibs)
+    if (name.startsWith("mergeFull")) {
+        dependsOn("verifyFullDownloaderLaunchers")
+    }
 }
 
 tasks.matching {
@@ -521,9 +518,20 @@ tasks.matching {
     dependsOn(generatePresetOverlayAssets)
     dependsOn(generatePresetModelCatalog)
     dependsOn(generateModelFeedTrustAssets)
+    dependsOn(generateHostDeliveryAssets)
+}
+
+// Compress DEX for direct APK distribution. Leave Play splits and development installs alone.
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) { variant ->
+    if (variant.flavorName == "full") variant.packaging.dex.useLegacyPackaging.set(true)
 }
 
 dependencies {
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Play Services transitively pulls fragment 1.0.0 which trips InvalidFragmentVersionForActivityResult lint")
+        }
+    }
     implementation(project(":shared"))
     "baselineProfile"(project(":baselineprofile"))
 
@@ -531,7 +539,6 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
 
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.fragment)
     implementation(libs.androidx.compose.foundation)
     // material-icons-extended removed — replaced by Material Symbols vector drawables (res/drawable/ms_*.xml)
     implementation(libs.androidx.compose.material3)
@@ -547,12 +554,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.service)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.security.crypto.ktx)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
-    add("fullImplementation", libs.bouncycastle.openpgp)
     implementation(libs.jsoup)
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
@@ -561,10 +565,11 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.libadb.android)
-    // Google Play In-App Updates (used by the `play` flavor; no-ops on sideload installs).
-    implementation(libs.play.app.update.ktx)
-    implementation(libs.play.feature.delivery)
-    implementation(libs.play.feature.delivery.ktx)
+    // Google Play In-App Updates and Play Feature Delivery (Play flavor only).
+    add("playImplementation", libs.play.app.update.ktx)
+    add("playImplementation", libs.play.feature.delivery)
+    add("playImplementation", libs.play.feature.delivery.ktx)
+    androidTestImplementation(libs.play.feature.delivery)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
@@ -580,5 +585,6 @@ dependencies {
     androidTestImplementation(libs.androidx.uiautomator)
 }
 
+extra["downloaderLauncherNdkPath"] = androidComponents.sdkComponents.ndkDirectory.map { it.asFile.absolutePath }
 apply(from = file("gradle/runtime-delivery.gradle.kts"))
 apply(from = file("gradle/play-compliance.gradle.kts"))

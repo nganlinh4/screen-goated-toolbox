@@ -32,6 +32,16 @@ class DownloaderRuntimeDeliveryTest {
     }
 
     @Test
+    fun pythonRuntimeMustProvideBothLauncherLibraries() {
+        val manifest = repoFile("mobile/androidApp/delivery/downloader-runtime.json").readText()
+        for (name in listOf("libqjs.so", "libqjs_real.so")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                parseDownloaderRuntimeDelivery(manifest.replace("usr/lib/$name", "usr/lib/other.so"))
+            }
+        }
+    }
+
+    @Test
     fun mutableOfficialReleaseUrlIsRejected() {
         val valid = repoFile("mobile/androidApp/delivery/downloader-runtime.json").readText()
         val mutable = valid.replace(

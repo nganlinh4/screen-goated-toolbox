@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "entries": {
+    "dark": {
+      "source": "assets/app-icon-small.png",
+      "sourceSha256": "89645505bbf7330c2fead50c860c3dcaa4466fa41c073a9643a18b2ca5180f4d",
+      "icon": "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_dark.webp",
+      "iconSha256": "e7f8ad0ab8d66e9bb2f5545bfafd4bc5e42b960b95d3d5aacecb386a4c3f480e",
+      "iconWidth": 256,
+      "iconHeight": 256,
+      "splash": "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_dark_splash.webp",
+      "splashSha256": "03a0a1f0542f8a4e7cdbb207751b4816bcd8fadb59c2f35b7398a788963d900b",
+      "splashWidth": 1024,
+      "splashHeight": 1024
+    },
+    "light": {
+      "source": "assets/app-icon-small-light.png",
+      "sourceSha256": "82d010f5ccd7d49ab2e693f22caa91cf853b51676841711c8b648e479399fd3f",
+      "icon": "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_light.webp",
+      "iconSha256": "8ac9fa56b55eb7fc617108110ee66d5f5a13fd5355f416a8f43da7d50127ea90",
+      "iconWidth": 256,
+      "iconHeight": 256,
+      "splash": "mobile/androidApp/src/main/res/drawable-nodpi/sgt_brand_light_splash.webp",
+      "splashSha256": "ad0c12466db859cc019a32e0a040a609842be4606295910d885c3d78a6c542ac",
+      "splashWidth": 1024,
+      "splashHeight": 1024
+    }
+  }
+}

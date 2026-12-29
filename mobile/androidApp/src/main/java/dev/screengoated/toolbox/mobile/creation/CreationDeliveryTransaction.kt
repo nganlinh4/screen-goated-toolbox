@@ -337,6 +337,10 @@ internal class CreationDeliveryStore(
         read().any { it.dispatchId == dispatchId }
     }
 
+    fun historyReservations(): CreationHistoryReservations = synchronized(lock) {
+        read().historyReservations()
+    }
+
     private fun discardCancelled(record: CreationDeliveryRecord) {
         val cleaned = files.abortDeliveryReservation(
             record.intent,

@@ -20,6 +20,39 @@ import org.junit.Test
 
 class CreationDestinationAvailabilityTest {
     @Test
+    fun clearingHistoryChecksTheLastFileBeforeRemovingTheFirst() {
+        for (item in fixture().getValue("historyClearCases").jsonArray) {
+            val case = item.jsonObject
+            val last = case.getValue("lastFile").jsonPrimitive.content
+            val entries = listOf("first", "last").map { name ->
+                CreationHistoryEntry(
+                    id = name,
+                    tool = CreationTool.IMAGE_TO_SVG.wireName,
+                    sourcePath = "",
+                    outputPath = "content://storage/document/$name",
+                    outputName = "$name.svg",
+                    createdAtMs = 1L,
+                    committedIdentity = name.takeUnless { name == "last" && last == "noProof" },
+                    committedSize = 12L,
+                    committedSha256 = "a".repeat(64),
+                )
+            }
+            val kept = entries.mapTo(mutableSetOf(), CreationHistoryEntry::outputPath)
+            val result = runCatching {
+                val plan = prepareCreationHistoryDeletion(
+                    entries, entries, emptySet(), CreationHistoryReservations(), { it },
+                ) { file ->
+                    check(file.identity != "last" || last != "changed")
+                }
+                plan.values.flatten().forEach { kept.remove(it.path) }
+            }
+            assertEquals(case.getValue("accepted").jsonPrimitive.boolean, result.isSuccess)
+            assertEquals(case.getValue("keepFirst").jsonPrimitive.boolean, entries.first().outputPath in kept)
+            assertEquals(case.getValue("keepLast").jsonPrimitive.boolean, entries.last().outputPath in kept)
+        }
+    }
+
+    @Test
     fun deliveryBudgetsSurviveAnAbsentAcceptedRequest() {
         fixture().getValue("deliveryWithoutIntentCases").jsonArray.forEach { value ->
             val case = value.jsonObject

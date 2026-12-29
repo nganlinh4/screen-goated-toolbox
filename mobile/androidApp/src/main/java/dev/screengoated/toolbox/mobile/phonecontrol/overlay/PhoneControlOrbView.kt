@@ -86,6 +86,18 @@ internal class PhoneControlOrbView(
             cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         }
         webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?,
+            ): android.webkit.WebResourceResponse? {
+                if (request != null && isPhoneControlOrbFontRequest(request.url.toString(), request.method)) {
+                    dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+                        .openWebFont(context.applicationContext)
+                        ?.let { return android.webkit.WebResourceResponse("font/woff", null, it) }
+                }
+                return super.shouldInterceptRequest(view, request)
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?,

@@ -437,9 +437,5 @@ internal class MorphDismissZone(
     }
 }
 
-private fun condensedRoundedTypeface(context: Context): android.graphics.Typeface? {
-    return androidx.core.content.res.ResourcesCompat.getFont(
-        context,
-        dev.screengoated.toolbox.mobile.R.font.google_sans_flex,
-    )
-}
+private fun condensedRoundedTypeface(context: Context): android.graphics.Typeface? =
+    dev.screengoated.toolbox.mobile.uiassets.ProductFonts.typeface(context)

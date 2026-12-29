@@ -1,4 +1,6 @@
 import groovy.json.JsonSlurper
+import javax.inject.Inject
+import org.gradle.process.ExecOperations
 import org.gradle.api.tasks.Sync
 
 enum class CreationRuntimeDeliveryChannel {
@@ -146,8 +148,7 @@ val generatedFullCreationRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullCreationRuntimeDeliveryAssets")
 val generatedFullDownloaderRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullDownloaderRuntimeDeliveryAssets")
-val generatedFullDownloaderLauncherJniLibs =
-    layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs")
+val generatedFullDownloaderLauncherJniLibs: Provider<Directory> by project.extra
 val sharedCreationModelViewerAssets = rootProject.projectDir.parentFile
     .resolve("3d-generator-ui/viewer-dist")
 val componentUpdatePublicKey = rootProject.projectDir.parentFile
@@ -206,29 +207,6 @@ val downloaderRuntimeDeliveryManifest = if (
 }
 val downloaderRuntimeUsesStaging = downloaderRuntimeDeliveryManifest.readText()
     .contains("/releases/download/sgt-runtime-staging/")
-val downloaderLauncherSourceRoot = rootProject.projectDir.resolve("../../youtubedl-android")
-val downloaderLauncherContract = linkedMapOf(
-    "library/src/main/jniLibs/arm64-v8a/libpython.so" to Pair(
-        7_120L,
-        "c85c8510920f1818b5e7ae86b01175a80aef0b67aab81bb22fad8f629792164d",
-    ),
-    "library/src/main/jniLibs/arm64-v8a/libqjs_runner.so" to Pair(
-        125_208L,
-        "48559a9e89c4d34a11fadaad60a7a7da2dc393abad28eb63010b8766cc7d05a5",
-    ),
-    "library/src/main/jniLibs/arm64-v8a/libqjs.so" to Pair(
-        1_054_112L,
-        "41d966aa9cb5ffda2ceaf6b596001d34f5aaffa9b773115d7792d1cc917cc223",
-    ),
-    "ffmpeg/src/main/jniLibs/arm64-v8a/libffmpeg.so" to Pair(
-        6_712L,
-        "2c9d2b2065be7a80141081a6142e1b8fdc9de8dc0fcdfcb31bf802f7dc951fe7",
-    ),
-    "ffmpeg/src/main/jniLibs/arm64-v8a/libffprobe.so" to Pair(
-        6_784L,
-        "ba588ec55f587e4e86e74ea18f2fa6e94d894056390c35e01bc39cbb4411607b",
-    ),
-)
 
 val androidAssetVerifier = rootProject.projectDir.resolve("scripts/verify_android_build_assets.py")
 
@@ -404,6 +382,73 @@ val testDebugCreationRuntimeDeliverySelection by tasks.registering {
     }
 }
 
+abstract class BuildDownloaderLaunchersTask : DefaultTask() {
+    @get:Inject abstract val execOperations: ExecOperations
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val cSources: ConfigurableFileCollection
+    @get:Input abstract val targets: MapProperty<String, String>
+    @get:Input abstract val ndkDirPath: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun build() {
+        val osName = System.getProperty("os.name").lowercase()
+        val prebuiltHost = if (osName.contains("win")) "windows-x86_64" else if (osName.contains("mac")) "darwin-x86_64" else "linux-x86_64"
+        val ndkBin = File(ndkDirPath.get()).resolve("toolchains/llvm/prebuilt/$prebuiltHost/bin")
+        val clang = ndkBin.resolve("aarch64-linux-android29-clang${if (osName.contains("win")) ".cmd" else ""}")
+        require(clang.isFile) { "Missing NDK clang binary: ${clang.absolutePath}" }
+
+        val abiDir = outputDir.get().asFile.resolve("arm64-v8a").apply { mkdirs() }
+        val sourcesByName = cSources.files.associateBy { it.name }
+        val outputs = targets.get()
+        require(sourcesByName.keys == outputs.keys && sourcesByName.size == cSources.files.size) {
+            "Unexpected Full downloader launcher sources"
+        }
+        for ((srcName, outName) in outputs) {
+            val src = requireNotNull(sourcesByName[srcName]) { "Missing launcher C source: $srcName" }
+            val outFile = abiDir.resolve(outName)
+            execOperations.exec {
+                commandLine(
+                    clang.absolutePath,
+                    "-O2", "-fPIE", "-pie", "-s",
+                    "-Wall", "-Wextra", "-Werror",
+                    "-Wl,-z,max-page-size=16384",
+                    "-Wl,-z,common-page-size=16384",
+                    "-o", outFile.absolutePath,
+                    src.absolutePath,
+                    "-ldl",
+                )
+            }
+        }
+    }
+}
+
+// Android Components supplies the NDK path lazily from the app plugin.
+val downloaderLauncherNdkPath: Provider<String> by project.extra
+val downloaderLaunchers = linkedMapOf(
+    "python_launcher.c" to "libpython.so",
+    "qjs_launcher.c" to "libqjs_runner.so",
+    "ffmpeg_wrapper.c" to "libffmpeg.so",
+    "ffprobe_wrapper.c" to "libffprobe.so",
+)
+
+val stageFullDownloaderLaunchers by tasks.registering(BuildDownloaderLaunchersTask::class) {
+    cSources.from(fileTree(projectDir.resolve("native/downloader_launchers")) { include("*.c") })
+    ndkDirPath.set(downloaderLauncherNdkPath)
+    targets.set(downloaderLaunchers)
+    outputDir.set(generatedFullDownloaderLauncherJniLibs)
+}
+
+val verifyFullDownloaderLaunchers by tasks.registering(Exec::class) {
+    dependsOn(stageFullDownloaderLaunchers)
+    val builtDir = generatedFullDownloaderLauncherJniLibs.map { it.dir("arm64-v8a") }
+    inputs.dir(builtDir)
+    inputs.file(androidAssetVerifier)
+    commandLine("py", "-3", androidAssetVerifier.absolutePath, "launchers")
+    downloaderLaunchers.values.forEach { name ->
+        args("--launcher", builtDir.get().file(name).asFile.absolutePath)
+    }
+}
+
 val verifyFullDownloaderRuntimeDelivery by tasks.registering(Exec::class) {
     inputs.file(downloaderRuntimeDeliveryManifest)
     inputs.file(androidAssetVerifier)
@@ -418,33 +463,6 @@ val stageFullDownloaderRuntimeDelivery by tasks.registering(Sync::class) {
     dependsOn(verifyFullDownloaderRuntimeDelivery)
     from(downloaderRuntimeDeliveryManifest) { rename { "delivery.json" } }
     into(generatedFullDownloaderRuntimeDeliveryAssets.map { it.dir("downloader-runtime") })
-}
-
-val verifyFullDownloaderLaunchers by tasks.registering(Exec::class) {
-    val sources = downloaderLauncherContract.keys.map { downloaderLauncherSourceRoot.resolve(it) }
-    inputs.files(sources)
-    inputs.file(androidAssetVerifier)
-    inputs.property(
-        "launcherContract",
-        downloaderLauncherContract.map { (path, identity) ->
-            "$path:${identity.first}:${identity.second}"
-        },
-    )
-    commandLine("py", "-3", androidAssetVerifier.absolutePath, "launchers")
-    downloaderLauncherContract.forEach { (path, identity) ->
-        args(
-            "--launcher",
-            "${downloaderLauncherSourceRoot.resolve(path).absolutePath}|" +
-                "${identity.first}|${identity.second}",
-        )
-    }
-}
-
-val stageFullDownloaderLaunchers by tasks.registering(Sync::class) {
-    val sources = downloaderLauncherContract.keys.map { downloaderLauncherSourceRoot.resolve(it) }
-    dependsOn(verifyFullDownloaderLaunchers)
-    from(sources)
-    into(generatedFullDownloaderLauncherJniLibs.map { it.dir("arm64-v8a") })
 }
 
 tasks.matching {
@@ -462,13 +480,6 @@ tasks.matching {
 }.configureEach {
     dependsOn(stageFullCreationRuntimeDelivery)
     dependsOn(stageFullDownloaderRuntimeDelivery)
-}
-
-tasks.matching {
-    it.name.startsWith("mergeFull") &&
-        (it.name.endsWith("NativeLibs") || it.name.endsWith("JniLibFolders"))
-}.configureEach {
-    dependsOn(stageFullDownloaderLaunchers)
 }
 
 tasks.matching { it.name.contains("lint", ignoreCase = true) }.configureEach {

@@ -42,6 +42,7 @@ internal fun presetHostedRawPageBootstrapScript(
     windowId: String,
     isDark: Boolean,
     isInputAdapterMedia: Boolean = false,
+    interactionJs: String = "",
 ): String {
     val quotedCss = jsStringLiteral(presetHostedRawPageCss(isDark, isInputAdapterMedia))
     val quotedWindowId = jsStringLiteral(windowId)
@@ -74,7 +75,7 @@ internal fun presetHostedRawPageBootstrapScript(
             }
             if (!window.__SGT_RESULT_INTERACTION_INSTALLED__) {
                 window.__SGT_RESULT_INTERACTION_INSTALLED__ = true;
-                ${presetResultInteractionJavascript()}
+                $interactionJs
             }
             if (typeof window.configureResultWindow === 'function') {
                 window.configureResultWindow($quotedWindowId);

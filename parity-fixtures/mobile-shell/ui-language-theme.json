@@ -1,5 +1,63 @@
 {
-  "version": 1,
+  "version": 5,
+  "storageOverview": {
+    "entryPoint": "settingsAction",
+    "buttonLabels": { "en": "Storage", "vi": "Bộ nhớ", "ko": "저장 공간" },
+    "manageToolsLabels": { "en": "Manage tools", "vi": "Quản lý công cụ", "ko": "도구 관리" },
+    "manageToolsReplacesStorage": true,
+    "dialogTitles": {
+      "en": "Storage & cleanup",
+      "vi": "Quản lý bộ nhớ",
+      "ko": "저장 공간 관리"
+    },
+    "limitHeadings": {
+      "en": "Items to keep",
+      "vi": "Số mục giữ lại",
+      "ko": "보관할 항목 수"
+    },
+    "limitNotices": {
+      "en": "Release the slider to save. Lowering a limit can delete older items and attachments right away. Exported copies are kept.",
+      "vi": "Thả thanh trượt để lưu. Khi bạn giảm giới hạn, ứng dụng có thể xóa ngay các mục cũ và tệp đính kèm. Tệp đã xuất vẫn được giữ.",
+      "ko": "슬라이더를 놓으면 저장됩니다. 한도를 낮추면 오래된 항목과 첨부 파일이 바로 삭제될 수 있습니다. 내보낸 파일은 유지됩니다."
+    },
+    "transcriptLabels": {
+      "en": "Transcript lines",
+      "vi": "Dòng hội thoại",
+      "ko": "대화 기록 줄 수"
+    },
+    "creationLabels": {
+      "en": "3D and SVG results (each)",
+      "vi": "Kết quả 3D và SVG (mỗi loại)",
+      "ko": "3D·SVG 결과 (각각)"
+    },
+    "presentation": "dialog",
+    "inlinePanel": false,
+    "openByDefault": false,
+    "dismissPreservesSettings": true,
+    "measureOnDemand": true,
+    "includeExports": false,
+    "largestFirst": true,
+    "exclusiveLimitControls": ["library", "creation", "transcripts"],
+    "liveCountWhileDragging": true,
+    "discardCancelledDrag": true,
+    "measureAfterCleanup": true,
+    "commitOnRelease": true,
+    "revealControlsOnOpen": true,
+    "validatePrivateRoot": true,
+    "allowSystemAliasAbovePrivateRoot": true,
+    "allowRedirectedAppEntries": false
+  },
+  "uiAssetRetention": {
+    "selectedVersions": 1,
+    "verifiedPreviousVersions": 1,
+    "requireVerifiedInstall": true,
+    "preserveUnknownFiles": true
+  },
+  "restoreDefaults": {
+    "preserveRetention": true,
+    "deleteLocalDataByDefault": false,
+    "rememberLocalDataDeletion": false
+  },
   "cases": [
     {
       "name": "theme_cycle_matches_windows_title_bar",

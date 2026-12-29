@@ -1,11 +1,13 @@
 package dev.screengoated.toolbox.mobile.creation
 
-import android.content.res.AssetManager
+import android.content.Context
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.screengoated.toolbox.mobile.ui.i18n.Creation3dLocale
+import dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+import dev.screengoated.toolbox.mobile.uiassets.VerifiedAssetPackStore
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -147,7 +149,8 @@ internal fun creationModelViewerStartScript(session: CreationModelViewerSession)
 }
 
 internal class CreationModelViewerClient(
-    private val assets: AssetManager,
+    private val context: Context,
+    private val viewerDir: File,
     private val session: CreationModelViewerSession,
 ) : WebViewClient() {
     override fun shouldOverrideUrlLoading(
@@ -170,24 +173,36 @@ internal class CreationModelViewerClient(
         } ?: return blockedResponse()
         return runCatching {
             when (resource) {
-                CreationModelViewerResource.DOCUMENT -> assetResponse(resource, "text/html")
-                CreationModelViewerResource.SCRIPT -> assetResponse(resource, "text/javascript")
-                CreationModelViewerResource.STYLE -> assetResponse(resource, "text/css")
-                CreationModelViewerResource.FONT -> assetResponse(resource, "font/woff", null)
+                CreationModelViewerResource.DOCUMENT -> fileAssetResponse("index.html", "text/html")
+                CreationModelViewerResource.SCRIPT -> fileAssetResponse("assets/viewer.js", "text/javascript")
+                CreationModelViewerResource.STYLE -> fileAssetResponse("assets/viewer.css", "text/css")
+                CreationModelViewerResource.FONT -> fontResponse()
                 CreationModelViewerResource.MODEL -> modelResponse()
             }
         }.getOrElse { blockedResponse() }
     }
 
-    private fun assetResponse(
-        resource: CreationModelViewerResource,
+    private fun fileAssetResponse(
+        relativePath: String,
         mimeType: String,
         encoding: String? = "UTF-8",
-    ) = successfulResponse(
-        mimeType = mimeType,
-        encoding = encoding,
-        stream = assets.open(requireNotNull(resource.assetPath), AssetManager.ACCESS_STREAMING),
-    )
+    ): WebResourceResponse {
+        val file = requireNotNull(VerifiedAssetPackStore.resolveSafeFile(viewerDir, relativePath))
+        return successfulResponse(
+            mimeType = mimeType,
+            encoding = encoding,
+            stream = FileInputStream(file),
+        )
+    }
+
+    private fun fontResponse(): WebResourceResponse {
+        val stream = ProductFonts.openWebFont(context) ?: return blockedResponse()
+        return successfulResponse(
+            mimeType = "font/woff",
+            encoding = null,
+            stream = stream,
+        )
+    }
 
     // session.modelFile is the viewer's app-private copy, validated once when it was
     // materialized; a reload streams that handle without re-parsing the whole GLB.

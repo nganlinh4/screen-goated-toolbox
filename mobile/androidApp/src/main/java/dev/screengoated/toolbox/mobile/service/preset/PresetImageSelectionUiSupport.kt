@@ -17,13 +17,11 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
-import androidx.core.content.res.ResourcesCompat
 import androidx.graphics.shapes.toPath
-import dev.screengoated.toolbox.mobile.R
+import dev.screengoated.toolbox.mobile.uiassets.ProductFonts
 
-internal fun condensedRoundedTypeface(context: Context): Typeface? {
-    return ResourcesCompat.getFont(context, R.font.google_sans_flex)
-}
+internal fun condensedRoundedTypeface(context: Context): Typeface? =
+    ProductFonts.typeface(context)
 
 internal fun puffyBackground(
     fillColor: Int,

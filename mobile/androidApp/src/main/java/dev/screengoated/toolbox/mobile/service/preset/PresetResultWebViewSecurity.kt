@@ -93,6 +93,7 @@ internal fun installTrustedResultBridge(
 }
 
 internal class ResultAssetPolicy(context: Context) {
+    private val appContext = context.applicationContext
     val audioPreview = ResultAudioPreview()
     private val loader = WebViewAssetLoader.Builder()
         .setDomain("sgt-result.invalid")
@@ -103,7 +104,12 @@ internal class ResultAssetPolicy(context: Context) {
         val url = request.url
         if (!url.scheme.equals("https", ignoreCase = true) || !url.host.equals("sgt-result.invalid", ignoreCase = true)) return null
         audioPreview.intercept(request)?.let { return it }
-        if (trusted) loader.shouldInterceptRequest(url)?.let { return it }
+        if (trusted) {
+            dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+                .interceptWebAssetRequest(url, appContext)
+                ?.let { return it }
+            loader.shouldInterceptRequest(url)?.let { return it }
+        }
         return WebResourceResponse(
             "text/plain", "utf-8", 403, "Forbidden", emptyMap(), ByteArrayInputStream(ByteArray(0)),
         )

@@ -18,7 +18,6 @@ internal fun commitPreparedGummyTranscript(
     state: MutableStateFlow<TranslationGummyState>,
     prepared: PreparedGummyTranscript,
     language: String,
-    maxTranscripts: Int,
     normalize: (TranslationGummyState) -> TranslationGummyState,
 ): Boolean {
     val updated = prepared.updated.toMutableList()
@@ -26,7 +25,7 @@ internal fun commitPreparedGummyTranscript(
     while (true) {
         val current = state.value
         if (current.transcripts != prepared.expected) return false
-        val next = normalize(current.copy(transcripts = updated.takeLast(maxTranscripts)))
+        val next = normalize(current.copy(transcripts = updated.retainedRows(current.transcriptLimit)))
         if (state.compareAndSet(current, next)) return true
     }
 }

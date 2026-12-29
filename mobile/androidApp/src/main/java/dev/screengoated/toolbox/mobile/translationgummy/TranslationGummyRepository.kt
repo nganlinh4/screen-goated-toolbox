@@ -13,29 +13,40 @@ class TranslationGummyRepository(
     private val settingsStore: SecureSettingsStore,
     private val languageDetector: DeviceLanguageDetector,
 ) {
-    private val savedConfig = settingsStore.loadTranslationGummyConfig().normalized()
-    private val savedTranscripts = settingsStore.loadTranslationGummyTranscripts()
-    private val transcriptIdCounter = AtomicLong(
-        (savedTranscripts.maxOfOrNull { it.id } ?: 0L) + 1L,
-    )
-    private val transcriptWriter = CoalescingSnapshotWriter(
-        executor = Executors.newSingleThreadExecutor { task ->
-            Thread(task, "gummy-transcript-persistence").apply { isDaemon = true }
-        },
-        snapshot = { mutableState.value.transcripts.filter { it.isFinal } },
-        save = settingsStore::saveTranslationGummyTranscripts,
-        onFailure = { android.util.Log.e("SGTTranslationGummy", "Unable to persist transcripts", it) },
-    )
-    private val presentation = TranslationGummyPresentation(
-        TranslationGummyState(
+    private val transcriptIdCounter = AtomicLong()
+    private val transcriptExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "gummy-transcript-persistence").apply { isDaemon = true }
+    }
+    private fun loadInitialState(): TranslationGummyState {
+        val savedConfig = settingsStore.loadTranslationGummyConfig().normalized()
+        val restored = runCatching {
+            val rows = settingsStore.loadTranslationGummyTranscripts()
+            rows to transcriptLimit(settingsStore.loadTranslationGummyTranscriptLimit(), rows.size)
+        }
+        val savedTranscripts = restored.getOrNull()?.first.orEmpty()
+        val initialLimit = restored.getOrNull()?.second ?: MAX_TRANSCRIPT_LIMIT
+        transcriptIdCounter.set((savedTranscripts.maxOfOrNull { it.id } ?: 0L) + 1L)
+        return TranslationGummyState(
             appliedConfig = savedConfig,
             draftConfig = savedConfig,
             guideSeen = savedConfig.guideSeen,
-            transcripts = savedTranscripts,
-        ).normalize(),
-    )
+            transcripts = savedTranscripts.retainedRows(initialLimit),
+            transcriptLimit = initialLimit,
+            transcriptReadFailed = restored.isFailure,
+        ).normalize()
+    }
 
+    private val presentation = TranslationGummyPresentation(loadInitialState())
     private val mutableState = presentation.mutableState
+    private val transcriptWriter = CoalescingSnapshotWriter(
+        executor = transcriptExecutor,
+        snapshot = { mutableState.value },
+        save = { snapshot ->
+            saveTranscripts(snapshot)
+            if (snapshot.transcriptWriteFailed) mutableState.update { it.copy(transcriptWriteFailed = false) }
+        },
+        onFailure = { mutableState.update { it.copy(transcriptWriteFailed = true) } },
+    )
     val state: StateFlow<TranslationGummyState> = presentation.state
     val visualizerLevels = presentation.visualizerLevels
 
@@ -127,7 +138,7 @@ class TranslationGummyRepository(
         mutableState.update { current ->
             val transcripts = current.transcripts
             if (transcripts.isEmpty() || transcripts.last().role == TranslationGummyTranscriptRole.SEPARATOR) current
-            else current.copy(transcripts = (transcripts + separator).takeLast(MAX_TRANSCRIPTS)).normalize()
+            else current.copy(transcripts = (transcripts + separator).retainedRows(current.transcriptLimit)).normalize()
         }
         persistTranscripts()
     }
@@ -157,9 +168,13 @@ class TranslationGummyRepository(
         mutableState.update { it.copy(lastError = null).normalize() }
     }
 
-    fun clearTranscripts() {
-        mutableState.update { it.copy(transcripts = emptyList()).normalize() }
-        persistTranscripts()
+    fun clearTranscripts() = editTranscripts { it.copy(transcripts = emptyList()) }
+
+    fun deleteTranscript(id: Long) = editTranscripts { it.copy(transcripts = it.transcripts.withoutGroup(id)) }
+
+    fun setTranscriptLimit(value: Int) = editTranscripts {
+        val limit = transcriptLimit(value, it.transcripts.size)
+        it.copy(transcriptLimit = limit, transcripts = it.transcripts.retainedRows(limit))
     }
 
     fun updateVisualizerLevel(level: Float) {
@@ -219,7 +234,7 @@ class TranslationGummyRepository(
     }
 
     internal fun commitTranscript(prepared: PreparedGummyTranscript, language: String): Boolean =
-        commitPreparedGummyTranscript(mutableState, prepared, language, MAX_TRANSCRIPTS) { it.normalize() }
+        commitPreparedGummyTranscript(mutableState, prepared, language) { it.normalize() }
 
     fun finalizeActiveTranscripts(nowMs: Long) {
         mutableState.update { current -> current.copy(transcripts = current.transcripts.map { item ->
@@ -247,11 +262,37 @@ class TranslationGummyRepository(
     internal fun detectTranscriptLanguage(text: String): String = languageDetector.detectIso639_3(text)
     internal fun fallbackTranscriptLanguage(text: String): String = languageDetector.fallbackIso639_3(text)
 
-    private fun persistTranscripts() = transcriptWriter.request()
+    private fun persistTranscripts() {
+        if (!mutableState.value.transcriptReadFailed) transcriptWriter.request()
+    }
+
+    private fun saveTranscripts(snapshot: TranslationGummyState) {
+        settingsStore.saveTranslationGummyTranscripts(snapshot.transcripts.filter { it.isFinal }, snapshot.transcriptLimit)
+    }
+
+    private fun editTranscripts(change: (TranslationGummyState) -> TranslationGummyState) {
+        transcriptExecutor.execute {
+            val before = mutableState.value
+            if (before.transcriptReadFailed) return@execute
+            val saved = change(before)
+            try {
+                saveTranscripts(saved)
+            } catch (_: Exception) {
+                mutableState.update { it.copy(transcriptWriteFailed = true) }
+                return@execute
+            }
+            // Capture and language detection can publish while the disk is
+            // busy. Retire only IDs covered by the committed edit.
+            val removed = before.transcripts.map { it.id }.toSet() - saved.transcripts.map { it.id }.toSet()
+            mutableState.update { current ->
+                val rows = current.transcripts.filterNot { it.id in removed }.retainedRows(saved.transcriptLimit)
+                current.copy(transcripts = rows, transcriptLimit = saved.transcriptLimit, transcriptWriteFailed = false)
+            }
+            if (mutableState.value.transcripts != saved.transcripts) persistTranscripts()
+        }
+    }
 
     private companion object {
-        private const val MAX_TRANSCRIPTS = 200
-
         private fun currentSessionSeparatorText(): String {
             val formatter = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
             return formatter.format(java.util.Date())
@@ -298,6 +339,6 @@ internal fun TranslationGummyState.afterApplyingDraftForWindowsParity(
         guideSeen = applied.guideSeen,
         dirty = false,
         lastError = null,
-        transcripts = nextTranscripts.takeLast(200),
+        transcripts = nextTranscripts.retainedRows(transcriptLimit),
     )
 }

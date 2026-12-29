@@ -1,5 +1,37 @@
 {
   "version": 1,
+  "failureMessages": {
+    "en": {
+      "load": "Couldn’t load the transcript. Close and reopen the app to try again.",
+      "write": "Couldn’t save the transcript. Check your free space and try again."
+    },
+    "vi": {
+      "load": "Không thể tải nội dung hội thoại. Hãy đóng rồi mở lại ứng dụng để thử lại.",
+      "write": "Không thể lưu nội dung hội thoại. Hãy kiểm tra dung lượng trống rồi thử lại."
+    },
+    "ko": {
+      "load": "대화 기록을 불러오지 못했습니다. 앱을 닫았다가 다시 열어 보세요.",
+      "write": "대화 기록을 저장하지 못했습니다. 남은 저장 공간을 확인하고 다시 시도하세요."
+    }
+  },
+  "retention": {
+    "settingsOnly": true,
+    "commitOnRelease": true,
+    "default": 50,
+    "minimum": 20,
+    "maximum": 200,
+    "upgradeRows": 89,
+    "upgradeLimit": 200,
+    "cases": [
+      {"roles": ["input","output","input","output"], "limit": 3, "keep": [3,4]},
+      {"roles": ["output","output","input"], "limit": 2, "keep": [2,3]},
+      {"roles": ["input","output","separator","separator","input","output"], "limit": 4, "keep": [5,6]},
+      {"roles": ["input","output","separator","input"], "delete": 2, "keep": [4]},
+      {"roles": ["input","output","separator","input","output","separator","input"], "delete": 4, "keep": [1,2,3,7]},
+      {"roles": ["input","output"], "delete": 99, "keep": [1,2]},
+      {"roles": ["output","separator","input"], "delete": 1, "keep": [3]}
+    ]
+  },
   "cases": [
     {
       "name": "save_finalized_rows_only",

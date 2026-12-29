@@ -296,10 +296,10 @@ fun TranslationGummyScreen(
 
             // Transcript
             TranscriptCard(
-                transcripts = state.transcripts,
-                emptyLabel = locale.translationGummyNoTranscriptYet,
-                inputChip = locale.translationGummyInputChip,
-                outputChip = locale.translationGummyOutputChip,
+                state = state,
+                locale = locale,
+                onDelete = repository::deleteTranscript,
+                onClear = repository::clearTranscripts,
                 accent = CoralAccent,
                 listState = transcriptListState,
                 modifier = Modifier.weight(1f),

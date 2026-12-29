@@ -113,7 +113,6 @@ internal fun SgtMobileApp(
     onPreviewEdgeVoice: (String, String) -> Unit,
     onPreviewGoogleTranslate: () -> Unit,
     onSessionToggle: () -> Unit,
-    onResetHistoryDefaults: () -> Unit,
     onRestoreAppSettingsDefaults: () -> Unit,
     onCheckForAppUpdates: () -> Unit,
     onOverlayOpacityChanged: (Int) -> Unit = {},
@@ -306,10 +305,9 @@ internal fun SgtMobileApp(
                         onUsageStatsClick = { showUsageStats = true },
                         onDownloadedToolsClick = { showDownloadedTools = true },
                         onResetDefaults = {
-                            // Match Windows reset scope: reset everything except API keys and language
+                            // Retention belongs to the collection controls. Resetting settings must not prune user data.
                             presetRepository.resetAllToDefaults()
                             onRestoreAppSettingsDefaults()
-                            onResetHistoryDefaults()
                         },
                         onVoiceSettingsClick = {
                             onVoiceSettingsShown()

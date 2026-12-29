@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,17 +89,13 @@ internal fun SessionAppCarouselTile(
             seed = slotColor.hashCode().toLong() xor 0x42L,
             isScrolling = isRunning, // morph faster when live translate is active
         )
-        val stretchedFamily = remember {
-            FontFamily(
-                Font(
-                    resId = R.font.google_sans_flex,
-                    weight = FontWeight.Black,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(FontWeight.Black.weight),
-                        FontVariation.Setting("ROND", 100f),
-                        FontVariation.Setting("wdth", 125f),
-                    ),
-                ),
+        val fontFile = dev.screengoated.toolbox.mobile.uiassets.ProductFonts.fontFileFlow.collectAsState().value
+        val stretchedFamily = remember(fontFile) {
+            dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(
+                wdth = 125f,
+                weight = FontWeight.Black,
+                rond = 100f,
+                file = fontFile,
             )
         }
         if (isLandscape) {
@@ -231,17 +228,13 @@ internal fun AppTile(
             color = slotColor,
             seed = slotColor.hashCode().toLong(),
         )
-        val stretchedFamily = remember {
-            FontFamily(
-                Font(
-                    resId = R.font.google_sans_flex,
-                    weight = FontWeight.Black,
-                    variationSettings = FontVariation.Settings(
-                        FontVariation.weight(FontWeight.Black.weight),
-                        FontVariation.Setting("ROND", 100f),
-                        FontVariation.Setting("wdth", 125f),
-                    ),
-                ),
+        val fontFile = dev.screengoated.toolbox.mobile.uiassets.ProductFonts.fontFileFlow.collectAsState().value
+        val stretchedFamily = remember(fontFile) {
+            dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(
+                wdth = 125f,
+                weight = FontWeight.Black,
+                rond = 100f,
+                file = fontFile,
             )
         }
         if (isLandscape) {

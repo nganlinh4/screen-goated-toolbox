@@ -119,7 +119,7 @@ class PresetOverlayHtmlTest {
         val markdownView = fixture["markdown_view"]!!.jsonObject
         val canvas = fixture["canvas"]!!.jsonObject
         val html = presetResultBaseHtmlTemplate()
-        val js = presetResultJavascript()
+        val js = presetResultJavascript(::generatedPresetOverlayAsset)
 
         assertEquals("markdown_only", fixture["render_mode"]!!.jsonPrimitive.content)
         assertEquals("precreate_before_result_text", fixture["window_creation"]!!.jsonPrimitive.content)
@@ -226,7 +226,7 @@ class PresetOverlayHtmlTest {
     fun rawHtmlInteractionBridgeKeepsOverlayControls() {
         val fixture = fixture("parity-fixtures/preset-system/result-overlay.json")
         val markdownView = fixture["markdown_view"]!!.jsonObject
-        val js = presetResultInteractionJavascript()
+        val js = presetResultJavascript(::generatedPresetOverlayAsset)
 
         assertEquals("isolated_world_overlay_shell_when_supported", markdownView["raw_html_host_contract"]!!.jsonPrimitive.content)
         assertEquals("native_history_plus_restore_original_surface", markdownView["navigation_model"]!!.jsonPrimitive.content)
@@ -252,6 +252,7 @@ class PresetOverlayHtmlTest {
         val script = presetHostedRawPageBootstrapScript(
             windowId = "result:test",
             isDark = true,
+            interactionJs = presetResultJavascript(::generatedPresetOverlayAsset),
         )
 
         assertEquals("isolated_world_overlay_shell_when_supported", markdownView["raw_html_host_contract"]!!.jsonPrimitive.content)
@@ -324,6 +325,7 @@ class PresetOverlayHtmlTest {
             windowId = "result:test",
             isDark = true,
             isInputAdapterMedia = true,
+            interactionJs = presetResultJavascript(::generatedPresetOverlayAsset),
         )
         val css = presetHostedRawPageCss(isDark = true, isInputAdapterMedia = true)
 
@@ -400,7 +402,7 @@ class PresetOverlayHtmlTest {
 
     @Test
     fun rawHtmlInteractionPreventsSingleTouchScrollBeforeDragWins() {
-        val js = presetResultInteractionJavascript()
+        val js = presetResultJavascript(::generatedPresetOverlayAsset)
 
         assertTrue(js.contains("pendingStart && !selectionHandleDrag && !selectionGestureActive"))
         assertTrue(js.contains("event.preventDefault()"))
@@ -413,7 +415,7 @@ class PresetOverlayHtmlTest {
         val unsupportedActions = canvas["unsupported_actions"]!!.jsonArray.map { it.jsonPrimitive.content }.toSet()
         val modelBadge = canvas["model_badge"]!!.jsonObject
         val html = presetButtonCanvasBaseHtmlTemplate()
-        val js = mobileCanvasJavascript()
+        val js = generatedPresetOverlayAsset("preset_button_canvas_mobile.js")
 
         assertEquals("tap_and_linger", canvas["reveal_model"]!!.jsonPrimitive.content)
         assertEquals(2000, canvas["linger_ms"]!!.jsonPrimitive.int)
@@ -449,6 +451,9 @@ class PresetOverlayHtmlTest {
         )
         assertEquals("", resultModelLabel(state.copy(modelId = "", modelProvider = null)))
     }
+
+    private fun generatedPresetOverlayAsset(name: String): String =
+        File(repoRoot(), "mobile/androidApp/build/generated/presetOverlayAssets/preset_overlay/$name").readText()
 
     private fun materialSymbols() = MaterialSymbolSvgs { fileName ->
         File(repoRoot(), "mobile/androidApp/src/main/assets/material-symbols/$fileName").readText()

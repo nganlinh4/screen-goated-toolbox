@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
+import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -41,13 +42,23 @@ class PresetUntrustedResultGesturesTest {
 
     @Test
     fun consequentialGestureHandlersRejectSyntheticEvents() {
-        val touch = presetResultJavascriptTouchSupport()
-        val selection = presetResultSelectionOverlayJavascript()
+        val generatedDir = File(repoRoot(), "mobile/androidApp/build/generated/presetOverlayAssets/preset_overlay")
+        val touch = File(generatedDir, "preset_result_touch.js").readText()
+        val selection = File(generatedDir, "preset_result_selection_overlay.js").readText()
         for (eventName in listOf("click", "touchstart", "touchmove", "touchend", "touchcancel")) {
             val handler = touch.substringAfter("document.addEventListener('$eventName', event => {")
             assertTrue("$eventName must check event trust", handler.trimStart().startsWith("if (!event.isTrusted) return;"))
         }
         assertTrue(selection.substringAfter("action.addEventListener('click', event => {")
             .trimStart().startsWith("if (!event.isTrusted) return;"))
+    }
+
+    private fun repoRoot(): File {
+        val workingDirectory = requireNotNull(System.getProperty("user.dir"))
+        return generateSequence(File(workingDirectory).absoluteFile) { current ->
+            current.parentFile
+        }.first { root ->
+            File(root, "parity-fixtures/preset-system/result-overlay.json").exists()
+        }
     }
 }

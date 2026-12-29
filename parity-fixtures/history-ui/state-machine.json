@@ -4,6 +4,20 @@
     "min": 10,
     "max": 200
   },
+  "retention": {
+    "legacyMaxItems": 85,
+    "migratedCreationItems": 85,
+    "libraryAfterApply": 15,
+    "creationAfterLibraryChange": 85,
+    "creationAfterApply": 23,
+    "libraryAfterCreationChange": 15,
+    "settingsResetKeepsLimits": true,
+    "loweringRequiresApply": false,
+    "commitOnRelease": true,
+    "settingsOnly": true,
+    "drag": {"initial": 50, "intermediate": 10, "final": 33},
+    "pruneOnSaveFailure": false
+  },
   "cases": [
     {
       "name": "save_text_newest_first",
@@ -263,13 +277,6 @@
       "storedSettings": {
         "maxItems": 200,
         "hasExplicitMaxItems": false
-      },
-      "expectedNormalizedMaxItems": 50
-    },
-    {
-      "name": "settings_reset_restores_history_default_50",
-      "operation": {
-        "type": "reset_settings_defaults"
       },
       "expectedNormalizedMaxItems": 50
     },

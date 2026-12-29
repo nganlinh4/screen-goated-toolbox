@@ -111,7 +111,8 @@ internal class HistoryReceipt private constructor(
 
     private fun checkRecord(value: Record) {
         if (value.version != 1 || value.self != Id(file.identity.device, file.identity.inode) ||
-            value.ancestors != route.identities.map { Id(it.device, it.inode) } || value.targetName != targetName
+            value.targetName != targetName ||
+            !route.matchesReceipt(value.ancestors.map { FileObjectId(it.device, it.inode) })
         ) throw IOException("History ownership receipt does not match storage")
         for (fingerprint in listOfNotNull(value.target?.content, value.slot?.content, value.desired)) {
             if (fingerprint.bytes !in 0..maximum.toLong() || fingerprint.sha256.length != 64 ||

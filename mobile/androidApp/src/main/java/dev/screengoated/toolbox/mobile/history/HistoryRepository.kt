@@ -21,7 +21,7 @@ class HistoryRepository internal constructor(
     private val persistence: HistoryStorage,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     deferStartupPrune: Boolean = false,
-    private val onMaxItemsChanged: () -> Unit = {},
+    private val onCreationLimitChanged: suspend () -> Unit = {},
 ) {
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val admission = Any()
@@ -89,11 +89,10 @@ class HistoryRepository internal constructor(
         }
     }
 
-    fun updateMaxItems(value: Int) {
-        enqueue(Change.Settings(HistorySettings(maxItems = clampHistoryLimit(value), hasExplicitMaxItems = true)))
-    }
+    fun updateMaxItems(value: Int) = enqueue(Change.Settings(library = clampHistoryLimit(value)))
 
-    fun resetSettingsToDefaults() = enqueue(Change.Settings(HistorySettings()))
+    fun updateMaxCreationItems(value: Int) = enqueue(Change.Settings(creation = clampHistoryLimit(value)))
+
 
     private fun enqueue(change: Change) {
         synchronized(admission) { queue.trySend(change) }
@@ -141,6 +140,7 @@ class HistoryRepository internal constructor(
         return HistoryUiState(
             items = immutableItems(database.getOrNull()?.items.orEmpty()),
             maxItems = settings.getOrNull()?.maxItems ?: DEFAULT_HISTORY_LIMIT,
+            maxCreationItems = settings.getOrNull()?.creationLimit ?: DEFAULT_HISTORY_LIMIT,
             mediaDirectoryPath = persistence.paths().mediaDir.absolutePath,
             supportsFolderOpen = persistence.paths().supportsFolderOpen,
             storageError = if (unavailable) HistoryStorageError.LOAD_FAILED else null,
@@ -164,13 +164,49 @@ class HistoryRepository internal constructor(
             // Startup only: a failed load or retention commit leaves the sweep unauthorized.
             Change.SweepLegacyMedia -> if (current.storageError == null) persistence.sweepLegacyMedia(current.items)
             is Change.Settings -> {
-                if (writeResult { persistence.saveSettings(change.value) } != HistoryWriteResult.COMMITTED) return
-                publishState { it.copy(maxItems = change.value.maxItems, storageError = null) }
-                apply(Change.Prune)
-                onMaxItemsChanged()
+                // Resolve partial edits on the serial worker. A queued slider
+                // change must preserve a preceding edit to the other collection.
+                val updated = HistorySettings(
+                    maxItems = change.library ?: current.maxItems,
+                    hasExplicitMaxItems = change.library == null || change.creation == null,
+                    maxCreationItems = change.creation ?: current.maxCreationItems,
+                )
+                if (writeResult { persistence.saveSettings(updated) } != HistoryWriteResult.COMMITTED) return
+                publishState { it.copy(
+                    maxItems = updated.maxItems,
+                    maxCreationItems = updated.creationLimit,
+                    storageError = null,
+                    pendingCleanups = it.pendingCleanups + 1,
+                ) }
+                if (change.creation != null) {
+                    // Never block the ordered history queue on creation startup.
+                    scope.launch {
+                        try {
+                            onCreationLimitChanged()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            publishState { it.copy(storageError = HistoryStorageError.WRITE_FAILED) }
+                        } finally {
+                            cleanupFinished()
+                        }
+                    }
+                } else {
+                    try {
+                        apply(Change.Prune)
+                    } finally {
+                        cleanupFinished()
+                    }
+                }
             }
             Change.Reject -> publishState { it.copy(storageError = HistoryStorageError.WRITE_FAILED) }
         }
+    }
+
+    // The item list can be visible before the last attachment is removed.
+    // Publish the revision after that work, including partial failure.
+    private fun cleanupFinished() = publishState {
+        it.copy(pendingCleanups = it.pendingCleanups - 1, cleanupRevision = it.cleanupRevision + 1)
     }
 
     private fun saveCommitted(change: Change.Save) {
@@ -221,7 +257,7 @@ class HistoryRepository internal constructor(
     private sealed interface Change {
         data class Save(val type: HistoryType, val text: String, val bytes: ByteArray, val epoch: Any) : Change
         data class Delete(val item: HistoryItem) : Change
-        data class Settings(val value: HistorySettings) : Change
+        data class Settings(val library: Int? = null, val creation: Int? = null) : Change
         data object Clear : Change
         data object Prune : Change
         data object SweepLegacyMedia : Change

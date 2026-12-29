@@ -71,16 +71,8 @@ import dev.screengoated.toolbox.mobile.shared.preset.Preset
 import dev.screengoated.toolbox.mobile.shared.preset.PresetType
 
 // Google Sans Flex at wdth=80 prevents long labels wrapping in toggle buttons.
-internal val condensedButtonFont: androidx.compose.ui.text.font.FontFamily by lazy {
-    androidx.compose.ui.text.font.FontFamily(
-        androidx.compose.ui.text.font.Font(
-            resId = R.font.google_sans_flex,
-            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
-                androidx.compose.ui.text.font.FontVariation.Setting("wdth", 80f),
-            ),
-        ),
-    )
-}
+internal val condensedButtonFont: androidx.compose.ui.text.font.FontFamily
+    get() = dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(wdth = 80f)
 
 // ---------------------------------------------------------------------------
 // Editor type grouping: the 5 PresetType variants collapse into 3 editor tabs

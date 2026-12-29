@@ -42,6 +42,7 @@ data class HistoryUiBundle(
     val onSearchQueryChanged: (String) -> Unit,
     val onClearSearchQuery: () -> Unit,
     val onMaxItemsChanged: (Int) -> Unit,
+    val onMaxCreationItemsChanged: (Int) -> Unit,
     val onDeleteItem: (Long) -> Unit,
     val mediaProofForOpen: (dev.screengoated.toolbox.mobile.history.HistoryItem) -> dev.screengoated.toolbox.mobile.history.HistoryMediaProof?,
     val onClearItems: () -> Unit,

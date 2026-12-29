@@ -42,8 +42,6 @@ interface MobileCreationAppsText {
 
 interface MobileHistoryText {
     val historyTitle: String
-    val historyMaxItemsLabel: String
-    val historyRetentionHint: String
     val historySearchLabel: String
     val historySearchPlaceholder: String
     val historyClearSearch: String
@@ -86,6 +84,9 @@ interface MobileTranslationGummyText {
     val translationGummyInputChip: String
     val translationGummyOutputChip: String
     val translationGummyNoTranscriptYet: String
+    val transcriptRows: String
+    val transcriptLoadFailed: String
+    val transcriptWriteFailed: String
     val translationGummyStatusNotConfigured: String
     val translationGummyStatusConnecting: String
     val translationGummyStatusReady: String

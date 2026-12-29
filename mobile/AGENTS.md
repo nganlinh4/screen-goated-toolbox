@@ -4,19 +4,16 @@ Root `AGENTS.md` applies. Keep Android platform code thin.
 
 ## Owned downloader dependency
 
-- Start Android Video Downloader investigations at the boundary between the
-  Full app and the SGT-owned [youtubedl-android fork](https://github.com/nganlinh4/youtubedl-android).
-  From the SGT repo root, inspect the sibling checkout at `../youtubedl-android`
-  and confirm its `origin`. Gradle includes it from `mobile/settings.gradle.kts`.
-- Fix shared downloader code and native Python or FFmpeg launchers in the
-  sibling repo's `library/`, `common/`, or `ffmpeg/` module. Fix SGT's UI,
-  app-side process and job handling, or runtime delivery in this repo under
-  `mobile/androidApp/`.
-- When the library needs a fix, Android Video Downloader work authorizes
-  editing, committing, and pushing it to the fork's `origin`. Preserve
-  unrelated work in both repos. Use the upstream remote for comparison.
-  Follow the [maintenance workflow](README.md#android-video-downloader-development)
-  to update SGT's CI pin and verify the Full build.
+- The Android Full Video Downloader is self-contained inside this repo:
+  Kotlin orchestration/delivery lives under `mobile/androidApp/src/full/.../downloader/`
+  and the four 16 KB-aligned native `dlopen` launchers (`libpython.so`,
+  `libqjs_runner.so`, `libffmpeg.so`, `libffprobe.so`) are compiled directly
+  from C source in `mobile/androidApp/native/downloader_launchers/` via NDK.
+- No sibling `../youtubedl-android` checkout is needed for normal builds or CI.
+  Clone [nganlinh4/youtubedl-android](https://github.com/nganlinh4/youtubedl-android)
+  temporarily under `%LOCALAPPDATA%\SGT-Development\` only when rebuilding
+  upstream Python/FFmpeg/QuickJS runtime zips (`sgt-runtime-bundles`); commit
+  and push runtime-builder changes there, then remove the temporary clone.
 
 ## Phone Control gate
 

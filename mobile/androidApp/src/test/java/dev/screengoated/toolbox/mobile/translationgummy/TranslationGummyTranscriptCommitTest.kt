@@ -22,7 +22,7 @@ class TranslationGummyTranscriptCommitTest {
         // A clear (or another capture) lands while the language is being classified off-lock.
         state.value = state.value.copy(transcripts = emptyList())
 
-        assertFalse(commitPreparedGummyTranscript(state, prepared, "eng", 200) { it })
+        assertFalse(commitPreparedGummyTranscript(state, prepared, "eng") { it })
         assertEquals(emptyList<TranslationGummyTranscriptItem>(), state.value.transcripts)
     }
 
@@ -32,7 +32,8 @@ class TranslationGummyTranscriptCommitTest {
         val state = MutableStateFlow(TranslationGummyState(transcripts = original))
         val prepared = PreparedGummyTranscript(original, original + item(3, "c"), index = 2)
 
-        assertTrue(commitPreparedGummyTranscript(state, prepared, "vie", 2) { it })
+        state.value = state.value.copy(transcriptLimit = 2)
+        assertTrue(commitPreparedGummyTranscript(state, prepared, "vie") { it })
         assertEquals(listOf(item(2, "b"), item(3, "c", lang = "vie")), state.value.transcripts)
     }
 

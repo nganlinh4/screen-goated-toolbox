@@ -168,8 +168,18 @@ internal class PresetMarkdownRenderer(
         return html + payload
     }
 
-    private fun asset(name: String): String {
-        return appContext.assets.open("preset_overlay/$name").bufferedReader().use { it.readText() }
+    private fun asset(name: String): String = when (name) {
+        "windows_gridjs_lib.css" ->
+            dev.screengoated.toolbox.mobile.uiassets.ResultAssets.text(
+                dev.screengoated.toolbox.mobile.uiassets.ResultAssets.GRIDJS_CSS,
+                appContext,
+            )
+        "windows_gridjs_lib.js" ->
+            dev.screengoated.toolbox.mobile.uiassets.ResultAssets.text(
+                dev.screengoated.toolbox.mobile.uiassets.ResultAssets.GRIDJS_JS,
+                appContext,
+            )
+        else -> appContext.assets.open("preset_overlay/$name").bufferedReader().use { it.readText() }
     }
 }
 

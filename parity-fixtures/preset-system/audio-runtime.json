@@ -1,4 +1,10 @@
 {
+  "attachment_storage": {
+    "multipart_name": "audio.wav",
+    "media_type": "audio/wav",
+    "temporary_upload_copy": false,
+    "capture_spool": "delete_on_close"
+  },
   "windows_input_activity": {
     "global_input_watcher": false,
     "ordinary_input": "does_not_suspend",

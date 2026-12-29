@@ -261,6 +261,7 @@ internal fun SectionDetail(
             )
 
             MobileShellSection.SETTINGS -> GlobalSection(
+                history = historyBundle,
                 apiKey = providerKeys.apiKey,
                 groqApiKey = providerKeys.groqApiKey,
                 openRouterApiKey = providerKeys.openRouterApiKey,
@@ -293,7 +294,6 @@ internal fun SectionDetail(
                 locale = locale,
                 onSearchQueryChanged = historyBundle.onSearchQueryChanged,
                 onClearSearchQuery = historyBundle.onClearSearchQuery,
-                onMaxItemsChanged = historyBundle.onMaxItemsChanged,
                 onDeleteItem = historyBundle.onDeleteItem,
                 mediaProofForOpen = historyBundle.mediaProofForOpen,
                 onClearAll = historyBundle.onClearItems,

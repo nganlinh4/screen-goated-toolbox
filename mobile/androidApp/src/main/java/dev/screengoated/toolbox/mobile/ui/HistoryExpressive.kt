@@ -9,7 +9,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,33 +43,6 @@ internal enum class HistoryActionRole(
     COPY(ExpressiveMorphPair(MaterialShapes.Square, MaterialShapes.Cookie4Sided)),
     OPEN(ExpressiveMorphPair(MaterialShapes.Pill, MaterialShapes.Arrow)),
     DELETE(ExpressiveMorphPair(MaterialShapes.Slanted, MaterialShapes.Pentagon)),
-}
-
-@Composable
-internal fun HistoryInsetCard(
-    accent: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = lerp(
-                MaterialTheme.colorScheme.surfaceContainerLow,
-                accent,
-                0.14f,
-            ).copy(alpha = 0.98f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            content = content,
-        )
-    }
 }
 
 @Composable

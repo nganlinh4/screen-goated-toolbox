@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.history
 
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.NioTestFileTransactionIo
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.AtomicPublicationUnavailable
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FileObjectId
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FileTransactionIo
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.TransactionDirectory
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.TransactionFile
@@ -15,11 +16,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,6 +31,21 @@ import org.junit.rules.TemporaryFolder
 
 class HistoryReceiptRecoveryTest {
     @get:Rule val temporaryFolder = TemporaryFolder()
+
+    @Test
+    fun olderAncestorListsRequireFullRevalidation() {
+        val legacy = List(5) { FileObjectId(1, it.toLong()) }
+        val active = legacy.takeLast(2)
+        fun unexpected(): List<FileObjectId> = error("Unexpected filesystem traversal")
+        assertTrue(historyAncestorsMatch(active, active, 5, ::unexpected))
+        assertTrue(historyAncestorsMatch(legacy, active, 5) { legacy })
+        assertFalse(historyAncestorsMatch(legacy.drop(1), active, 5, ::unexpected))
+        assertFalse(historyAncestorsMatch(legacy, active.reversed(), 5, ::unexpected))
+        assertFalse(historyAncestorsMatch(legacy, active, 5) { listOf(FileObjectId(2, 0)) + legacy.drop(1) })
+        assertThrows(IOException::class.java) {
+            historyAncestorsMatch(legacy, active, 5) { throw IOException("Unknown route") }
+        }
+    }
 
     @Test
     fun loadedTargetRemainsPinnedUntilReplacement() {
@@ -164,6 +182,10 @@ class HistoryReceiptRecoveryTest {
             Paths.get("parity-fixtures")).map { it.resolve("history-ui/publication-recovery.json") }.first(Files::exists)
         val contract = Json.parseToJsonElement(Files.readAllBytes(fixture).decodeToString()).jsonObject
         assertEquals(1, contract.getValue("schema_version").jsonPrimitive.int)
+        val route = contract.getValue("private_route").jsonObject
+        assertTrue(route.getValue("validate_root_and_descendants").jsonPrimitive.boolean)
+        assertTrue(route.getValue("legacy_requires_complete_identity_match").jsonPrimitive.boolean)
+        assertFalse(route.getValue("allow_suffix_only").jsonPrimitive.boolean)
         assertEquals(7, contract.getValue("cases").jsonArray.size)
         for (element in contract.getValue("cases").jsonArray) {
             val case = element.jsonObject

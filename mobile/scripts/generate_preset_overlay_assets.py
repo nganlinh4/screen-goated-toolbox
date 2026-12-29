@@ -19,6 +19,17 @@ def write(path: Path, content: str) -> None:
     path.write_bytes(content.encode("utf-8"))
 
 
+def compact_code_lines(source: str) -> str:
+    """Trim line indentation, blank lines, and full-line // comments without altering statements."""
+    lines = []
+    for raw in source.replace("\r\n", "\n").splitlines():
+        trimmed = raw.strip()
+        if not trimmed or trimmed.startswith("//"):
+            continue
+        lines.append(trimmed)
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
 def extract_raw_string(source: str, marker: str) -> str:
     marker_index = source.find(marker)
     if marker_index < 0:
@@ -83,9 +94,10 @@ def generate(args: argparse.Namespace) -> None:
         selection = selection.replace("{font_css}", "{{FONT_CSS}}").replace("{text}", "{{TEXT}}")
         write(output / "windows_selection_badge.html", selection)
 
-    fit_script = extract_concat_includes(
-        args.fit_source,
-        "const FIT_FONT_SCRIPT: &str = concat!(",
+    fit_impl = args.fit_source.parent / "streaming" / "fit_impl"
+    fit_script = compact_code_lines(
+        read(fit_impl / "fit_font_script_part1.js")
+        + read(fit_impl / "fit_font_script_part2.js")
     )
     write(
         output / "windows_markdown_fit.js",
@@ -105,89 +117,68 @@ def generate(args: argparse.Namespace) -> None:
     css_source = read(args.css_source)
     write(
         output / "windows_markdown.css",
-        extract_raw_string(css_source, 'pub const MARKDOWN_CSS: &str = r#"'),
+        compact_code_lines(extract_raw_string(css_source, 'pub const MARKDOWN_CSS: &str = r#"')),
     )
     write(
         output / "windows_markdown_theme_dark.css",
-        extract_raw_string(css_source, "if is_dark {"),
+        compact_code_lines(extract_raw_string(css_source, "if is_dark {")),
     )
     write(
         output / "windows_markdown_theme_light.css",
-        extract_raw_string(css_source, "} else {"),
+        compact_code_lines(extract_raw_string(css_source, "} else {")),
     )
 
     grid_source = read(args.grid_source)
-    lib_js = grid_source.split("pub fn get_lib_js()", 1)[1].split("pub fn get_lib_css()", 1)[0]
-    js_includes = re.findall(r'include_str!\("([^"]+)"\)', lib_js)
-    css_includes = re.findall(
-        r'include_str!\("([^"]+)"\)', grid_source.split("pub fn get_lib_css()", 1)[1]
-    )
-    if len(js_includes) != 3 or len(css_includes) != 1:
-        raise ValueError("Unexpected canonical Grid.js library definition")
-    licenses = "\n".join(read(args.grid_source.parent / path) for path in js_includes[:2])
-    js = read(args.grid_source.parent / js_includes[2])
-    css = read(args.grid_source.parent / css_includes[0])
-    write(output / "windows_gridjs_lib.js", f"/*\n{licenses}\n*/\n{js}")
-    write(output / "windows_gridjs_lib.css", css)
     write(
         output / "windows_result_dom_patch.js",
-        read(args.grid_source.parent / "../result/scene_compositor/dom_patch_runtime.js"),
+        compact_code_lines(read(args.grid_source.parent / "../result/scene_compositor/dom_patch_runtime.js")),
     )
     write(
         output / "windows_gridjs.css",
-        extract_raw_string(grid_source, "pub fn get_css() -> &'static str {"),
+        compact_code_lines(extract_raw_string(grid_source, "pub fn get_css() -> &'static str {")),
     )
     write(
         output / "windows_gridjs_init.js",
-        extract_raw_string(grid_source, "pub fn get_init_script() -> &'static str {"),
+        compact_code_lines(extract_raw_string(grid_source, "pub fn get_init_script() -> &'static str {")),
     )
-
-    katex_dir = args.grid_source.parent / "../result/scene_compositor/vendor/katex"
-    katex_license = read(katex_dir / "KATEX-LICENSE.txt")
-    katex_js = read(katex_dir / "katex-0.19.2.min.js")
-    katex_css_raw = read(katex_dir / "katex-0.19.2.min.css")
-    katex_css = re.sub(
-        r'src:url\(fonts/([^)]+\.woff2)\) format\("woff2"\)(?:,url\([^)]+\) format\("[^"]+"\))*',
-        r"src:url('katex-fonts/\1') format('woff2')",
-        katex_css_raw,
-    )
-    write(output / "windows_katex_lib.js", f"/*\n{katex_license}\n*/\n{katex_js}")
-    write(output / "windows_katex_lib.css", katex_css)
-    katex_fonts_out = output / "katex-fonts"
-    katex_fonts_out.mkdir(parents=True, exist_ok=True)
-    for font_file in sorted((katex_dir / "fonts").glob("*.woff2")):
-        shutil.copyfile(font_file, katex_fonts_out / font_file.name)
 
     if args.static_assets.is_dir():
         for source in args.static_assets.iterdir():
-            if source.is_file():
+            if not source.is_file():
+                continue
+            if source.name.startswith("m3e_loading_indicator_"):
+                shutil.copyfile(source, output / source.name)
+            elif source.suffix in (".js", ".css"):
+                write(output / source.name, compact_code_lines(read(source)))
+            else:
                 shutil.copyfile(source, output / source.name)
 
     write(
         output / "windows_button_canvas.css",
-        extract_raw_string(read(args.button_css_source), "pub fn get_base_css() -> &'static str {"),
+        compact_code_lines(extract_raw_string(read(args.button_css_source), "pub fn get_base_css() -> &'static str {")),
     )
     write(
         output / "windows_button_canvas.js",
-        extract_raw_string(read(args.button_js_source), "pub fn get_javascript() -> &'static str {"),
+        compact_code_lines(extract_raw_string(read(args.button_js_source), "pub fn get_javascript() -> &'static str {")),
     )
     button_theme_source = read(args.button_theme_source)
     write(
         output / "windows_button_canvas_theme_dark.css",
-        extract_raw_string(button_theme_source, "if is_dark {"),
+        compact_code_lines(extract_raw_string(button_theme_source, "if is_dark {")),
     )
     write(
         output / "windows_button_canvas_theme_light.css",
-        extract_raw_string(button_theme_source, "} else {"),
+        compact_code_lines(extract_raw_string(button_theme_source, "} else {")),
     )
 
     recording_source = read(args.recording_source)
     recording_template = extract_raw_string(recording_source, "format!(")
     recording_template = recording_template.replace("{{", "{").replace("}}", "}")
-    for name, path in re.findall(r'(\w+) = include_str!\("([^"]+)"\)', recording_source):
-        recording_template = recording_template.replace(
-            "{" + name + "}", read(args.recording_source.parent / path)
-        )
+    # Script slots use the source file stem, independent of host compression.
+    for script in sorted(args.recording_source.parent.glob("*.js")):
+        placeholder = "{" + script.stem + "}"
+        if placeholder in recording_template:
+            recording_template = recording_template.replace(placeholder, read(script))
     replacements = {
         "{font_css}": "{{FONT_CSS}}",
         "{tx_rec}": "{{TEXT_RECORDING}}",

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -14,6 +15,8 @@ compiler = shutil.which(args.cc)
 if compiler is None:
     raise SystemExit('A host C compiler is required')
 root = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(root / "scripts"))
+from dev_cache_paths import unit_test_parent
 native = Path(__file__).resolve().parents[1]
 fixture = json.loads((root / 'parity-fixtures/history-ui/namespace-access.json').read_text(encoding='utf-8'))
 assert fixture['schema_version'] == 1
@@ -24,7 +27,7 @@ for case in fixture['cases']:
     assert all(isinstance(case[key], bool) for key in keys)
     lines.append('    {' + json.dumps(case['name']) + ', ' + ', '.join(str(int(case[k])) for k in keys) + '},')
 lines.append('};')
-temporary_parent = Path(tempfile.gettempdir()).resolve()
+temporary_parent = unit_test_parent()
 with tempfile.TemporaryDirectory(prefix='sgt-namespace-contract-', dir=temporary_parent) as scratch:
     output = Path(scratch).resolve()
     assert output.parent == temporary_parent and output.name.startswith('sgt-namespace-contract-')

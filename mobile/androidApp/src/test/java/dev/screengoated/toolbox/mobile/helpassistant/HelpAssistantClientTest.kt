@@ -19,7 +19,9 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.json.JSONObject
 import java.io.InterruptedIOException
 import java.nio.file.Files
@@ -29,10 +31,15 @@ import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 class HelpAssistantClientTest {
+    @get:Rule val temporary = TemporaryFolder()
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
     fun constantsMatchAndroidHelpIndexContract() {
+        val cache = fixtureCase("help_index_context")
+        assertEquals(1L, cache.getValue("compressed_cache_slots").jsonPrimitive.long)
+        assertEquals(HelpIndexCache.MAX_MANIFEST.toLong(), cache.getValue("cache_manifest_max_bytes").jsonPrimitive.long)
+        assertTrue(!cache.getValue("persist_expanded").jsonPrimitive.boolean)
         assertEquals("google-gemini-3-5-flash-lite-vision", PRIMARY_MODEL)
         assertEquals("google-gemini-3-6-flash-vision", FALLBACK_MODEL)
         assertEquals(4096, MAX_OUTPUT_TOKENS)
@@ -82,10 +89,15 @@ class HelpAssistantClientTest {
         val supplied = System.getenv("SGT_HELP_TEST_MANIFEST")
         assumeTrue(!supplied.isNullOrBlank())
         val manifest = Path.of(requireNotNull(supplied))
-        val delivery = parseDelivery(Files.readAllBytes(manifest))
+        val raw = Files.readAllBytes(manifest)
+        val delivery = parseDelivery(raw)
         assertTrue(delivery.sourceIndex)
-        val bytes = Files.readAllBytes(manifest.resolveSibling(delivery.asset))
-        assertTrue(parseDelivered(delivery, verifyAndExpand(delivery, bytes)).size > 128)
+        val directory = temporary.newFolder()
+        val cache = HelpIndexCache(directory)
+        val count = cache.load(raw) { Files.readAllBytes(manifest.resolveSibling(it.asset)) }.size
+        assertTrue(count > 128)
+        assertEquals(count, cache.load(raw) { throw AssertionError("offline") }.size)
+        assertEquals(1, requireNotNull(directory.listFiles()).size)
     }
 
     @Test

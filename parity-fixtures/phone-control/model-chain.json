@@ -1,5 +1,5 @@
 {
-  "version": 10,
+  "version": 11,
   "general_vision": {
     "candidate_chain": "effective_image_to_text",
     "signed_live_feed_interleaving": true,
@@ -42,6 +42,9 @@
     "escalated_media_resolution": "ULTRA_HIGH",
     "escalated_thinking_level": "MEDIUM",
     "single_round_short_circuit_deterministic_ops": true,
+    "max_workers_per_consultation": 2,
+    "recovery_chain": "control_working",
+    "relax_checks_on_retry": false,
     "structured_response_schema": "strict_json_schema"
   },
   "grounding": {

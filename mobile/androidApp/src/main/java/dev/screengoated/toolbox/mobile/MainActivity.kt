@@ -175,6 +175,7 @@ class MainActivity : ComponentActivity() {
                         onSearchQueryChanged = viewModel::onHistorySearchQueryChanged,
                         onClearSearchQuery = viewModel::clearHistorySearchQuery,
                         onMaxItemsChanged = viewModel::onHistoryMaxItemsChanged,
+                        onMaxCreationItemsChanged = viewModel::onHistoryMaxCreationItemsChanged,
                         onDeleteItem = viewModel::deleteHistoryItem,
                         mediaProofForOpen = viewModel::historyMediaProofForOpen,
                         onClearItems = viewModel::clearHistoryItems,
@@ -203,7 +204,6 @@ class MainActivity : ComponentActivity() {
                     onPreviewGoogleTranslate = viewModel::previewGoogleTranslate,
                     onSessionToggle = onSessionToggle,
                     onOverlayOpacityChanged = viewModel::onOverlayOpacityChanged,
-                    onResetHistoryDefaults = viewModel::resetHistoryDefaults,
                     onRestoreAppSettingsDefaults = viewModel::restoreAppSettingsDefaults,
                     onCheckForAppUpdates = viewModel::checkForAppUpdates,
                 )

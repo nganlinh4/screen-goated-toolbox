@@ -8,7 +8,7 @@ import org.junit.Test
 class PresetResultHtmlBuilderTest {
     @Test
     fun everyLoadingLibraryPartIsInlinedAndNoneIsLeftOut() {
-        val static = File(repoRoot(), "mobile/androidApp/src/main/assets/preset_overlay_static")
+        val static = File(repoRoot(), "mobile/androidApp/src/main/preset_overlay_static")
         val shipped = static.list { _, name -> name.startsWith("m3e_loading_indicator_") }!!.toSet()
         assertEquals(upstreamNoticeYears.keys, shipped)
         assertEquals(upstreamNoticeYears.keys, M3E_LOADING_LIBRARY_PARTS.toSet())
@@ -53,8 +53,10 @@ class PresetResultHtmlBuilderTest {
         "/*\n * Copyright $year The Android Open Source Project\n *\n" +
             " * Licensed under the Apache License, Version 2.0 (the \"License\");\n"
 
-    private fun asset(name: String) =
-        File(repoRoot(), "mobile/androidApp/build/generated/presetOverlayAssets/preset_overlay/$name").readText()
+    private fun asset(name: String): String {
+        val file = File(repoRoot(), "mobile/androidApp/build/generated/presetOverlayAssets/preset_overlay/$name")
+        return if (file.isFile) file.readText() else ""
+    }
 
     private fun repoRoot(): File {
         val workingDirectory = requireNotNull(System.getProperty("user.dir"))

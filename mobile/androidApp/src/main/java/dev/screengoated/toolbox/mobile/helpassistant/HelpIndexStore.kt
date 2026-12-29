@@ -3,16 +3,13 @@ package dev.screengoated.toolbox.mobile.helpassistant
 import android.content.Context
 import dev.screengoated.toolbox.mobile.BuildConfig
 import dev.screengoated.toolbox.mobile.componentupdate.ReleaseAssetUrl
-import dev.screengoated.toolbox.mobile.shared.io.readBounded
+import dev.screengoated.toolbox.mobile.shared.io.readExactBytes
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 
@@ -21,74 +18,24 @@ internal class HelpIndexStore(
     private val httpClient: OkHttpClient,
 ) {
     fun load(): List<ChunkEntry> {
-        val delivery = parseDelivery(context.assets.open(DELIVERY_ASSET).use { it.readBytes() })
-        return runCatching { loadSelected(delivery) }.getOrElse { selectedError ->
-            runCatching { loadLastGood() }
-                .getOrElse { cachedError ->
-                    throw IOException(
-                        "Failed to fetch help data: ${selectedError.message}; " +
-                            "cached copy: ${cachedError.message}",
-                        selectedError,
-                    )
-                }
-        }
+        val manifest = context.assets.open(DELIVERY_ASSET).use { it.readBytes() }
+        return HelpIndexCache(File(context.filesDir, "help-assistant")).load(manifest, ::download)
     }
 
-    private fun loadSelected(delivery: HelpIndexDelivery): List<ChunkEntry> {
-        val selected = File(cacheRoot(), delivery.asset)
-        if (selected.isFile && selected.length() == delivery.sizeBytes.toLong()) {
-            runCatching { return verifyAndParse(delivery, selected.readBytes()) }
-        }
+    private fun download(delivery: HelpIndexDelivery): ByteArray {
         val request = Request.Builder()
             .url(delivery.downloadUrl)
             .header("User-Agent", "ScreenGoatedToolbox-HelpData")
             .build()
-        val compressed = httpClient.newCall(request).execute().use { response ->
+        return httpClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            response.body.byteStream().use { input ->
-                val bytes = input.readBounded(delivery.sizeBytes + 1)
-                if (bytes.size != delivery.sizeBytes) throw IOException("Invalid response length")
-                bytes
-            }
-        }
-        val expanded = verifyAndExpand(delivery, compressed)
-        val entries = parseDelivered(delivery, expanded)
-        cacheRoot().mkdirs()
-        atomicWrite(selected, compressed)
-        atomicWrite(lastGoodFile(), expanded)
-        atomicWrite(lastGoodDigestFile(), delivery.expandedSha256.encodeToByteArray())
-        return entries
-    }
-
-    private fun verifyAndParse(
-        delivery: HelpIndexDelivery,
-        compressed: ByteArray,
-    ): List<ChunkEntry> = parseDelivered(delivery, verifyAndExpand(delivery, compressed))
-
-    private fun cacheRoot(): File = File(context.filesDir, "help-assistant")
-
-    private fun lastGoodFile(): File = File(cacheRoot(), "last-good.json")
-
-    private fun lastGoodDigestFile(): File = File(cacheRoot(), "last-good.sha256")
-
-    private fun loadLastGood(): List<ChunkEntry> {
-        val data = lastGoodFile()
-        require(data.isFile && data.length() in 1L..SOURCE_EXPANDED_BYTES.toLong())
-        val bytes = data.readBytes()
-        val expected = lastGoodDigestFile().readText()
-        require(expected.isSha256() && sha256(bytes) == expected) { "Invalid cached help data identity" }
-        return if (bytes.size >= SOURCE_HEADER.size &&
-            bytes.copyOf(SOURCE_HEADER.size).contentEquals(SOURCE_HEADER)
-        ) {
-            parseHelpSourceIndex(bytes, "android", null)
-        } else {
-            parseHelpIndex(bytes, "android")
+            response.body.byteStream().use { it.readExactBytes(delivery.sizeBytes) }
         }
     }
 }
 
 internal fun verifyAndExpand(delivery: HelpIndexDelivery, compressed: ByteArray): ByteArray {
-    require(compressed.size == delivery.sizeBytes && sha256(compressed) == delivery.sha256) {
+    require(compressed.size == delivery.sizeBytes && helpDigest(compressed) == delivery.sha256) {
         "Invalid compressed help data identity"
     }
     return expand(delivery, compressed)
@@ -130,6 +77,7 @@ internal fun parseDelivery(bytes: ByteArray): HelpIndexDelivery {
     val expectedFormat = if (delivery.sourceIndex) "jsonl-gzip" else "json-gzip"
     require(value.getString("id") == "help-index" && value.getString("format") == expectedFormat)
     require(delivery.sha256.isSha256() && delivery.expandedSha256.isSha256())
+    require(version.isNotEmpty() && version.none { it in "/\\:\u0000" })
     require(delivery.asset == "help-index-v$version-${delivery.sha256.take(16)}.json.gz")
     require(
         ReleaseAssetUrl.matches(delivery.downloadUrl, ReleaseAssetUrl.PRODUCTION_TAG, delivery.asset) ||
@@ -172,36 +120,17 @@ internal fun parseHelpIndex(
 }
 
 private fun expand(delivery: HelpIndexDelivery, compressed: ByteArray): ByteArray {
-    val output = ByteArrayOutputStream(delivery.expandedSizeBytes)
-    GZIPInputStream(ByteArrayInputStream(compressed)).use { input ->
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            output.write(buffer, 0, count)
-            require(output.size() <= delivery.expandedSizeBytes) { "Expanded help data is too large" }
-        }
-    }
-    return output.toByteArray().also { expanded ->
+    return GZIPInputStream(ByteArrayInputStream(compressed)).use { input ->
+        input.readExactBytes(delivery.expandedSizeBytes)
+    }.also { expanded ->
         require(
             expanded.size == delivery.expandedSizeBytes &&
-                sha256(expanded) == delivery.expandedSha256,
+                helpDigest(expanded) == delivery.expandedSha256,
         ) { "Invalid expanded help data identity" }
     }
 }
 
-private fun atomicWrite(target: File, bytes: ByteArray) {
-    target.parentFile?.mkdirs()
-    val temporary = Files.createTempFile(requireNotNull(target.parentFile).toPath(), target.name, ".partial")
-    try {
-        Files.write(temporary, bytes)
-        Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } finally {
-        Files.deleteIfExists(temporary)
-    }
-}
-
-private fun sha256(bytes: ByteArray): String =
+internal fun helpDigest(bytes: ByteArray): String =
     MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
 private fun String.isSha256(): Boolean =
@@ -212,6 +141,5 @@ private const val MAXIMUM_BYTES = 4 * 1024 * 1024
 private const val MAXIMUM_ENTRIES = 128
 private const val MAXIMUM_DOCUMENT_CHARS = 128 * 1024
 private const val SOURCE_COMPRESSED_BYTES = 64 * 1024 * 1024
-private const val SOURCE_EXPANDED_BYTES = 128 * 1024 * 1024
+internal const val SOURCE_EXPANDED_BYTES = 128 * 1024 * 1024
 internal const val SOURCE_MAXIMUM_ENTRIES = 131_072
-private val SOURCE_HEADER = "{\"schemaVersion\":2,".encodeToByteArray()

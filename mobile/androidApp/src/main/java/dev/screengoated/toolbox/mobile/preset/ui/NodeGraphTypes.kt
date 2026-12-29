@@ -57,16 +57,8 @@ internal val WIRE_DRAG_COLOR = Color(0xFFFFAB40)
 // ---------------------------------------------------------------------------
 
 /** Google Sans Flex at wdth=75 for condensed descriptive text. */
-internal val condensedFontFamily: androidx.compose.ui.text.font.FontFamily by lazy {
-    androidx.compose.ui.text.font.FontFamily(
-        androidx.compose.ui.text.font.Font(
-            resId = dev.screengoated.toolbox.mobile.R.font.google_sans_flex,
-            variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(
-                androidx.compose.ui.text.font.FontVariation.Setting("wdth", 75f),
-            ),
-        ),
-    )
-}
+internal val condensedFontFamily: androidx.compose.ui.text.font.FontFamily
+    get() = dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(wdth = 75f)
 
 /** All ISO 639-1 language names, sorted — matches Windows get_all_languages() from isolang crate. */
 internal val ALL_ISO_LANGUAGES: List<String> by lazy {

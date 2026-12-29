@@ -27,7 +27,7 @@ internal class PresetButtonCanvasHtmlBuilder(
             "CANVAS_JS" to canvasJs
                 .replace("#L10N_JSON#", buttonCanvasL10n(settings.lang))
                 .replace("#ICON_SVGS_JSON#", iconsJson),
-            "MOBILE_CANVAS_JS" to mobileCanvasJavascript(),
+            "MOBILE_CANVAS_JS" to asset("preset_button_canvas_mobile.js"),
         )
         return replacements.entries.fold(presetButtonCanvasBaseHtmlTemplate()) { html, (token, value) ->
             html.replace("{{$token}}", value)

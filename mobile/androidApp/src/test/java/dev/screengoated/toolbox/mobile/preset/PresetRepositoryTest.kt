@@ -238,6 +238,7 @@ class PresetRepositoryTest {
         val fixture = audioRuntimeFixture()
         assertEquals(
             setOf(
+                "attachment_storage",
                 "windows_input_activity",
                 "windows_verified_replacement",
                 "canonical_windows_files",

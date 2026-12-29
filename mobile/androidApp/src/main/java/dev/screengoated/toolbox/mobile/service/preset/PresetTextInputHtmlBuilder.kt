@@ -45,7 +45,7 @@ internal class PresetTextInputHtmlBuilder(private val asset: (String) -> String)
                 }};
             """.trimIndent(),
             "EDIT_OPERATIONS" to operations,
-            "MOBILE_SHIM" to presetTextInputMobileShim(),
+            "MOBILE_SHIM" to asset("preset_text_input_mobile_shim.js"),
         )
         return Regex("\\{\\{([A-Z_]+)}}").replace(template) { match -> values.getValue(match.groupValues[1]) }
     }

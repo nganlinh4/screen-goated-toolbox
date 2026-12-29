@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import struct
 from pathlib import Path
 
 
@@ -125,19 +126,84 @@ def verify_downloader_delivery(source: Path, allow_staging: bool = False) -> Non
         required_paths = contract.get("requiredPaths")
         if not isinstance(required_paths, list) or not required_paths:
             raise ValueError(f"{role} required paths are missing")
+        if role == "python" and not {"usr/lib/libqjs.so", "usr/lib/libqjs_real.so"}.issubset(required_paths):
+            raise ValueError("Python runtime is missing QuickJS launcher dependencies")
+
+
+ALLOWED_LAUNCHER_NEEDED = {"libc.so", "libdl.so"}
+
+
+def verify_launcher_elf(source: Path) -> None:
+    data = source.read_bytes()
+    if len(data) < 64 or data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
+        raise ValueError(f"Full downloader launcher is not a 64-bit little-endian ELF: {source}")
+    e_type, e_machine = struct.unpack_from("<HH", data, 16)
+    if e_type != 3 or e_machine != 183:  # ET_DYN (PIE), EM_AARCH64
+        raise ValueError(f"Full downloader launcher must be AArch64 PIE ELF: {source}")
+    e_phoff, e_shoff = struct.unpack_from("<QQ", data, 32)
+    e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from("<HHHH", data, 54)
+
+    load_segments = 0
+    for i in range(e_phnum):
+        off = e_phoff + i * e_phentsize
+        p_type = struct.unpack_from("<I", data, off)[0]
+        if p_type == 1:  # PT_LOAD
+            p_align = struct.unpack_from("<Q", data, off + 48)[0]
+            if p_align < 16384:
+                raise ValueError(
+                    f"Full downloader launcher PT_LOAD alignment {p_align} < 16384: {source}"
+                )
+            load_segments += 1
+    if load_segments == 0:
+        raise ValueError(f"Full downloader launcher has no PT_LOAD segments: {source}")
+
+    # Verify DT_NEEDED entries via SHT_DYNAMIC + linked SHT_STRTAB.
+    needed: set[str] = set()
+    for i in range(e_shnum):
+        off = e_shoff + i * e_shentsize
+        sh_type, _flags, _addr, sh_offset, sh_size, sh_link = struct.unpack_from(
+            "<IQQQQI", data, off + 4
+        )
+        if sh_type != 6:  # SHT_DYNAMIC
+            continue
+        str_off_hdr = e_shoff + sh_link * e_shentsize
+        str_offset, str_size = struct.unpack_from("<QQ", data, str_off_hdr + 24)
+        strtab = data[str_offset : str_offset + str_size]
+        pos = sh_offset
+        end = sh_offset + sh_size
+        while pos + 16 <= end:
+            d_tag, d_val = struct.unpack_from("<qQ", data, pos)
+            pos += 16
+            if d_tag == 0:
+                break
+            if d_tag == 1:  # DT_NEEDED
+                nul = strtab.find(b"\x00", d_val)
+                name = strtab[d_val:nul].decode("utf-8", "strict")
+                needed.add(name)
+    unexpected = needed - ALLOWED_LAUNCHER_NEEDED
+    if unexpected:
+        raise ValueError(
+            f"Full downloader launcher {source} has forbidden DT_NEEDED: {sorted(unexpected)}"
+        )
 
 
 def verify_launchers(specifications: list[str]) -> None:
     for specification in specifications:
-        path_text, size_text, expected_hash = specification.rsplit("|", 2)
-        source = Path(path_text)
-        if not source.is_file():
-            raise ValueError(f"Full downloader launcher is missing: {source}")
-        if source.stat().st_size != int(size_text):
-            raise ValueError(f"Full downloader launcher size mismatch: {source}")
-        actual_hash = hashlib.sha256(source.read_bytes()).hexdigest()
-        if actual_hash != expected_hash:
-            raise ValueError(f"Full downloader launcher SHA-256 mismatch: {source}")
+        if "|" in specification:
+            path_text, size_text, expected_hash = specification.rsplit("|", 2)
+            source = Path(path_text)
+            if not source.is_file():
+                raise ValueError(f"Full downloader launcher is missing: {source}")
+            if source.stat().st_size != int(size_text):
+                raise ValueError(f"Full downloader launcher size mismatch: {source}")
+            actual_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+            if actual_hash != expected_hash:
+                raise ValueError(f"Full downloader launcher SHA-256 mismatch: {source}")
+        else:
+            source = Path(specification)
+            if not source.is_file():
+                raise ValueError(f"Full downloader launcher is missing: {source}")
+        verify_launcher_elf(source)
 
 
 def parse_args() -> argparse.Namespace:

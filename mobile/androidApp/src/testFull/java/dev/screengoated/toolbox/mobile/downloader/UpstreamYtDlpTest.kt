@@ -32,6 +32,32 @@ class UpstreamYtDlpTest {
         assertFalse(key.inputStream().use {
             runCatching { verifyYtDlpChecksum(it, checksums, brokenSignature) }.isSuccess
         })
+
+        // Trailing extra signature packet must be rejected.
+        val duplicatedSignature = signature + signature
+        assertFalse(key.inputStream().use {
+            runCatching { verifyYtDlpChecksum(it, checksums, duplicatedSignature) }.isSuccess
+        })
+
+        // Armored key with corrupted CRC-24 must be rejected.
+        val keyText = key.readText()
+        val crcIdx = keyText.lastIndexOf("\n=")
+        assertTrue(crcIdx > 0)
+        val badCrcKey = keyText.replaceRange(crcIdx + 2, crcIdx + 6, "AAAA").encodeToByteArray()
+        assertFalse(runCatching {
+            verifyYtDlpChecksum(badCrcKey.inputStream(), checksums, signature)
+        }.isSuccess)
+
+        // Unknown signing key (valid v4 RSA public key packet with a different key ID) must be rejected.
+        val unknownKeyBody = byteArrayOf(
+            0x04, 0x00, 0x00, 0x00, 0x00, 0x01, // v4, timestamp=0, RSA
+            0x00, 0x08, 0x99.toByte(), // 8-bit modulus MPI
+            0x00, 0x02, 0x03, // 2-bit exponent MPI
+        )
+        val unknownKeyPacket = byteArrayOf(0xC6.toByte(), unknownKeyBody.size.toByte()) + unknownKeyBody
+        assertFalse(runCatching {
+            verifyYtDlpChecksum(unknownKeyPacket.inputStream(), checksums, signature)
+        }.isSuccess)
     }
 
     @Test

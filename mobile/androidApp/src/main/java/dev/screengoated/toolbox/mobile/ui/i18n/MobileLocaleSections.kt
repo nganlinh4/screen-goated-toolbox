@@ -66,8 +66,8 @@ data class CreationCommonLocale(
     val open: String,
     val rename: String,
     val delete: String,
-    val deleteAll: String,
-    val deleteAllConfirm: String,
+    val deleteAllSvgFiles: String,
+    val deleteAllProjects: String,
     val dismiss: String,
     val noResults: String,
     val selectedImages: String,
@@ -179,9 +179,8 @@ data class CreationSvgLocale(
 )
 
 data class MobileHistoryLocale(
+    val storage: MobileStorageLocale,
     override val historyTitle: String,
-    override val historyMaxItemsLabel: String,
-    override val historyRetentionHint: String,
     override val historySearchLabel: String,
     override val historySearchPlaceholder: String,
     override val historyClearSearch: String,
@@ -224,6 +223,9 @@ data class MobileTranslationGummyLocale(
     override val translationGummyInputChip: String,
     override val translationGummyOutputChip: String,
     override val translationGummyNoTranscriptYet: String,
+    override val transcriptRows: String,
+    override val transcriptLoadFailed: String,
+    override val transcriptWriteFailed: String,
     override val translationGummyStatusNotConfigured: String,
     override val translationGummyStatusConnecting: String,
     override val translationGummyStatusReady: String,

@@ -53,13 +53,38 @@ class ImageClipboardStoreTest {
             assertTrue(ImageClipboardStore.publish(dir, byteArrayOf(index.toByte())) { file -> { published += file } })
         }
         var attempted = false
-        assertTrue(ImageClipboardStore.publish(dir, byteArrayOf(64)) { file -> { attempted = true; published += file } })
+        assertTrue(ImageClipboardStore.publish(dir, byteArrayOf(64), { it.toString() }) { file ->
+            { attempted = true; published += file }
+        })
         assertTrue(attempted)
         val remaining = requireNotNull(dir.listFiles()).toSet()
         assertEquals(64, remaining.size)
         assertFalse("the oldest copy is evicted", published.first() in remaining)
         assertTrue("recent copies keep their bytes", published.takeLast(8).all { it in remaining })
         assertArrayEquals(byteArrayOf(63), published[63].readBytes())
+    }
+
+    @Test
+    fun editedUnrecognizedAndUnprovenCopiesSurvivePressure() {
+        val dir = temp.newFolder()
+        val unknown = File(dir, "keep.png").apply { writeText("keep") }
+        val older = File(dir, "image-00000000000000000001-9.png").apply { writeText("legacy") }
+        val published = mutableListOf<File>()
+        repeat(64) { index ->
+            assertTrue(ImageClipboardStore.publish(dir, byteArrayOf(index.toByte())) { file -> { published += file } })
+        }
+        val changed = published.first()
+        val time = changed.lastModified()
+        changed.writeBytes(byteArrayOf(100))
+        changed.setLastModified(time)
+        assertFalse(ImageClipboardStore.publish(dir, byteArrayOf(65), { null }) { { } })
+        assertTrue(published.all(File::exists))
+        assertTrue(ImageClipboardStore.publish(dir, byteArrayOf(65), { it.toString() }) { { } })
+        assertArrayEquals(byteArrayOf(100), changed.readBytes())
+        assertFalse(published[1].exists())
+        assertEquals("keep", unknown.readText())
+        assertEquals("legacy", older.readText())
+        assertTrue(published.takeLast(8).all(File::exists))
     }
 
     @Test

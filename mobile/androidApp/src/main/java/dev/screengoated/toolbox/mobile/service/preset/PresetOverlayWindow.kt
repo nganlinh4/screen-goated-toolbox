@@ -473,7 +473,15 @@ internal class PresetOverlayWindow(
                         true
                     } else false
                 },
-                interceptRequest = { request -> resultAssetPolicy?.intercept(request, !untrustedView) },
+                interceptRequest = { request ->
+                    resultAssetPolicy?.intercept(request, !untrustedView)
+                        ?: if (!untrustedView) {
+                            dev.screengoated.toolbox.mobile.uiassets.ProductFonts
+                                .interceptWebAssetRequest(request.url, appContext)
+                        } else {
+                            null
+                        }
+                },
                 pageWorldBridge = resultWindowId == null,
                 onPageStarted = { view ->
                     if (view === webView) {

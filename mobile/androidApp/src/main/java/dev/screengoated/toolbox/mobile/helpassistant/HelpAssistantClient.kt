@@ -52,6 +52,7 @@ class HelpAssistantClient internal constructor(
         }
     }
 
+    @Synchronized
     private fun fetchHelpIndex(): List<ChunkEntry> {
         cachedIndex?.let { return it }
 

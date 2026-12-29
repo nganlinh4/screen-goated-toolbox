@@ -1,24 +1,8 @@
-# kotlinx.serialization — keep @Serializable classes
--keepattributes *Annotation*, InnerClasses
+# kotlinx.serialization consumer rules from the library JAR handle @Serializable
+# classes conditionally via -if rules; only suppress benign annotation notes.
 -dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers @kotlinx.serialization.Serializable class ** {
-    *** Companion;
-}
--keepclasseswithmembers class ** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
--keep,includedescriptorclasses class dev.screengoated.toolbox.mobile.**$$serializer { *; }
--keepclassmembers class dev.screengoated.toolbox.mobile.** {
-    *** Companion;
-}
--keepclasseswithmembers class dev.screengoated.toolbox.mobile.** {
-    kotlinx.serialization.KSerializer serializer(...);
-}
 
-# OkHttp — platform-specific classes
+# OkHttp — optional platform-specific classes
 -dontwarn okhttp3.internal.platform.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
-
-# CommonMark — service loader
--keep class org.commonmark.** { *; }

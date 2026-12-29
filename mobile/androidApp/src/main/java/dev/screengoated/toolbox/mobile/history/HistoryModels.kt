@@ -39,15 +39,21 @@ data class HistorySettings(
     val schemaVersion: Int = 1,
     val maxItems: Int = DEFAULT_HISTORY_LIMIT,
     val hasExplicitMaxItems: Boolean = false,
-)
+    val maxCreationItems: Int? = null,
+) {
+    val creationLimit: Int get() = clampHistoryLimit(maxCreationItems ?: maxItems)
+}
 
 data class HistoryUiState(
     val items: List<HistoryItem> = emptyList(),
     val maxItems: Int = DEFAULT_HISTORY_LIMIT,
+    val maxCreationItems: Int = DEFAULT_HISTORY_LIMIT,
     val mediaDirectoryPath: String? = null,
     val supportsFolderOpen: Boolean = false,
     val storageError: HistoryStorageError? = null,
     val storageUnavailable: Boolean = false,
+    val pendingCleanups: Int = 0,
+    val cleanupRevision: Long = 0,
 )
 
 internal fun clampHistoryLimit(value: Int): Int {
@@ -61,7 +67,10 @@ internal fun normalizeHistorySettings(settings: HistorySettings): HistorySetting
     } else {
         clamped
     }
-    return settings.copy(maxItems = normalizedMaxItems)
+    return settings.copy(
+        maxItems = normalizedMaxItems,
+        maxCreationItems = settings.maxCreationItems?.let(::clampHistoryLimit) ?: normalizedMaxItems,
+    )
 }
 
 internal fun filterHistoryItems(

@@ -1,21 +1,24 @@
 package dev.screengoated.toolbox.mobile.history
 
+import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FileObjectId
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FileTransactionIo
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.TransactionDirectory
+import dev.screengoated.toolbox.mobile.shared.io.storageWalkRoot
 import java.io.IOException
 import java.nio.file.Path
 
 internal class HistoryDirectoryChanged : IOException("History directory changed")
 
-/** Retain every ancestor, then compare a fresh descriptor walk at each boundary. */
+/** Pin the app root and each descendant, then repeat the walk at each boundary. */
 internal class HistoryDirectoryRoute(
     private val io: FileTransactionIo,
     path: Path,
     createMissing: Boolean = false,
+    fullRoute: Boolean = false,
 ) : AutoCloseable {
     private val directory = path.toAbsolutePath().normalize()
-    private val root = directory.root ?: throw IOException("History directory root unavailable")
-    private val components = directory.map(Path::toString)
+    private val root = if (fullRoute) requireNotNull(directory.root) else storageWalkRoot(directory)
+    private val components = directory.drop(root.nameCount).map(Path::toString)
     private val retained = mutableListOf<TransactionDirectory>()
     private val createdParents = mutableListOf<TransactionDirectory>()
     val parent: TransactionDirectory get() = retained.last()
@@ -41,6 +44,11 @@ internal class HistoryDirectoryRoute(
 
     fun syncCreatedDirectories() { createdParents.asReversed().forEach { it.sync() } }
 
+    fun matchesReceipt(stored: List<FileObjectId>): Boolean =
+        historyAncestorsMatch(stored, identities, directory.nameCount + 1) {
+            HistoryDirectoryRoute(io, directory, fullRoute = true).use { it.identities }
+        }
+
     fun revalidate() {
         var current = io.directory(root.toString())
         try {
@@ -58,4 +66,17 @@ internal class HistoryDirectoryRoute(
     }
 
     override fun close() { retained.asReversed().forEach { runCatching { it.close() } } }
+}
+
+/** Older receipts pinned the route from the filesystem root. Verify the entire
+ * old route as well as the retained private chain before accepting one. */
+internal fun historyAncestorsMatch(
+    stored: List<FileObjectId>,
+    current: List<FileObjectId>,
+    fullDepth: Int,
+    readFullRoute: () -> List<FileObjectId>,
+): Boolean {
+    if (stored == current) return true
+    return stored.size == fullDepth && fullDepth > current.size &&
+        stored.takeLast(current.size) == current && readFullRoute() == stored
 }

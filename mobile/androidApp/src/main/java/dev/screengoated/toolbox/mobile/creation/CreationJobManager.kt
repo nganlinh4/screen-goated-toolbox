@@ -57,6 +57,7 @@ internal class CreationJobManager internal constructor(context: Context) {
     private val historyCoordinator by lazy {
         CreationManagerHistoryCoordinator(
             history,
+            deliveries,
             files,
             memory,
             mutationLock,

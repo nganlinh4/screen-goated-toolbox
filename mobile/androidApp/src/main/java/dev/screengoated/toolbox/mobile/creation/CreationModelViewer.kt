@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.screengoated.toolbox.mobile.ui.i18n.Creation3dLocale
+import dev.screengoated.toolbox.mobile.uiassets.AndroidWebAssets
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,7 +45,15 @@ internal fun CreationModelViewer(
             runCatching { viewModel.viewerModelFile(outputPath) }
         }
     }
+    val viewerDirState by produceState<Result<File>?>(
+        initialValue = null,
+        key1 = webViewAvailable,
+    ) {
+        if (!webViewAvailable) return@produceState
+        value = runCatching { AndroidWebAssets.ensureModelViewer(context) }
+    }
     val currentFile = previewFile?.getOrNull()
+    val currentViewerDir = viewerDirState?.getOrNull()
     DisposableEffect(currentFile) {
         onDispose { currentFile?.let(viewModel::releaseViewerModelFile) }
     }
@@ -57,9 +66,10 @@ internal fun CreationModelViewer(
     ) {
         when {
             !webViewAvailable -> ViewerUnavailable(strings)
-            previewFile == null -> CircularProgressIndicator()
-            previewFile?.isFailure == true -> ViewerUnavailable(strings)
-            currentFile != null -> CreationModelWebSurface(
+            previewFile == null || viewerDirState == null -> CircularProgressIndicator()
+            previewFile?.isFailure == true || viewerDirState?.isFailure == true -> ViewerUnavailable(strings)
+            currentFile != null && currentViewerDir != null -> CreationModelWebSurface(
+                viewerDir = currentViewerDir,
                 modelFile = currentFile,
                 segmented = segmented,
                 strings = strings,
@@ -79,6 +89,7 @@ private fun ViewerUnavailable(strings: Creation3dLocale) {
 
 @Composable
 private fun CreationModelWebSurface(
+    viewerDir: File,
     modelFile: File,
     segmented: Boolean,
     strings: Creation3dLocale,
@@ -89,7 +100,7 @@ private fun CreationModelWebSurface(
     val session = remember(modelFile, segmented, darkTheme, strings) {
         CreationModelViewerSession.create(modelFile, segmented, darkTheme, strings)
     }
-    val webView = remember(session) {
+    val webView = remember(session, viewerDir) {
         runCatching {
             WebView(context).apply {
                 setBackgroundColor(AndroidColor.TRANSPARENT)
@@ -112,7 +123,7 @@ private fun CreationModelWebSurface(
                 removeJavascriptInterface("searchBoxJavaBridge_")
                 removeJavascriptInterface("accessibility")
                 removeJavascriptInterface("accessibilityTraversal")
-                webViewClient = CreationModelViewerClient(context.assets, session)
+                webViewClient = CreationModelViewerClient(context, viewerDir, session)
                 setOnTouchListener { view, event ->
                     when (event.actionMasked) {
                         android.view.MotionEvent.ACTION_DOWN,

@@ -32,14 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -59,12 +54,9 @@ import dev.screengoated.toolbox.mobile.history.HistoryMediaProof
 import dev.screengoated.toolbox.mobile.history.HistoryType
 import dev.screengoated.toolbox.mobile.history.HistoryUiState
 import dev.screengoated.toolbox.mobile.history.HistoryStorageError
-import dev.screengoated.toolbox.mobile.history.MAX_HISTORY_LIMIT
-import dev.screengoated.toolbox.mobile.history.MIN_HISTORY_LIMIT
 import dev.screengoated.toolbox.mobile.history.filterHistoryItems
 import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 import java.io.File
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -76,7 +68,6 @@ internal fun HistorySection(
     locale: MobileLocaleText,
     onSearchQueryChanged: (String) -> Unit,
     onClearSearchQuery: () -> Unit,
-    onMaxItemsChanged: (Int) -> Unit,
     onDeleteItem: (Long) -> Unit,
     mediaProofForOpen: (HistoryItem) -> HistoryMediaProof?,
     onClearAll: () -> Unit,
@@ -120,106 +111,34 @@ internal fun HistorySection(
                         .fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HistorySectionHeroBadge(modifier = Modifier.size(42.dp))
+                        Text(
+                            text = locale.historyTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HistoryMetricChip(value = state.items.size)
+                    }
                     if (isLandscape) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    HistorySectionHeroBadge(modifier = Modifier.size(42.dp))
-                                    Text(
-                                        text = locale.historyTitle,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = locale.historyMaxItemsLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    HistoryMetricChip(value = state.maxItems)
-                                }
-                                HistoryRetentionSlider(
-                                    maxItems = state.maxItems,
-                                    locale = locale,
-                                    onMaxItemsChanged = onMaxItemsChanged,
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                HistorySearchField(
-                                    searchQuery = searchQuery,
-                                    locale = locale,
-                                    onSearchQueryChanged = onSearchQueryChanged,
-                                    onClearSearchQuery = onClearSearchQuery,
-                                )
-                                HistoryActionRow(
-                                    state = state,
-                                    locale = locale,
-                                    onClearAll = onClearAll,
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                HistorySectionHeroBadge(modifier = Modifier.size(42.dp))
-                                Text(
-                                    text = locale.historyTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                            Box(Modifier.weight(1f)) {
+                                HistorySearchField(searchQuery, locale, onSearchQueryChanged, onClearSearchQuery)
                             }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = locale.historyMaxItemsLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                HistoryMetricChip(value = state.maxItems)
-                            }
+                            Box(Modifier.weight(1f)) { HistoryActionRow(state, locale, onClearAll) }
                         }
-
-                        HistoryRetentionSlider(
-                            maxItems = state.maxItems,
-                            locale = locale,
-                            onMaxItemsChanged = onMaxItemsChanged,
-                        )
-
-                        HistorySearchField(
-                            searchQuery = searchQuery,
-                            locale = locale,
-                            onSearchQueryChanged = onSearchQueryChanged,
-                            onClearSearchQuery = onClearSearchQuery,
-                        )
-
-                        HistoryActionRow(
-                            state = state,
-                            locale = locale,
-                            onClearAll = onClearAll,
-                        )
+                    } else {
+                        HistorySearchField(searchQuery, locale, onSearchQueryChanged, onClearSearchQuery)
+                        HistoryActionRow(state, locale, onClearAll)
                     }
                 }
             }
@@ -291,37 +210,6 @@ internal fun HistorySection(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun HistoryRetentionSlider(
-    maxItems: Int,
-    locale: MobileLocaleText,
-    onMaxItemsChanged: (Int) -> Unit,
-) {
-    var pendingLimit by remember(maxItems) { mutableFloatStateOf(maxItems.toFloat()) }
-    HistoryInsetCard(accent = MaterialTheme.colorScheme.primary) {
-        Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Slider(
-                value = pendingLimit,
-                onValueChange = { pendingLimit = it },
-                onValueChangeFinished = {
-                    val selected = pendingLimit.roundToInt()
-                    pendingLimit = maxItems.toFloat()
-                    onMaxItemsChanged(selected)
-                },
-                valueRange = MIN_HISTORY_LIMIT.toFloat()..MAX_HISTORY_LIMIT.toFloat(),
-            )
-            Text(
-                text = locale.historyRetentionHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

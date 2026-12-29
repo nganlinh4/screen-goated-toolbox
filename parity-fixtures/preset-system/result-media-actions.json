@@ -1,4 +1,10 @@
 {
+  "imageCache": {
+    "maximumItems": 64,
+    "maximumBytes": 134217728,
+    "protectedNewest": 8,
+    "eviction": "oldest_verified_first"
+  },
   "cases": [
     { "kind": "image", "originalContent": true, "copy": "image_uri", "disabled": ["speaker", "edit", "download"] },
     { "kind": "audio", "originalContent": true, "copy": "disabled", "disabled": ["copy", "speaker", "edit"] },

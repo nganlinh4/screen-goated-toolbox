@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.creation
 
 internal class CreationManagerHistoryCoordinator(
     private val history: CreationHistoryStore,
+    private val deliveries: CreationDeliveryStore,
     private val files: CreationFileStore,
     private val memory: CreationManagerMemory,
     private val mutationLock: Any,
@@ -26,21 +27,18 @@ internal class CreationManagerHistoryCoordinator(
             val previous = history.list(tool).firstOrNull { it.id == id }
                 ?: error("Result is no longer in history")
             // History first: if it cannot delete, jobs and continuations keep their links.
-            history.delete(previous.id)
+            history.delete(listOf(previous), deliveries.historyReservations()).throwFirstFailure()
             detachDeletedOutputs(setOf(previous.outputPath))
         }
     }
 
     /**
-     * Deletes every saved result of [tool] from one snapshot of the list, keeps going
-     * past an entry that fails, detaches the deleted outputs with one journal write,
-     * then reports the first failure (others suppressed) so the caller can refresh.
+     * Validate one snapshot. If storage fails after deletion starts, detach only
+     * successfully removed outputs before reporting the failure to the caller.
      */
     fun deleteAll(tool: CreationTool) {
         synchronized(mutationLock) {
-            val batch = deleteCreationHistoryBatch(history.list(tool)) { entry ->
-                history.delete(entry.id)
-            }
+            val batch = history.delete(history.list(tool), deliveries.historyReservations())
             detachDeletedOutputs(batch.deleted.mapTo(mutableSetOf(), CreationHistoryEntry::outputPath))
             batch.throwFirstFailure()
         }

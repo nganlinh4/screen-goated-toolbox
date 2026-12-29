@@ -5,10 +5,6 @@ import dev.screengoated.toolbox.mobile.history.HistoryPersistence
 import dev.screengoated.toolbox.mobile.history.MAX_HISTORY_LIMIT
 import java.io.File
 import java.util.UUID
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -20,7 +16,7 @@ internal class CreationHistoryStore(
 ) {
     private val target = File(context.filesDir, "creation/history.json")
     private val lock = creationHistoryLock
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = true }
+    private val json = Json { ignoreUnknownKeys = true }
     private val sharedHistorySettings = HistoryPersistence(context, Json { ignoreUnknownKeys = true }, readOnlySnapshots = true)
     private val cleanup = files.pendingCleanupStore()
     private val renames = CreationHistoryRenameStore(context, files)
@@ -68,7 +64,8 @@ internal class CreationHistoryStore(
                 isUserOwnedCreationOutputPath(it.outputPath) || files.exists(it.outputPath)
         }
         if (existing.size != all.size) {
-            val removed = all.filter { it.id !in existing.map(CreationHistoryEntry::id).toSet() }
+            val retainedIds = existing.mapTo(mutableSetOf(), CreationHistoryEntry::id)
+            val removed = all.filter { it.id !in retainedIds }
             val pending = cleanupRecords(removed, emptySet())
             cleanup.isolateAndEnqueue(pending)
             write(existing)
@@ -141,7 +138,7 @@ internal class CreationHistoryStore(
         }
         val keptIds = planCreationHistoryRetention(
             entries = retentionItems,
-            maximumPerTool = sharedHistorySettings.loadSettings().maxItems,
+            maximumPerTool = sharedHistorySettings.loadSettings().creationLimit,
             budgetBytes = CREATION_MANAGED_STORAGE_CAP_BYTES,
             protectedManagedPaths = livePaths,
             sizeOf = files::size,
@@ -180,37 +177,63 @@ internal class CreationHistoryStore(
         }
     }
 
-    fun delete(id: String): CreationHistoryEntry = synchronized(lock) {
-        val entries = read().toMutableList()
-        val index = entries.indexOfFirst { it.id == id }
-        require(index >= 0) { "Saved result is unavailable" }
-        ensureSvgEditSettled(id)
-        val removed = entries.removeAt(index)
-        val managed = files.managedPathIdentity(removed.outputPath)
-        val retainedOriginal = if (managed == null) null else {
-            val records = try { readRetainedSvgOriginals(svgOriginals) } catch (error: Exception) {
+    fun delete(
+        selected: List<CreationHistoryEntry>,
+        reservations: CreationHistoryReservations,
+    ): CreationHistoryBatchDeletion<CreationHistoryEntry> = synchronized(lock) {
+        if (selected.isEmpty()) return@synchronized CreationHistoryBatchDeletion(emptyList(), emptyList())
+        val entries = read()
+        val pending = requireNotNull(svgEdits.pendingIds()) { "A saved vector edit is awaiting recovery" } +
+            renames.pendingReceipts().map(CreationHistoryRenameReceipt::entryId)
+        val originals = if (selected.any { !isUserOwnedCreationOutputPath(it.outputPath) }) {
+            try {
+                readRetainedSvgOriginals(svgOriginals).associateBy(CreationRetainedSvgOriginal::outputPath)
+            } catch (error: Exception) {
                 throw CreationSvgOriginalsUnavailableException(error)
             }
-            val matches = records.filter { it.outputPath == managed }
-            val verified = matches.singleOrNull { it.identity == removed.committedIdentity &&
-                it.size == removed.committedSize && it.sha256 == removed.committedSha256 }
-            require(matches.isEmpty() || verified != null) { "Saved original changed before deletion" }
-            verified
+        } else emptyMap()
+        for (entry in selected) {
+            val original = originals[entry.outputPath]
+            require(
+                if (original == null) !isRetainedSvgOriginal(entry)
+                else retainedSvgOriginalEntry(original).id == entry.id && isRetainedSvgOriginal(entry)
+            ) { "Saved original ownership changed before deletion" }
+            require(entry.companionOutputPath()?.let(originals::containsKey) != true) {
+                "Result companion is a saved original"
+            }
         }
-        val deleted = listOfNotNull(removed.outputPath, removed.companionOutputPath()).all { path ->
-            if (path == removed.outputPath && retainedOriginal != null) {
-                deleteRetainedSvgOriginal(retainedOriginal)
-            } else if (isUserOwnedCreationOutputPath(path)) files.delete(path)
-            else !files.exists(path) || files.delete(path)
+        val plan = prepareCreationHistoryDeletion(
+            entries, selected, pending, reservations, files::artifactIdentity,
+        ) { member ->
+            originals[member.path]?.let { original ->
+                require(original.identity == member.identity && original.size == member.size &&
+                    original.sha256 == member.digest
+                ) { "Saved original changed before deletion" }
+            }
+            files.verifyHistoryDeletion(member)
         }
-        check(deleted) {
-            "Could not delete result"
+        val batch = deleteCreationHistoryBatch(selected) { entry ->
+            val members = plan.getValue(entry.id)
+            // Check both members again before touching the pair. A provider can
+            // replace a document between preflight and its turn in a large batch.
+            val present = members.filter(files::verifyHistoryDeletion)
+            for (member in members) {
+                val original = originals[member.path]
+                val deleted = when {
+                    original != null -> deleteRetainedSvgOriginal(original)
+                    member !in present -> true
+                    isUserOwnedCreationOutputPath(member.path) -> files.delete(member.path)
+                    else -> files.deleteManagedPathIfIdentity(member.path, member.identity)
+                }
+                check(deleted) { "Could not delete result" }
+            }
         }
-        write(entries)
-        if (retainedOriginal != null) {
-            forgetRetainedSvgOriginal(svgOriginals, retainedOriginal)
+        if (batch.deleted.isNotEmpty()) {
+            val deletedIds = batch.deleted.mapTo(mutableSetOf(), CreationHistoryEntry::id)
+            write(entries.filterNot { it.id in deletedIds })
+            forgetRetainedSvgOriginals(svgOriginals, batch.deleted.mapNotNull { originals[it.outputPath] }.toSet())
         }
-        removed
+        batch
     }
 
     private fun deleteRetainedSvgOriginal(record: CreationRetainedSvgOriginal): Boolean {
@@ -264,7 +287,7 @@ internal class CreationHistoryStore(
         )
         val keptIds = planCreationHistoryRetention(
             items,
-            sharedHistorySettings.loadSettings().maxItems,
+            sharedHistorySettings.loadSettings().creationLimit,
             historyBudget,
             livePaths.intersect(historyPaths),
             files::size,
@@ -453,16 +476,12 @@ internal fun creationHistoryWithSvgCopy(
  * managed paths as live drafts and jobs, and it runs off the caller's thread.
  */
 internal object CreationHistoryMaintenance {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun run(context: Context) {
+    suspend fun run(context: Context) {
         val manager = CreationJobManager.get(context.applicationContext)
-        scope.launch {
-            maintainCreationHistoryAfterStartup(
-                awaitStartup = { manager.awaitStartup() },
-                maintain = { manager.history.maintain() },
-            )
-        }
+        maintainCreationHistoryAfterStartup(
+            awaitStartup = { manager.awaitStartup() },
+            maintain = { manager.history.maintain() },
+        )
     }
 }
 

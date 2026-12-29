@@ -14,6 +14,7 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
 import android.system.Os
 import android.system.OsConstants
+import dev.screengoated.toolbox.mobile.shared.io.requireStoragePath
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.AndroidFileTransactionIo
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.AtomicPublicationUnavailable
 import dev.screengoated.toolbox.mobile.phonecontrol.provider.fileio.FileFingerprint
@@ -38,17 +39,7 @@ private fun historyHex(bytes: ByteArray): String = buildString(bytes.size * 2) {
 internal fun historyDigest(bytes: ByteArray): String = historyHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 
 internal fun historyRegularParents(path: Path) {
-    var current = path.toAbsolutePath().parent
-    while (current != null) {
-        val attributes = try {
-            Files.readAttributes(current, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
-        } catch (_: NoSuchFileException) {
-            current = current.parent
-            continue
-        }
-        if (!attributes.isDirectory || attributes.isSymbolicLink) throw IOException("History directory unavailable")
-        current = current.parent
-    }
+    path.toAbsolutePath().parent?.let { requireStoragePath(it, directory = true) }
 }
 
 internal fun historyFileVersion(

@@ -89,6 +89,9 @@ data class TranslationGummyState(
     val connectionState: TranslationGummyConnectionState = TranslationGummyConnectionState.NOT_CONFIGURED,
     val isRunning: Boolean = false,
     val transcripts: List<TranslationGummyTranscriptItem> = emptyList(),
+    val transcriptLimit: Int = DEFAULT_TRANSCRIPT_LIMIT,
+    val transcriptReadFailed: Boolean = false,
+    val transcriptWriteFailed: Boolean = false,
     val lastError: String? = null,
     val volume: TranslationGummyVolumeState = TranslationGummyVolumeState(),
 )

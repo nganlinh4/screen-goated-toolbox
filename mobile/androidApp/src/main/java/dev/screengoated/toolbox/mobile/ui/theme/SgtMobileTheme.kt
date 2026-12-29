@@ -14,10 +14,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import dev.screengoated.toolbox.mobile.model.MobileThemeMode
+import dev.screengoated.toolbox.mobile.uiassets.ProductFonts
 
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFF0B7FF),
@@ -95,12 +99,14 @@ fun SgtMobileTheme(
     }
 
     val sgtExtended = if (isDark) darkSgtExtendedColors() else lightSgtExtendedColors()
+    val productFontFamily by ProductFonts.roundedFamilyFlow.collectAsState()
+    val typography = remember(productFontFamily) { buildSgtTypography(productFontFamily) }
 
     CompositionLocalProvider(LocalSgtColors provides sgtExtended) {
         MaterialTheme(
             colorScheme = colors,
             motionScheme = MotionScheme.expressive(),
-            typography = SgtTypography,
+            typography = typography,
             shapes = SgtShapes,
             content = content,
         )

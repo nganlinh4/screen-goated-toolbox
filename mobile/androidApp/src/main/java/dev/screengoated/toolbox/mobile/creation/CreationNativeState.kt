@@ -42,6 +42,7 @@ internal data class CreationNativeUiState(
     val selectedItemId: String? = null,
     val history: List<CreationHistoryEntry> = emptyList(),
     val selectedHistoryId: String? = null,
+    val deletingHistory: Boolean = false,
     val outputDirectory: String = "",
     val preparationStatus: String = "busy",
     val generationModes: Set<String>? = null,

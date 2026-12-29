@@ -19,72 +19,6 @@ data class CreationRuntimeBundleContract(
     val factorySignature: String,
 )
 
-fun Map<*, *>.requiredCreationMap(name: String): Map<*, *> =
-    this[name] as? Map<*, *> ?: error("Creation runtime manifest is missing $name")
-
-fun Map<*, *>.requiredCreationString(name: String): String =
-    (this[name] as? String)?.takeIf { it.isNotBlank() }
-        ?: error("Creation runtime manifest is missing $name")
-
-fun loadCreationRuntimeBundleContract(repoRoot: File): CreationRuntimeBundleContract {
-    val source = repoRoot.resolve("component-delivery/creation-runtime-v1.json")
-    require(source.isFile) {
-        "Play compliance requires the tracked creation runtime delivery contract"
-    }
-    @Suppress("UNCHECKED_CAST")
-    val root = JsonSlurper().parse(source) as Map<*, *>
-    val android = root.requiredCreationMap("android")
-    val rawEntries = android["entries"] as? List<*>
-        ?: error("Creation runtime manifest is missing Android entries")
-    val nativeEntries = rawEntries.map { raw ->
-        val entry = raw as? Map<*, *>
-            ?: error("Creation runtime manifest contains an invalid Android entry")
-        entry
-    }.filter { entry ->
-        entry.requiredCreationString("role") == "native_library"
-    }.map { entry ->
-        val installPath = entry.requiredCreationString("installPath")
-            .replace('\\', '/')
-        require(
-            !installPath.startsWith('/') &&
-                installPath.split('/').none { part ->
-                    part.isEmpty() || part == "." || part == ".."
-                },
-        ) { "Creation runtime native install path is unsafe" }
-        val fileName = installPath.substringAfterLast('/')
-        val sizeBytes = (entry["sizeBytes"] as? Number)?.toLong()
-            ?.takeIf { it > 0L }
-            ?: error("Creation runtime manifest has an invalid native byte count")
-        val sha256 = entry.requiredCreationString("sha256").lowercase()
-        require(
-            sha256.length == 64 &&
-                sha256.all { it.isDigit() || it in 'a'..'f' },
-        ) { "Creation runtime manifest has an invalid native checksum" }
-        CreationRuntimeBundleEntry(
-            bundlePath = "feature_creation_runtime/$installPath",
-            fileName = fileName,
-            sizeBytes = sizeBytes,
-            sha256 = sha256,
-        )
-    }
-    require(nativeEntries.isNotEmpty()) {
-        "Creation runtime manifest has no native feature entries"
-    }
-    require(nativeEntries.map { it.bundlePath }.distinct().size == nativeEntries.size) {
-        "Creation runtime manifest repeats a native feature path"
-    }
-    val factoryClass = android.requiredCreationString("factoryClass")
-    val factorySignature = factoryClass.substringAfterLast('.')
-    require(factorySignature.isNotBlank() && factorySignature != factoryClass) {
-        "Creation runtime manifest has an invalid factory class"
-    }
-    return CreationRuntimeBundleContract(
-        source = source,
-        featureEntries = nativeEntries,
-        factorySignature = factorySignature,
-    )
-}
-
 val kotlinRuntimeVersion = rootProject.extensions
     .getByType(VersionCatalogsExtension::class.java)
     .named("libs")
@@ -220,23 +154,84 @@ tasks.register<JavaExec>("installPlayDebugLocalTesting") {
     }
 }
 
-tasks.register("verifyPlayReleaseCompliance") {
-    group = "verification"
-    description = "Verifies that the Play AAB keeps executable payloads out of its base module."
-    dependsOn("bundlePlayRelease")
-    notCompatibleWithConfigurationCache(
-        "The Play bundle verifier reads its deliverable and tracked runtime contract at execution time.",
-    )
+abstract class VerifyPlayReleaseComplianceTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val releaseBundle: RegularFileProperty
 
-    doLast {
-        val bundle = project.layout.buildDirectory
-            .file("outputs/bundle/playRelease/androidApp-play-release.aab")
-            .get()
-            .asFile
-        require(bundle.isFile) { "Missing Play bundle: ${bundle.absolutePath}" }
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val creationDelivery: RegularFileProperty
 
-        val creationRuntimeContract =
-            loadCreationRuntimeBundleContract(rootProject.projectDir.parentFile)
+    private fun Map<*, *>.requiredCreationMap(name: String): Map<*, *> =
+        this[name] as? Map<*, *> ?: error("Creation runtime manifest is missing $name")
+
+    private fun Map<*, *>.requiredCreationString(name: String): String =
+        (this[name] as? String)?.takeIf { it.isNotBlank() }
+            ?: error("Creation runtime manifest is missing $name")
+
+    private fun loadCreationRuntimeBundleContract(source: File): CreationRuntimeBundleContract {
+        require(source.isFile) {
+            "Play compliance requires the tracked creation runtime delivery contract"
+        }
+        @Suppress("UNCHECKED_CAST")
+        val root = JsonSlurper().parse(source) as Map<*, *>
+        val android = root.requiredCreationMap("android")
+        val rawEntries = android["entries"] as? List<*>
+            ?: error("Creation runtime manifest is missing Android entries")
+        val nativeEntries = rawEntries.map { raw ->
+            val entry = raw as? Map<*, *>
+                ?: error("Creation runtime manifest contains an invalid Android entry")
+            entry
+        }.filter { entry ->
+            entry.requiredCreationString("role") == "native_library"
+        }.map { entry ->
+            val installPath = entry.requiredCreationString("installPath")
+                .replace('\\', '/')
+            require(
+                !installPath.startsWith('/') &&
+                    installPath.split('/').none { part ->
+                        part.isEmpty() || part == "." || part == ".."
+                    },
+            ) { "Creation runtime native install path is unsafe" }
+            val fileName = installPath.substringAfterLast('/')
+            val sizeBytes = (entry["sizeBytes"] as? Number)?.toLong()
+                ?.takeIf { it > 0L }
+                ?: error("Creation runtime manifest has an invalid native byte count")
+            val sha256 = entry.requiredCreationString("sha256").lowercase()
+            require(
+                sha256.length == 64 &&
+                    sha256.all { it.isDigit() || it in 'a'..'f' },
+            ) { "Creation runtime manifest has an invalid native checksum" }
+            CreationRuntimeBundleEntry(
+                bundlePath = "feature_creation_runtime/$installPath",
+                fileName = fileName,
+                sizeBytes = sizeBytes,
+                sha256 = sha256,
+            )
+        }
+        require(nativeEntries.isNotEmpty()) {
+            "Creation runtime manifest has no native feature entries"
+        }
+        require(nativeEntries.map { it.bundlePath }.distinct().size == nativeEntries.size) {
+            "Creation runtime manifest repeats a native feature path"
+        }
+        val factoryClass = android.requiredCreationString("factoryClass")
+        val factorySignature = factoryClass.substringAfterLast('.')
+        require(factorySignature.isNotBlank() && factorySignature != factoryClass) {
+            "Creation runtime manifest has an invalid factory class"
+        }
+        return CreationRuntimeBundleContract(
+            source = source,
+            featureEntries = nativeEntries,
+            factorySignature = factorySignature,
+        )
+    }
+
+    @TaskAction
+    fun verify() {
+        val bundle = releaseBundle.get().asFile
+        val creationRuntimeContract = loadCreationRuntimeBundleContract(creationDelivery.get().asFile)
         val forbiddenBaseNativeNames = listOf(
             "libc++_shared.so",
             "libpython.so",
@@ -352,4 +347,15 @@ tasks.register("verifyPlayReleaseCompliance") {
             }
         }
     }
+}
+
+val playReleaseBundle = layout.buildDirectory.file("outputs/bundle/playRelease/androidApp-play-release.aab")
+val playCreationDelivery = rootProject.layout.projectDirectory.file("../component-delivery/creation-runtime-v1.json")
+
+tasks.register<VerifyPlayReleaseComplianceTask>("verifyPlayReleaseCompliance") {
+    group = "verification"
+    description = "Verifies that the Play AAB keeps executable payloads out of its base module."
+    dependsOn("bundlePlayRelease")
+    releaseBundle.set(playReleaseBundle)
+    creationDelivery.set(playCreationDelivery)
 }
