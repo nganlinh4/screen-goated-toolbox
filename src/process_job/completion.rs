@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use windows::Win32::Foundation::{
-    ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_MORE_DATA, FILETIME, HANDLE, WAIT_OBJECT_0,
+    WAIT_TIMEOUT,
 };
 use windows::Win32::System::JobObjects::{
     IsProcessInJob, JOBOBJECT_BASIC_PROCESS_ID_LIST, JobObjectBasicProcessIdList,
@@ -55,6 +56,13 @@ impl Members {
     fn capture(&mut self, job: HANDLE) -> Result<()> {
         self.pending()?;
         for pid in members(job)? {
+            if self
+                .processes
+                .keys()
+                .any(|(tracked_pid, _)| *tracked_pid == pid)
+            {
+                continue;
+            }
             let raw = match unsafe {
                 OpenProcess(
                     PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
@@ -63,7 +71,7 @@ impl Members {
                 )
             } {
                 Ok(raw) => raw,
-                Err(error) if error.code() == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0) => {
+                Err(error) if is_skippable_open_error(error.code()) => {
                     continue;
                 }
                 Err(error) => return Err(error).context("open owned process completion handle"),
@@ -140,4 +148,28 @@ pub(super) fn members(job: HANDLE) -> Result<Vec<u32>> {
     Err(anyhow!(
         "Owned process list did not settle within its capture bound"
     ))
+}
+
+fn is_skippable_open_error(code: HRESULT) -> bool {
+    code == HRESULT::from_win32(ERROR_INVALID_PARAMETER.0)
+        || code == HRESULT::from_win32(ERROR_ACCESS_DENIED.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::ERROR_NOT_ENOUGH_MEMORY;
+
+    #[test]
+    fn skippable_open_errors_include_exited_and_denied_processes() {
+        assert!(is_skippable_open_error(HRESULT::from_win32(
+            ERROR_INVALID_PARAMETER.0
+        )));
+        assert!(is_skippable_open_error(HRESULT::from_win32(
+            ERROR_ACCESS_DENIED.0
+        )));
+        assert!(!is_skippable_open_error(HRESULT::from_win32(
+            ERROR_NOT_ENOUGH_MEMORY.0
+        )));
+    }
 }

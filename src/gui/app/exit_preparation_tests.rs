@@ -142,5 +142,8 @@ fn every_settings_quit_path_releases_owned_resources() {
     let source = include_str!("exit_preparation.rs");
     let exit = &source[source.find("pub(crate) fn exit_prepared").unwrap()..];
     let exit = &exit[..exit.find("crash_report::exit(").unwrap()];
-    assert!(exit.contains("release_owned_resources();"));
+    let save = exit.find("save_main_window();").unwrap();
+    let hide = exit.find("hide_main_window_for_exit();").unwrap();
+    let release = exit.find("release_owned_resources();").unwrap();
+    assert!(save < hide && hide < release);
 }

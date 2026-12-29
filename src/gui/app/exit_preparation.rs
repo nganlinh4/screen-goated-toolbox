@@ -201,8 +201,19 @@ fn prepare_to_exit_detailed() -> Result<ExitPreparation, DetailedDenied> {
     })
 }
 
+fn hide_main_window_for_exit() {
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+    let hwnd = unsafe { crate::gui::app::main_window_hwnd() };
+    if !hwnd.is_invalid() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
 pub(crate) fn exit_prepared(_prepared: ExitPreparation) -> ! {
     crate::gui::window_state::save_main_window();
+    hide_main_window_for_exit();
     release_owned_resources();
     crate::crash_report::exit(0, "quit")
 }
@@ -227,14 +238,18 @@ pub(crate) fn release_owned_resources() {
             let _ = icon.set_visible(false);
         }
     });
-    end_computer_control();
-    crate::overlay::screen_translate::shutdown_for_exit();
-    let _ = crate::overlay::three_d_generator::shutdown();
-    let _ = crate::overlay::image_to_svg::shutdown();
-    crate::overlay::creation_runtime::shutdown();
-    crate::overlay::result::scene_compositor::shutdown_for_exit();
-    crate::overlay::status_compositor::shutdown_for_exit();
-    crate::overlay::realtime_webview::shutdown_for_exit();
+    std::thread::scope(|scope| {
+        scope.spawn(end_computer_control);
+        scope.spawn(crate::overlay::screen_translate::shutdown_for_exit);
+        scope.spawn(|| {
+            let _ = crate::overlay::three_d_generator::shutdown();
+            let _ = crate::overlay::image_to_svg::shutdown();
+            crate::overlay::creation_runtime::shutdown();
+        });
+        scope.spawn(crate::overlay::result::scene_compositor::shutdown_for_exit);
+        scope.spawn(crate::overlay::status_compositor::shutdown_for_exit);
+        scope.spawn(crate::overlay::realtime_webview::shutdown_for_exit);
+    });
 }
 
 /// Stop a running Computer Control session and give it a moment to let go of
