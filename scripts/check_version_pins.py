@@ -124,11 +124,11 @@ def main() -> int:
         if args.write:
             # Edited textually so key order, indentation and trailing newline
             # survive; these manifests are reviewed as diffs.
-            path.write_text(
-                raw.replace(f'"hostVersion": "{pinned}"', f'"hostVersion": "{version}"'),
-                encoding="utf-8",
-                newline="",
-            )
+            pattern = r'("hostVersion"\s*:\s*)' + re.escape(json.dumps(pinned))
+            updated = re.sub(pattern, lambda m: m[1] + json.dumps(version), raw, count=1)
+            if json.loads(updated) != {**json.loads(raw), "hostVersion": version}:
+                raise SystemExit(f"Cannot safely update hostVersion in {relative}")
+            path.write_text(updated, encoding="utf-8", newline="")
 
     for path in host_bound_cargo_manifests():
         raw = path.read_text(encoding="utf-8")
