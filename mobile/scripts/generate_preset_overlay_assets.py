@@ -117,7 +117,7 @@ def generate(args: argparse.Namespace) -> None:
     css_source = read(args.css_source)
     write(
         output / "windows_markdown.css",
-        compact_code_lines(extract_raw_string(css_source, 'pub const MARKDOWN_CSS: &str = r#"')),
+        compact_code_lines(extract_raw_string(css_source, "pub fn get_markdown_css() -> &'static str {")),
     )
     write(
         output / "windows_markdown_theme_dark.css",

@@ -149,7 +149,7 @@ fn locale_leaf_fields_have_one_section_owner() {
             32,
         ),
         ("tool_runtime", include_str!("tool_runtime.rs"), 2),
-        ("overlay", include_str!("overlay.rs"), 49),
+        ("overlay", include_str!("overlay.rs"), 50),
         ("auxiliary", include_str!("auxiliary.rs"), 12),
         ("failure", include_str!("failure.rs"), 33),
         ("computer_control", include_str!("computer_control.rs"), 20),
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 677);
+    assert_eq!(owners.len(), 678);
     assert_eq!(owners["transcript_load_failed"], "translation_gummy");
     assert_eq!(owners["transcript_write_failed"], "translation_gummy");
     assert_eq!(owners["history_write_failed"], "workspace");
@@ -209,6 +209,7 @@ fn locale_leaf_fields_have_one_section_owner() {
     assert_eq!(owners["graph_invalid_readonly"], "preset_editor");
     assert_eq!(owners["feature_text_to_speech"], "failure");
     assert_eq!(owners["auto_paste_stopped_focus"], "overlay");
+    assert_eq!(owners["overlay_copy_color_failed"], "overlay");
     assert_eq!(owners["paste_no_text_box"], "overlay");
     assert_eq!(owners["hotkey_taken_fmt"], "preset_basics");
     assert_eq!(owners["tts_playground_generated_fmt"], "tts_playground");

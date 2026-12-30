@@ -37,9 +37,7 @@ internal fun overlayCss(
         "SUCCESS" to SUCCESS,
         "FONT_SIZE" to fontSize.toString(),
     )
-    val resolvedBase = replacements.entries.fold(baseCss) { source, (token, value) ->
-        source.replace("{{$token}}", value)
-    }
+    val resolvedBase = fillOverlayTemplate(baseCss, replacements)
     return buildString {
         append(resolvedBase)
         append('\n')

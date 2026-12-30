@@ -1,8 +1,8 @@
 //! Ordered history persistence. Slow media and database I/O never holds the UI cache lock.
 
 use super::{
-    HistoryAction, HistoryItem, HistoryType, MediaProof, MediaRef, notify_ui, run_history_action,
-    save_db_at,
+    HistoryAction, HistoryCache, HistoryItem, HistoryType, MediaProof, MediaRef, notify_ui,
+    run_history_action, save_db_at,
 };
 use chrono::Local;
 use image::{ImageEncoder, RgbaImage};
@@ -12,9 +12,9 @@ use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -32,7 +32,7 @@ use media_removal::{delete_through, remove_unreferenced, sweep_legacy_orphans};
 static MEDIA_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 struct CommitContext<'a> {
-    cache: &'a Mutex<Vec<HistoryItem>>,
+    cache: &'a HistoryCache,
     epoch: &'a AtomicU64,
     max_items: usize,
     media_dir: &'a Path,
@@ -190,7 +190,7 @@ fn write_proved(
 
 pub(super) fn process_queue(
     rx: Receiver<HistoryAction>,
-    cache: Arc<Mutex<Vec<HistoryItem>>>,
+    cache: Arc<HistoryCache>,
     max_items: usize,
     epoch: Arc<AtomicU64>,
     failed: Arc<AtomicBool>,
@@ -204,14 +204,13 @@ pub(super) fn process_queue(
 
 fn process_queue_with(
     rx: Receiver<HistoryAction>,
-    cache: Arc<Mutex<Vec<HistoryItem>>>,
+    cache: Arc<HistoryCache>,
     mut max_items: usize,
     epoch: Arc<AtomicU64>,
     media_dir: &Path,
     failed: Arc<AtomicBool>,
     mut persist: impl FnMut(&[HistoryItem]) -> bool,
 ) {
-    max_items = max_items.clamp(10, 200);
     prune_with(&cache, max_items, media_dir, &failed, &mut persist);
     // A failed startup commit leaves storage uncertain and mutations disabled;
     // the sweep runs only from a loaded and persisted snapshot.
@@ -320,7 +319,7 @@ fn process_queue_with(
                 }
             }
             HistoryAction::Prune(limit) => {
-                max_items = limit.clamp(10, 200);
+                max_items = limit;
                 prune_with(&cache, max_items, media_dir, &failed, &mut persist);
                 // Publishing the new list precedes removal of its old attachments.
                 crate::gui::settings_ui::global::retention_finished();
@@ -397,7 +396,7 @@ fn commit_saved_with(
 }
 
 fn prune_with(
-    cache: &Mutex<Vec<HistoryItem>>,
+    cache: &HistoryCache,
     limit: usize,
     directory: &Path,
     failed: &AtomicBool,

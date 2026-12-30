@@ -5,7 +5,7 @@ use eframe::egui;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::utils::{format_size, removal_in_progress, start_removal, tool_card};
+use super::utils::{pack_count, removal_in_progress, start_removal, tool_card};
 
 #[path = "pack_status.rs"]
 pub(super) mod pack_status;
@@ -14,7 +14,8 @@ static BADGE_MONITOR_ACTIVE: AtomicBool = AtomicBool::new(false);
 const REMOVE_BACKGROUNDS: &str = "downloaded-tools:remove-backgrounds";
 
 pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &LocaleText) {
-    let summary = pack_status::backgrounds(ui.ctx());
+    let status = pack_status::backgrounds(ui.ctx());
+    let summary = status.and_then(Result::ok);
     let statuses = bg_download::BG_DOWNLOAD_STATUS
         .lock()
         .unwrap_or_else(|error| error.into_inner());
@@ -56,7 +57,7 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
                     return;
                 }
                 let Some(summary) = summary else {
-                    if pack_status::background_unavailable() {
+                    if matches!(status, Some(Err(()))) {
                         ui.label(text.auxiliary.managed_tools.tool_status_unavailable);
                     } else {
                         ui.spinner();
@@ -111,30 +112,12 @@ pub(super) fn render_background_downloads_section(ui: &mut egui::Ui, text: &Loca
             },
         );
 
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let Some(summary) = summary else {
-                    return;
-                };
-                let count_text = text
-                    .auxiliary
-                    .managed_tools
-                    .tool_bg_downloaded_count_fmt
-                    .replacen("{}", &summary.downloaded_count.to_string(), 1)
-                    .replacen("{}", &summary.total_count.to_string(), 1);
-                let count_text =
-                    format!("{} ({})", count_text, format_size(summary.downloaded_bytes));
-                let color =
-                    if summary.total_count > 0 && summary.downloaded_count == summary.total_count {
-                        theme.success()
-                    } else if summary.downloaded_count > 0 {
-                        theme.warning()
-                    } else {
-                        theme.on_surface_variant()
-                    };
-                ui.label(egui::RichText::new(count_text).color(color));
-            });
-        });
+        pack_count(
+            ui,
+            &theme,
+            text.auxiliary.managed_tools.tool_bg_downloaded_count_fmt,
+            summary.map(|s| (s.downloaded_count, s.total_count, s.downloaded_bytes)),
+        );
     });
 }
 
@@ -180,6 +163,6 @@ fn start_missing_with_badge(text: &LocaleText) {
         }
         BADGE_MONITOR_ACTIVE.store(false, Ordering::Release);
         pack_status::invalidate_backgrounds();
-        pack_status::repaint();
+        super::utils::request_gui_repaint();
     });
 }

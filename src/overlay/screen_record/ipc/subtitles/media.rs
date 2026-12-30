@@ -8,14 +8,48 @@ use crate::overlay::screen_record::native_export::native_stitch::{
     StitchClip, StitchConfig, StitchObserver, stitch_clips_to_mp4,
 };
 
-use super::audio::build_trimmed_wav;
+use super::audio::{SubtitlePcm, build_trimmed_pcm};
 use super::types::{SubtitleClipRequest, SubtitleGenerationMethod, SubtitleTrimSegment};
 
 pub struct PreparedSubtitleMedia {
-    pub bytes: Vec<u8>,
-    pub mime_type: String,
-    pub file_name: String,
+    pub content: SubtitleContent,
     pub duration_sec: f64,
+}
+
+// Preserve the decoded samples until the provider chooses the request boundaries.
+pub enum SubtitleContent {
+    Audio(SubtitlePcm),
+    Video(Vec<u8>),
+}
+
+pub struct SubtitleFile {
+    pub bytes: Vec<u8>,
+    pub mime_type: &'static str,
+    pub file_name: &'static str,
+}
+
+impl SubtitleContent {
+    pub fn info(&self) -> (&'static str, usize) {
+        match self {
+            Self::Audio(pcm) => ("pcm16", std::mem::size_of_val(pcm.samples.as_slice())),
+            Self::Video(bytes) => ("video/mp4", bytes.len()),
+        }
+    }
+
+    pub fn into_file(self) -> Result<SubtitleFile, String> {
+        Ok(match self {
+            Self::Audio(pcm) => SubtitleFile {
+                bytes: crate::api::audio::wav::try_encode_wav(&pcm.samples, pcm.sample_rate, 1)?,
+                mime_type: "audio/wav",
+                file_name: "subtitle-source.wav",
+            },
+            Self::Video(bytes) => SubtitleFile {
+                bytes,
+                mime_type: "video/mp4",
+                file_name: "subtitle-source.mp4",
+            },
+        })
+    }
 }
 
 pub fn prepare_clip_media(
@@ -32,25 +66,31 @@ pub fn prepare_clip_media(
     {
         let bytes = build_trimmed_video_mp4_bytes(&clip.source_path, &clip.trim_segments)?;
         return Ok(PreparedSubtitleMedia {
-            bytes,
-            mime_type: "video/mp4".to_string(),
-            file_name: "subtitle-source.mp4".to_string(),
+            content: SubtitleContent::Video(bytes),
             duration_sec,
         });
     }
 
-    let bytes = build_trimmed_wav(
+    Ok(PreparedSubtitleMedia {
+        content: SubtitleContent::Audio(prepare_clip_audio(source_type, clip)?),
+        duration_sec,
+    })
+}
+
+pub fn prepare_clip_audio(
+    source_type: &str,
+    clip: &SubtitleClipRequest,
+) -> Result<SubtitlePcm, String> {
+    let pcm = build_trimmed_pcm(
         &clip.source_path,
         &clip.trim_segments,
         clip.mic_audio_offset_sec.unwrap_or(0.0),
         source_type == "mic",
     )?;
-    Ok(PreparedSubtitleMedia {
-        bytes,
-        mime_type: "audio/wav".to_string(),
-        file_name: "subtitle-source.wav".to_string(),
-        duration_sec,
-    })
+    if pcm.sample_rate != 16_000 {
+        return Err(format!("Expected 16 kHz audio, got {} Hz", pcm.sample_rate));
+    }
+    Ok(pcm)
 }
 
 fn compact_duration_sec(trim_segments: &[SubtitleTrimSegment]) -> f64 {
@@ -125,4 +165,30 @@ fn unique_suffix() -> String {
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
     format!("subtitle-{}-{}", timestamp_ms, std::process::id())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_is_encoded_at_the_actual_rate_and_video_is_moved_unchanged() {
+        let samples = [0, 1, -1, i16::MIN, i16::MAX];
+        let audio = SubtitleContent::Audio(SubtitlePcm {
+            samples: samples.to_vec(),
+            sample_rate: 24_000,
+        });
+        let file = audio.into_file().unwrap();
+        assert_eq!(file.mime_type, "audio/wav");
+        let mut wav = hound::WavReader::new(file.bytes.as_slice()).unwrap();
+        assert_eq!(wav.spec().sample_rate, 24_000);
+        assert_eq!(wav.spec().channels, 1);
+        assert!(wav.samples::<i16>().map(Result::unwrap).eq(samples));
+        let video = vec![1, 2, 3, 4];
+        let address = video.as_ptr();
+        let file = SubtitleContent::Video(video).into_file().unwrap();
+        assert_eq!(file.mime_type, "video/mp4");
+        assert_eq!(file.bytes.as_ptr(), address);
+        assert_eq!(file.bytes, [1, 2, 3, 4]);
+    }
 }

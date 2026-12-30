@@ -145,6 +145,9 @@ impl ProtectedPaths {
         &self,
         store: &ResultHistoryStore,
     ) -> Result<std::collections::HashSet<String>, String> {
+        if self.is_empty() {
+            return Ok(std::collections::HashSet::new());
+        }
         let mut result = self
             .keys
             .iter()

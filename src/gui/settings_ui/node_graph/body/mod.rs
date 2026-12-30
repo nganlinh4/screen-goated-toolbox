@@ -7,8 +7,6 @@ use crate::model_config::ModelType;
 use eframe::egui;
 use egui_snarl::{NodeId, Snarl};
 
-const NODE_BODY_MIN_WIDTH: f32 = 170.0;
-
 pub fn show_body(
     viewer: &mut ChainViewer,
     node_id: NodeId,
@@ -27,7 +25,7 @@ pub fn show_body(
             let node = snarl.get_node_mut(node_id).unwrap();
 
             ui.vertical(|ui| {
-                ui.set_min_width(NODE_BODY_MIN_WIDTH);
+                ui.set_min_width(super::card_width(node));
                 ui.set_max_width(320.0);
 
                 match node {
@@ -38,8 +36,6 @@ pub fn show_body(
                         show_overlay,
                         ..
                     } => {
-                        ui.set_min_width(173.0);
-
                         // Determine actual input type
                         let actual_type = if block_type == "input_adapter" {
                             viewer.preset_type.as_str()
@@ -47,9 +43,7 @@ pub fn show_body(
                             block_type.as_str()
                         };
 
-                        // Eye button + Display mode row for Input nodes
                         ui.horizontal(|ui| {
-                            // Eye icon toggle
                             let icon = if *show_overlay {
                                 Icon::EyeOpen
                             } else {
@@ -59,10 +53,6 @@ pub fn show_body(
                                 *show_overlay = !*show_overlay;
                                 viewer.changed = true;
                             }
-                        });
-
-                        // Copy/Speak toggles for Input - Conditional based on Type
-                        ui.horizontal(|ui| {
                             let show_copy = actual_type != "audio";
                             let show_speak = actual_type == "text";
 

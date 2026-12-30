@@ -22,11 +22,8 @@ import {
   isTimelineOnlyProject,
   LEGACY_PROJECTS_KEY,
   PROJECT_MIGRATION_KEY,
-  PROJECT_SWITCH_DEBUG,
   PROJECTS_STORE,
   sortProjectsByDisplayOrder,
-  summarizeProjectUpdate,
-  summarizeStoredProject,
   type StoredProjectRecord,
 } from "@/lib/projectStorage";
 import {
@@ -221,18 +218,6 @@ class ProjectManager {
       async () => {
         assertAudioImportWriteAllowed(id, timelineWrite, audioFence);
         if (!isCurrent()) return false;
-        const previousProject = await this.loadProjectRecord(id);
-        if (!isCurrent()) return false;
-        if (PROJECT_SWITCH_DEBUG) {
-          console.warn(
-            `[ProjectSwitch] ${JSON.stringify({
-              event: "project-manager:update",
-              targetProjectId: id,
-              prev: summarizeStoredProject(previousProject),
-              updates: summarizeProjectUpdate(updates),
-            })}`,
-          );
-        }
         const changedUpdates = omitUnchangedProjectMedia(id, updates);
         const updated = await idbUpdateProjectBundle(id, changedUpdates, isCurrent, subscribe);
         if (updated === undefined) return false;

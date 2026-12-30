@@ -40,7 +40,6 @@ pub struct SettingsApp {
     pub(crate) tray_icon: Option<TrayIcon>,
     pub(crate) last_ui_language: String, // Track language to detect changes
     pub(crate) tray_retry_timer: f64,    // Timer for lazy tray icon creation
-    pub(crate) tray_startup_wait_frames: u16, // Bounds hidden-start wait for tray readiness
     pub(crate) event_rx: Receiver<UserEvent>,
     pub(crate) run_at_startup: bool,
     pub(crate) startup: crate::gui::startup::Startup,
@@ -71,9 +70,7 @@ pub struct SettingsApp {
     pub(crate) live_translate_hotkey_conflict_msg: Option<HotkeyConflict>,
     pub(crate) splash: Option<crate::gui::splash::SplashScreen>,
 
-    // 0 = Init/Offscreen, 1 = Early init, 2..34 = Wait, 35 = Wait for tray,
-    // 36 = Show native window, 37 = Re-enable custom chrome, 38 = Ready
-    pub(crate) startup_stage: u8,
+    pub(super) startup_stage: super::startup::StartupStage,
     pub(crate) custom_chrome_ready: bool,
     pub(crate) main_ui_warmed: bool,
     pub(crate) custom_chrome_resize_pulse_stage: u8,

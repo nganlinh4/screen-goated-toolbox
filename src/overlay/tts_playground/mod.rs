@@ -38,6 +38,7 @@ pub(super) const WM_APP_TICK: u32 = WM_USER + 403;
 pub(super) const WM_APP_REMOVE: u32 = WM_USER + 404;
 pub(super) const WM_APP_EXIT_DRAIN: u32 = WM_USER + 405;
 pub(super) const WM_APP_EXIT_THAW: u32 = WM_USER + 406;
+pub(super) const WM_APP_MIC_FINISHED: u32 = WM_USER + 407;
 
 pub(super) static REGISTER_CLASS: Once = Once::new();
 static WINDOW_LIFECYCLE: Mutex<lifecycle::WindowLifecycle> =
@@ -215,6 +216,10 @@ pub(super) fn current_ui_language() -> String {
 /// Called by the host app when theme or UI language changes, so the open
 /// playground window updates live. No-op if the window isn't open yet.
 pub fn update_settings() {
+    post_window_message(WM_APP_SYNC);
+}
+
+fn post_window_message(message: u32) {
     let hwnd = WINDOW_LIFECYCLE
         .lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -223,7 +228,7 @@ pub fn update_settings() {
         unsafe {
             let _ = PostMessageW(
                 Some(HWND(hwnd as *mut std::ffi::c_void)),
-                WM_APP_SYNC,
+                message,
                 WPARAM(generation),
                 LPARAM(0),
             );

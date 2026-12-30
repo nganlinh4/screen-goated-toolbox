@@ -1,5 +1,6 @@
 import { getInitialBackgroundConfig } from "@/lib/appUtils";
 import { defaultSubtitleStyle } from "@/lib/subtitleDefaults";
+import { ORIGINAL_SUBTITLE_TRACK_ID } from "@/lib/subtitleTracks";
 import { DEFAULT_WEBCAM_CONFIG } from "@/lib/webcam";
 import type {
   ImportedAudioSegment,
@@ -43,12 +44,12 @@ function makeSegment(
     }],
     subtitleTracks: [
       {
-        id: "original",
+        id: ORIGINAL_SUBTITLE_TRACK_ID,
         kind: "original",
         segments: subtitles,
       },
     ],
-    activeSubtitleView: { kind: "track", trackId: "original" },
+    activeSubtitleView: { kind: "track", trackId: ORIGINAL_SUBTITLE_TRACK_ID },
     subtitleSegments: subtitles,
     speedPoints: [
       { time: 0, speed: 1 },

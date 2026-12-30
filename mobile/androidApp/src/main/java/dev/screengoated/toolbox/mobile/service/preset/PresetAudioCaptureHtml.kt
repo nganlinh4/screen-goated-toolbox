@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
 import dev.screengoated.toolbox.mobile.service.overlay.overlayBridgePrelude
 import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
 import kotlin.math.roundToInt
@@ -60,9 +61,7 @@ internal class PresetAudioCaptureHtmlBuilder(
             "BRIDGE_PRELUDE" to overlayBridgePrelude(),
             "MOBILE_SHIM" to audioRecordingMobileShim(),
         )
-        val resolved = replacements.entries.fold(template) { html, (token, value) ->
-            html.replace("{{$token}}", value)
-        }
+        val resolved = fillOverlayTemplate(template, replacements)
         return injectViewportMeta(resolved)
     }
 

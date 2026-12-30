@@ -1,0 +1,4 @@
+interface:
+  display_name: "Optimize SGT"
+  short_description: "Continuously optimize SGT performance and binary size"
+  default_prompt: "Use $sgt-optimize to keep finding, fixing and verifying SGT performance and binary size improvements across flows until I explicitly stop you."

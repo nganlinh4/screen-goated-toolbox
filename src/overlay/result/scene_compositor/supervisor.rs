@@ -3,9 +3,10 @@ use super::protocol::{ChildEvent, HostCommand};
 pub(super) use crate::overlay::compositor_policy::now_ms;
 use crate::overlay::compositor_policy::{BROWSER_ARGUMENTS_ENV, has_software_rendering_argument};
 pub(super) use crate::overlay::renderer_supervisor::ProcessState;
+use crate::overlay::renderer_supervisor::frames;
 use crate::overlay::renderer_supervisor::{RendererRole, RendererSupervisor};
 use crate::process_job::Output;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -96,6 +97,16 @@ pub(crate) fn restart_and_wait(timeout: Duration) -> bool {
     SUPERVISOR.replace_and_wait(timeout, super::delivery::request_restart)
 }
 
+pub(in crate::overlay::result) fn wait_for_card_pixels(trace: &str, timeout: Duration) -> bool {
+    let generation = SUPERVISOR.current_generation();
+    let visible = super::super::latency::wait_for_pixels(trace, generation, timeout)
+        && SUPERVISOR.is_current_generation(generation);
+    crate::debug_log::log_debug(&format!(
+        "[OverlaySmoke] phase=recovered_pixels generation={generation} visible={visible}"
+    ));
+    visible
+}
+
 pub(crate) fn recover_after_failure_and_wait(timeout: Duration) -> bool {
     SUPERVISOR.replace_and_wait(timeout, || {
         fail_live_renderer("forced recovery verification", true);
@@ -132,8 +143,10 @@ pub(super) fn software_rendering_requested() -> bool {
 }
 
 fn read_events(stdout: Output, generation: u64) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let event = match serde_json::from_str::<ChildEvent>(&line) {
+    let mut input = BufReader::new(stdout);
+    let mut frame = frames::Frame::default();
+    while let Some(line) = frame.line(&mut input) {
+        let event = match serde_json::from_str::<ChildEvent>(line) {
             Ok(event) => event,
             Err(error) => {
                 crate::log_info!(

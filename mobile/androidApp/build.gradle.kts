@@ -436,6 +436,7 @@ android {
     }
 
     sourceSets.named("main") {
+        assets.directories.add(rootProject.projectDir.parentFile.resolve("ui-shared/live-translate").absolutePath)
         assets.directories.add(rootProject.projectDir.parentFile.resolve("parity-fixtures/tts-runtime").absolutePath)
         assets.directories.add(generatedPresetOverlayAssets.get().asFile.absolutePath)
         kotlin.directories.add(generatedPresetModelCatalogSources.get().asFile.absolutePath)

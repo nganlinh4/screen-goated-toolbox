@@ -185,3 +185,31 @@ fn only_single_managed_audio_leaf_names_are_accepted() {
         assert!(!audio_name(name));
     }
 }
+
+#[test]
+fn microphone_wav_retains_the_beginning_beyond_the_live_backlog() -> Result<()> {
+    let root = TestTempDir::new("clip-mic-duration");
+    let mut library = open(&root);
+    let clip =
+        crate::api::audio::capture_buffer::CaptureBuffer::recording(|| panic!("unexpected limit"));
+    clip.append(&[137, -523]);
+    for _ in 0..61 {
+        clip.append(&[0; 16_000]);
+    }
+    clip.append(&[-789, 16]);
+    let samples = clip.take();
+    let mut saved = PathBuf::new();
+    library.microphone(&samples, |path| {
+        saved = path.to_owned();
+        Ok(())
+    })?;
+    let mut wav = hound::WavReader::open(saved)?;
+    assert_eq!(wav.spec().channels, 1);
+    assert_eq!(wav.spec().sample_rate, 16_000);
+    assert_eq!(wav.duration(), 61 * 16_000 + 4);
+    assert_eq!(wav.samples::<i16>().next().unwrap()?, 137);
+    wav.seek(61 * 16_000 + 2)?;
+    assert_eq!(wav.samples::<i16>().next().unwrap()?, -789);
+    assert_eq!(wav.samples::<i16>().next().unwrap()?, 16);
+    Ok(())
+}

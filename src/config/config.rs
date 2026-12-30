@@ -129,6 +129,7 @@ fn default_screen_translate_settings() -> ScreenTranslateSettings {
 // ============================================================================
 
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct Config {
     // -------------------------------------------------------------------------
     // API Keys

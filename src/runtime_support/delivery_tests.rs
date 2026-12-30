@@ -104,7 +104,7 @@ fn webview_restart_has_no_one_shot_arguments_and_preserves_executable_path() {
     ]));
     #[cfg(not(windows))]
     let executable = PathBuf::from("/tmp/example");
-    let command = webview2_restart_command(&executable, "123:456");
+    let command = restart_command_with_parent(&executable, "123:456").unwrap();
     assert_eq!(command.get_program(), executable.as_os_str());
     assert_eq!(command.get_args().count(), 0);
     assert!(command.get_envs().any(|(key, value)| {

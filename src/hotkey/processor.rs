@@ -537,7 +537,7 @@ fn handle_image_capture_target(
                         after.user_objects as i64 - before.user_objects as i64,
                         e
                     );
-                    eprintln!("Capture Error: {}", e);
+                    overlay::image_capture_target::report_capture_error(&e);
                     break;
                 }
             }

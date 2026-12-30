@@ -12,7 +12,7 @@
 - Windows realtime overlay state: [src/overlay/realtime_webview/state.rs](../../src/overlay/realtime_webview/state.rs)
 - Windows realtime overlay IPC + controls: [src/overlay/realtime_webview/webview.rs](../../src/overlay/realtime_webview/webview.rs)
 - Windows app selection popup: [src/overlay/realtime_webview/app_selection/mod.rs](../../src/overlay/realtime_webview/app_selection/mod.rs)
-- Windows text chunk UI behavior: [src/overlay/html_components/js_logic.rs](../../src/overlay/html_components/js_logic.rs)
+- Shared text and waveform renderer in [logic.js](../../ui-shared/live-translate/realtime_overlay/logic.js), hosted on Windows by [js_logic.rs](../../src/overlay/html_components/js_logic.rs)
 - Windows Gemini Translate stream adapter: [src/api/realtime_audio/s2s/live/continuous.rs](../../src/api/realtime_audio/s2s/live/continuous.rs), [src/api/realtime_audio/s2s/live/lifecycle_adapter.rs](../../src/api/realtime_audio/s2s/live/lifecycle_adapter.rs)
 - Android Gemini Translate stream adapter: [GeminiS2sLiveTranslate.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/GeminiS2sLiveTranslate.kt), [GeminiS2sLiveLifecycleAdapter.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/GeminiS2sLiveLifecycleAdapter.kt)
 - Cross-platform Gemini Live lifecycle contract: [gemini-live-session.md](gemini-live-session.md)
@@ -89,14 +89,17 @@
   - `font_size=16`
 - Realtime overlay contract:
   - Windows has one runtime presentation: the WebView2 compositor. The native egui realtime overlay and its Standard/Minimal selector do not exist; egui remains only the launcher preflight surface.
-  - transcription pane header shows the live waveform canvas, not a fake activity stub
+  - the transcription waveform draws a resting row once, wakes on audible input and stops when the last active bar leaves the canvas
+  - after a long pause, restore the visible bars in bounded work. Timing and level cases live in [waveform.json](../../parity-fixtures/live-translate/waveform.json).
   - translation pane has no title text in the header
   - Google Sans Flex, blur/backdrop treatment, chunked text rendering, and bottom-follow autoscroll match the Windows web overlay
-  - Android overlay text rendering follows the same Windows `js_logic.rs` contract:
+  - Windows and Android load the same text renderer. Each host supplies its localized placeholder and enables inline corrections only on the translation card.
     - `fullText = committed + draft`
     - `previousFullText` is the comparison baseline
     - commit promotion rebuilds `prefix / promoted / suffix` from exact source slices
     - translation-only inline diff animation is allowed, but transcription must not use that path
+    - a correction highlights the changed words and keeps exact whitespace, including across the committed/draft boundary
+    - after animation, merge settled text by tone without interrupting a selection, changing scroll position or restoring stale text after a clear
   - `+` and `-` operate independently per pane at runtime
   - the chevron/header collapse affordance overlays content chrome and must not reserve layout width
   - on Android mobile, pane resizing is done with pinch gestures and there is no visible resize button

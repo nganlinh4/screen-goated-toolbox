@@ -1,6 +1,34 @@
 use super::*;
 use serde::Deserialize;
 
+#[test]
+fn capture_keeps_partial_frames_in_order_until_cancelled() {
+    let mut pending = Vec::new();
+    let mut consumed = Vec::<i16>::new();
+    let samples = (0..FRAME_SAMPLES * 8 + 319)
+        .map(|s| s as i16)
+        .collect::<Vec<_>>();
+    for part in samples.chunks(915) {
+        pending.extend_from_slice(part);
+        consume_frames(&mut pending, |frame| {
+            assert_eq!(frame.len(), FRAME_SAMPLES);
+            consumed.extend_from_slice(frame);
+            true
+        });
+        assert!(pending.len() < FRAME_SAMPLES);
+    }
+    assert_eq!(consumed, samples[..FRAME_SAMPLES * 8]);
+    assert_eq!(pending, samples[FRAME_SAMPLES * 8..]);
+    pending.extend_from_slice(&samples);
+    let mut visits = 0;
+    consume_frames(&mut pending, |_| {
+        visits += 1;
+        visits < 2
+    });
+    assert_eq!(visits, 2);
+    assert!(pending.is_empty());
+}
+
 #[derive(Deserialize)]
 struct Doc {
     cases: Vec<Case>,

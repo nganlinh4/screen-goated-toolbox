@@ -3,23 +3,20 @@ use crate::component_registry::external_tools::{self, ExternalTool, version_labe
 use crate::gui::locale::LocaleText;
 use crate::gui::settings_ui::download_manager::{DownloadManager, InstallStatus};
 use eframe::egui;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::time::Duration;
+
+use super::status_cache::StatusCache;
 
 use super::component_row::{ComponentState, RowAction, RowOperations, render_component_row};
 use super::recovery::{self, Feedback};
 use super::utils::{removal_in_progress, start_removal, tool_card};
 
 static RECOVERY_FEEDBACK: OnceLock<Mutex<[Option<Arc<Feedback>>; 3]>> = OnceLock::new();
-static RECOVERY_CACHE: OnceLock<Mutex<[RecoveryCacheEntry; 3]>> = OnceLock::new();
+type Recoveries = Arc<Result<Vec<external_tools::ExternalToolRecovery>, String>>;
+static RECOVERY_CACHE: LazyLock<[Arc<StatusCache<Recoveries>>; 3]> =
+    LazyLock::new(|| std::array::from_fn(|_| StatusCache::new()));
 const RECOVERY_CACHE_TTL: Duration = Duration::from_secs(5);
-
-#[derive(Clone, Default)]
-struct RecoveryCacheEntry {
-    value: Option<Result<Vec<external_tools::ExternalToolRecovery>, String>>,
-    updated_at: Option<Instant>,
-    loading: bool,
-}
 
 pub(super) fn render_video_downloader_card(
     ui: &mut egui::Ui,
@@ -116,13 +113,17 @@ fn render_recoveries(
     tool: ExternalTool,
 ) {
     let labels = &text.auxiliary.managed_tools;
-    let Some(cached) = cached_recoveries(tool) else {
+    let Some(cached) =
+        RECOVERY_CACHE[tool_index(tool)].watch(ui.ctx(), RECOVERY_CACHE_TTL, move || {
+            Arc::new(external_tools::recoveries(tool).map_err(|error| format!("{error:#}")))
+        })
+    else {
         return;
     };
-    let recoveries = match cached {
+    let recoveries = match cached.as_ref() {
         Ok(recoveries) => recoveries,
         Err(error) => {
-            recovery::show_scan_error(ui, labels, &error);
+            recovery::show_scan_error(ui, labels, error);
             return;
         }
     };
@@ -188,42 +189,8 @@ const fn tool_index(tool: ExternalTool) -> usize {
     }
 }
 
-fn cached_recoveries(
-    tool: ExternalTool,
-) -> Option<Result<Vec<external_tools::ExternalToolRecovery>, String>> {
-    let now = Instant::now();
-    let cache = RECOVERY_CACHE
-        .get_or_init(|| Mutex::new(std::array::from_fn(|_| RecoveryCacheEntry::default())));
-    let mut cache = cache.lock().ok()?;
-    let entry = &mut cache[tool_index(tool)];
-    let fresh = entry
-        .updated_at
-        .is_some_and(|updated| now.duration_since(updated) < RECOVERY_CACHE_TTL);
-    if !fresh && !entry.loading {
-        entry.loading = true;
-        crate::bg_thread::spawn(move || {
-            let value = external_tools::recoveries(tool).map_err(|error| format!("{error:#}"));
-            if let Ok(mut cache) = RECOVERY_CACHE
-                .get_or_init(|| Mutex::new(std::array::from_fn(|_| RecoveryCacheEntry::default())))
-                .lock()
-            {
-                cache[tool_index(tool)] = RecoveryCacheEntry {
-                    value: Some(value),
-                    updated_at: Some(Instant::now()),
-                    loading: false,
-                };
-            }
-        });
-    }
-    entry.value.clone()
-}
-
 fn invalidate_recoveries(tool: ExternalTool) {
-    if let Some(cache) = RECOVERY_CACHE.get()
-        && let Ok(mut cache) = cache.lock()
-    {
-        cache[tool_index(tool)].updated_at = None;
-    }
+    RECOVERY_CACHE[tool_index(tool)].invalidate();
 }
 
 fn tool_status(download_manager: &DownloadManager, tool: ExternalTool) -> InstallStatus {

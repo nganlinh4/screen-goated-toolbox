@@ -149,7 +149,6 @@ fn sweep_entry(
 }
 
 fn read_cursor(root: &Path) -> Result<SweepCursor, String> {
-    use std::io::Read as _;
     let path = root.join(CURSOR_NAME);
     let metadata = match std::fs::symlink_metadata(&path) {
         Ok(metadata) if metadata.file_type().is_file() && !is_reparse_point(&metadata) => metadata,
@@ -163,7 +162,7 @@ fn read_cursor(root: &Path) -> Result<SweepCursor, String> {
     }
     let file = std::fs::File::open(path)
         .map_err(|_| "Creation staging cleanup cursor is unavailable.".to_string())?;
-    serde_json::from_reader(file.take(MAX_CURSOR_BYTES + 1))
+    crate::json_file::read_bounded(&file, metadata.len(), MAX_CURSOR_BYTES)
         .map_err(|_| "Creation staging cleanup cursor is invalid.".to_string())
 }
 

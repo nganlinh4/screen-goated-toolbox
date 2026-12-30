@@ -9,7 +9,7 @@ pub(super) fn get_badge_html() -> String {
     let file_copy_icon = OverlayIcon::ContentCopy.svg_at(LEADING_ICON_PX);
     let done_icon = OverlayIcon::Check.svg_at(LEADING_ICON_PX);
 
-    format!(
+    crate::overlay::format_page!(
         r#"<!DOCTYPE html>
 <html>
 <head>

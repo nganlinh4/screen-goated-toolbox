@@ -1,5 +1,6 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
+use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::mpsc;
@@ -17,7 +18,10 @@ impl ExecutableFixture {
         let root =
             crate::paths::test_scratch_dir().join(format!("sgt-relaunch-{suffix}-é界 & % ! ( ) ^"));
         std::fs::create_dir(&root).unwrap();
-        let executable = root.join("replacement é界 & % ! ( ) ^.exe");
+        let name = "replacement é界 & % ! ( ) ^.exe";
+        let length = root.join(name).as_os_str().encode_wide().count();
+        let prefix = "x".repeat(260_usize.saturating_sub(length));
+        let executable = root.join(format!("{prefix}{name}"));
         let original = std::env::current_exe().unwrap();
         if std::fs::hard_link(&original, &executable).is_err() {
             std::fs::copy(&original, &executable).unwrap();

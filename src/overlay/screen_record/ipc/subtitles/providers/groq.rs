@@ -1,10 +1,11 @@
 use serde::Deserialize;
-use std::io::Cursor;
 use std::sync::atomic::Ordering;
 
 use crate::APP;
+use crate::api::audio::wav::{MAX_WAV_HEADER, append_wav};
 use crate::api::client::{UREQ_RESPONSE_AGENT, record_usage_simple};
 use crate::model_config::get_model_by_id;
+use crate::overlay::screen_record::ipc::subtitles::media::SubtitleContent;
 use crate::overlay::screen_record::ipc::subtitles::types::SubtitleGenerationMethod;
 
 use super::groq_diagnostics::{GroqTranscriptDiagnostics, quality_retry_model};
@@ -13,7 +14,7 @@ use super::{
     join_word_tokens, normalize_groq_language_hint, normalize_subtitle_text,
 };
 use crate::overlay::screen_record::ipc::subtitles::audio::{
-    MIN_SUBTITLE_DURATION_SEC, build_silence_aware_split_frames,
+    MIN_SUBTITLE_DURATION_SEC, SubtitlePcm, build_silence_aware_split_frames,
 };
 use crate::overlay::screen_record::ipc::subtitles::types::CompactSubtitleSegment;
 
@@ -61,16 +62,13 @@ impl SubtitleBackend for GroqSubtitleBackend {
         request: SubtitleBackendRequest,
         on_progress: &mut dyn FnMut(SubtitleBackendProgress) -> Result<(), String>,
     ) -> Result<Vec<CompactSubtitleSegment>, String> {
-        if request.media.mime_type != "audio/wav" {
-            return Err(format!(
-                "Groq subtitles require audio/wav input, got {}",
-                request.media.mime_type
-            ));
-        }
+        let SubtitleContent::Audio(pcm) = request.media.content else {
+            return Err("Audio is required to create these subtitles".to_string());
+        };
         transcribe_with_groq_auto_split(
             &self.api_key,
             &self.model_name,
-            &request.media.bytes,
+            &pcm,
             request.language_hint.as_deref(),
             &request.groq_vocabulary,
             &request.cancel_token,
@@ -79,20 +77,13 @@ impl SubtitleBackend for GroqSubtitleBackend {
     }
 }
 
-#[derive(Clone)]
-struct GroqWavAudio {
-    samples: Vec<i16>,
-    sample_rate: u32,
-    channels: u16,
-}
-
 #[derive(Deserialize)]
 struct GroqVerboseResponse {
     segments: Option<Vec<GroqSegment>>,
     words: Option<Vec<GroqWord>>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct GroqSegment {
     start: f64,
     end: f64,
@@ -102,7 +93,7 @@ struct GroqSegment {
     compression_ratio: Option<f64>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct GroqWord {
     start: f64,
     end: f64,
@@ -125,18 +116,17 @@ impl GroqRequestError {
 fn transcribe_with_groq_auto_split(
     api_key: &str,
     model_name: &str,
-    audio_data: &[u8],
+    pcm: &SubtitlePcm,
     language_hint: Option<&str>,
     vocabulary: &[String],
     cancel_token: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     on_progress: &mut dyn FnMut(SubtitleBackendProgress) -> Result<(), String>,
 ) -> Result<Vec<CompactSubtitleSegment>, String> {
-    let wav = decode_wav_audio(audio_data)?;
-    if wav.samples.is_empty() {
+    if pcm.samples.is_empty() {
         return Ok(Vec::new());
     }
 
-    let duration_sec = wav.duration_sec();
+    let duration_sec = pcm.samples.len() as f64 / pcm.sample_rate as f64;
     let mut split_parts =
         ((duration_sec / GROQ_TARGET_CHUNK_SEC).ceil() as usize).clamp(1, MAX_GROQ_SPLIT_PARTS);
     loop {
@@ -146,15 +136,15 @@ fn transcribe_with_groq_auto_split(
         crate::log_info!(
             "[SubtitleGen][Groq] transcribe attempt split_parts={} bytes={} duration_sec={:.2}",
             split_parts,
-            audio_data.len(),
-            wav.duration_sec()
+            std::mem::size_of_val(pcm.samples.as_slice()),
+            duration_sec
         );
 
         match transcribe_groq_split_attempt(
             GroqSplitAttempt {
                 api_key,
                 model_name,
-                wav: &wav,
+                pcm,
                 language_hint,
                 vocabulary,
                 cancel_token,
@@ -184,7 +174,7 @@ fn transcribe_with_groq_auto_split(
 struct GroqSplitAttempt<'a> {
     api_key: &'a str,
     model_name: &'a str,
-    wav: &'a GroqWavAudio,
+    pcm: &'a SubtitlePcm,
     language_hint: Option<&'a str>,
     vocabulary: &'a [String],
     cancel_token: &'a std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -198,15 +188,15 @@ fn transcribe_groq_split_attempt(
     let GroqSplitAttempt {
         api_key,
         model_name,
-        wav,
+        pcm,
         language_hint,
         vocabulary,
         cancel_token,
     } = request;
     let chunk_ranges = build_silence_aware_split_frames(
-        &wav.samples,
-        wav.channels as usize,
-        wav.sample_rate,
+        &pcm.samples,
+        1,
+        pcm.sample_rate,
         split_parts,
         GROQ_SILENCE_SEARCH_RADIUS_SEC,
     );
@@ -220,24 +210,24 @@ fn transcribe_groq_split_attempt(
             ));
         }
 
-        let chunk = wav.chunk_from_frames(start_frame, end_frame);
-        if chunk.samples.is_empty() {
+        let samples = &pcm.samples[start_frame..end_frame];
+        if samples.is_empty() {
             continue;
         }
-        let chunk_wav = encode_wav(&chunk.samples, wav.sample_rate, wav.channels)
-            .map_err(GroqRequestError::Other)?;
+        let offset_sec = start_frame as f64 / pcm.sample_rate as f64;
         crate::log_info!(
-            "[SubtitleGen][Groq] part-start {}/{} offset={:.2}s duration={:.2}s bytes={}",
+            "[SubtitleGen][Groq] part-start {}/{} offset={:.2}s duration={:.2}s samples={}",
             part_index + 1,
             total_parts,
-            chunk.offset_sec,
-            chunk.duration_sec,
-            chunk_wav.len()
+            offset_sec,
+            samples.len() as f64 / pcm.sample_rate as f64,
+            samples.len()
         );
         let mut response = transcribe_with_groq_verbose(
             api_key,
             model_name,
-            chunk_wav.clone(),
+            samples,
+            pcm.sample_rate,
             language_hint,
             vocabulary,
         )?;
@@ -263,7 +253,8 @@ fn transcribe_groq_split_attempt(
             match transcribe_with_groq_verbose(
                 api_key,
                 retry_model,
-                chunk_wav,
+                samples,
+                pcm.sample_rate,
                 language_hint,
                 vocabulary,
             ) {
@@ -279,8 +270,8 @@ fn transcribe_groq_split_attempt(
         }
         let mut segments = build_sentence_blocks(&response);
         for segment in &mut segments {
-            segment.start_time += chunk.offset_sec;
-            segment.end_time += chunk.offset_sec;
+            segment.start_time += offset_sec;
+            segment.end_time += offset_sec;
         }
         crate::log_info!(
             "[SubtitleGen][Groq] part-complete {}/{} added_segments={}",
@@ -302,38 +293,56 @@ fn transcribe_groq_split_attempt(
     Ok(all_segments)
 }
 
-fn transcribe_with_groq_verbose(
-    api_key: &str,
+fn transcript_body(
+    boundary: &str,
     model_name: &str,
-    audio_data: Vec<u8>,
+    samples: &[i16],
+    sample_rate: u32,
     language_hint: Option<&str>,
     vocabulary: &[String],
-) -> Result<GroqVerboseResponse, GroqRequestError> {
-    let boundary = format!("----SGTSubtitle{}", chrono::Utc::now().timestamp_millis());
+) -> Result<Vec<u8>, String> {
     let mut body = Vec::new();
-    add_multipart_field(&mut body, &boundary, "model", model_name.as_bytes());
-    add_multipart_field(&mut body, &boundary, "response_format", b"verbose_json");
-    add_multipart_field(
-        &mut body,
-        &boundary,
-        "timestamp_granularities[]",
-        b"segment",
-    );
-    add_multipart_field(&mut body, &boundary, "timestamp_granularities[]", b"word");
+    add_multipart_field(&mut body, boundary, "model", model_name.as_bytes());
+    add_multipart_field(&mut body, boundary, "response_format", b"verbose_json");
+    add_multipart_field(&mut body, boundary, "timestamp_granularities[]", b"segment");
+    add_multipart_field(&mut body, boundary, "timestamp_granularities[]", b"word");
     if let Some(language) = normalize_groq_language_hint(language_hint) {
-        add_multipart_field(&mut body, &boundary, "language", language.as_bytes());
+        add_multipart_field(&mut body, boundary, "language", language.as_bytes());
     }
     if let Some(prompt) = build_groq_vocabulary_prompt(vocabulary) {
-        add_multipart_field(&mut body, &boundary, "prompt", prompt.as_bytes());
+        add_multipart_field(&mut body, boundary, "prompt", prompt.as_bytes());
     }
     body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
     body.extend_from_slice(
         b"Content-Disposition: form-data; name=\"file\"; filename=\"subtitle-source.wav\"\r\n",
     );
     body.extend_from_slice(b"Content-Type: audio/wav\r\n\r\n");
-    body.extend_from_slice(&audio_data);
-    body.extend_from_slice(b"\r\n");
-    body.extend_from_slice(format!("--{}--\r\n", boundary).as_bytes());
+    let footer = format!("\r\n--{boundary}--\r\n");
+    body.try_reserve_exact(std::mem::size_of_val(samples) + MAX_WAV_HEADER + footer.len())
+        .map_err(|_| "Could not allocate subtitle request".to_string())?;
+    append_wav(&mut body, samples, sample_rate, 1)?;
+    body.extend_from_slice(footer.as_bytes());
+    Ok(body)
+}
+
+fn transcribe_with_groq_verbose(
+    api_key: &str,
+    model_name: &str,
+    samples: &[i16],
+    sample_rate: u32,
+    language_hint: Option<&str>,
+    vocabulary: &[String],
+) -> Result<GroqVerboseResponse, GroqRequestError> {
+    let boundary = format!("----SGTSubtitle{}", chrono::Utc::now().timestamp_millis());
+    let body = transcript_body(
+        &boundary,
+        model_name,
+        samples,
+        sample_rate,
+        language_hint,
+        vocabulary,
+    )
+    .map_err(GroqRequestError::Other)?;
 
     let response = UREQ_RESPONSE_AGENT
         .post(GROQ_AUDIO_TRANSCRIPT_URL)
@@ -344,6 +353,7 @@ fn transcribe_with_groq_verbose(
         )
         .send(&body)
         .map_err(map_groq_request_error)?;
+    drop(body);
 
     record_usage_simple(response.headers(), model_name);
     if !response.status().is_success() {
@@ -431,80 +441,6 @@ fn transcript_diagnostics(response: &GroqVerboseResponse) -> GroqTranscriptDiagn
     )
 }
 
-struct GroqWavChunk {
-    samples: Vec<i16>,
-    offset_sec: f64,
-    duration_sec: f64,
-}
-
-impl GroqWavAudio {
-    fn duration_sec(&self) -> f64 {
-        let frames = self.samples.len() / self.channels.max(1) as usize;
-        frames as f64 / self.sample_rate.max(1) as f64
-    }
-
-    fn chunk_from_frames(&self, start_frame: usize, end_frame: usize) -> GroqWavChunk {
-        let channels = self.channels.max(1) as usize;
-        let total_frames = self.samples.len() / channels;
-        let end_frame = end_frame.min(total_frames);
-        let start_frame = start_frame.min(end_frame);
-        let start_sample = start_frame * channels;
-        let end_sample = end_frame * channels;
-        GroqWavChunk {
-            samples: self.samples[start_sample..end_sample].to_vec(),
-            offset_sec: start_frame as f64 / self.sample_rate.max(1) as f64,
-            duration_sec: (end_frame.saturating_sub(start_frame)) as f64
-                / self.sample_rate.max(1) as f64,
-        }
-    }
-}
-
-fn decode_wav_audio(audio_data: &[u8]) -> Result<GroqWavAudio, String> {
-    let cursor = Cursor::new(audio_data);
-    let mut reader =
-        hound::WavReader::new(cursor).map_err(|err| format!("Decode Groq WAV audio: {err}"))?;
-    let spec = reader.spec();
-    let samples = match spec.sample_format {
-        hound::SampleFormat::Int => reader
-            .samples::<i16>()
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| format!("Read Groq WAV PCM samples: {err}"))?,
-        hound::SampleFormat::Float => reader
-            .samples::<f32>()
-            .map(|sample| {
-                sample.map(|value| (value.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16)
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| format!("Read Groq WAV float samples: {err}"))?,
-    };
-    Ok(GroqWavAudio {
-        samples,
-        sample_rate: spec.sample_rate,
-        channels: spec.channels.max(1),
-    })
-}
-
-fn encode_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Result<Vec<u8>, String> {
-    let spec = hound::WavSpec {
-        channels: channels.max(1),
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut cursor = Cursor::new(Vec::new());
-    let mut writer = hound::WavWriter::new(&mut cursor, spec)
-        .map_err(|err| format!("Create Groq split WAV writer: {err}"))?;
-    for sample in samples {
-        writer
-            .write_sample(*sample)
-            .map_err(|err| format!("Write Groq split WAV sample: {err}"))?;
-    }
-    writer
-        .finalize()
-        .map_err(|err| format!("Finalize Groq split WAV: {err}"))?;
-    Ok(cursor.into_inner())
-}
-
 fn build_sentence_blocks(response: &GroqVerboseResponse) -> Vec<CompactSubtitleSegment> {
     if let Some(words) = response.words.as_ref().filter(|words| !words.is_empty()) {
         return build_sentence_blocks_from_words(words);
@@ -512,9 +448,9 @@ fn build_sentence_blocks(response: &GroqVerboseResponse) -> Vec<CompactSubtitleS
 
     response
         .segments
-        .clone()
+        .as_deref()
         .unwrap_or_default()
-        .into_iter()
+        .iter()
         .filter_map(|segment| {
             let text = normalize_subtitle_text(&segment.text);
             if text.is_empty() {
@@ -532,58 +468,93 @@ fn build_sentence_blocks(response: &GroqVerboseResponse) -> Vec<CompactSubtitleS
 
 fn build_sentence_blocks_from_words(words: &[GroqWord]) -> Vec<CompactSubtitleSegment> {
     let mut blocks = Vec::new();
-    let mut current_words: Vec<&GroqWord> = Vec::new();
-
-    for word in words {
-        if current_words.is_empty() {
-            current_words.push(word);
+    let mut start = 0;
+    for (index, word) in words.iter().enumerate() {
+        // An earlier sentence ending already closed its block. Check only
+        // the latest token and assemble each sentence once at its boundary.
+        let boundary = words
+            .get(index + 1)
+            .is_none_or(|next| next.start - word.end >= SENTENCE_BREAK_SILENCE_SEC);
+        if !boundary && !ends_sentence(&word.word) {
             continue;
         }
-
-        let previous = current_words[current_words.len() - 1];
-        let gap = word.start - previous.end;
-        let previous_text = normalize_subtitle_text(&join_word_tokens(
-            &current_words
-                .iter()
-                .map(|entry| entry.word.as_str())
-                .collect::<Vec<_>>(),
+        let block = &words[start..=index];
+        start = index + 1;
+        let text = normalize_subtitle_text(&join_word_tokens(
+            block.iter().map(|entry| entry.word.as_str()),
         ));
-
-        if gap >= SENTENCE_BREAK_SILENCE_SEC || ends_sentence(&previous_text) {
-            if let Some(segment) = finalize_word_block(&current_words) {
-                blocks.push(segment);
-            }
-            current_words.clear();
+        if !text.is_empty() {
+            let start_time = block[0].start;
+            blocks.push(CompactSubtitleSegment {
+                start_time,
+                end_time: word.end.max(start_time + MIN_SUBTITLE_DURATION_SEC),
+                text,
+            });
         }
-
-        current_words.push(word);
     }
-
-    if let Some(segment) = finalize_word_block(&current_words) {
-        blocks.push(segment);
-    }
-
     blocks
 }
 
-fn finalize_word_block(words: &[&GroqWord]) -> Option<CompactSubtitleSegment> {
-    let text = normalize_subtitle_text(&join_word_tokens(
-        &words
-            .iter()
-            .map(|word| word.word.as_str())
-            .collect::<Vec<_>>(),
-    ));
-    if text.is_empty() {
-        return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multipart_retry_keeps_the_exact_audio_range_and_closing_boundary() {
+        let samples = [10, 20, -30, i16::MIN, i16::MAX, 60];
+        for model in ["primary", "retry"] {
+            let body =
+                transcript_body("boundary", model, &samples[1..5], 16_000, None, &[]).unwrap();
+            let file_header = b"Content-Type: audio/wav\r\n\r\n";
+            let start = body
+                .windows(file_header.len())
+                .position(|part| part == file_header)
+                .unwrap()
+                + file_header.len();
+            let wav = body[start..].strip_suffix(b"\r\n--boundary--\r\n").unwrap();
+            let mut reader = hound::WavReader::new(wav).unwrap();
+            assert_eq!(reader.spec().sample_rate, 16_000);
+            assert_eq!(reader.spec().channels, 1);
+            assert_eq!(reader.duration(), 4);
+            assert!(
+                reader
+                    .samples::<i16>()
+                    .map(Result::unwrap)
+                    .eq(samples[1..5].iter().copied())
+            );
+            assert_eq!(wav.len(), 44 + 2 * 4);
+        }
     }
-    let start_time = words.first()?.start;
-    let end_time = words
-        .last()?
-        .end
-        .max(start_time + MIN_SUBTITLE_DURATION_SEC);
-    Some(CompactSubtitleSegment {
-        start_time,
-        end_time,
-        text,
-    })
+
+    #[test]
+    fn sentence_boundaries_keep_attached_punctuation_markers_gaps_and_timing() {
+        let tokens = [
+            (0.0, 0.2, " First"),
+            (0.2, 0.3, " . <marker> "),
+            (0.3, 0.5, " ( "),
+            (0.5, 0.7, "next"),
+            (0.7, 1.0, ")"),
+            (1.5, 1.6, " tail\t  end "),
+            (1.6, 1.7, "…"),
+            (1.7, 2.0, " <marker> "),
+            (2.7, 2.71, "last"),
+        ];
+        let words = tokens.map(|(start, end, word)| GroqWord {
+            start,
+            end,
+            word: word.into(),
+        });
+        let blocks = build_sentence_blocks_from_words(&words);
+        assert_eq!(blocks.len(), 4);
+        for (block, (text, start, end)) in blocks.iter().zip([
+            ("First.", 0.0, 0.3),
+            ("(next)", 0.3, 1.0),
+            ("tail end…", 1.5, 1.7),
+            ("last", 2.7, 2.8),
+        ]) {
+            assert_eq!(block.text, text);
+            assert_eq!(block.start_time, start);
+            assert!((block.end_time - end).abs() < 1e-9);
+        }
+    }
 }

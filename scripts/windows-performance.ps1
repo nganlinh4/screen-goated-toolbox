@@ -340,22 +340,13 @@ try {
         New-Item -ItemType Directory -Path $rawProfiles -Force | Out-Null
         $transientTargets.Add($workLane)
         $separator = [char]0x1f
-        $cargoHome = if ($env:CARGO_HOME) {
-            [IO.Path]::GetFullPath($env:CARGO_HOME).TrimEnd('\')
-        }
-        else {
-            [IO.Path]::GetFullPath((Join-Path $HOME ".cargo")).TrimEnd('\')
-        }
-        $userProfile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
+        . (Join-Path $PSScriptRoot "windows-build-paths.ps1")
+        $pathMaps = @(Get-SgtBuildSourceMaps -RepoRoot $repoRoot -ManifestPath (Join-Path $repoRoot "Cargo.toml"))
         $commonFlags = @(
             "-Ctarget-feature=+crt-static",
-            "-Clink-arg=/Brepro",
-            "--remap-path-prefix=$repoRoot=/sgt",
-            "--remap-path-prefix=$cargoHome=/cargo"
+            "-Clink-arg=/Brepro"
+            $pathMaps | ForEach-Object { "--remap-path-prefix=$($_.Source)=$($_.Destination)" }
         )
-        if (-not [string]::IsNullOrWhiteSpace($userProfile)) {
-            $commonFlags += "--remap-path-prefix=$userProfile=/build-user"
-        }
         $generateFlags = @(
             $commonFlags
             "-Cprofile-generate=$rawProfiles"

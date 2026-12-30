@@ -26,7 +26,7 @@ struct Pending {
     generation: usize,
     document: usize,
     request: usize,
-    sender: mpsc::SyncSender<()>,
+    sender: mpsc::SyncSender<io::Result<()>>,
 }
 
 /// Owns the closed admission and reverses the page freeze if exit is abandoned.
@@ -147,13 +147,15 @@ pub(super) fn drain() -> io::Result<ExitDrainGuard> {
     }
 }
 
-fn wait_for_ack(receiver: &mpsc::Receiver<()>, timeout: Duration) -> io::Result<()> {
-    receiver.recv_timeout(timeout).map_err(|error| match error {
-        mpsc::RecvTimeoutError::Timeout => io::Error::other("TTS edit drain timed out"),
-        mpsc::RecvTimeoutError::Disconnected => {
-            io::Error::other("TTS edit drain lost its acknowledgement")
-        }
-    })
+fn wait_for_ack(receiver: &mpsc::Receiver<io::Result<()>>, timeout: Duration) -> io::Result<()> {
+    receiver
+        .recv_timeout(timeout)
+        .map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => io::Error::other("TTS edit drain timed out"),
+            mpsc::RecvTimeoutError::Disconnected => {
+                io::Error::other("TTS edit drain lost its acknowledgement")
+            }
+        })?
 }
 
 fn clear_pending(request: usize) {
@@ -184,7 +186,13 @@ pub(super) fn acknowledge(hwnd: HWND, args: &Value) {
                 .is_ready_document(entry.hwnd, entry.generation, entry.document)
     }) && let Some(entry) = pending.take()
     {
-        let _ = entry.sender.try_send(());
+        drop(pending);
+        let result = if super::runtime_sources::stop_mic_recording() {
+            Ok(())
+        } else {
+            Err(io::Error::other("TTS recording could not be saved"))
+        };
+        let _ = entry.sender.try_send(result);
     }
 }
 

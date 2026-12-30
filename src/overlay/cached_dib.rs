@@ -3,8 +3,6 @@
 //! The handle is cleared the moment it is deleted, so a failed re-create can
 //! never leave a stale handle behind for a later call to delete again.
 
-use std::sync::Mutex;
-
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HBITMAP,
 };
@@ -87,6 +85,17 @@ impl CachedDib {
         self.bits
     }
 
+    #[cfg(test)]
+    pub(super) fn test_pixels(&self) -> Vec<u8> {
+        assert!(!self.bits.is_null());
+        // The offscreen measurement owns the locked DIB after presentation.
+        unsafe {
+            assert!(windows::Win32::Graphics::Gdi::GdiFlush().as_bool());
+            std::slice::from_raw_parts(self.bits, self.width as usize * self.height as usize * 4)
+                .to_vec()
+        }
+    }
+
     /// Deletes the surface and forgets it in the same step.
     pub(crate) fn release(&mut self) {
         let bitmap = std::mem::replace(&mut self.bitmap, HBITMAP(std::ptr::null_mut()));
@@ -105,10 +114,6 @@ impl Drop for CachedDib {
     fn drop(&mut self) {
         self.release();
     }
-}
-
-pub(crate) fn with<T>(dib: &Mutex<CachedDib>, effect: impl FnOnce(&mut CachedDib) -> T) -> T {
-    effect(&mut dib.lock().unwrap_or_else(|error| error.into_inner()))
 }
 
 #[cfg(test)]

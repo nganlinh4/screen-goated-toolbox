@@ -37,10 +37,10 @@ pub(super) const fn get() -> TtsPlaygroundLocaleText {
         tts_playground_draft_save_failed: "TTS 플레이그라운드 텍스트를 저장할 수 없습니다",
         tts_playground_saved_fmt: "{path}에 저장됨",
         tts_playground_previewing_fmt: "{voice} 미리 듣는 중",
-        tts_playground_mic_recording: "마이크로 녹음 중입니다. 끝나면 중지를 누르세요.",
+        tts_playground_mic_recording: "마이크로 녹음 중입니다. {minutes}분 후에 녹음이 끝나고 자동으로 저장됩니다.",
         tts_playground_mic_saved_fmt: "마이크 클립({seconds}초)을 원본 오디오로 저장했습니다",
         tts_playground_no_audio_captured: "녹음된 오디오가 없습니다.",
-        tts_playground_mic_save_failed: "마이크 클립을 저장할 수 없습니다",
+        tts_playground_mic_save_failed: "녹음을 저장하지 못했습니다. 이 창을 닫아 다시 저장해 보세요",
         tts_playground_save_failed: "오디오 파일을 저장할 수 없습니다",
         tts_playground_clip_not_cached: "이 클립은 더 이상 사용할 수 없습니다. 다시 생성하세요.",
     }

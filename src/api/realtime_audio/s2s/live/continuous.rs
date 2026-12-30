@@ -37,7 +37,7 @@ pub(super) fn run_live_translate_continuous(
             connection_epoch = capture.epoch();
             continue;
         }
-        append_captured_audio(capture.buffer(), &mut pending);
+        capture.buffer().drain_into(&mut pending);
         dropped_samples =
             dropped_samples.saturating_add(cap_pending_audio(&mut pending, MAX_PENDING_SAMPLES));
 
@@ -153,14 +153,6 @@ struct DirectPlaybackOwner(Arc<dyn crate::api::tts::manager::RealtimeAudioSink>)
 impl Drop for DirectPlaybackOwner {
     fn drop(&mut self) {
         TTS_MANAGER.release_direct_realtime(&self.0);
-    }
-}
-
-fn append_captured_audio(audio_buffer: &Arc<Mutex<Vec<i16>>>, pending: &mut Vec<i16>) {
-    if let Ok(mut guard) = audio_buffer.lock()
-        && !guard.is_empty()
-    {
-        pending.extend(guard.drain(..));
     }
 }
 

@@ -1,5 +1,3 @@
-use std::io::Cursor;
-
 use crate::overlay::screen_record::mf_audio::MfAudioDecoder;
 
 use super::types::SubtitleTrimSegment;
@@ -8,31 +6,46 @@ pub const MIN_SUBTITLE_DURATION_SEC: f64 = 0.1;
 
 const MF_100NS_PER_SEC: f64 = 10_000_000.0;
 
-pub fn build_trimmed_wav(
+// RIFF stores the file size minus eight bytes. PCM16 mono contributes
+// two bytes per frame after the 44-byte header.
+const MAX_SUBTITLE_FRAMES: usize = (u32::MAX as usize - 36) / 2;
+
+pub struct SubtitlePcm {
+    pub samples: Vec<i16>,
+    pub sample_rate: u32,
+}
+
+pub fn build_trimmed_pcm(
     source_path: &str,
     trim_segments: &[SubtitleTrimSegment],
     source_offset_sec: f64,
     apply_offset: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<SubtitlePcm, String> {
     let decoder = MfAudioDecoder::new_with_output_format(source_path, Some(16_000), Some(1))?;
     let sample_rate = decoder.sample_rate() as f64;
     let channels = decoder.channels().max(1) as usize;
-    let mut pcm_samples: Vec<i16> = Vec::new();
-
-    for trim_segment in trim_segments {
-        let offset = if apply_offset { source_offset_sec } else { 0.0 };
-        let (source_start, source_end, frame_count) =
-            subtitle_audio_span(trim_segment, offset, sample_rate)?;
+    if sample_rate == 0.0 {
+        return Err("Decoder returned an invalid subtitle sample rate".to_string());
+    }
+    let offset = if apply_offset { source_offset_sec } else { 0.0 };
+    let spans = trim_segments
+        .iter()
+        .map(|segment| subtitle_audio_span(segment, offset, sample_rate))
+        .collect::<Result<Vec<_>, _>>()?;
+    let total_frames = spans.iter().try_fold(0usize, |total, &(_, _, count)| {
+        total
+            .checked_add(count)
+            .filter(|end| *end <= MAX_SUBTITLE_FRAMES)
+            .ok_or("Subtitle audio exceeds the WAV size limit")
+    })?;
+    let mut pcm_samples = Vec::new();
+    pcm_samples
+        .try_reserve_exact(total_frames)
+        .map_err(|_| "Could not allocate subtitle audio".to_string())?;
+    for (source_start, source_end, frame_count) in spans {
         let segment_start = pcm_samples.len();
-        let segment_end = segment_start
-            .checked_add(frame_count)
-            .filter(|end| *end <= (u32::MAX / 2) as usize)
-            .ok_or("Subtitle audio exceeds the WAV size limit")?;
-        pcm_samples
-            .try_reserve(frame_count)
-            .map_err(|_| "Could not allocate subtitle audio".to_string())?;
+        let segment_end = segment_start + frame_count;
         pcm_samples.resize(segment_end, 0);
-
         if frame_count == 0 || source_end <= 0.0 {
             continue;
         }
@@ -64,24 +77,10 @@ pub fn build_trimmed_wav(
         }
     }
 
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 16_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut cursor = Cursor::new(Vec::new());
-    let mut writer =
-        hound::WavWriter::new(&mut cursor, spec).map_err(|e| format!("Create WAV writer: {e}"))?;
-    for sample in pcm_samples {
-        writer
-            .write_sample(sample)
-            .map_err(|e| format!("Write WAV sample: {e}"))?;
-    }
-    writer
-        .finalize()
-        .map_err(|e| format!("Finalize WAV: {e}"))?;
-    Ok(cursor.into_inner())
+    Ok(SubtitlePcm {
+        samples: pcm_samples,
+        sample_rate: decoder.sample_rate(),
+    })
 }
 
 fn subtitle_audio_span(
@@ -95,7 +94,7 @@ fn subtitle_audio_span(
         return Err("Invalid subtitle audio trim or offset".to_string());
     }
     let frame_count = ((end - start) * sample_rate).round();
-    if frame_count > (u32::MAX / 2) as f64 {
+    if frame_count > MAX_SUBTITLE_FRAMES as f64 {
         return Err("Subtitle audio exceeds the WAV size limit".to_string());
     }
     // The timeline starts the audio at `offset`, matching preview and export.
@@ -111,15 +110,12 @@ fn place_audio_chunk(
     timestamp_sec: f64,
 ) {
     let chunk_start = ((timestamp_sec - source_start) * sample_rate).round() as i64;
-    let frame_size = channels * 4;
-    for (index, frame) in bytes.chunks_exact(frame_size).enumerate() {
-        let output_frame = chunk_start.saturating_add(index as i64);
-        if output_frame < 0 {
-            continue;
-        }
-        let Some(destination) = output.get_mut(output_frame as usize) else {
-            break;
-        };
+    let first_input = chunk_start.saturating_neg().max(0) as usize;
+    let Some(dest) = output.get_mut(chunk_start.max(0) as usize..) else {
+        return;
+    };
+    let frames = bytes.chunks_exact(channels * 4).skip(first_input);
+    for (destination, frame) in dest.iter_mut().zip(frames) {
         let sample = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
         *destination = (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
     }
@@ -128,35 +124,18 @@ fn place_audio_chunk(
 /// Window duration used when scanning for low-energy regions during VAD-aware splitting.
 const VAD_WINDOW_MS: u32 = 25;
 
-/// Compute per-window RMS over a mono view of the input samples.
-/// Returns `(rms_per_window, frames_per_window)`.
-fn compute_window_rms(samples: &[i16], channels: usize, sample_rate: u32) -> (Vec<f32>, usize) {
-    let channels = channels.max(1);
-    let window_frames = ((sample_rate as f64 * VAD_WINDOW_MS as f64) / 1000.0).max(1.0) as usize;
-    let total_frames = samples.len() / channels;
-    if total_frames == 0 || window_frames == 0 {
-        return (Vec::new(), window_frames);
+/// Measure just one candidate window, retaining the previous first-channel
+/// and partial-frame behavior for interleaved inputs.
+fn window_rms(samples: &[i16], channels: usize, start: usize, end: usize) -> f32 {
+    let mut sum_sq = 0.0;
+    for sample in samples[start * channels..end * channels]
+        .iter()
+        .step_by(channels)
+    {
+        let mono = *sample as f64 / i16::MAX as f64;
+        sum_sq += mono * mono;
     }
-    let window_count = total_frames.div_ceil(window_frames);
-    let mut rms = Vec::with_capacity(window_count);
-    for window_index in 0..window_count {
-        let start_frame = window_index * window_frames;
-        let end_frame = (start_frame + window_frames).min(total_frames);
-        let mut sum_sq: f64 = 0.0;
-        let mut count: usize = 0;
-        for frame in start_frame..end_frame {
-            let mono = samples[frame * channels] as f64 / i16::MAX as f64;
-            sum_sq += mono * mono;
-            count += 1;
-        }
-        let value = if count > 0 {
-            (sum_sq / count as f64).sqrt() as f32
-        } else {
-            0.0
-        };
-        rms.push(value);
-    }
-    (rms, window_frames)
+    (sum_sq / (end - start) as f64).sqrt() as f32
 }
 
 /// Snap each ideal split frame to the quietest window within `search_radius_sec`.
@@ -176,14 +155,14 @@ pub fn snap_split_frames_to_silence(
     if total_frames < 2 {
         return ideal_frame_positions.to_vec();
     }
-    let (window_rms, window_frames) = compute_window_rms(samples, channels, sample_rate);
-    if window_rms.is_empty() || window_frames == 0 {
-        return ideal_frame_positions.to_vec();
-    }
+    let window_frames = (sample_rate as usize * VAD_WINDOW_MS as usize / 1000).max(1);
+    // Nearby cuts can share windows. RMS is nonnegative, so a negative
+    // entry marks a window outside the regions measured so far.
+    let mut levels = vec![-1.0f32; total_frames.div_ceil(window_frames)];
     let radius_windows = ((search_radius_sec * sample_rate as f64) / window_frames as f64)
         .ceil()
         .max(1.0) as usize;
-    let last_window = window_rms.len() - 1;
+    let last_window = levels.len() - 1;
     let mut snapped = Vec::with_capacity(ideal_frame_positions.len());
     let mut min_window_floor: usize = 0;
     for ideal_frame in ideal_frame_positions {
@@ -192,7 +171,7 @@ pub fn snap_split_frames_to_silence(
         let lo = ideal_window
             .saturating_sub(radius_windows)
             .max(min_window_floor);
-        let hi = (ideal_window + radius_windows).min(last_window);
+        let hi = ideal_window.saturating_add(radius_windows).min(last_window);
         if hi <= lo {
             snapped.push(clamped_frame);
             min_window_floor = (ideal_window + 1).min(last_window);
@@ -201,8 +180,18 @@ pub fn snap_split_frames_to_silence(
         let mut best_index = ideal_window;
         let mut best_rms = f32::INFINITY;
         let mut best_distance = usize::MAX;
-        for (window_index, rms_value) in window_rms.iter().enumerate().take(hi + 1).skip(lo) {
-            let rms_value = *rms_value;
+        for (offset, level) in levels[lo..=hi].iter_mut().enumerate() {
+            let window_index = lo + offset;
+            if *level < 0.0 {
+                let start = window_index * window_frames;
+                *level = window_rms(
+                    samples,
+                    channels,
+                    start,
+                    (start + window_frames).min(total_frames),
+                );
+            }
+            let rms_value = *level;
             let distance = window_index.abs_diff(ideal_window);
             let is_better = rms_value < best_rms - 1e-6
                 || (rms_value <= best_rms + 1e-6 && distance < best_distance);
@@ -293,13 +282,37 @@ pub fn compact_to_source_time(
 
 #[cfg(test)]
 mod audio_timing_tests {
-    use super::{SubtitleTrimSegment, build_trimmed_wav, place_audio_chunk, subtitle_audio_span};
+    use super::{SubtitleTrimSegment, build_trimmed_pcm, place_audio_chunk, subtitle_audio_span};
 
     fn float_bytes(samples: &[f32]) -> Vec<u8> {
         samples
             .iter()
             .flat_map(|sample| sample.to_le_bytes())
             .collect()
+    }
+
+    #[test]
+    fn silence_search_keeps_ties_overlap_partial_windows_and_channel_order() {
+        // Ten frames per window. Only the first channel contains the quiet region.
+        let samples: Vec<_> = (0..103)
+            .flat_map(|i| {
+                [
+                    if (20..40).contains(&i) || i >= 100 {
+                        0
+                    } else {
+                        1000i16
+                    },
+                    5000,
+                ]
+            })
+            .collect();
+        let cuts = super::snap_split_frames_to_silence(&samples, 2, 400, &[21, 31, 97], 0.1);
+        assert_eq!(cuts, [25, 35, 102]);
+        let spans = super::build_silence_aware_split_frames(&samples, 2, 400, 5, 0.1);
+        assert_eq!(spans.first().unwrap().0, 0);
+        assert_eq!(spans.last().unwrap().1, 103);
+        assert!(spans.iter().all(|&(start, end)| start < end));
+        assert!(spans.windows(2).all(|pair| pair[0].1 == pair[1].0));
     }
 
     #[test]
@@ -428,9 +441,9 @@ mod audio_timing_tests {
             start_time: 0.0,
             end_time: 1.0,
         }];
-        let wav = build_trimmed_wav(path.to_str().unwrap(), &trim, 0.25, true).unwrap();
-        let mut reader = hound::WavReader::new(std::io::Cursor::new(wav)).unwrap();
-        let samples: Vec<i16> = reader.samples::<i16>().map(Result::unwrap).collect();
+        let pcm = build_trimmed_pcm(path.to_str().unwrap(), &trim, 0.25, true).unwrap();
+        assert_eq!(pcm.sample_rate, 16_000);
+        let samples = pcm.samples;
         assert_eq!(samples.len(), 16_000);
         assert_eq!(samples[2_000], 0);
         assert!((samples[6_000] - 8_000).abs() < 5);

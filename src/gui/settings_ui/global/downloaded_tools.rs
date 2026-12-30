@@ -14,6 +14,8 @@ mod model_card;
 mod pointer_packs;
 mod recorder;
 mod recovery;
+#[cfg(test)]
+mod refresh_tests;
 mod screen_text_detector;
 mod status_cache;
 mod three_d_generator;
@@ -75,11 +77,10 @@ pub fn render_downloaded_tools_modal(
     download_manager: &mut DownloadManager,
     text: &LocaleText,
 ) {
+    crate::install_progress::set_repaint_callback(
+        (*show_modal).then_some(utils::request_gui_repaint),
+    );
     if *show_modal {
-        let repaint = ctx.clone();
-        crate::install_progress::set_repaint_callback(Some(std::sync::Arc::new(move || {
-            repaint.request_repaint()
-        })));
         let mut open = true;
         let theme = AppTheme::from_dark(ctx.global_style().visuals.dark_mode);
 
@@ -153,6 +154,9 @@ pub fn render_downloaded_tools_modal(
             });
 
         *show_modal = open;
+        if !open {
+            crate::install_progress::set_repaint_callback(None);
+        }
     }
     cleanup::render(ctx, text, download_manager);
 }

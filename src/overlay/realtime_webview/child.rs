@@ -1,5 +1,5 @@
+use crate::overlay::renderer_supervisor::frames;
 use std::cell::Cell;
-use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -21,7 +21,6 @@ const WM_SCRIPT_COMPLETE: u32 = WM_APP + 621;
 
 static COMMANDS: LazyLock<Mutex<CommandBuffer>> =
     LazyLock::new(|| Mutex::new(CommandBuffer::default()));
-static OUTPUT: LazyLock<Mutex<std::io::Stdout>> = LazyLock::new(|| Mutex::new(std::io::stdout()));
 static HOST_HWND: AtomicIsize = AtomicIsize::new(0);
 static RENDERER_READY: AtomicBool = AtomicBool::new(false);
 static REGISTER_CLASS: std::sync::Once = std::sync::Once::new();
@@ -119,13 +118,7 @@ pub(super) fn run() -> anyhow::Result<()> {
 
 fn start_input_thread() {
     crate::bg_thread::spawn(|| {
-        for line in BufReader::new(std::io::stdin())
-            .lines()
-            .map_while(Result::ok)
-        {
-            let Ok(command) = serde_json::from_str::<HostCommand>(&line) else {
-                continue;
-            };
+        for command in frames::commands::<HostCommand>() {
             match COMMANDS.lock().unwrap().push(command) {
                 PushResult::Queued => post_host(WM_DRAIN_COMMANDS),
                 PushResult::Overflowed => emit_event(ChildEvent::ResyncRequested),
@@ -164,13 +157,7 @@ pub(super) fn post_script_complete() {
 }
 
 pub(super) fn emit_event(event: ChildEvent) {
-    let Ok(mut output) = OUTPUT.lock() else {
-        return;
-    };
-    if serde_json::to_writer(&mut *output, &event).is_ok() {
-        let _ = output.write_all(b"\n");
-        let _ = output.flush();
-    }
+    let _ = frames::emit(&event);
 }
 
 fn post_host(message: u32) {

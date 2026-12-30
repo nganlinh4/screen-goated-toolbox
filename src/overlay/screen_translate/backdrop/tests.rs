@@ -1,4 +1,5 @@
 use super::*;
+use base64::Engine as _;
 
 #[test]
 fn histogram_preserves_the_sorted_color_distance_threshold() {

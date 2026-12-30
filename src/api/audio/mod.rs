@@ -1,12 +1,14 @@
 //! Audio recording, transcription, and streaming module.
 //!
 //! Split into submodules:
-//! - `utils` - WAV encoding, PCM extraction, resampling, streaming window helpers
+//! - `wav` - Interleaved PCM encoding
+//! - `utils` - PCM extraction, resampling, streaming window helpers
 //! - `transcription` - API-based transcription (Gemini, Whisper/Groq)
 //! - `gemini_live` - Real-time Gemini Live WebSocket streaming
 //! - `recording` - Main recording functions
 
 pub(crate) mod activity;
+pub(crate) mod capture_buffer;
 mod capture_device;
 pub(crate) mod capture_diagnostics;
 #[cfg(target_os = "windows")]
@@ -20,9 +22,11 @@ mod recording;
 pub(crate) mod retention;
 mod transcription;
 mod utils;
+pub(crate) mod wav;
 
 // Re-export public API
 pub(crate) use gemini_live::record_and_stream_gemini_live;
 pub use recording::{process_audio_file_request, record_audio_and_transcribe};
 pub(crate) use transcription::{NoSpeech, execute_audio_block_cancellable};
-pub use utils::{encode_wav, resample_linear_i16};
+pub use utils::resample_linear_i16;
+pub use wav::encode_wav;

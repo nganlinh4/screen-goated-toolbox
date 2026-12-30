@@ -52,17 +52,24 @@ fn old_generations_and_sessions_are_rejected_but_resync_uses_current_scene() {
 
 #[test]
 fn reader_bounds_frames_without_consuming_an_unbounded_line() {
+    let mut frame = crate::overlay::renderer_supervisor::frames::Frame::default();
     let payload = vec![b'x'; MAX_EVENT_BYTES + 20];
     let mut reader = std::io::Cursor::new(payload);
     assert_eq!(
-        read_frame(&mut reader).unwrap_err().kind(),
+        frame.read(&mut reader, MAX_EVENT_BYTES).unwrap_err().kind(),
         std::io::ErrorKind::InvalidData
     );
     assert_eq!(reader.position(), (MAX_EVENT_BYTES + 1) as u64);
     let mut valid = std::io::Cursor::new(b"first\nsecond".to_vec());
-    assert_eq!(read_frame(&mut valid).unwrap().unwrap(), b"first\n");
-    assert_eq!(read_frame(&mut valid).unwrap().unwrap(), b"second");
-    assert!(read_frame(&mut valid).unwrap().is_none());
+    assert_eq!(
+        frame.read(&mut valid, MAX_EVENT_BYTES).unwrap().unwrap(),
+        b"first\n"
+    );
+    assert_eq!(
+        frame.read(&mut valid, MAX_EVENT_BYTES).unwrap().unwrap(),
+        b"second"
+    );
+    assert!(frame.read(&mut valid, MAX_EVENT_BYTES).unwrap().is_none());
 }
 
 #[test]

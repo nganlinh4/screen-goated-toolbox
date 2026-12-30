@@ -148,7 +148,7 @@ fn load_at(path: &Path, limit: usize) -> anyhow::Result<Vec<TranslationGummyTran
             .ok_or_else(|| anyhow::anyhow!("Missing history root"))?,
     )?;
     let file = crate::component_registry::open_regular(path)?;
-    let items: Vec<PersistedTranscript> = serde_json::from_reader(std::io::BufReader::new(file))?;
+    let items: Vec<PersistedTranscript> = crate::json_file::read(&file)?;
     let mut loaded = items
         .into_iter()
         .map(|item| {

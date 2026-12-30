@@ -522,12 +522,9 @@ mod tests {
             r#"<span class="placeholder">Wait&#39;s &lt;/script&gt;"#.to_owned()
                 + "\n&lt;b&gt;now&lt;/b&gt;</span>"
         );
-        assert_eq!(
-            logic
-                .matches("content.innerHTML = placeholderHtml;")
-                .count(),
-            3
-        );
+        assert!(logic.contains("window.getPlaceholderMarkup = () => placeholderHtml;"));
+        assert!(logic.contains("content.innerHTML = window.getPlaceholderMarkup();"));
+        assert!(!logic.contains("Wait's"));
         assert!(!logic.contains("</script>"));
 
         let main = crate::overlay::html_components::js_main::get(16);

@@ -1,8 +1,8 @@
+use crate::config::preset::{Preset, get_default_presets};
 use serde::{Deserialize, Serialize};
 
-use crate::config::preset::{Preset, get_default_presets};
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct PresetProfile {
     #[serde(default = "generate_profile_id")]
     pub id: String,

@@ -55,6 +55,35 @@ pub(super) fn tool_actions<R>(
     }
 }
 
+/// Reserve the count line on first open so later cards keep their position
+/// when the background scan finishes.
+pub(super) fn pack_count(
+    ui: &mut egui::Ui,
+    theme: &AppTheme,
+    template: &str,
+    counts: Option<(usize, usize, u64)>,
+) {
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let Some((downloaded, total, bytes)) = counts else {
+                ui.label("");
+                return;
+            };
+            let count = template
+                .replacen("{}", &downloaded.to_string(), 1)
+                .replacen("{}", &total.to_string(), 1);
+            let color = if total > 0 && downloaded == total {
+                theme.success()
+            } else if downloaded > 0 {
+                theme.warning()
+            } else {
+                theme.on_surface_variant()
+            };
+            ui.label(egui::RichText::new(format!("{count} ({})", format_size(bytes))).color(color));
+        });
+    });
+}
+
 pub(super) fn tool_description(
     ui: &mut egui::Ui,
     text: &crate::gui::locale::ManagedToolsLocaleText,

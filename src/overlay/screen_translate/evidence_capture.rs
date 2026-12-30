@@ -42,18 +42,14 @@ fn flush_compositor() {
 
 fn capture_selection(selection: (i32, i32, u32, u32)) -> Result<image::RgbaImage> {
     let (left, top, width, height) = selection;
-    let screen = crate::screen_capture::capture_screen_fast()?;
     let right = left.saturating_add(i32::try_from(width).unwrap_or(i32::MAX));
     let bottom = top.saturating_add(i32::try_from(height).unwrap_or(i32::MAX));
-    Ok(crate::overlay::selection::extract_crop_from_hbitmap_public(
-        &screen,
-        RECT {
-            left,
-            top,
-            right,
-            bottom,
-        },
-    ))
+    crate::screen_capture::capture_region(RECT {
+        left,
+        top,
+        right,
+        bottom,
+    })
 }
 
 fn visually_equivalent(left: &image::RgbaImage, right: &image::RgbaImage) -> bool {

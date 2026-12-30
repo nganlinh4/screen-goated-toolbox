@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use base64::Engine as _;
 use image::ImageEncoder as _;
 use image::codecs::png::PngEncoder;
 
@@ -73,10 +72,7 @@ pub(super) fn encode_data_url(image: &image::RgbaImage) -> Result<String> {
             image::ExtendedColorType::Rgba8,
         )
         .context("reconstructed region encoding failed")?;
-    Ok(format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(png)
-    ))
+    Ok(crate::overlay::utils::media::data_url("image/png", &png))
 }
 fn inpaint_regions(
     context: &image::RgbaImage,

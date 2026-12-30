@@ -62,7 +62,7 @@ pub struct RealtimeScene {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum HostCommand {
     Snapshot {
         scene: Box<RealtimeScene>,
@@ -111,7 +111,7 @@ pub enum HostCommand {
 pub use crate::overlay::compositor_renderer::{RendererFailureKind, StartupFailure};
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum ChildEvent {
     Ready,
     Heartbeat,

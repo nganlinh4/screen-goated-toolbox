@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 fn manager(
-    cache: Arc<Mutex<Vec<HistoryItem>>>,
+    cache: Arc<HistoryCache>,
     epoch: Arc<AtomicU64>,
 ) -> (HistoryManager, Receiver<HistoryAction>) {
     let (tx, rx) = mpsc::channel();
@@ -16,7 +16,7 @@ fn manager(
             items: cache,
             persistence_failed: Arc::new(AtomicBool::new(false)),
             load_failed: false,
-            submission: Mutex::new(()),
+            submission: std::sync::Mutex::new(()),
             clear_epoch: epoch,
         },
         rx,
@@ -76,18 +76,16 @@ fn shared_commit_boundaries_preserve_committed_state_and_media_on_failure() {
     let mut failures = Vec::new();
     for case in fixture["cases"].as_array().unwrap() {
         let root = root();
-        let cache = Arc::new(Mutex::new(seed(
-            &root,
-            case["initial"].as_u64().unwrap() as usize,
-        )));
+        let mut initial = seed(&root, case["initial"].as_u64().unwrap() as usize);
         if case["duplicate_ids"].as_bool().unwrap_or(false) {
-            for item in cache.lock().unwrap().iter_mut() {
+            for item in &mut initial {
                 item.id = 0;
             }
         }
+        let cache = Arc::new(HistoryCache::new(initial));
         let epoch = Arc::new(AtomicU64::new(0));
         let (manager, rx) = manager(cache.clone(), epoch.clone());
-        let mut durable_snapshot = cache.lock().unwrap().clone();
+        let mut durable_snapshot = cache.snapshot().to_vec();
         for action in case["actions"].as_array().unwrap() {
             match action.as_str().unwrap() {
                 "save" => manager.save_text_cancellable(
@@ -95,7 +93,9 @@ fn shared_commit_boundaries_preserve_committed_state_and_media_on_failure() {
                     "new-source".into(),
                     crate::overlay::result::ChainCancelToken::new(),
                 ),
-                "delete" => manager.delete(0),
+                "delete" => {
+                    manager.delete(cache.snapshot().iter().find(|item| item.id == 0).unwrap())
+                }
                 "clear" => manager.clear_all(),
                 "prune" => manager.request_prune(fixture["limit"].as_u64().unwrap() as usize),
                 _ => panic!("unknown fixture action"),
@@ -127,7 +127,7 @@ fn shared_commit_boundaries_preserve_committed_state_and_media_on_failure() {
                 success
             },
         );
-        let visible_snapshot = cache.lock().unwrap().clone();
+        let visible_snapshot = cache.snapshot();
         let count = visible_snapshot.len();
         let order: Vec<_> = visible_snapshot
             .iter()
@@ -152,7 +152,7 @@ fn shared_commit_boundaries_preserve_committed_state_and_media_on_failure() {
             || media != case["expected_media"].as_u64().unwrap() as usize
             || writes != case["expected_writes"].as_u64().unwrap() as usize
             || count != committed
-            || visible_snapshot != durable_snapshot
+            || visible_snapshot[..] != durable_snapshot
             || order != expected_order
             || !backing_matches
             || failed.load(Ordering::Acquire) != case["expected_error"].as_bool().unwrap()
@@ -170,7 +170,7 @@ fn shared_commit_boundaries_preserve_committed_state_and_media_on_failure() {
 #[test]
 fn blocked_failed_clear_keeps_cache_readable_and_committed_items_visible() {
     let root = root();
-    let cache = Arc::new(Mutex::new(seed(&root, 1)));
+    let cache = Arc::new(HistoryCache::new(seed(&root, 1)));
     let epoch = Arc::new(AtomicU64::new(0));
     let (manager, rx) = manager(cache.clone(), epoch.clone());
     manager.clear_all();
@@ -188,7 +188,7 @@ fn blocked_failed_clear_keeps_cache_readable_and_committed_items_visible() {
         })
     });
     ready.recv_timeout(Duration::from_secs(3)).unwrap();
-    let visible = cache.try_lock().map(|items| items.len()).ok();
+    let visible = cache.try_snapshot().map(|items| items.len());
     release.send(()).unwrap();
     worker.join().unwrap();
     let media = fs::read_dir(&root).unwrap().count();
@@ -204,7 +204,7 @@ fn blocked_failed_clear_keeps_cache_readable_and_committed_items_visible() {
 #[test]
 fn admitted_write_finishes_before_later_clear_without_blocking_admission() {
     let root = root();
-    let cache = Arc::new(Mutex::new(seed(&root, 1)));
+    let cache = Arc::new(HistoryCache::new(seed(&root, 1)));
     let epoch = Arc::new(AtomicU64::new(0));
     let (manager, rx) = manager(cache.clone(), epoch.clone());
     let token = crate::overlay::result::ChainCancelToken::new();
@@ -227,13 +227,13 @@ fn admitted_write_finishes_before_later_clear_without_blocking_admission() {
         snapshots
     });
     ready.recv_timeout(Duration::from_secs(3)).unwrap();
-    let visible = cache.try_lock().map(|items| items.len()).ok();
+    let visible = cache.try_snapshot().map(|items| items.len());
     manager.clear_all();
     token.cancel();
     drop(manager);
     release.send(()).unwrap();
     let snapshots = worker.join().unwrap();
-    let count = cache.lock().unwrap().len();
+    let count = cache.snapshot().len();
     let media = fs::read_dir(&root).unwrap().count();
     cleanup(&root);
     assert_eq!(visible, Some(1));
@@ -276,4 +276,25 @@ fn unreadable_or_invalid_database_is_never_replaced_by_empty_history() {
         assert!(failed && read_failed);
         assert!(visible.is_empty());
     }
+}
+
+#[test]
+fn a_click_on_a_replaced_row_cannot_delete_its_successor() {
+    let cache = Arc::new(HistoryCache::new(vec![HistoryItem {
+        id: 7,
+        timestamp: String::new(),
+        item_type: HistoryType::Text,
+        text: "first".into(),
+        media_path: String::new(),
+        media_proof: None,
+    }]));
+    let (manager, rx) = manager(cache.clone(), Arc::new(AtomicU64::new(0)));
+    let view = manager.snapshot();
+    let mut replacement = view[0].clone();
+    replacement.text = "other".into();
+    cache.publish(vec![replacement.clone()]);
+    manager.delete(&view[0]);
+    assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    manager.delete(&replacement);
+    assert!(matches!(rx.try_recv(),Ok(HistoryAction::Delete { item }) if item == replacement));
 }

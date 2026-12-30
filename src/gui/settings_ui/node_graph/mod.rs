@@ -5,11 +5,12 @@ mod editor_chrome_parity_tests;
 pub mod node;
 pub mod utils;
 pub mod viewer;
+mod viewport;
 
 pub use conversion::{blocks_to_snarl, graph_connections_valid, save_graph_to_preset};
 pub use node::ChainNode;
-pub use utils::request_node_graph_view_reset;
 pub use viewer::ChainViewer;
+pub use viewport::request_node_graph_view_reset;
 
 use crate::config::Config;
 use crate::gui::locale::LocaleText;
@@ -17,6 +18,17 @@ use eframe::egui;
 use egui_snarl::ui::{SnarlStyle, SnarlWidget};
 use egui_snarl::{InPinId, OutPinId, Snarl};
 use std::collections::HashMap;
+
+const EDITOR_WIDTH: f32 = 170.0;
+const INPUT_WIDTH: f32 = 104.0;
+
+fn card_width(node: &ChainNode) -> f32 {
+    if node.is_input() {
+        INPUT_WIDTH
+    } else {
+        EDITOR_WIDTH
+    }
+}
 
 /// Render the node graph in the preset editor.
 ///
@@ -39,14 +51,21 @@ pub fn render_node_graph(
     // frame around the graph is the ONLY surface. The grid pattern is kept.
     let style = SnarlStyle {
         bg_frame: Some(egui::Frame::NONE),
+        min_scale: Some(viewport::MIN_SCALE),
         ..SnarlStyle::default()
     };
 
+    let id = ui.make_persistent_id("chain_graph");
+    let min_size = egui::vec2(0.0, min_height);
+    viewer.viewport = Some(viewport::Viewport::load(ui, id, min_size));
     SnarlWidget::new()
-        .id(ui.make_persistent_id("chain_graph"))
+        .id(id)
         .style(style)
-        .min_size(egui::vec2(0.0, min_height))
+        .min_size(min_size)
         .show(snarl, &mut viewer, ui);
+    if let Some(viewport) = viewer.viewport.take() {
+        viewport.store(ui, id);
+    }
 
     if !ui.is_enabled() {
         return false;

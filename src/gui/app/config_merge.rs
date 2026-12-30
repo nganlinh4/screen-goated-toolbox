@@ -28,11 +28,31 @@ pub(super) fn merge_config(base: &Config, edited: &Config, current: &Config) -> 
     )?)?)
 }
 
+// These fields are intentionally omitted on save. Keep the serialized path
+// for a transient choice or an unmigrated legacy binding.
+fn can_copy_config(config: &Config) -> bool {
+    !config.restore_defaults_selection.local_data && config.translation_gummy.hotkey.is_none()
+}
+
 pub(super) fn merge_settings_edits(
     base: &Config,
     edited: &Config,
     current: &Config,
 ) -> Result<Config> {
+    // Most frames have a single writer. Only concurrent changes need a
+    // field-by-field merge of the full preset and profile trees.
+    let single = if current == base {
+        Some(edited)
+    } else if edited == base || edited == current {
+        Some(current)
+    } else {
+        None
+    };
+    if let Some(config) = single
+        && can_copy_config(config)
+    {
+        return Ok(config.clone());
+    }
     let base = serde_json::to_value(base)?;
     let edited = serde_json::to_value(edited)?;
     let current = serde_json::to_value(current)?;
@@ -125,7 +145,13 @@ impl super::SettingsApp {
         if !editing {
             return;
         }
-        let current = self.app_state_ref.lock().unwrap().config.clone();
+        let current = {
+            let state = self.app_state_ref.lock().unwrap();
+            if state.config == self.config_baseline && can_copy_config(&self.config) {
+                return;
+            }
+            state.config.clone()
+        };
         match merge_settings_edits(&self.config_baseline, &self.config, &current) {
             Ok(merged) => {
                 if let Err(error) = self
@@ -145,10 +171,7 @@ impl super::SettingsApp {
 
     fn refresh_preset_editors(&mut self, merged: &Config) {
         let same_profile = profile_id(&self.config) == profile_id(merged);
-        if same_profile
-            && serde_json::to_value(&self.config.presets).ok()
-                == serde_json::to_value(&merged.presets).ok()
-        {
+        if same_profile && self.config.presets == merged.presets {
             return;
         }
         self.current_preset_idx = remap_preset_index(&self.config, merged, self.current_preset_idx);
@@ -232,6 +255,64 @@ impl super::SettingsApp {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    #[ignore = "local timings for repeated settings edits"]
+    fn measure_settings_merge() {
+        use std::hint::black_box;
+        use std::time::Instant;
+
+        let base = Config::default();
+        let mut draft = base.clone();
+        draft.max_history_items += 1;
+        let mut shared = base.clone();
+        shared.tts_playground.draft_text.push('!');
+        let mut combined = draft.clone();
+        combined.tts_playground = shared.tts_playground.clone();
+        let unchanged = base.clone();
+        for (case, edited, current, expected) in [
+            ("refresh", &unchanged, &base, &base),
+            ("edit", &draft, &unchanged, &draft),
+            ("external", &unchanged, &shared, &shared),
+            ("concurrent", &draft, &shared, &combined),
+        ] {
+            let merged = merge_settings_edits(&base, edited, current).unwrap();
+            assert_eq!(
+                serde_json::to_value(merged).unwrap(),
+                serde_json::to_value(expected).unwrap()
+            );
+            let started = Instant::now();
+            const COUNT: u32 = 12;
+            for _ in 0..COUNT {
+                let result =
+                    merge_settings_edits(black_box(&base), black_box(edited), black_box(current))
+                        .unwrap();
+                black_box(result);
+            }
+            let nanos = (started.elapsed() / COUNT).as_nanos();
+            println!("settings_merge {case} {nanos}");
+        }
+    }
+
+    #[test]
+    fn single_writer_snapshots_match_the_serialized_merge() {
+        let base = Config::default();
+        let mut changed = base.clone();
+        changed.max_history_items += 1;
+        changed.presets[0].name.push('!');
+        changed.sync_active_profile_from_presets();
+        let mut transient = changed.clone();
+        transient.restore_defaults_selection.local_data = true;
+        transient.translation_gummy.hotkey = Some(crate::config::Hotkey::new(17, 0));
+        for update in [&changed, &transient] {
+            for (draft, current) in [(update, &base), (&base, update), (update, update)] {
+                let result = merge_settings_edits(&base, draft, current).unwrap();
+                assert_eq!(result, merge_config(&base, draft, current).unwrap());
+                assert!(!result.restore_defaults_selection.local_data);
+                assert!(result.translation_gummy.hotkey.is_none());
+            }
+        }
+    }
 
     #[test]
     fn settings_latest_action_wins_without_reverting_other_saved_values() {

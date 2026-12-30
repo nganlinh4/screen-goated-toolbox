@@ -46,6 +46,108 @@ fn translated(candidate: &DetectedTextRegion) -> TranslationRegion {
 }
 
 #[test]
+fn nearby_context_keeps_ties_in_scene_order_and_skips_oversized_entries() {
+    let mut scene = vec![
+        candidate(9, 20),
+        candidate(4, 20),
+        candidate(14, 20),
+        candidate(19, 20),
+    ];
+    scene[1].source_text = "x".repeat(6001);
+    let mut prompt = String::new();
+    context::append(&mut prompt, &scene, &scene[3..], &[], &[]).unwrap();
+    let data: serde_json::Value = serde_json::from_str(prompt.lines().last().unwrap()).unwrap();
+    let entries = data["surroundingSource"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["sourceId"], 9);
+    assert_eq!(entries[1]["sourceId"], 14);
+    assert_eq!(entries[0]["box_2d"], serde_json::json!([20, 800, 40, 880]));
+}
+
+#[test]
+fn unchanged_segments_and_whitespace_have_no_terminology_entry() {
+    let mut region = translated(&candidate(0, 10));
+    for (text, parts) in [
+        ("", vec![]),
+        (" \t", vec![]),
+        (" x ", vec!["x"]),
+        ("x y", vec![" x", "y "]),
+    ] {
+        region.source_text = text.to_owned();
+        region.translated_segments = parts.into_iter().map(str::to_owned).collect();
+        let mut request = "main".to_owned();
+        context::append(&mut request, &[], &[], std::slice::from_ref(&region), &[]).unwrap();
+        assert_eq!(request, "main");
+    }
+}
+
+/// Exercise request construction and output order without a provider.
+#[test]
+#[ignore = "isolated Screen Translate preparation timing"]
+fn measure_region_preparation() {
+    use super::super::contract::{prompt_with_instruction, sort_regions};
+    use sha2::{Digest, Sha256};
+    use std::time::Instant;
+
+    let root = crate::paths::runtime_state_root().expect("isolated profile");
+    let mut results = String::new();
+    for (name, count, slots, repeats) in [
+        ("short", 8, 3, 80),
+        ("panel", 240, 40, 12),
+        ("dense", 1920, 40, 4),
+        ("batch", 1920, 240, 2),
+    ] {
+        let scene = (0..count)
+            .map(|i| {
+                let mut item = candidate(i as u16, (i * 73 % 900) as u16);
+                if i % 3 == 0 {
+                    item.source_alternatives.push("é中\n\"".into());
+                }
+                item
+            })
+            .collect::<Vec<_>>();
+        let prior = scene
+            .iter()
+            .rev()
+            .take(90)
+            .map(translated)
+            .collect::<Vec<_>>();
+        let pending = &scene[..slots];
+        let prepare = || {
+            let mut request =
+                prompt_with_instruction("target", "{target_language}", pending).unwrap();
+            context::append(&mut request, &scene, pending, &prior, &[]).unwrap();
+            request
+        };
+        let expected = prepare();
+        let start = Instant::now();
+        for _ in 1..repeats {
+            std::hint::black_box(prepare());
+        }
+        let request = prepare();
+        let elapsed = start.elapsed().as_nanos() / repeats;
+        assert_eq!(request, expected);
+        let digest = Sha256::digest(request.as_bytes());
+        results.push_str(&format!("{name} {count} {slots} {elapsed} {digest:x}\n"));
+
+        let mut work = (0..repeats * 8)
+            .map(|_| pending.iter().rev().map(translated).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let start = Instant::now();
+        for regions in &mut work {
+            sort_regions(regions, pending);
+        }
+        let elapsed = start.elapsed().as_nanos() / work.len() as u128;
+        assert!(work.iter().all(|sorted| *sorted == work[0]));
+        let digest = Sha256::digest(serde_json::to_vec(&work[0]).unwrap());
+        results.push_str(&format!(
+            "order_{name} {count} {slots} {elapsed} {digest:x}\n"
+        ));
+    }
+    std::fs::write(root.join("region-times.txt"), results).unwrap();
+}
+
+#[test]
 fn retry_and_incremental_requests_retain_read_only_context() {
     let scene = vec![candidate(1, 20), candidate(2, 40), candidate(3, 60)];
     let accepted = vec![translated(&scene[0])];

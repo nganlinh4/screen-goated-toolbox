@@ -36,7 +36,8 @@ pub(crate) fn generate_css(is_dark: bool) -> String {
     };
 
     let color_palette = if is_dark {
-        r#"
+        sgt_templates::packed_str!(
+            r#"
 .color-0  { background: rgba(30, 60, 110, 0.85); border-color: rgba(100, 150, 255, 0.3); }
 .color-1  { background: rgba(35, 80, 45, 0.85);  border-color: rgba(100, 255, 120, 0.3); }
 .color-2  { background: rgba(90, 30, 35, 0.85);  border-color: rgba(255, 100, 110, 0.3); }
@@ -62,8 +63,10 @@ pub(crate) fn generate_css(is_dark: bool) -> String {
 .color-9.hovered  { background: rgba(160, 40, 100, 0.95); box-shadow: 0 0 15px rgba(255, 60, 140, 0.4); }
 .color-10.hovered { background: rgba(40, 140, 120, 0.95); box-shadow: 0 0 15px rgba(60, 255, 200, 0.4); }
 .color-11.hovered { background: rgba(160, 80, 50, 0.95);  box-shadow: 0 0 15px rgba(255, 120, 60, 0.4); }"#
+        )
     } else {
-        r#"
+        sgt_templates::packed_str!(
+            r#"
 .color-0  { background: rgba(200, 220, 255, 0.95); }
 .color-1  { background: rgba(200, 235, 200, 0.95); }
 .color-2  { background: rgba(255, 210, 210, 0.95); }
@@ -89,6 +92,7 @@ pub(crate) fn generate_css(is_dark: bool) -> String {
 .color-9.hovered  { background: rgba(255, 150, 200, 0.98); }
 .color-10.hovered { background: rgba(80, 210, 200, 0.98); }
 .color-11.hovered { background: rgba(255, 170, 130, 0.98); }"#
+        )
     };
 
     sgt_templates::packed_format!(

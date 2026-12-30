@@ -11,11 +11,11 @@ export function audioSaveFailure(error: unknown): Error {
 }
 
 export function useAudioCompositionPersistence({ currentProjectDataRef, currentProjectId,
-  currentProjectIdRef, loadProjects, setComposition }: {
+  currentProjectIdRef, refreshProjectEntry, setComposition }: {
   currentProjectDataRef: MutableRefObject<Project | null>;
   currentProjectId: string | null;
   currentProjectIdRef: MutableRefObject<string | null>;
-  loadProjects: () => Promise<unknown>;
+  refreshProjectEntry: (id: string) => Promise<unknown>;
   setComposition: (composition: ProjectComposition) => void;
 }) {
   const chainRef = useRef<Promise<void>>(Promise.resolve());
@@ -44,10 +44,10 @@ export function useAudioCompositionPersistence({ currentProjectDataRef, currentP
       return true;
     });
     chainRef.current = persistTask.then(() => undefined, () => undefined);
-    void persistTask.then(() => loadProjects()).catch((error) => {
+    void persistTask.then(() => refreshProjectEntry(projectId)).catch((error) => {
       console.warn('[AudioImport] Failed to persist composition', error);
       void logToHost(`[AudioImport][Frontend] composition persist failed reason="${reason}" project="${projectId}" error="${String(error)}"`);
     });
     return persistTask;
-  }, [currentProjectDataRef, currentProjectId, currentProjectIdRef, loadProjects, setComposition]);
+  }, [currentProjectDataRef, currentProjectId, currentProjectIdRef, refreshProjectEntry, setComposition]);
 }

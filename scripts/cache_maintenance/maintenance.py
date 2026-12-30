@@ -25,13 +25,16 @@ def cache_location(repo: Path, cache: Path) -> bool:
     if cache.is_relative_to(repo) or repo.is_relative_to(cache):
         raise ValueError("Development cache must be outside the repository")
     development = Path(os.environ["LOCALAPPDATA"]) / "SGT-Development"
-    unit = Path(os.environ["TEMP"]) / "screen-goated-toolbox" / "unit-tests"
     if cache.is_relative_to(development):
         parts = cache.relative_to(development).parts
         if not parts or parts[0].casefold() in {"checkpoints", "worktrees", "manual-tests", "pool-reset-backups"}:
             raise ValueError("Refusing a non-cache development location")
         check_path(cache, development)
         return cache == development / "cache"
+    # Match unit_test_parent() for isolated checkouts without creating any directories.
+    temp = Path(os.environ["TEMP"])
+    scope = "screen-goated-toolbox"
+    unit = (temp if temp.name.casefold() == scope else temp / scope) / "unit-tests"
     if repo.is_relative_to(unit) and cache.is_relative_to(unit) and cache != unit:
         check_path(cache, unit)
         return False

@@ -1,6 +1,7 @@
 //! Opt-in provider acceptance with explicitly supplied, generated public speech.
 
 use super::*;
+use std::sync::Mutex;
 
 #[test]
 #[ignore = "requires Gemini credentials and SGT_PUBLIC_SPEECH_WAV containing generated public speech"]
@@ -29,7 +30,7 @@ fn continuous_transcription_provider_acceptance() -> Result<()> {
         "Gemini credentials are required"
     );
     let session = open_ready_session(&api_key, &model, &[], None, || false)?;
-    let buffer = Arc::new(Mutex::new(Vec::<i16>::new()));
+    let buffer = CaptureBuffer::default();
     let stop = Arc::new(AtomicBool::new(false));
     let observations = Arc::new(Mutex::new(main_loop::SessionObservations::default()));
     let producer_buffer = buffer.clone();
@@ -46,7 +47,7 @@ fn continuous_transcription_provider_acceptance() -> Result<()> {
             let frame = (0..1600)
                 .map(|index| speech.get(offset + index).copied().unwrap_or(200))
                 .collect::<Vec<_>>();
-            producer_buffer.lock().unwrap().extend(frame);
+            producer_buffer.append(&frame);
             let next = started + Duration::from_millis((frame_index as u64 + 1) * 100);
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
         }

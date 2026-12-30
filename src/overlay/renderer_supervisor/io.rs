@@ -1,12 +1,13 @@
 //! Process I/O, bounded shutdown command delivery, and liveness checks for
 //! [`super::RendererSupervisor`].
 
+use super::frames::write_to;
 use super::{BROWSER_ARGUMENTS_ENV, HEARTBEAT_TIMEOUT_MS, PROFILE_SLOT_ENV, STARTUP_TIMEOUT_MS};
 use crate::overlay::compositor_process;
 use crate::process_job::{HelperCommand, Input, Output, OwnedProcess, Permit};
 use anyhow::{Result, anyhow};
 use std::ffi::OsStr;
-use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::io::{BufRead, BufReader, BufWriter};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -86,13 +87,6 @@ pub(super) fn write_shutdown_bounded<C: serde::Serialize + Send + 'static>(
     {
         let _ = done_rx.recv_timeout(Duration::from_millis(250));
     }
-}
-
-pub(super) fn write_to(writer: &mut impl Write, command: &impl serde::Serialize) -> Result<()> {
-    serde_json::to_writer(&mut *writer, command)?;
-    writer.write_all(b"\n")?;
-    writer.flush()?;
-    Ok(())
 }
 
 pub(super) fn spawn_renderer_child<C: serde::Serialize>(

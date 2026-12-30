@@ -4,13 +4,20 @@ pub fn trimmed_language_hint(language_hint: Option<&str>) -> Option<&str> {
         .filter(|value| !value.is_empty() && *value != "auto")
 }
 
-pub fn normalize_subtitle_text(text: &str) -> String {
+fn visible_words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
     text.split_whitespace()
         .filter(|token| !(token.starts_with('<') && token.ends_with('>')))
-        .collect::<Vec<_>>()
-        .join(" ")
-        .trim()
-        .to_string()
+}
+
+pub fn normalize_subtitle_text(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for word in visible_words(text) {
+        if !result.is_empty() {
+            result.push(' ');
+        }
+        result.push_str(word);
+    }
+    result
 }
 
 pub fn normalize_groq_language_hint(language_hint: Option<&str>) -> Option<String> {
@@ -24,12 +31,14 @@ pub fn normalize_groq_language_hint(language_hint: Option<&str>) -> Option<Strin
 
 pub fn ends_sentence(text: &str) -> bool {
     matches!(
-        text.chars().last(),
+        visible_words(text)
+            .next_back()
+            .and_then(|word| word.chars().last()),
         Some('.') | Some('!') | Some('?') | Some('…')
     )
 }
 
-pub fn join_word_tokens(tokens: &[&str]) -> String {
+pub fn join_word_tokens<'a>(tokens: impl Iterator<Item = &'a str>) -> String {
     let mut result = String::new();
     let mut previous: Option<&str> = None;
     for token in tokens {

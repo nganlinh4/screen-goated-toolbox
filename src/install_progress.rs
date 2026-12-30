@@ -1,27 +1,10 @@
 //! Process-local progress for independently owned installs.
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, LazyLock, Mutex, mpsc};
+use std::sync::{Arc, LazyLock, Mutex};
 
-type Repaint = Arc<dyn Fn() + Send + Sync>;
+type Repaint = fn();
 static REGISTRY: LazyLock<Arc<Registry>> = LazyLock::new(|| Arc::new(Registry::default()));
-static REPAINT: Mutex<Option<Repaint>> = Mutex::new(None);
-static REPAINT_WAKE: LazyLock<Option<mpsc::SyncSender<()>>> = LazyLock::new(|| {
-    let (sender, receiver) = mpsc::sync_channel::<()>(1);
-    crate::bg_thread::spawn_named("install-progress-repaint".into(), move || {
-        while receiver.recv().is_ok() {
-            let callback = REPAINT
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .clone();
-            if let Some(callback) = callback {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| callback()));
-            }
-        }
-    })
-    .ok()?;
-    Some(sender)
-});
 
 #[derive(Default)]
 struct Registry {
@@ -32,6 +15,7 @@ struct Registry {
 struct State {
     next: u64,
     changed: u64,
+    repaint: Option<Repaint>,
     entries: HashMap<Arc<str>, BTreeMap<u64, Entry>>,
 }
 
@@ -66,19 +50,30 @@ pub(crate) fn begin_external(key: &str) -> Guard {
         .expect("unconditional start")
 }
 
+/// Arm one wake before the visible panel reads its snapshots. The next frame
+/// reads the latest value even if more progress arrived while it was queued.
 pub(crate) fn set_repaint_callback(callback: Option<Repaint>) {
-    *REPAINT.lock().unwrap_or_else(|error| error.into_inner()) = callback;
+    REGISTRY
+        .state
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .repaint = callback;
 }
 
-fn repaint() {
-    if let Some(sender) = REPAINT_WAKE.as_ref() {
-        let _ = sender.try_send(());
+fn repaint(callback: Option<Repaint>) {
+    if let Some(callback) = callback {
+        // Installers may hold other locks. Keep egui off their call stack.
+        crate::task_runtime::spawn_detached(
+            crate::task_runtime::TaskClass::Interactive,
+            "install-progress-repaint",
+            callback,
+        );
     }
 }
 
 impl Registry {
     fn start(self: &Arc<Self>, key: Arc<str>, exclusive: bool) -> Option<Guard> {
-        let generation = {
+        let (generation, wake) = {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
             if exclusive && state.entries.contains_key(key.as_ref()) {
                 return None;
@@ -93,9 +88,9 @@ impl Registry {
                 .entry(key.clone())
                 .or_default()
                 .insert(generation, Entry::default());
-            generation
+            (generation, state.repaint.take())
         };
-        repaint();
+        repaint(wake);
         Some(Guard {
             registry: self.clone(),
             key,
@@ -118,48 +113,45 @@ impl Registry {
         if !percent.is_finite() {
             return;
         }
-        let changed = {
+        let wake = {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
-            if !state
-                .entries
-                .get(key)
-                .is_some_and(|entries| entries.contains_key(&generation))
-            {
+            let State {
+                entries, changed, ..
+            } = &mut *state;
+            let Some(entry) = entries
+                .get_mut(key)
+                .and_then(|owners| owners.get_mut(&generation))
+            else {
+                return;
+            };
+            let percent = percent.clamp(0.0, 100.0);
+            if entry.measured == Some((*changed, percent)) {
                 return;
             }
-            state.changed = state
-                .changed
+            *changed = changed
                 .checked_add(1)
                 .expect("install progress sequence exhausted");
-            let changed = state.changed;
-            state
-                .entries
-                .get_mut(key)
-                .and_then(|entries| entries.get_mut(&generation))
-                .expect("active generation")
-                .measured = Some((changed, percent.clamp(0.0, 100.0)));
-            true
+            entry.measured = Some((*changed, percent));
+            state.repaint.take()
         };
-        if changed {
-            repaint();
-        }
+        repaint(wake);
     }
 
     fn finish(&self, key: &str, generation: u64) {
-        let removed = {
+        let wake = {
             let mut state = self.state.lock().unwrap_or_else(|error| error.into_inner());
             let Some(entries) = state.entries.get_mut(key) else {
                 return;
             };
-            let removed = entries.remove(&generation).is_some();
+            if entries.remove(&generation).is_none() {
+                return;
+            }
             if entries.is_empty() {
                 state.entries.remove(key);
             }
-            removed
+            state.repaint.take()
         };
-        if removed {
-            repaint();
-        }
+        repaint(wake);
     }
 }
 
@@ -169,21 +161,24 @@ impl Guard {
     }
 
     pub(crate) fn clear_measurement(&self) {
-        let changed = {
+        let wake = {
             let mut state = self
                 .registry
                 .state
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            state
+            if state
                 .entries
                 .get_mut(self.key.as_ref())
                 .and_then(|entries| entries.get_mut(&self.generation))
-                .is_some_and(|entry| entry.measured.take().is_some())
+                .and_then(|entry| entry.measured.take())
+                .is_none()
+            {
+                return;
+            }
+            state.repaint.take()
         };
-        if changed {
-            repaint();
-        }
+        repaint(wake);
     }
 }
 

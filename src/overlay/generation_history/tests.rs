@@ -30,11 +30,41 @@ fn entry(id: usize, tool: &str, size: u64, managed: bool) -> ResultHistoryEntry 
 
 #[test]
 fn public_history_view_excludes_delivery_ownership_proof() {
-    let value = serde_json::to_value(public_entry(&entry(1, "image", 42, true))).unwrap();
-    assert!(value.get("artifactSizeBytes").is_none());
-    assert!(value.get("artifactSha256").is_none());
-    assert!(value.get("managedArtifact").is_none());
-    assert_eq!(value["outputName"], "result-1.png");
+    let mut item = entry(1, "image", 42, true);
+    item.companion_origin_path = Some("private".into());
+    item.metadata = serde_json::json!({"text": "🎞\\\n", "values": [null, 4.5, true]});
+    let value = public_entry(item);
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "id": "image-1", "tool": "image",
+            "sourcePath": "source.png", "outputPath": "result-1.png",
+            "outputName": "result-1.png", "createdAtMs": 1,
+            "metadata": {"text": "🎞\\\n", "values": [null, 4.5, true]}
+        })
+    );
+}
+
+#[test]
+fn tied_results_keep_input_order_across_tool_limits() {
+    let mut store = ResultHistoryStore {
+        entries: vec![
+            entry(4, "svg", 1, false),
+            entry(3, "image", 1, false),
+            entry(1, "svg", 1, false),
+            entry(2, "image", 1, false),
+        ],
+        ..Default::default()
+    };
+    for row in &mut store.entries {
+        row.created_at_ms = 50;
+    }
+    assert!(!prune_store(&mut store, 2));
+    assert!(prune_store(&mut store, 1));
+    assert_eq!(store.entries[0].id, "svg-4");
+    assert_eq!(store.entries[1].id, "image-3");
+    assert_eq!(store.entries.len(), 2);
+    assert!(!prune_store(&mut store, 1));
 }
 
 #[test]
@@ -414,7 +444,7 @@ fn cleanup_never_adopts_identical_replacement_before_queueing() {
     };
     std::fs::remove_file(&output).unwrap();
     std::fs::write(&output, b"same bytes").unwrap();
-    assert!(queue_managed_cleanup(&mut store, history_entry));
+    assert!(queue_managed_cleanup(&mut store, &history_entry));
     assert!(prepare_cleanup_quarantines(&mut store));
     assert!(!run_pending_cleanup_under(&mut store, &root));
     assert_eq!(std::fs::read(&output).unwrap(), b"same bytes");

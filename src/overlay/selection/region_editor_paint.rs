@@ -3,7 +3,7 @@ use windows::Win32::{Foundation::RECT, UI::WindowsAndMessaging::*};
 
 pub(super) fn paint(pixels: &mut [u32], width: i32, height: i32, alpha: u8) {
     with_editor(|s| {
-        crate::overlay::image_continuous_mode::dim_pixels(pixels, 256 - u32::from(alpha) / 3);
+        crate::overlay::selection_surface::dim_pixels(pixels, 256 - u32::from(alpha) / 3);
         let ox = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
         let oy = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
         let fade = (f32::from(alpha) / f32::from(super::state::TARGET_OPACITY)).min(1.0);

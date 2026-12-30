@@ -1,6 +1,9 @@
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use anyhow::Result;
+#[cfg(test)]
+use std::sync::Mutex;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -57,7 +60,7 @@ impl AudioMode {
 
 pub(super) struct RealtimeMainLoop<'a> {
     pub(super) session: ReadyLiveSession,
-    pub(super) audio_buffer: Arc<Mutex<Vec<i16>>>,
+    pub(super) audio_buffer: CaptureBuffer,
     pub(super) stop_signal: Arc<AtomicBool>,
     pub(super) overlay_hwnd: HWND,
     pub(super) state: SharedRealtimeState,
@@ -239,10 +242,7 @@ pub(super) fn run_main_loop(params: RealtimeMainLoop<'_>) -> Result<()> {
 
         if last_send.elapsed() >= send_interval {
             let mut send_failed = false;
-            let real_audio: Vec<i16> = {
-                let mut buf = audio_buffer.lock().unwrap();
-                std::mem::take(&mut *buf)
-            };
+            let real_audio = audio_buffer.take();
             if capture_may_have_dropped(&real_audio) {
                 show_audio_gap(&mut gap_notified);
             }

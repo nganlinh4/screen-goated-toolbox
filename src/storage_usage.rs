@@ -213,6 +213,18 @@ fn walk(root: &Path, dir: &Path, depth: usize, left: &mut usize, usage: &mut Usa
         usage.incomplete = true;
         return;
     };
+    let Ok(relative) = dir.strip_prefix(root) else {
+        usage.incomplete = true;
+        return;
+    };
+    // All direct files in a subdirectory have the same top-level category.
+    // Keep the directory guard alive while summing their enumeration metadata.
+    let mut folder_bytes = 0u64;
+    let candidate: Option<fn(&str, u64) -> bool> = match relative.to_str() {
+        Some(WAVEFORMS) => Some(waveform_cache::candidate),
+        Some(CURSORS) => Some(cursor_cache::candidate),
+        _ => None,
+    };
     for entry in entries {
         if *left == 0 {
             usage.incomplete = true;
@@ -231,25 +243,21 @@ fn walk(root: &Path, dir: &Path, depth: usize, left: &mut usize, usage: &mut Usa
             usage.incomplete = true;
             continue;
         }
-        let path = entry.path();
-        let Ok(relative) = path.strip_prefix(root) else {
-            usage.incomplete = true;
-            continue;
-        };
         if meta.is_dir() {
             if depth >= MAX_DEPTH {
                 usage.incomplete = true;
                 continue;
             }
+            let path = entry.path();
             let Ok(_guard) = storage_files::open_entry(&path, false) else {
                 usage.incomplete = true;
                 continue;
             };
-            if relative == Path::new("recordings") {
+            if depth == 0 && entry.file_name() == "recordings" {
                 usage.recordings_folder = true;
             }
             if depth == 1
-                && relative.starts_with("webview_data")
+                && relative == Path::new("webview_data")
                 && entry
                     .file_name()
                     .to_str()
@@ -262,37 +270,43 @@ fn walk(root: &Path, dir: &Path, depth: usize, left: &mut usize, usage: &mut Usa
             }
             walk(root, &path, depth + 1, left, usage);
         } else if meta.is_file() {
-            account(relative, meta.len(), usage);
+            let bytes = meta.len();
+            if depth == 0 {
+                account(Path::new(&entry.file_name()), bytes, usage);
+            } else {
+                folder_bytes = folder_bytes.saturating_add(bytes);
+                if let Some(check) = candidate
+                    && entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| check(name, bytes))
+                {
+                    usage.recorder_candidates = usage.recorder_candidates.saturating_add(bytes);
+                }
+            }
         } else {
             usage.incomplete = true;
         }
     }
+    if folder_bytes > 0 {
+        account(relative, folder_bytes, usage);
+    }
 }
 
+// Called once per nonempty directory and once for each file at the root.
 fn account(relative: &Path, bytes: u64, usage: &mut Usage) {
     let mut parts = relative.iter();
     let first = parts.next().and_then(|s| s.to_str()).unwrap_or_default();
     let group = Group::from_name(first);
     let size = &mut usage.sizes[group as usize];
     *size = size.saturating_add(bytes);
-    if group == Group::RecorderCache
-        && let Some(name) = parts.next().and_then(|s| s.to_str())
-        && parts.next().is_none()
-        && match first {
-            WAVEFORMS => waveform_cache::candidate(name, bytes),
-            CURSORS => cursor_cache::candidate(name, bytes),
-            _ => false,
-        }
-    {
-        usage.recorder_candidates = usage.recorder_candidates.saturating_add(bytes);
-    } else if first == "webview_data"
+    if first == "webview_data"
         && bytes != 0
         && let Some(name) = parts.next().and_then(|s| s.to_str())
         && webview_cache::can_clear(name)
         && parts.next().is_some_and(|part| part == "EBWebView")
         && parts.next().is_some_and(|part| part == "Default")
         && parts.next().is_some_and(|part| part == "Cache")
-        && parts.next().is_some()
     {
         usage.disk_cache = usage.disk_cache.saturating_add(bytes);
         if !usage.profiles.contains(name) && !usage.pending.contains(name) {
@@ -446,6 +460,34 @@ mod tests {
         assert!(result.skipped);
         assert!(root.join(waveform).exists());
         assert!(root.join(CURSORS).join("slot_2_hash.bin").exists());
+    }
+
+    #[test]
+    fn directory_subtotals_keep_direct_files_and_profile_boundaries() {
+        let root = TestTempDir::new("storage-subtotals");
+        put(&root, "history.json", 7);
+        put(&root, "unknown", 3);
+        put(&root, "history_media/a", 12);
+        put(&root, "history_media/b", 17);
+        put(&root, "history_media/nested/c", 4);
+        let profile = "webview_data/common/EBWebView/Default";
+        put(&root, &format!("{profile}/Cache/a"), 20);
+        put(&root, &format!("{profile}/Cache/Cache_Data/b"), 11);
+        put(&root, &format!("{profile}/Cache/Cache_Data/c"), 21);
+        put(&root, &format!("{profile}/CacheStorage/not-http"), 30);
+        put(&root, "webview_data/other/EBWebView/Default/Cache/a", 2);
+        put(&root, "cursor-anim-cache/slot_2_hash.bin", 80);
+        put(&root, "cursor-anim-cache/sub/slot_2_hash.bin", 90);
+        let usage = measure(&root, ENTRY_LIMIT);
+        assert!(!usage.incomplete);
+        assert_eq!(usage.bytes(Group::Library), 40);
+        assert_eq!(usage.bytes(Group::Other), 3);
+        assert_eq!(usage.bytes(Group::Browser), 84);
+        assert_eq!(usage.disk_cache, 52);
+        assert_eq!(usage.profiles.len(), 1);
+        assert_eq!(usage.bytes(Group::RecorderCache), 170);
+        assert_eq!(usage.recorder_candidates, 80);
+        assert_eq!(usage.total(), 297);
     }
 
     #[test]

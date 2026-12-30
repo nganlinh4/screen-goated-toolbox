@@ -15,8 +15,8 @@ impl ResourceServer {
     pub(super) fn origin(&self) -> &str {
         &self.origin
     }
-    pub(super) fn set_html(&self, html: String) {
-        *self.html.write().unwrap() = Some(Arc::from(html));
+    pub(super) fn set_html(&self, html: Arc<str>) {
+        *self.html.write().unwrap() = Some(html);
     }
 }
 
@@ -182,7 +182,12 @@ mod tests {
     fn origins_keep_independent_documents_and_shutdown_ownership() {
         let first = start().unwrap();
         let second = start().unwrap();
-        first.set_html("first document".into());
+        let page: Arc<str> = "first document".into();
+        first.set_html(page.clone());
+        assert!(Arc::ptr_eq(
+            first.html.read().unwrap().as_ref().unwrap(),
+            &page
+        ));
         second.set_html("second document".into());
         let first_url = format!("{}/index.html", first.origin());
         let second_url = format!("{}/index.html", second.origin());
@@ -297,7 +302,7 @@ mod tests {
     #[test]
     fn isolated_server_serves_html_and_font() {
         let server = start().expect("server should start");
-        server.set_html("<html><body>test</body></html>".to_string());
+        server.set_html("<html><body>test</body></html>".into());
         let origin = server.origin().to_owned();
 
         let html_resp = ureq::get(&format!("{origin}/index.html")).call().unwrap();

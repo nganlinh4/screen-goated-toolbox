@@ -1,14 +1,14 @@
-// --- ICON RENDERER ---
-// Renders curated Material Symbols Rounded glyphs from deterministic build-time
-// quantized vector bytecode (`icon-vectors.bin`). Runtime code inflates the
-// ~9 KB vector pack once, rasterizes requested physical pixel sizes on demand
-// with a compact analytical scanline rasterizer, caches GPU textures per size,
-// and tints the white masks; the signed host contains no SVG parser.
+//! Material Symbols are compiled to quantized vector bytecode. Each egui
+//! context draws only the glyphs and pixel sizes it uses.
 
+mod atlas;
+#[cfg(test)]
+mod atlas_tests;
 mod raster;
 
+use atlas::icon_texture;
 use eframe::egui;
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 /// Standard icon sizes (logical px). Reference these instead of magic numbers so
 /// the icon scale stays consistent and is tunable in ONE place.
@@ -124,73 +124,11 @@ include!(concat!(env!("OUT_DIR"), "/icon_atlas_generated.rs"));
 static ICON_VECTORS: LazyLock<Vec<Vec<u8>>> =
     LazyLock::new(|| raster::decode_vector_pack(ICON_VECTORS_DEFLATED, ICON_SPRITE_COUNT));
 
-fn atlas_dimensions(pixels: u32) -> (u32, u32) {
-    let cell = pixels + ICON_ATLAS_GUTTER * 2;
-    let rows = (ICON_SPRITE_COUNT as u32).div_ceil(ICON_ATLAS_COLUMNS);
-    (ICON_ATLAS_COLUMNS * cell, rows * cell)
-}
-
-fn build_atlas(pixels: u32) -> egui::ColorImage {
-    let (width, height) = atlas_dimensions(pixels);
-    let cell = pixels + ICON_ATLAS_GUTTER * 2;
-    let mut rgba = vec![0_u8; (width * height * 4) as usize];
-    for (index, cmds) in ICON_VECTORS.iter().enumerate() {
-        let alpha = raster::rasterize_alpha(cmds, pixels);
-        let x = (index as u32 % ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-        let y = (index as u32 / ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-        for row in 0..pixels {
-            let src_row = (row * pixels) as usize;
-            let dst_row = ((y + row) * width + x) as usize;
-            for col in 0..pixels as usize {
-                let value = alpha[src_row + col];
-                let dst = (dst_row + col) * 4;
-                rgba[dst] = value;
-                rgba[dst + 1] = value;
-                rgba[dst + 2] = value;
-                rgba[dst + 3] = value;
-            }
-        }
-    }
-    egui::ColorImage::from_rgba_premultiplied([width as usize, height as usize], &rgba)
-}
-
 /// Rasterize one Material Symbol mask directly for native pixel-buffer overlays.
 pub(crate) fn native_mask(icon: Icon, target: u32) -> (usize, Vec<u8>) {
     let side = target.clamp(6, 512);
     let mask = raster::rasterize_alpha(&ICON_VECTORS[icon.sprite_index()], side);
     (side as usize, mask)
-}
-
-fn icon_texture(ctx: &egui::Context, icon: Icon, target: u32) -> (egui::TextureId, egui::Rect) {
-    let pixels = target.clamp(6, 512);
-    let (width, height) = atlas_dimensions(pixels);
-    // A texture ID is local to its egui context. A thread can render several
-    // windows or recreate a context, each with a different texture manager.
-    let key = egui::Id::new(("material-icon-atlas", pixels));
-    let texture = ctx
-        .data(|data| data.get_temp::<Arc<egui::TextureHandle>>(key))
-        .map(|handle| handle.id())
-        .unwrap_or_else(|| {
-            let handle = Arc::new(ctx.load_texture(
-                format!("icon-atlas::{pixels}"),
-                build_atlas(pixels),
-                egui::TextureOptions::LINEAR,
-            ));
-            ctx.data_mut(|data| data.get_temp_mut_or_insert_with(key, || handle).id())
-        });
-    let cell = pixels + ICON_ATLAS_GUTTER * 2;
-    let index = icon.sprite_index() as u32;
-    assert!((index as usize) < ICON_SPRITE_COUNT);
-    let x = (index % ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-    let y = (index / ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-    let uv = egui::Rect::from_min_max(
-        egui::pos2(x as f32 / width as f32, y as f32 / height as f32),
-        egui::pos2(
-            (x + pixels) as f32 / width as f32,
-            (y + pixels) as f32 / height as f32,
-        ),
-    );
-    (texture, uv)
 }
 
 fn resolved_color(icon: Icon, dark_mode: bool, requested: egui::Color32) -> egui::Color32 {
@@ -226,9 +164,7 @@ fn render_icon_with_opacity(
     if target <= 0.5 {
         return;
     }
-    // Select the closest build-time raster, draw at a whole number of physical
-    // pixels, and snap the destination to the physical grid. Every standard
-    // 100-400% Windows scaling target has an exact pre-rasterized page.
+    // Rasterize and place the icon at whole physical pixels.
     let px = (target * ppp).round().clamp(6.0, 512.0);
     let side = px / ppp;
     let (texture, uv) = icon_texture(ctx, icon, px as u32);
@@ -363,18 +299,6 @@ mod tests {
     ];
 
     #[test]
-    fn each_context_uploads_its_own_atlas_once_per_size() {
-        for _ in 0..2 {
-            let ctx = egui::Context::default();
-            let atlas = icon_texture(&ctx, Icon::Folder, 16).0;
-            assert_eq!(icon_texture(&ctx, Icon::History, 16).0, atlas);
-            let manager = ctx.tex_manager();
-            let textures = manager.read();
-            assert_eq!(textures.meta(atlas).unwrap().name, "icon-atlas::16");
-        }
-    }
-
-    #[test]
     fn generated_mapping_is_exhaustive_and_preserves_aliases() {
         let manifest: serde_json::Value =
             serde_json::from_str(include_str!("manifest.json")).unwrap();
@@ -415,33 +339,6 @@ mod tests {
             assert_eq!(mask.len(), side * side);
             assert!(mask.iter().any(|value| *value > 0));
             assert!(mask.contains(&0));
-        }
-    }
-
-    #[test]
-    fn every_generated_cell_has_pixels_and_a_clear_gutter() {
-        for pixels in [11_u32, 24, 33, 67] {
-            let (width, _) = atlas_dimensions(pixels);
-            let image = build_atlas(pixels);
-            let cell = pixels + ICON_ATLAS_GUTTER * 2;
-            for index in 0..ICON_SPRITE_COUNT as u32 {
-                let x = (index % ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-                let y = (index / ICON_ATLAS_COLUMNS) * cell + ICON_ATLAS_GUTTER;
-                let alpha = |x: u32, y: u32| image.pixels[(y * width + x) as usize].a();
-                assert!(
-                    (y..y + pixels)
-                        .any(|row| { (x..x + pixels).any(|column| alpha(column, row) != 0) })
-                );
-                assert!(
-                    (x..x + pixels).all(|column| {
-                        alpha(column, y - 1) == 0 && alpha(column, y + pixels) == 0
-                    })
-                );
-                assert!(
-                    (y..y + pixels)
-                        .all(|row| { alpha(x - 1, row) == 0 && alpha(x + pixels, row) == 0 })
-                );
-            }
         }
     }
 

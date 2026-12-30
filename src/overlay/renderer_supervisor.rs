@@ -31,11 +31,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, Once};
 use std::time::Duration;
 
+pub(crate) mod frames;
 mod io;
 mod profile_pool;
+use frames::write_to;
 use io::{
     Phase, forward_stderr, liveness_failure, spawn_renderer_child, terminate_pid, wait_for,
-    write_shutdown_bounded, write_to,
+    write_shutdown_bounded,
 };
 use profile_pool::ProfilePool;
 #[cfg(test)]
@@ -459,9 +461,10 @@ impl<R: RendererRole> RendererSupervisor<R> {
 
     pub(crate) fn start_watchdog(&'static self) {
         self.watchdog.call_once(|| {
-            let started = std::thread::Builder::new()
-                .name(format!("{}-watchdog", R::NAME))
-                .spawn(move || self.watch());
+            let started =
+                crate::bg_thread::spawn_named(format!("{}-watchdog", R::NAME), move || {
+                    self.watch()
+                });
             if let Err(error) = started {
                 crate::log_info!("{} watchdog unavailable: {error}", R::LOG_PREFIX);
             }
@@ -554,8 +557,8 @@ impl<R: RendererRole> RendererSupervisor<R> {
             generation,
         });
         drop(process_guard);
-        std::thread::spawn(move || R::read_events(stdout, generation));
-        std::thread::spawn(move || {
+        crate::bg_thread::spawn(move || R::read_events(stdout, generation));
+        crate::bg_thread::spawn(move || {
             forward_stderr(&self.desired, R::LOG_PREFIX, stderr, generation)
         });
         crate::log_info!(

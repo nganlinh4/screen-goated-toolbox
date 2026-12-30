@@ -461,7 +461,12 @@ pub fn render_preset_editor(
         let graph_w = (content_right - graph_left - EDGE_GAP).max(320.0);
         let graph_min_h = (content_bottom - graph_top - EDGE_GAP - 12.0).max(300.0);
         ui.set_max_width(graph_w);
-        ui.push_id("node_graph_area", |ui| {
+        let graph_id = (
+            "node_graph_area",
+            config.active_preset_profile_idx,
+            &preset.id,
+        );
+        ui.push_id(graph_id, |ui| {
             egui::Frame::new()
                 .fill(graph_theme.card_bg())
                 .stroke(graph_theme.card_stroke())

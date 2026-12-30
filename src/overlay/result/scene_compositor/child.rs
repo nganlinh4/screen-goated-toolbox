@@ -2,12 +2,12 @@ use super::card_document::compositor_document;
 use super::dcomp::{DcompHost, build_host};
 use super::mailbox::{CommandBuffer, PushResult};
 use super::protocol::{ChildEvent, HostCommand, SceneCard};
+use crate::overlay::renderer_supervisor::frames;
 use serde::Deserialize;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MOUSE_EVENT_KIND, COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS,
 };
@@ -42,8 +42,10 @@ pub(super) static INPUT_SURFACE_HWND: AtomicIsize = AtomicIsize::new(0);
 static RENDERER_READY: AtomicBool = AtomicBool::new(false);
 static COMMANDS: LazyLock<Mutex<CommandBuffer>> =
     LazyLock::new(|| Mutex::new(CommandBuffer::default()));
-pub(super) static CARDS: LazyLock<Mutex<HashMap<isize, SceneCard>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+// Readers can cross reentrant Win32 calls. Share an immutable view without
+// holding a lock or copying every document and image for each input event.
+pub(super) type SceneSnapshot = Arc<HashMap<isize, SceneCard>>;
+pub(super) static CARDS: LazyLock<Mutex<SceneSnapshot>> = LazyLock::new(Mutex::default);
 
 thread_local! {
     pub(super) static HOST: RefCell<Option<DcompHost>> = const { RefCell::new(None) };
@@ -178,13 +180,7 @@ pub(super) fn create_host_window() -> anyhow::Result<HWND> {
 
 fn start_input_thread() {
     crate::bg_thread::spawn(|| {
-        for line in BufReader::new(std::io::stdin())
-            .lines()
-            .map_while(Result::ok)
-        {
-            let Ok(command) = serde_json::from_str::<HostCommand>(&line) else {
-                continue;
-            };
+        for command in frames::commands::<HostCommand>() {
             match COMMANDS.lock().unwrap().push(command) {
                 PushResult::Queued => post_host(WM_DRAIN_COMMANDS),
                 PushResult::Overflowed => emit_event(ChildEvent::ResyncRequested),
@@ -309,7 +305,11 @@ fn drain_commands(hwnd: HWND) {
 }
 
 pub(super) fn handle_renderer_event(body: &str) {
-    let message = serde_json::from_str::<serde_json::Value>(body).ok();
+    let message = if body.trim_start().starts_with('{') {
+        serde_json::from_str::<serde_json::Value>(body).ok()
+    } else {
+        None
+    };
     if !renderer_event_gate::accept(message.as_ref()) {
         return;
     }
@@ -341,31 +341,14 @@ pub(super) fn handle_renderer_event(body: &str) {
     }
     let host_value = HOST_HWND.load(Ordering::SeqCst);
     if host_value != 0
-        && message
-            .as_ref()
-            .is_some_and(|message| message.get("action").is_some())
+        && let Some(message) = message.as_ref()
+        && message.get("action").is_some()
     {
         let host = HWND(host_value as *mut std::ffi::c_void);
         let outcome = {
-            let region_only = matches!(
-                message
-                    .as_ref()
-                    .and_then(|value| value.get("action"))
-                    .and_then(|value| value.as_str()),
-                Some(
-                    "update_clickable_regions"
-                        | "restore_clickable_regions"
-                        | "processing_control_regions"
-                        | "release_refine_focus"
-                )
-            );
-            let cards = if region_only {
-                HashMap::new()
-            } else {
-                CARDS.lock().unwrap().clone()
-            };
+            let cards = CARDS.lock().unwrap().clone();
             let input = HWND(INPUT_SURFACE_HWND.load(Ordering::SeqCst) as *mut std::ffi::c_void);
-            super::button_input::handle_renderer_message(body, input, &cards)
+            super::button_input::handle_renderer_message(message, input, &cards)
         };
         match outcome {
             super::button_input::RendererInput::Unhandled => {}
@@ -382,8 +365,7 @@ pub(super) fn handle_renderer_event(body: &str) {
                     }
                 }
                 let epoch = message
-                    .as_ref()
-                    .and_then(|value| value.get("topology_epoch"))
+                    .get("topology_epoch")
                     .and_then(|value| value.as_str())
                     .unwrap_or("");
                 let epoch = serde_json::to_string(epoch).expect("epoch must serialize");
@@ -447,9 +429,12 @@ pub(super) fn handle_renderer_event(body: &str) {
         }
         "renderer_heartbeat" => emit_event(ChildEvent::Heartbeat),
         _ => {
+            // Reparse the original input to reject duplicate fields. Drop the
+            // gate's copy first, especially for a full-resolution image.
+            drop(message);
             if let Ok(event) = serde_json::from_str::<ChildEvent>(body) {
                 if let ChildEvent::CardDiagnostic { id, phase, .. } = &event
-                    && phase == "interactive_document_alive"
+                    && phase == "interactive_scene_ready"
                 {
                     HOST.with(|slot| {
                         if let Some(host) = slot.borrow().as_ref() {

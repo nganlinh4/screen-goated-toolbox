@@ -17,7 +17,7 @@ fn item(id: i64, name: &str) -> HistoryItem {
 
 #[test]
 fn a_prepared_save_cannot_reappear_after_clear_or_cancellation() {
-    let cache = Mutex::new(Vec::new());
+    let cache = HistoryCache::new(Vec::new());
     let epoch = AtomicU64::new(1);
     let context = CommitContext {
         cache: &cache,
@@ -27,20 +27,20 @@ fn a_prepared_save_cannot_reappear_after_clear_or_cancellation() {
         failed: &AtomicBool::new(false),
     };
     assert!(transactions::insert(item(1, "before"), None, 0, &context).is_none());
-    assert!(cache.lock().unwrap().is_empty());
+    assert!(cache.snapshot().is_empty());
     let token = crate::overlay::result::ChainCancelToken::new();
     token.cancel();
     assert!(transactions::insert(item(2, "cancelled"), Some(token), 1, &context).is_none());
-    assert!(cache.lock().unwrap().is_empty());
+    assert!(cache.snapshot().is_empty());
     let change = transactions::insert(item(3, "after"), None, 1, &context).unwrap();
-    assert!(cache.lock().unwrap().is_empty());
+    assert!(cache.snapshot().is_empty());
     assert!(transactions::publish_with(&cache, context.failed, change, |_| true, || {}).is_some());
-    assert_eq!(cache.lock().unwrap()[0].id, 3);
+    assert_eq!(cache.snapshot()[0].id, 3);
 }
 
 #[test]
 fn a_blocked_database_write_does_not_hold_the_cache() {
-    let cache = Arc::new(Mutex::new(vec![item(1, "original")]));
+    let cache = Arc::new(HistoryCache::new(vec![item(1, "original")]));
     let (entered, ready) = mpsc::channel();
     let (release, blocked) = mpsc::channel();
     let worker_cache = cache.clone();
@@ -61,7 +61,7 @@ fn a_blocked_database_write_does_not_hold_the_cache() {
     });
     ready.recv_timeout(Duration::from_secs(2)).unwrap();
     assert!(
-        cache.try_lock().is_ok(),
+        cache.try_snapshot().is_some(),
         "disk persistence held the UI cache lock"
     );
     release.send(()).unwrap();
@@ -95,7 +95,7 @@ fn clear_during_media_preparation_never_resurrects_the_older_save() {
         std::process::id()
     ));
     fs::create_dir(&directory).unwrap();
-    let cache = Arc::new(Mutex::new(Vec::new()));
+    let cache = Arc::new(HistoryCache::new(Vec::new()));
     let epoch = Arc::new(AtomicU64::new(0));
     let (tx, _rx) = mpsc::channel();
     let manager = super::super::HistoryManager {
@@ -103,7 +103,7 @@ fn clear_during_media_preparation_never_resurrects_the_older_save() {
         items: cache.clone(),
         persistence_failed: Arc::new(AtomicBool::new(false)),
         load_failed: false,
-        submission: Mutex::new(()),
+        submission: std::sync::Mutex::new(()),
         clear_epoch: epoch.clone(),
     };
     let (prepared, ready) = mpsc::channel();
@@ -127,11 +127,11 @@ fn clear_during_media_preparation_never_resurrects_the_older_save() {
         committed
     });
     let path = ready.recv_timeout(Duration::from_secs(2)).unwrap();
-    assert!(cache.try_lock().is_ok());
+    assert!(cache.try_snapshot().is_some());
     manager.clear_all();
     release.send(()).unwrap();
     assert!(!worker.join().unwrap());
-    assert!(cache.lock().unwrap().is_empty());
+    assert!(cache.snapshot().is_empty());
     assert!(!path.exists());
     fs::remove_dir(directory).unwrap();
 }
@@ -156,7 +156,7 @@ fn proved_media_is_removed_only_unchanged_and_unproven_media_as_legacy() {
     fs::write(&path, b"original").unwrap();
     assert!(remove_verified_file(&path, &proof).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"original");
-    let cache = Mutex::new(Vec::new());
+    let cache = HistoryCache::new(Vec::new());
     let removed = |proof: Option<MediaProof>| MediaRef {
         filename: path.file_name().unwrap().to_string_lossy().into_owned(),
         item_type: HistoryType::Text,
@@ -164,10 +164,10 @@ fn proved_media_is_removed_only_unchanged_and_unproven_media_as_legacy() {
     };
     remove_unreferenced(&directory, &cache, &[removed(Some(proof.clone()))]);
     assert!(path.exists(), "a replaced proved file must be retained");
-    cache.lock().unwrap().push(item(9, &removed(None).filename));
+    cache.publish(vec![item(9, &removed(None).filename)]);
     remove_unreferenced(&directory, &cache, &[removed(None)]);
     assert!(path.exists(), "a still-referenced file must be retained");
-    cache.lock().unwrap().clear();
+    cache.publish(Vec::new());
     remove_unreferenced(&directory, &cache, &[removed(None)]);
     assert!(
         !path.exists(),

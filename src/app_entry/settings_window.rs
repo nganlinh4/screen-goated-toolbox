@@ -4,7 +4,9 @@ use super::arguments::CreationUiTestApp;
 use crate::config::ThemeMode;
 use crate::{APP, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_WIDTH, gui};
 
-fn native_options_for_wgpu(viewport: eframe::egui::ViewportBuilder) -> eframe::NativeOptions {
+pub(crate) fn native_options_for_wgpu(
+    viewport: eframe::egui::ViewportBuilder,
+) -> eframe::NativeOptions {
     let mut options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Wgpu,
@@ -22,6 +24,19 @@ fn native_options_for_wgpu(viewport: eframe::egui::ViewportBuilder) -> eframe::N
             .backend_options
             .dx12
             .presentation_system = eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        // Settings and its tray surfaces keep a device for the app's lifetime.
+        // Start with small heaps and let them grow as the UI needs more space.
+        let descriptor = create_new.device_descriptor.clone();
+        create_new.device_descriptor = std::sync::Arc::new(move |adapter| {
+            let mut device = descriptor(adapter);
+            device.memory_hints = eframe::wgpu::MemoryHints::MemoryUsage;
+            // DX12 reserves this entire heap up front. egui needs one view per
+            // texture, even when the same atlas is drawn thousands of times.
+            // Leave room for all pointer animation frames and in-flight uploads.
+            let views = &mut device.required_limits.max_non_sampler_bindings;
+            *views = (*views).min(65_536);
+            device
+        });
     }
     options.wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
     options.wgpu_options.surface.desired_maximum_frame_latency = Some(1);

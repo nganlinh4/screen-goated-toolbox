@@ -104,7 +104,7 @@ it.each((['placeholder', 'ordinary'] as const).flatMap((kind) =>
       const workspace = useTimelineWorkspaceComposition({ composition, currentProjectDataRef: projectRef,
         currentProjectId: id, currentProjectIdRef: owner, currentTime: 0, duration: project.duration ?? 30,
         editorHistory: { replaceSnapshot: noop }, handleEditorRawVideoPathChange: noop,
-        isPlaceholderBackedProject: kind === 'placeholder', isPlaying: false, loadProjects: async () => [],
+        isPlaceholderBackedProject: kind === 'placeholder', isPlaying: false, refreshProjectEntry: async () => [],
         rawSetComposition: setComposition, rawSetSegment: setSegment, segmentRef, setComposition,
         setCompositionSilently: setComposition, setCurrentProjectData: noop, setCurrentVideo: setVideo,
         setEditorPreviewDuration: noop, setSegment, videoControllerRef: { current: undefined }, videoRef: { current: null } });

@@ -319,6 +319,20 @@ class MaintenanceTests(unittest.TestCase):
             maintenance.configure(self.repo, self.cache)
         self.assertEqual(config.read_bytes(), b"a" * 4096)
 
+    def test_temp_scope_matches_the_fixture_creator_without_granting_checkout_cleanup(self):
+        scope = self.base / "screen-goated-toolbox"
+        scope.mkdir()
+        for temp in (self.base, scope):
+            with self.subTest(temp=temp), mock.patch.dict(os.environ, TEMP=str(temp)), \
+                    mock.patch.object(tempfile, "gettempdir", return_value=str(temp)):
+                unit = unit_test_parent()
+                self.assertEqual(scope / "unit-tests", unit)
+                checkout = unit / "checkout"
+                self.assertFalse(maintenance.cache_location(checkout, unit / "cache"))
+                for repo, cache in ((REPO, unit / "cache"), (checkout, scope / "cache"), (checkout, unit)):
+                    with self.assertRaises(ValueError):
+                        maintenance.cache_location(repo, cache)
+
     @unittest.skipUnless(os.name == "nt", "Windows Task Scheduler wrapper")
     def test_task_retries_contention_and_propagates_errors(self):
         wrapper = self.repo / "tools" / "weekly-cargo-sweep.ps1"

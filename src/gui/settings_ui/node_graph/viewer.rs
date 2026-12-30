@@ -8,9 +8,8 @@ use eframe::egui;
 use egui_snarl::ui::{PinInfo, SnarlViewer};
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
 
-const NODE_HEADER_MIN_WIDTH: f32 = 170.0;
-
 pub struct ChainViewer<'a> {
+    pub(super) viewport: Option<super::viewport::Viewport>,
     pub text: &'a LocaleText,
     pub ui_language: String,
     pub changed: bool,
@@ -24,6 +23,7 @@ pub struct ChainViewer<'a> {
 impl<'a> ChainViewer<'a> {
     pub fn new(text: &'a LocaleText, config: &Config, preset_type: &str) -> Self {
         Self {
+            viewport: None,
             text,
             ui_language: config.ui_language.clone(),
             changed: false,
@@ -48,6 +48,28 @@ impl<'a> ChainViewer<'a> {
 }
 
 impl<'a> SnarlViewer<ChainNode> for ChainViewer<'a> {
+    fn current_transform(
+        &mut self,
+        transform: &mut egui::emath::TSTransform,
+        _snarl: &mut Snarl<ChainNode>,
+    ) {
+        if let Some(viewport) = &mut self.viewport {
+            viewport.apply(transform);
+        }
+    }
+
+    fn final_node_rect(
+        &mut self,
+        _node: NodeId,
+        rect: egui::Rect,
+        _ui: &mut egui::Ui,
+        _snarl: &mut Snarl<ChainNode>,
+    ) {
+        if let Some(viewport) = &mut self.viewport {
+            viewport.include(rect);
+        }
+    }
+
     fn title(&mut self, node: &ChainNode) -> String {
         match node {
             ChainNode::Input { block_type, .. } => {
@@ -94,13 +116,14 @@ impl<'a> SnarlViewer<ChainNode> for ChainViewer<'a> {
         snarl: &mut Snarl<ChainNode>,
     ) {
         let node = &snarl[node];
-        ui.set_min_width(NODE_HEADER_MIN_WIDTH);
-        // Reverting to vertical-centered horizontal layout which is standard/safe
+        let width = super::card_width(node);
+        ui.set_min_width(width);
         ui.horizontal(|ui| {
-            ui.set_min_width(NODE_HEADER_MIN_WIDTH);
+            ui.set_min_width(width);
             // Add icon based on node type
             match node {
                 ChainNode::Input { block_type, .. } => {
+                    ui.set_max_width(width);
                     let actual_type = if block_type == "input_adapter" {
                         self.preset_type.as_str()
                     } else {
@@ -121,7 +144,7 @@ impl<'a> SnarlViewer<ChainNode> for ChainViewer<'a> {
                         _ => "Input",
                     };
                     let prefix = self.text.preset_editor.node_input_prefix;
-                    ui.label(format!("{} {}", prefix, type_name));
+                    ui.add(egui::Label::new(format!("{prefix} {type_name}")).wrap());
                 }
                 ChainNode::Process { .. } => {
                     draw_icon_static(ui, Icon::Settings, Some(crate::gui::icons::ICON_MD));

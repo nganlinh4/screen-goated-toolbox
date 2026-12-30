@@ -56,17 +56,18 @@ pub(crate) fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
 }
 
 pub(crate) fn native_device() -> (wgpu::Device, wgpu::Queue) {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::DX12,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .expect("native DX12 adapter");
-    block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_features: wgpu::Features::PASSTHROUGH_SHADERS,
+    let options = crate::app_entry::native_options_for_wgpu(egui::ViewportBuilder::default());
+    let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = options.wgpu_options.wgpu_setup else {
+        panic!("settings must provide a native device configuration");
+    };
+    let instance = wgpu::Instance::new(setup.instance_descriptor);
+    let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: setup.power_preference,
         ..Default::default()
     }))
-    .expect("native capture device")
+    .expect("native DX12 adapter");
+    block_on(adapter.request_device(&(setup.device_descriptor)(&adapter)))
+        .expect("native capture device")
 }
 
 /// Render a headless egui frame through the shipping DX12 renderer. The caller

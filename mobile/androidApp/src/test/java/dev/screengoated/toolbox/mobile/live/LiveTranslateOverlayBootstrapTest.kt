@@ -194,7 +194,7 @@ class LiveTranslateOverlayBootstrapTest {
         assertTrue(webViewSource.contains("if(window.setTranscriptionModel) window.setTranscriptionModel("))
         assertTrue(mainJsSource.contains("translationBtn.hidden = s2sMode"))
         assertEquals("windows-fulltext-previousFullText-commitAdvance", fixture.requiredVisuals.textRendererContract)
-        assertTrue(builderSource.contains(".replace(\"{{ENABLE_INLINE_DIFF}}\", isTranslation.toString())"))
+        assertTrue(builderSource.contains("const inlineDiffEnabled = \$isTranslation;"))
         assertTrue(logicSource.contains("const fullText = oldText + newText;"))
         assertTrue(logicSource.contains("const previousCommittedLength = currentOldTextLength;"))
         assertTrue(logicSource.contains("const committedAdvanced = oldText.length > previousCommittedLength;"))
@@ -203,7 +203,7 @@ class LiveTranslateOverlayBootstrapTest {
         assertTrue(logicSource.contains("const promotingText = fullText.substring(previousCommittedLength, committedLength);"))
         assertTrue(logicSource.contains("const suffixText = fullText.substring(committedLength);"))
         assertTrue(logicSource.contains("previousFullText"))
-        assertTrue(logicSource.contains("inlineDiffEnabled && canAnimateWordDiff(previousFullText, fullText)"))
+        assertTrue(logicSource.contains("inlineDiffEnabled && wordDiff(previousFullText, fullText)"))
         assertEquals("active-ui-language-bundle", fixture.requiredVisuals.overlayLocaleSource)
         assertEquals("live-on-ui-language-change", fixture.requiredVisuals.overlayLocaleRefresh)
         assertTrue(webViewSource.contains("localeJson = overlayLocaleJson(uiLanguage)"))
@@ -358,7 +358,7 @@ class LiveTranslateOverlayBootstrapTest {
         private const val OVERLAY_MAIN_JS_PATH = "mobile/androidApp/src/main/assets/realtime_overlay/main.js"
         private const val OVERLAY_MAIN_JS_PART2_PATH =
             "mobile/androidApp/src/main/assets/realtime_overlay/main_part2.js"
-        private const val OVERLAY_LOGIC_JS_PATH = "mobile/androidApp/src/main/assets/realtime_overlay/logic.js"
+        private const val OVERLAY_LOGIC_JS_PATH = "ui-shared/live-translate/realtime_overlay/logic.js"
         private const val OVERLAY_STYLE_PATH = "mobile/androidApp/src/main/assets/realtime_overlay/style.css"
         private const val DICTIONARY_SYMBOL_PATH =
             "mobile/androidApp/src/main/assets/material-symbols/dictionary.svg"

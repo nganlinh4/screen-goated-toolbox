@@ -118,7 +118,7 @@ pub fn load_for_pipeline(bytes: Vec<u8>) -> Result<(RgbaImage, Vec<u8>)> {
         Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
     );
     let image = load_from_memory(&bytes)?;
-    let rgba = image.to_rgba8();
+    let rgba = image.into_rgba8();
     if common_format {
         return Ok((rgba, bytes));
     }
@@ -148,40 +148,40 @@ pub fn encode_jpeg_image(image: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
     encode_jpeg_rgb(rgb.as_raw(), rgb.width(), rgb.height(), quality)
 }
 
-/// Encode an RGB8 image as a Windows `CF_DIB` payload (40-byte `BITMAPINFOHEADER`
-/// followed by bottom-up, 4-byte-aligned 24bpp BGR scanlines).
+/// Plan a 24-bit CF_DIB for a zero-initialized destination. Return the required
+/// byte count and a one-shot writer so the caller owns the only allocation.
 #[cfg(not(feature = "recorder-worker"))]
-pub fn encode_dib_rgb24(rgb: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
-    let row_bytes = width as usize * 3;
-    ensure!(
-        width > 0 && height > 0 && rgb.len() == row_bytes * height as usize,
-        "invalid RGB buffer dimensions for DIB"
-    );
-    let stride = (row_bytes + 3) & !3;
+pub(crate) fn prepare_dib_rgb24(image: DynamicImage) -> Result<(usize, impl FnOnce(&mut [u8]))> {
+    const HEADER: usize = 40;
+    let (width, height) = (image.width(), image.height());
+    validate_dimensions(width, height)?;
+    let stride = (width as usize * 3).next_multiple_of(4);
     let image_size = stride * height as usize;
-    let mut dib = Vec::with_capacity(40 + image_size);
-    dib.extend_from_slice(&40_u32.to_le_bytes()); // biSize
-    dib.extend_from_slice(&(width as i32).to_le_bytes()); // biWidth
-    dib.extend_from_slice(&(height as i32).to_le_bytes()); // biHeight (bottom-up)
-    dib.extend_from_slice(&1_u16.to_le_bytes()); // biPlanes
-    dib.extend_from_slice(&24_u16.to_le_bytes()); // biBitCount
-    dib.extend_from_slice(&0_u32.to_le_bytes()); // biCompression (BI_RGB)
-    dib.extend_from_slice(&(image_size as u32).to_le_bytes()); // biSizeImage
-    dib.extend_from_slice(&0_i32.to_le_bytes()); // biXPelsPerMeter
-    dib.extend_from_slice(&0_i32.to_le_bytes()); // biYPelsPerMeter
-    dib.extend_from_slice(&0_u32.to_le_bytes()); // biClrUsed
-    dib.extend_from_slice(&0_u32.to_le_bytes()); // biClrImportant
-    let pad = stride - row_bytes;
-    for y in (0..height as usize).rev() {
-        let src_row = &rgb[y * row_bytes..(y + 1) * row_bytes];
-        for px in src_row.as_chunks::<3>().0 {
-            dib.push(px[2]);
-            dib.push(px[1]);
-            dib.push(px[0]);
+    let size = HEADER + image_size;
+    // Consume the decoder's RGB or RGBA allocation without an extra RGB copy.
+    let (pixels, channels) = match image {
+        DynamicImage::ImageRgba8(rgba) => (rgba.into_raw(), 4),
+        other => (other.into_rgb8().into_raw(), 3),
+    };
+
+    Ok((size, move |block: &mut [u8]| {
+        debug_assert_eq!(block.len(), size);
+        let (header, bitmap) = block.split_at_mut(HEADER);
+        // Positive height denotes bottom-up rows. Zeroed fields select BI_RGB.
+        header[0..4].copy_from_slice(&(HEADER as u32).to_le_bytes());
+        header[4..8].copy_from_slice(&width.to_le_bytes());
+        header[8..12].copy_from_slice(&height.to_le_bytes());
+        header[12..14].copy_from_slice(&1_u16.to_le_bytes());
+        header[14..16].copy_from_slice(&24_u16.to_le_bytes());
+        header[20..24].copy_from_slice(&(image_size as u32).to_le_bytes());
+
+        let rows = pixels.chunks_exact(width as usize * channels).rev();
+        for (src, dst) in rows.zip(bitmap.chunks_exact_mut(stride)) {
+            for (pixel, bgr) in src.chunks_exact(channels).zip(dst.as_chunks_mut::<3>().0) {
+                *bgr = [pixel[2], pixel[1], pixel[0]];
+            }
         }
-        dib.extend(std::iter::repeat_n(0_u8, pad));
-    }
-    Ok(dib)
+    }))
 }
 
 pub(crate) fn validate_dimensions(width: u32, height: u32) -> Result<()> {

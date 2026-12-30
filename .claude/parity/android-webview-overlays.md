@@ -11,6 +11,10 @@
 
 ## Rendering Contract
 
+- Live and preset overlays expand named slots only in the source template.
+  Inserted values stay literal, including names that contain two braces.
+  The caller still owns escaping for HTML, CSS and JavaScript. See the
+  [shared cases](../../parity-fixtures/android-webview-overlays/template-substitution.json).
 - Android overlay windows request hardware acceleration before their WebView is
   attached. A WebView does not keep a persistent hardware view layer because
   continuously animated transparent content would invalidate that extra

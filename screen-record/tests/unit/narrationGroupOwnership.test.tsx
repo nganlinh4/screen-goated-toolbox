@@ -106,7 +106,7 @@ describe('narration group ownership', () => {
         narrationSegments: original, beginBatch: vi.fn(), commitBatch: vi.fn() }),
       track: useTimelineTrackCallbacks({ applyCurrentComposition: vi.fn(), composition, currentProjectDataRef: project,
         duration: 30, isPlaceholderBackedProject: false, persistCurrentComposition: vi.fn(), segmentRef: { current: segment },
-        setComposition: vi.fn(), setCurrentProjectData: vi.fn(), setEditorPreviewDuration: vi.fn(), setSegment,
+        setComposition: vi.fn(), setEditorPreviewDuration: vi.fn(), setSegment,
         updateCurrentMusicSegments: vi.fn(), updatePlaceholderProjectDuration: vi.fn(),
         updateCurrentNarrationSegments: (update) => {
           composition = { ...composition, narrationSegments: update(composition.narrationSegments ?? []) };
@@ -321,7 +321,7 @@ describe('narration group ownership', () => {
     const options = {
       applyCurrentComposition: vi.fn(), composition: null, currentProjectDataRef: projectRef,
       duration: 30, isPlaceholderBackedProject: false, persistCurrentComposition: vi.fn(),
-      segmentRef: { current: null }, setComposition: vi.fn(), setCurrentProjectData: vi.fn(),
+      segmentRef: { current: null }, setComposition: vi.fn(),
       setEditorPreviewDuration: vi.fn(), setSegment: vi.fn(), updateCurrentMusicSegments: vi.fn(),
       updateCurrentNarrationSegments: update, updatePlaceholderProjectDuration: vi.fn(),
     };
@@ -429,7 +429,7 @@ describe('narration group ownership', () => {
       applyCurrentComposition: vi.fn(), composition: null,
       currentProjectDataRef: { current: { id: 'p' } as Project | null },
       duration: 30, isPlaceholderBackedProject: false, persistCurrentComposition: vi.fn(),
-      segmentRef: { current: null }, setComposition: vi.fn(), setCurrentProjectData: vi.fn(),
+      segmentRef: { current: null }, setComposition: vi.fn(),
       setEditorPreviewDuration: vi.fn(), setSegment: vi.fn(), updateCurrentMusicSegments: vi.fn(),
       updateCurrentNarrationSegments: (fn: (items: NarrationSegment[]) => NarrationSegment[]) => expect(fn(edited)).toEqual([]),
       updatePlaceholderProjectDuration: vi.fn(),
@@ -458,7 +458,7 @@ describe('narration group ownership', () => {
     const workspaceOptions = {
       composition: project.current.composition, currentProjectDataRef: project, currentProjectId: 'p', currentProjectIdRef: owner,
       currentTime: 0, duration: 30, editorHistory: { replaceSnapshot: vi.fn() }, handleEditorRawVideoPathChange: vi.fn(),
-      isPlaceholderBackedProject: false, isPlaying: true, loadProjects: vi.fn().mockResolvedValue(undefined),
+      isPlaceholderBackedProject: false, isPlaying: true, refreshProjectEntry: vi.fn().mockResolvedValue(undefined),
       rawSetComposition: vi.fn(), rawSetSegment: vi.fn(), segmentRef: { current: null }, setComposition,
       setCompositionSilently: vi.fn(), setCurrentProjectData: vi.fn(), setCurrentVideo: vi.fn(),
       setEditorPreviewDuration: vi.fn(), setSegment: vi.fn(), videoControllerRef: { current: undefined },

@@ -1,8 +1,8 @@
 use super::dcomp::DcompHost;
 use super::mailbox::{CommandBuffer, PushResult};
 use super::protocol::{ChildEvent, HostCommand, RecordingScene, StatusSnapshot};
+use crate::overlay::renderer_supervisor::frames;
 use std::cell::RefCell;
-use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{LazyLock, Mutex, Once};
 use webview2_com::ExecuteScriptCompletedHandler;
@@ -26,7 +26,6 @@ static COMMANDS: LazyLock<Mutex<CommandBuffer>> =
     LazyLock::new(|| Mutex::new(CommandBuffer::default()));
 pub(super) static SCENE: LazyLock<Mutex<StatusSnapshot>> =
     LazyLock::new(|| Mutex::new(StatusSnapshot::default()));
-static STDOUT: LazyLock<Mutex<std::io::Stdout>> = LazyLock::new(|| Mutex::new(std::io::stdout()));
 
 thread_local! {
     static HOST: RefCell<Option<DcompHost>> = const { RefCell::new(None) };
@@ -132,14 +131,8 @@ fn status_visual_and_input_hosts_are_nonfullscreen_before_show() {
 }
 
 fn start_input_thread() {
-    std::thread::spawn(|| {
-        for line in BufReader::new(std::io::stdin())
-            .lines()
-            .map_while(Result::ok)
-        {
-            let Ok(command) = serde_json::from_str::<HostCommand>(&line) else {
-                continue;
-            };
+    crate::bg_thread::spawn(|| {
+        for command in frames::commands::<HostCommand>() {
             match COMMANDS.lock().unwrap().push(command) {
                 PushResult::Queued => post_host(WM_DRAIN_COMMANDS),
                 PushResult::Overflowed => emit_event(ChildEvent::ResyncRequested),
@@ -204,6 +197,7 @@ fn drain_commands(hwnd: HWND) {
     }
     let commands = COMMANDS.lock().unwrap().drain();
     let mut scene_changed = false;
+    let mut script = Vec::new();
     for command in commands {
         if matches!(command, HostCommand::Shutdown) {
             unsafe {
@@ -214,12 +208,58 @@ fn drain_commands(hwnd: HWND) {
         apply_native_state(&command);
         // A level only moves the waveform; no window has to change for it.
         scene_changed |= !matches!(command, HostCommand::RecordingUpdate { .. });
-        if let Ok(json) = serde_json::to_string(&command) {
-            execute_script(&format!("window.applyStatusCommand({json});"));
+        if let Ok(body) = status_script(&mut script, &command) {
+            execute_script(body);
         }
     }
     if scene_changed {
         present_scene(hwnd);
+    }
+}
+
+fn status_script<'a>(
+    script: &'a mut Vec<u8>,
+    command: &HostCommand,
+) -> serde_json::Result<&'a str> {
+    // Reuse the same buffer within a batch. Allow room for notification text
+    // on full scene refreshes without keeping that capacity across frames.
+    script.clear();
+    let capacity = match command {
+        HostCommand::Snapshot { scene } => {
+            640 + scene
+                .notifications
+                .iter()
+                .map(|n| n.title.len() + n.snippet.len() + 96)
+                .sum::<usize>()
+        }
+        _ => 128,
+    };
+    script.reserve(capacity);
+    frames::append_command(script, command)?;
+    Ok(std::str::from_utf8(script).expect("serialized status command is UTF-8"))
+}
+
+#[test]
+fn successive_status_scripts_have_distinct_exact_contents() {
+    let mut script = Vec::new();
+    for command in [
+        HostCommand::Snapshot {
+            scene: StatusSnapshot::default(),
+        },
+        HostCommand::SelectionUpdate {
+            selecting: true,
+            text: "è\n\\\"".repeat(128),
+        },
+        HostCommand::RecordingUpdate {
+            state: "recording".into(),
+            rms: 0.125,
+        },
+    ] {
+        let json = serde_json::to_string(&command).unwrap();
+        assert_eq!(
+            status_script(&mut script, &command).unwrap(),
+            format!("window.applyHostFrame({json});")
+        );
     }
 }
 
@@ -352,67 +392,56 @@ fn apply_native_state(command: &HostCommand) {
 }
 
 pub(super) fn handle_renderer_message(body: &str) {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(body) else {
+    let Ok(event) = serde_json::from_str::<ChildEvent>(body) else {
         return;
     };
-    if value.get("type").and_then(|item| item.as_str()) == Some("scene_painted") {
-        let request = value.get("request").and_then(serde_json::Value::as_u64);
-        if request.is_some_and(super::first_frame::acknowledge) {
-            let scene = SCENE.lock().unwrap();
-            super::region::update(HWND(HOST_HWND.load(Ordering::SeqCst) as _), &scene);
-            super::first_frame::sync_input_window(scene.recording.as_ref());
+    match &event {
+        ChildEvent::ScenePainted { request } => {
+            if super::first_frame::acknowledge(*request) {
+                let scene = SCENE.lock().unwrap();
+                super::region::update(HWND(HOST_HWND.load(Ordering::SeqCst) as _), &scene);
+                super::first_frame::sync_input_window(scene.recording.as_ref());
+            }
+            return;
         }
-        return;
-    }
-    if value.get("type").and_then(|item| item.as_str()) == Some("rehearsed") {
-        REHEARSING.store(false, Ordering::SeqCst);
-        present_scene(HWND(HOST_HWND.load(Ordering::SeqCst) as _));
-        return;
-    }
-    if value.get("type").and_then(|item| item.as_str()) == Some("recording_regions") {
-        let pause = value
-            .get("pause")
-            .cloned()
-            .and_then(|rect| serde_json::from_value(rect).ok());
-        let cancel = value
-            .get("cancel")
-            .cloned()
-            .and_then(|rect| serde_json::from_value(rect).ok());
-        if let (Some(pause), Some(cancel)) = (pause, cancel) {
-            super::input::set_button_regions(pause, cancel);
+        ChildEvent::Rehearsed => {
+            REHEARSING.store(false, Ordering::SeqCst);
+            present_scene(HWND(HOST_HWND.load(Ordering::SeqCst) as _));
+            return;
         }
-        return;
-    }
-    let Ok(event) = serde_json::from_value::<ChildEvent>(value) else {
-        return;
-    };
-    if event == ChildEvent::Ready {
-        RENDERER_READY.store(true, Ordering::SeqCst);
-        let value = HOST_HWND.load(Ordering::SeqCst);
-        if value != 0 {
-            let hwnd = HWND(value as *mut std::ffi::c_void);
-            let display = super::display_metrics(hwnd);
-            execute_script(&format!(
-                "window.statusDisplayChanged({{x:{},y:{},width:{},height:{},scale:{}}});",
-                display.x, display.y, display.width, display.height, display.scale
-            ));
-            drain_commands(hwnd);
-            present_scene(hwnd);
-            rehearse_if_idle(hwnd);
+        ChildEvent::RecordingRegions { pause, cancel } => {
+            super::input::set_button_regions(*pause, *cancel);
+            return;
         }
-    } else if let ChildEvent::NotificationFinished {
-        through_id,
-        through_progress_order,
-    } = &event
-    {
-        SCENE
-            .lock()
-            .unwrap()
-            .finish_notifications(*through_id, *through_progress_order);
-        let value = HOST_HWND.load(Ordering::SeqCst);
-        if value != 0 {
-            present_scene(HWND(value as *mut std::ffi::c_void));
+        ChildEvent::Ready => {
+            RENDERER_READY.store(true, Ordering::SeqCst);
+            let value = HOST_HWND.load(Ordering::SeqCst);
+            if value != 0 {
+                let hwnd = HWND(value as *mut std::ffi::c_void);
+                let display = super::display_metrics(hwnd);
+                execute_script(&format!(
+                    "window.statusDisplayChanged({{x:{},y:{},width:{},height:{},scale:{}}});",
+                    display.x, display.y, display.width, display.height, display.scale
+                ));
+                drain_commands(hwnd);
+                present_scene(hwnd);
+                rehearse_if_idle(hwnd);
+            }
         }
+        ChildEvent::NotificationFinished {
+            through_id,
+            through_progress_order,
+        } => {
+            SCENE
+                .lock()
+                .unwrap()
+                .finish_notifications(*through_id, *through_progress_order);
+            let value = HOST_HWND.load(Ordering::SeqCst);
+            if value != 0 {
+                present_scene(HWND(value as *mut std::ffi::c_void));
+            }
+        }
+        _ => {}
     }
     emit_event(event);
 }
@@ -450,11 +479,7 @@ fn request_script_resync() {
 }
 
 pub(super) fn emit_event(event: ChildEvent) {
-    let mut stdout = STDOUT.lock().unwrap();
-    if serde_json::to_writer(&mut *stdout, &event).is_ok() {
-        let _ = stdout.write_all(b"\n");
-        let _ = stdout.flush();
-    }
+    let _ = frames::emit(&event);
 }
 
 fn resize_host(hwnd: HWND) {

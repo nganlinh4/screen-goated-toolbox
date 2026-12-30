@@ -49,7 +49,8 @@ pub mod result;
 pub(crate) mod rounded_selection;
 pub mod screen_record;
 pub mod screen_translate;
-pub mod selection; // Made public for extract_crop_from_hbitmap_public
+pub mod selection;
+mod selection_surface;
 pub(crate) mod shell_policy;
 pub(crate) mod status_compositor;
 pub(crate) mod store_support;
@@ -153,6 +154,9 @@ pub use text_selection::show_text_selection_tag;
 /// This prevents concurrent on-demand builds from exhausting WebView2 resources.
 pub static GLOBAL_WEBVIEW_MUTEX: LazyLock<std::sync::Mutex<()>> =
     LazyLock::new(|| std::sync::Mutex::new(()));
+
+// Templates shared with the recorder use the page formatter of their host.
+pub(crate) use sgt_templates::packed_text_format as format_page;
 
 // pub use crate::api::realtime_audio::show_realtime_overlay; // REMOVED - Incorrect path
 pub use realtime_webview::{

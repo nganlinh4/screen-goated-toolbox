@@ -2,7 +2,8 @@
 fn authored_html_acceptance_is_captured_from_the_shared_compositor() {
     let source = include_str!("child.rs");
 
-    assert!(source.contains("phase == \"interactive_document_alive\""));
+    assert!(source.contains("phase == \"interactive_scene_ready\""));
+    assert!(!source.contains("phase == \"interactive_document_alive\""));
     assert!(source.contains("acceptance_capture::capture_for_card(webview, *id)"));
 }
 

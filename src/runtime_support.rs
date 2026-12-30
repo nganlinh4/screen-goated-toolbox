@@ -220,7 +220,9 @@ fn install_webview2_runtime() -> Result<()> {
             let exe = std::env::current_exe()?;
             let marker = restart::current_process_marker()?;
             crate::gui::app::reserve_automatic_restart(|| {
-                webview2_restart_command(&exe, &marker).spawn().map(|_| ())
+                restart_command_with_parent(&exe, &marker)?
+                    .spawn()
+                    .map(|_| ())
             })
         },
         || {
@@ -289,27 +291,37 @@ fn install_failure_hint(error: &anyhow::Error, lang: &str) -> String {
     }
 }
 
-fn webview2_restart_command(executable: &Path, parent_marker: &str) -> std::process::Command {
-    restart_command_with_parent(executable, std::iter::empty::<&str>(), parent_marker)
-}
-
 /// Replacement startup waits for this exact process before acquiring its singleton.
 pub(crate) fn restart_command(
     executable: &Path,
     arguments: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
 ) -> std::io::Result<std::process::Command> {
     let marker = restart::current_process_marker()?;
-    Ok(restart_command_with_parent(executable, arguments, &marker))
+    let mut command = restart_command_with_parent(executable, &marker)?;
+    command.args(arguments);
+    Ok(command)
 }
 
 fn restart_command_with_parent(
     executable: &Path,
-    arguments: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     marker: &str,
-) -> std::process::Command {
+) -> std::io::Result<std::process::Command> {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    // CreateProcessW needs a verbatim image name beyond MAX_PATH. Preserve
+    // the selected native path without resolving it again after verification.
+    let extended;
+    let executable = if executable.as_os_str().len() >= 260
+        && executable.as_os_str().encode_wide().nth(259).is_some()
+    {
+        extended =
+            std::ffi::OsString::from_wide(&crate::verbatim_path::wide_for_file_api(executable)?);
+        Path::new(&extended)
+    } else {
+        executable
+    };
     let mut command = crate::system_command::background_command(executable);
-    command.args(arguments).env(restart::PARENT_MARKER, marker);
-    command
+    command.env(restart::PARENT_MARKER, marker);
+    Ok(command)
 }
 
 fn guarded_restart<T, R>(

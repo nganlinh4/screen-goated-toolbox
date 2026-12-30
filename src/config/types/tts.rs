@@ -32,6 +32,7 @@ pub enum TtsMethod {
 
 /// Independent sandbox settings for the TTS Playground mini app.
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 #[serde(default)]
 pub struct TtsPlaygroundSettings {
     pub mode: TtsPlaygroundMode,
@@ -99,6 +100,7 @@ pub enum TtsPlaygroundMode {
 
 /// Edge TTS voice configuration for a specific language
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct EdgeTtsVoiceConfig {
     /// ISO 639-1 language code (e.g., "en", "vi", "ko")
     pub language_code: String,
@@ -124,6 +126,7 @@ impl EdgeTtsVoiceConfig {
 
 /// Edge TTS settings with pitch, rate, volume, and per-language voice configs
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct EdgeTtsSettings {
     /// Pitch adjustment (-50 to +50 Hz, 0 = default)
     pub pitch: i32,
@@ -164,6 +167,7 @@ pub fn default_edge_tts_voice_configs() -> Vec<EdgeTtsVoiceConfig> {
 /// A condition for TTS that applies a specific speaking instruction
 /// when the detected language matches
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct TtsLanguageCondition {
     /// ISO 639-3 language code (e.g., "vie" for Vietnamese, "kor" for Korean)
     pub language_code: String,

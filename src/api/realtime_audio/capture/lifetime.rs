@@ -82,15 +82,36 @@ impl CaptureWorker {
     /// cannot be joined without hanging the caller too. It exits on its own
     /// once activation returns and it observes the stop flag.
     fn abandon(mut self) {
+        drop(self.signal_stop());
+    }
+
+    fn signal_stop(&mut self) -> Option<JoinHandle<()>> {
+        let worker = self.thread.take()?;
         self.stop.store(true, Ordering::Release);
-        drop(self.thread.take());
+        worker.thread().unpark();
+        Some(worker)
+    }
+
+    /// Called by the owned thread. A signal just before park leaves a token.
+    /// Spurious wakes must not change the endpoint polling interval.
+    pub(crate) fn wait_for_stop(stop: &AtomicBool, timeout: Duration) -> bool {
+        let deadline = std::time::Instant::now() + timeout;
+        loop {
+            if stop.load(Ordering::Acquire) {
+                return true;
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return false;
+            }
+            std::thread::park_timeout(remaining);
+        }
     }
 }
 
 impl Drop for CaptureWorker {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.signal_stop() {
             let _ = thread.join();
         }
     }
@@ -153,6 +174,36 @@ mod tests {
         drop(capture);
         session_stop.store(false, Ordering::Release);
         assert!(stopped.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn dropping_owner_wakes_the_poll_interval_and_joins() {
+        let (ready, started) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let worker = CaptureWorker::spawn("monitor-test", move |stop| {
+            ready.send(()).unwrap();
+            let cancelled = CaptureWorker::wait_for_stop(&stop, Duration::from_secs(6));
+            done.send(cancelled).unwrap();
+        })
+        .unwrap();
+        started.recv_timeout(Duration::from_secs(3)).unwrap();
+        let join = std::thread::spawn(move || drop(worker));
+        assert!(finished.recv_timeout(Duration::from_secs(3)).unwrap());
+        join.join().unwrap();
+    }
+
+    #[test]
+    fn spurious_wake_is_not_an_endpoint_poll_or_cancellation() {
+        std::thread::spawn(|| {
+            let stop = AtomicBool::new(false);
+            let interval = Duration::from_millis(10);
+            std::thread::current().unpark();
+            let started = std::time::Instant::now();
+            assert!(!CaptureWorker::wait_for_stop(&stop, interval));
+            assert!(started.elapsed() >= interval);
+        })
+        .join()
+        .unwrap();
     }
 
     #[test]

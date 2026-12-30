@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { editCompositionSubtitleView } from '@/lib/compositionSubtitleEditing';
+import { updateCompositionClip } from '@/lib/projectComposition';
 import { getCompositionClipRenderSegment } from '@/lib/compositionSubtitles';
-import { createSubtitleTrackStateFromSegments, getSubtitleTracks, normalizeSubtitleTrackState } from '@/lib/subtitleTracks';
+import { createSubtitleTrackStateFromSegments, getSubtitleTracks, getVisibleSubtitleSegments, normalizeSubtitleTrackState } from '@/lib/subtitleTracks';
 import { deleteSubtitleIdsAcrossTracks, updateSubtitleStylesAcrossTracks } from '@/lib/subtitleTrackMutations';
 import { defaultSubtitleStyle } from '@/lib/subtitleDefaults';
 import { DEFAULT_BACKGROUND_CONFIG } from '@/lib/appUtils';
@@ -28,6 +29,29 @@ function fixture() {
 }
 
 describe('explicit edits of sequence-owned subtitle views', () => {
+  it('keeps a shared segment for metadata sync but isolates an incoming edit', () => {
+    const { composition } = fixture();
+    const segment = composition.globalSegment!;
+    const first = updateCompositionClip(composition, 'clip', { segment });
+    const stored = first.clips[1].segment;
+    expect(stored.subtitleSegments![0].style).not.toBe(segment.subtitleSegments![0].style);
+    const next = updateCompositionClip(first, 'clip', { segment: stored, duration: 22 });
+    expect(next.clips[1].duration).toBe(22);
+    expect(next.clips[1].segment).toBe(stored);
+    expect(first.clips[1].duration).toBe(21);
+  });
+
+  it('renders the chosen track in older projects without making editable copies', () => {
+    const { composition } = fixture();
+    const segment = composition.globalSegment!;
+    const translated = [{ ...segment.subtitleSegments![0], text: 'Alternate' }];
+    const track = { id: 'alternate', kind: 'translation' as const, segments: translated };
+    const legacy = { ...segment, subtitleTracks: [track],
+      activeSubtitleView: { kind: 'track' as const, trackId: track.id } };
+    expect(getVisibleSubtitleSegments(legacy)).toBe(translated);
+    expect(getVisibleSubtitleSegments(legacy)).toEqual(normalizeSubtitleTrackState(legacy).subtitleSegments);
+  });
+
   it('reads legacy cues in place and isolates them when creating an editable snapshot', () => {
     const { composition } = fixture();
     const legacy = { ...composition.globalSegment!, subtitleTracks: undefined };

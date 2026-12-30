@@ -354,6 +354,16 @@ export async function idbUpdateProjectBundle(
       try { await done; } catch { /* The stale transaction was intentionally aborted. */ }
       return undefined;
     }
+    if (PROJECT_SWITCH_DEBUG) {
+      console.warn(
+        `[ProjectSwitch] ${JSON.stringify({
+          event: "project-manager:update",
+          targetProjectId: id,
+          prev: summarizeStoredProject(previousProject),
+          updates: summarizeProjectUpdate(updates),
+        })}`,
+      );
+    }
     const mediaUpdates = updates as Partial<ProjectMediaFields>;
     if ("videoBlob" in updates) {
       writeOptionalBlob(transaction.objectStore("videos"), id, mediaUpdates.videoBlob);

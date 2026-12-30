@@ -1,12 +1,14 @@
 import React, { lazy, Suspense } from "react";
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { useVideoPlayback } from "@/hooks/useVideoPlayback";
 import { PreviewCanvas, type PreviewCanvasProps } from "@/components/PreviewCanvas";
 import { createVideoController } from "@/lib/videoController";
+import { videoRenderer } from "@/lib/videoRenderer";
+import { createSyntheticProjectFixture } from "@/testHarness/syntheticProject";
 import { notifyPreviewMediaMounted } from "@/lib/previewMediaLifecycle";
 
-vi.mock("@/lib/videoRenderer", () => ({ videoRenderer: {} }));
+vi.mock("@/lib/videoRenderer", () => ({ videoRenderer: { drawFrame: vi.fn(), updateRenderContext: vi.fn() } }));
 vi.mock("@/lib/videoController", () => ({ createVideoController: vi.fn() }));
 vi.mock("@/lib/thumbnailGenerator", () => ({ thumbnailGenerator: {} }));
 vi.mock("@/hooks/useSettings", () => ({ useSettings: () => ({ t: {} }) }));
@@ -45,4 +47,30 @@ it("attaches the playback controller when a deferred editor mounts after its par
   expect(createVideoController).toHaveBeenCalledTimes(1);
   view.unmount();
   expect(destroy).toHaveBeenCalledTimes(1);
+});
+
+it.each([true, false])("paints the latest project on deferred mount without a second draw, timeline only = %s", (isTimelineOnly) => {
+  const controller = { destroy: vi.fn(), updateRenderOptions: vi.fn() };
+  vi.mocked(createVideoController).mockReturnValue(controller as unknown as ReturnType<typeof createVideoController>);
+  vi.mocked(videoRenderer.drawFrame).mockClear();
+  const { segment, backgroundConfig } = createSyntheticProjectFixture();
+  if (!isTimelineOnly) segment.mediaMode = undefined;
+  const mousePositionsRef = { current: [] };
+  const initialProps = { segment, backgroundConfig, mousePositionsRef, isCropping: false, isTimelineOnly };
+  const { result, rerender, unmount } = renderHook(useVideoPlayback, { initialProps });
+  const later = { ...segment, trimEnd: 42 };
+  rerender({ ...initialProps, segment: later });
+  expect(videoRenderer.drawFrame).not.toHaveBeenCalled();
+  const video = document.createElement("video");
+  const canvas = document.createElement("canvas");
+  result.current.videoRef.current = video;
+  result.current.canvasRef.current = canvas;
+  act(() => notifyPreviewMediaMounted(video, canvas));
+  act(() => notifyPreviewMediaMounted(video, canvas));
+  const paint = isTimelineOnly ? videoRenderer.drawFrame : controller.updateRenderOptions;
+  expect(paint).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ segment: later }));
+  rerender({ ...initialProps, segment: { ...later, trimEnd: 50 } });
+  expect(paint).toHaveBeenCalledTimes(2);
+  if (!isTimelineOnly) expect(videoRenderer.drawFrame).not.toHaveBeenCalled();
+  unmount();
 });

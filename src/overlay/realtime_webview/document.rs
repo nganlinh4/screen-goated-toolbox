@@ -3,7 +3,7 @@
 pub(super) fn compositor_document(transcription: &str, translation: &str) -> String {
     let transcription = script_string(transcription);
     let translation = script_string(translation);
-    sgt_templates::packed_format!(
+    sgt_templates::packed_text_format!(
         r#"<!doctype html>
 <html>
 <head>

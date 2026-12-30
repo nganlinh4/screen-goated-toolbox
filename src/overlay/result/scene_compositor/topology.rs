@@ -140,8 +140,9 @@ pub(super) fn localize(mut command: HostCommand, origin: Origin) -> Option<HostC
                 translate_controls(&mut card.controls, dx, dy)?;
             }
         }
-        HostCommand::Stream { card } => translate_controls(&mut card.controls, dx, dy)?,
-        HostCommand::Finalize { card } => translate_controls(&mut card.controls, dx, dy)?,
+        HostCommand::Stream { card } | HostCommand::Finalize { card } => {
+            translate_controls(&mut card.controls, dx, dy)?;
+        }
         HostCommand::Processing { effects } => {
             for effect in effects {
                 translate_rect(&mut effect.rect, dx, dy)?;

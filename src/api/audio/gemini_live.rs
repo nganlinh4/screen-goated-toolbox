@@ -6,6 +6,7 @@ mod pending_audio;
 mod speech_boundaries;
 mod stream_loop;
 
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -151,7 +152,7 @@ pub(crate) fn record_and_stream_gemini_live(
         }
     };
 
-    let audio_buffer: Arc<Mutex<Vec<i16>>> = Arc::new(Mutex::new(Vec::new()));
+    let audio_buffer = CaptureBuffer::default();
     let full_audio_buffer = Arc::new(Mutex::new(super::retention::AudioAttachment::default()));
     let accumulated_text: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     let mut transcribe_text = crate::api::gemini_transcribe::TranscriptState::default();
@@ -228,7 +229,7 @@ pub(crate) fn record_and_stream_gemini_live(
 
     if !abort_signal.load(Ordering::SeqCst) {
         // Send remaining audio and wait for final transcriptions
-        let remaining: Vec<i16> = std::mem::take(&mut *audio_buffer.lock().unwrap());
+        let remaining: Vec<i16> = audio_buffer.take();
         if !remaining.is_empty() {
             let _ = session.send_audio_pcm(&remaining, 16_000);
         }
@@ -284,11 +285,12 @@ pub(crate) fn record_and_stream_gemini_live(
         let samples = full_audio_buffer.lock().unwrap();
         samples.wav()
     };
+    drop(full_audio_buffer);
 
     crate::overlay::process::show_audio_result(
         preset,
         final_text,
-        final_wav,
+        final_wav.into(),
         rect,
         retrans,
         overlay_hwnd,
@@ -300,7 +302,7 @@ pub(crate) fn record_and_stream_gemini_live(
 fn build_audio_stream(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     full_buffer: Arc<Mutex<super::retention::AudioAttachment>>,
     pause_signal: Arc<AtomicBool>,
     session: (
@@ -312,29 +314,23 @@ fn build_audio_stream(
     let (stop_signal, recording_token) = session;
     let diagnostics = super::capture_diagnostics::CaptureDiagnostics::new("preset-live", source);
     let callback_diagnostics = diagnostics.clone();
+    let mut drops = super::retention::DropReport::default();
     let result = super::pcm_capture::build(
         device,
         config,
         super::pcm_capture::CaptureOptions {
-            interleaved: false,
             stop: stop_signal,
             pause: pause_signal,
             diagnostics: diagnostics.clone(),
         },
-        move |pcm| {
-            crate::overlay::recording::update_viz_if_current_recording(
-                &recording_token,
-                crate::api::gemini_transcribe::compute_i16_rms(&pcm),
-            );
-            if let Ok(mut buffer) = audio_buffer.lock() {
-                let dropped = super::retention::append_pending(&mut buffer, &pcm);
-                if dropped > 0 {
-                    callback_diagnostics
-                        .event("pending_overflow", &format!("dropped_samples={dropped}"));
-                }
+        move |pcm, rms| {
+            crate::overlay::recording::update_viz_if_current_recording(&recording_token, rms);
+            if let Some(dropped) = drops.report(audio_buffer.append(pcm)) {
+                callback_diagnostics
+                    .event("pending_overflow", &format!("dropped_samples={dropped}"));
             }
             if let Ok(mut full) = full_buffer.lock()
-                && full.extend(&pcm)
+                && full.extend(pcm)
             {
                 callback_diagnostics.event(
                     "attachment_limit",

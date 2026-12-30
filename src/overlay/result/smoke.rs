@@ -188,7 +188,6 @@ pub(crate) fn run() -> i32 {
         && forward_restored
         && refine_editor
         && restarted;
-    std::thread::sleep(Duration::from_millis(500));
     close_cards(&cards);
     for (_, _, thread) in cards {
         let _ = thread.join();
@@ -228,10 +227,16 @@ fn verify_refine_editor(cards: &[(HWND, String, std::thread::JoinHandle<()>)]) -
     super::set_refine_text(hwnd, FIRST_INSERT, true);
     let first_roundtrip = wait_for_refine_draft(hwnd, &format!("{INITIAL}{FIRST_INSERT}"));
 
-    let restarted = super::scene_compositor::restart_and_wait(Duration::from_secs(10));
+    let rendered = || {
+        cards.last().is_some_and(|(_, trace, _)| {
+            super::scene_compositor::wait_for_card_pixels(trace, Duration::from_secs(5))
+        })
+    };
+    let restarted =
+        super::scene_compositor::restart_and_wait(Duration::from_secs(10)) && rendered();
     let recovered =
-        super::scene_compositor::recover_after_failure_and_wait(Duration::from_secs(10));
-    std::thread::sleep(Duration::from_millis(200));
+        super::scene_compositor::recover_after_failure_and_wait(Duration::from_secs(10))
+            && rendered();
     super::set_refine_text(hwnd, SECOND_INSERT, true);
     let second_roundtrip =
         wait_for_refine_draft(hwnd, &format!("{INITIAL}{FIRST_INSERT}{SECOND_INSERT}"));

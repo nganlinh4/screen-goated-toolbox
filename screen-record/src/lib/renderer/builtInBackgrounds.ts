@@ -9,7 +9,7 @@ import {
   type LinearBackgroundPreset,
   type StackedRadialBackgroundPreset,
 } from '@/lib/backgroundPresets';
-import { clamp01, hashNoise, hexToLinear, linearToSrgb, mix, parseHexChannels, smoothstep } from './gradientMath';
+import { clamp01, distance2D, hashNoise, hexToLinear, linearToSrgbByte, mix, parseHexChannels, smoothstep } from './gradientMath';
 import { getBuiltInBackgroundRenderSize, setCachedBuiltInBackground } from './builtInBackgroundPreview';
 import {
   fillMatteCollageBackgroundPixels,
@@ -120,8 +120,8 @@ function fillDiagonalGlowBackgroundPixels(
         litB = mix(midColor[2], endColor[2], t);
       }
 
-      const glowADistance = Math.hypot(ux - preset.glowACenter[0], uy - preset.glowACenter[1]);
-      const glowBDistance = Math.hypot(ux - preset.glowBCenter[0], uy - preset.glowBCenter[1]);
+      const glowADistance = distance2D(ux - preset.glowACenter[0], uy - preset.glowACenter[1]);
+      const glowBDistance = distance2D(ux - preset.glowBCenter[0], uy - preset.glowBCenter[1]);
       const glowA =
         smoothstep(preset.glowAOuterRadius, preset.glowAInnerRadius, glowADistance) * preset.glowAStrength;
       const glowB =
@@ -134,7 +134,7 @@ function fillDiagonalGlowBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(ux - 0.5, uy - 0.5)
+        distance2D(ux - 0.5, uy - 0.5)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.82, vignette);
       litG = mix(litG, litG * 0.82, vignette);
@@ -147,9 +147,9 @@ function fillDiagonalGlowBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }
@@ -175,7 +175,7 @@ function sampleRibbon(
   const curve = Math.sin(t * Math.PI * curveFreq) * curveAmp;
   const curveX = start[0] + (segX * t) + (normalX * curve);
   const curveY = start[1] + (segY * t) + (normalY * curve);
-  const distance = Math.hypot(point[0] - curveX, point[1] - curveY);
+  const distance = distance2D(point[0] - curveX, point[1] - curveY);
   const edgeFade = smoothstep(0.01, 0.14, t) * (1 - smoothstep(0.84, 0.99, t));
   const band = (1 - smoothstep(width * 0.55, width * 2.25, distance)) * edgeFade * intensity;
   const core = (1 - smoothstep(width * 0.10, width * 0.72, distance)) * edgeFade * intensity;
@@ -240,7 +240,7 @@ function fillEdgeRibbonBackgroundPixels(
       litG += glowColor[1] * coreGlow;
       litB += glowColor[2] * coreGlow;
 
-      const glowDistance = Math.hypot(point[0] - glowCenter[0], point[1] - glowCenter[1]);
+      const glowDistance = distance2D(point[0] - glowCenter[0], point[1] - glowCenter[1]);
       const glowStrength = (1 - smoothstep(0, preset.glowRadius, glowDistance)) * preset.glowIntensity;
       litR += glowColor[0] * glowStrength;
       litG += glowColor[1] * glowStrength;
@@ -249,7 +249,7 @@ function fillEdgeRibbonBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot((ux - 0.5) * aspect, uy - 0.5)
+        distance2D((ux - 0.5) * aspect, uy - 0.5)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.82, vignette);
       litG = mix(litG, litG * 0.82, vignette);
@@ -262,9 +262,9 @@ function fillEdgeRibbonBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }

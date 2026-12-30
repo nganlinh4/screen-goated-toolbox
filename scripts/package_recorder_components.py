@@ -184,6 +184,23 @@ def license_ids(expression: str | None) -> list[str]:
     ]
 
 
+def license_reference(record: dict, documents: dict[str, dict[str, str]]) -> dict:
+    """Preserve the original bytes and every per-package name and digest."""
+    ref = record.copy()
+    encoded = ref.pop("base64")
+    raw = base64.b64decode(encoded, validate=True)
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != ref["sha256"] or len(raw) != ref["sizeBytes"]:
+        raise RuntimeError(f"license document does not match its inventory: {ref['name']}")
+    if digest not in documents:
+        try:
+            # Decode the bytes directly. Text-mode reads can normalize line endings.
+            documents[digest] = {"text": raw.decode("utf-8")}
+        except UnicodeDecodeError:
+            documents[digest] = {"base64": encoded}
+    return ref
+
+
 def complete_license_inventory(kind: str, packages: list[dict[str, object]], supplemental_texts: dict | None = None) -> dict[str, object]:
     required = set()
     for package in packages:
@@ -216,11 +233,18 @@ def complete_license_inventory(kind: str, packages: list[dict[str, object]], sup
         if not match:
             raise RuntimeError(f"complete {license_id} text is missing from {kind} inventory")
         corpus[license_id] = match
+    documents: dict[str, dict[str, str]] = {}
+    entries = [
+        {**package, "files": [license_reference(record, documents) for record in package["files"]]}
+        for package in packages
+    ]
+    references = {key: license_reference(record, documents) for key, record in corpus.items()}
     return {
-        "schemaVersion": 1,
+        "schemaVersion": 2,
         "kind": kind,
-        "packages": packages,
-        "standardLicenseTexts": corpus,
+        "packages": entries,
+        "standardLicenseTexts": references,
+        "documents": documents,
     }
 
 
@@ -254,6 +278,11 @@ def deterministic_zip(target: Path, files: list[tuple[str, Path]]) -> None:
         for relative, source in sorted(files):
             info = zipfile.ZipInfo(relative, FIXED_TIMESTAMP)
             info.compress_type = zipfile.ZIP_DEFLATED
+            # A caller-provided ZipInfo does not inherit the archive level.
+            if hasattr(info, "compress_level"):
+                info.compress_level = archive.compresslevel
+            else:
+                info._compresslevel = archive.compresslevel  # Python 3.12
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             with source.open("rb") as reader, archive.open(info, "w") as writer:

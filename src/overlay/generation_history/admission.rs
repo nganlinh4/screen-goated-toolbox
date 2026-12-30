@@ -496,7 +496,7 @@ fn ensure_capacity(
             index -= 1;
             if selected_ids.contains(&store.entries[index].id) {
                 let entry = store.entries.remove(index);
-                if !queue_managed_cleanup(&mut store, entry.clone()) {
+                if !queue_managed_cleanup(&mut store, &entry) {
                     store.entries.push(entry);
                 }
             }

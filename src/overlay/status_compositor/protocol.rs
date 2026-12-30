@@ -71,7 +71,7 @@ pub struct NotificationScene {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum HostCommand {
     Snapshot {
         scene: StatusSnapshot,
@@ -129,6 +129,19 @@ pub enum HostCommand {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChildEvent {
+    // Local renderer acknowledgements share the decoder with forwarded
+    // events. They must never be written to the host pipe.
+    #[serde(skip_serializing)]
+    ScenePainted {
+        request: u64,
+    },
+    #[serde(skip_serializing)]
+    Rehearsed,
+    #[serde(skip_serializing)]
+    RecordingRegions {
+        pause: PhysicalRect,
+        cancel: PhysicalRect,
+    },
     Ready,
     Heartbeat,
     RecordingReady {
@@ -175,6 +188,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn renderer_acknowledgements_are_typed_and_never_forwarded() {
+        let painted = r#"{"type":"scene_painted","request":18446744073709551615}"#;
+        let buttons = r#"{"type":"recording_regions","pause":{"x":-1,"y":0,"width":15,"height":18},"cancel":{"x":18,"y":0,"width":12,"height":18}}"#;
+        for (json, expected) in [
+            (painted, ChildEvent::ScenePainted { request: u64::MAX }),
+            (r#"{"type":"rehearsed"}"#, ChildEvent::Rehearsed),
+            (
+                buttons,
+                ChildEvent::RecordingRegions {
+                    pause: PhysicalRect {
+                        x: -1,
+                        y: 0,
+                        width: 15,
+                        height: 18,
+                    },
+                    cancel: PhysicalRect {
+                        x: 18,
+                        y: 0,
+                        width: 12,
+                        height: 18,
+                    },
+                },
+            ),
+        ] {
+            let parsed = serde_json::from_str::<ChildEvent>(json).unwrap();
+            assert_eq!(parsed, expected);
+            assert!(serde_json::to_string(&parsed).is_err());
+        }
+        for malformed in [
+            r#"{"type":"scene_painted","request":-1}"#,
+            r#"{"type":"recording_regions","pause":null}"#,
+            r#"{"type":"ready","type":"heartbeat"}"#,
+        ] {
+            assert!(serde_json::from_str::<ChildEvent>(malformed).is_err());
+        }
+    }
+
+    #[test]
     fn stale_fade_completion_preserves_new_progress() {
         let mut scene = StatusSnapshot {
             progress: Some(ProgressScene {
@@ -215,8 +266,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(command).unwrap(),
             serde_json::json!({
-                "type": "progress_remove_before_capture",
-                "request_id": 17
+                "progress_remove_before_capture": { "request_id": 17 }
             })
         );
         let event: ChildEvent = serde_json::from_value(serde_json::json!({

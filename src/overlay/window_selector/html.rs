@@ -12,7 +12,7 @@ pub fn generate_html(
         &serde_json::to_string(entries).unwrap_or_else(|_| "[]".to_string()),
     );
 
-    format!(
+    crate::overlay::format_page!(
         r##"<!DOCTYPE html>
 <html lang="en" data-theme="{theme}">
 <head>

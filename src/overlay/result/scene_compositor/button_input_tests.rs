@@ -19,7 +19,10 @@ fn refinement_focus_messages_use_an_explicit_child_contract() {
     cards.insert(42, card);
     assert_eq!(
         handle_renderer_message(
-            r#"{"action":"request_refine_focus","hwnd":"42","editSession":"123"}"#,
+            &serde_json::from_str(
+                r#"{"action":"request_refine_focus","hwnd":"42","editSession":"123"}"#
+            )
+            .unwrap(),
             windows::Win32::Foundation::HWND::default(),
             &cards,
         ),
@@ -30,7 +33,10 @@ fn refinement_focus_messages_use_an_explicit_child_contract() {
     );
     assert_eq!(
         handle_renderer_message(
-            r#"{"action":"request_refine_focus","hwnd":"42","editSession":"122"}"#,
+            &serde_json::from_str(
+                r#"{"action":"request_refine_focus","hwnd":"42","editSession":"122"}"#
+            )
+            .unwrap(),
             windows::Win32::Foundation::HWND::default(),
             &cards,
         ),
@@ -43,7 +49,10 @@ fn refinement_focus_messages_use_an_explicit_child_contract() {
         card.controls.is_editing = state != "not_editing";
         assert_eq!(
             handle_renderer_message(
-                r#"{"action":"request_refine_focus","hwnd":"42","editSession":"123"}"#,
+                &serde_json::from_str(
+                    r#"{"action":"request_refine_focus","hwnd":"42","editSession":"123"}"#
+                )
+                .unwrap(),
                 windows::Win32::Foundation::HWND::default(),
                 &cards
             ),
@@ -52,7 +61,7 @@ fn refinement_focus_messages_use_an_explicit_child_contract() {
     }
     assert_eq!(
         handle_renderer_message(
-            r#"{"action":"release_refine_focus","hwnd":"0"}"#,
+            &serde_json::from_str(r#"{"action":"release_refine_focus","hwnd":"0"}"#).unwrap(),
             windows::Win32::Foundation::HWND::default(),
             &cards,
         ),

@@ -19,7 +19,7 @@ import {
   isManagedImportedVideoPath,
   writeBlobToTempMediaFile,
 } from "@/lib/mediaServer";
-import { getVisibleSubtitleSegments } from "@/lib/subtitleTracks";
+import { getTimelineContentEnd } from "@/lib/timelineDuration";
 import {
   summarizeLoadedBackground,
   PROJECT_LOAD_DEBUG,
@@ -177,10 +177,11 @@ export function useProjects(props: UseProjectsProps) {
           const legacyDuration = Math.max(
             project.duration ?? 0,
             project.segment?.trimEnd ?? 0,
-            ...getVisibleSubtitleSegments(project.segment)
-              .map((subtitle) => subtitle.endTime)
-              .filter(Number.isFinite),
-            1,
+            getTimelineContentEnd(
+              project.segment,
+              project.composition?.audioSegments,
+              project.composition?.narrationSegments,
+            ),
           );
           const placeholder = await createAudioPlaceholderVideo(
             legacyDuration,

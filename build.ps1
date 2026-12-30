@@ -343,30 +343,16 @@ $builtArtifacts = @()
 # preserves Windows paths containing spaces and replaces the target rustflags from .cargo/config,
 # so the static CRT flag is repeated here intentionally.
 $rustFlagSeparator = [char]0x1f
-$workspaceRoot = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+. (Join-Path $PSScriptRoot "scripts\windows-build-paths.ps1")
+$pathMaps = @(Get-SgtBuildSourceMaps -RepoRoot $PSScriptRoot -ManifestPath (Join-Path $PSScriptRoot "Cargo.toml"))
 $releaseRustFlags = @(
     "-C",
     "target-feature=+crt-static",
     "-C",
-    "link-arg=/Brepro",
-    "--remap-path-prefix=$workspaceRoot=/sgt"
+    "link-arg=/Brepro"
+    $pathMaps | ForEach-Object { "--remap-path-prefix=$($_.Source)=$($_.Destination)" }
 )
 $rustProfile = "release"
-$cargoHome = if ($env:CARGO_HOME) {
-    [IO.Path]::GetFullPath($env:CARGO_HOME).TrimEnd('\')
-}
-else {
-    [IO.Path]::GetFullPath((Join-Path $HOME ".cargo")).TrimEnd('\')
-}
-$releaseRustFlags += "--remap-path-prefix=$cargoHome=/cargo"
-
-$userProfile = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
-$privateBuildPaths = @($workspaceRoot, $cargoHome)
-if (-not [string]::IsNullOrWhiteSpace($userProfile)) {
-    $userProfile = [IO.Path]::GetFullPath($userProfile).TrimEnd('\')
-    $releaseRustFlags += "--remap-path-prefix=$userProfile=/build-user"
-    $privateBuildPaths += $userProfile
-}
 
 $previousEncodedRustFlags = [Environment]::GetEnvironmentVariable(
     "CARGO_ENCODED_RUSTFLAGS",
@@ -377,14 +363,8 @@ if (-not [string]::IsNullOrEmpty($previousEncodedRustFlags)) {
 }
 $encodedReleaseRustFlags = $releaseRustFlags -join $rustFlagSeparator
 
-# Native dependencies can embed absolute __FILE__ paths independently of rustc.
-$nativePathMappings = @(
-    [PSCustomObject]@{ Source = $workspaceRoot; Destination = "/sgt" },
-    [PSCustomObject]@{ Source = $cargoHome; Destination = "/cargo" }
-)
-if (-not [string]::IsNullOrWhiteSpace($userProfile)) {
-    $nativePathMappings += [PSCustomObject]@{ Source = $userProfile; Destination = "/build-user" }
-}
+# MSVC's /d1trimfile uses the first match, the reverse of rustc's order.
+$nativePathMappings = @($pathMaps | Sort-Object { $_.Source.Length } -Descending)
 $previousCFlags = [Environment]::GetEnvironmentVariable("CFLAGS", [EnvironmentVariableTarget]::Process)
 $previousCxxFlags = [Environment]::GetEnvironmentVariable("CXXFLAGS", [EnvironmentVariableTarget]::Process)
 $previousCmakeCFlags = [Environment]::GetEnvironmentVariable("CMAKE_C_FLAGS", [EnvironmentVariableTarget]::Process)
@@ -407,26 +387,6 @@ function Get-NativeReleaseFlags {
         "/d1trimfile:$($_.Source)\"
     })
     return $flags
-}
-
-function Assert-ReleaseBinaryPrivacy {
-    param(
-        [Parameter(Mandatory = $true)]
-        [string]$BinaryPath,
-        [Parameter(Mandatory = $true)]
-        [string[]]$PrivatePrefixes
-    )
-
-    # Rust source locations are UTF-8 in the executable. Decode as ASCII so arbitrary binary
-    # bytes cannot prevent a literal private path from being found.
-    $binaryText = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($BinaryPath))
-    foreach ($prefix in $PrivatePrefixes) {
-        foreach ($candidate in @($prefix, $prefix.Replace('\', '/'))) {
-            if ($binaryText.IndexOf($candidate, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                throw "Release artifact contains a private build path: $candidate"
-            }
-        }
-    }
 }
 
 # =============================================================================
@@ -500,7 +460,7 @@ foreach ($archName in $selectedArchs) {
             Remove-Item $outputPath
         }
         Copy-Item $exePathRelease $outputPath
-        Assert-ReleaseBinaryPrivacy -BinaryPath $outputPath -PrivatePrefixes $privateBuildPaths
+        Assert-ReleaseBinaryPrivacy -BinaryPath $outputPath -PrivatePrefixes $pathMaps.Source
         $size = (Get-Item $outputPath).Length / 1MB
         $builtArtifacts += [PSCustomObject]@{
             Name = $outputExeName

@@ -1,3 +1,4 @@
+use super::startup::StartupStage;
 use super::types::{RESTORE_SIGNAL, SettingsApp, UserEvent};
 use crate::config::ThemeMode;
 use crate::icon_gen;
@@ -151,126 +152,40 @@ impl SettingsApp {
     }
 
     pub(crate) fn update_startup(&mut self, ctx: &egui::Context) {
-        const TRAY_STARTUP_GRACE_FRAMES: u16 = 180;
-
-        if self.startup_stage == 0 {
-            unsafe {
-                let mut cursor_pos = POINT::default();
-                let _ = GetCursorPos(&mut cursor_pos);
-                let h_monitor = MonitorFromPoint(cursor_pos, MONITOR_DEFAULTTONEAREST);
-                let mut mi = MONITORINFO {
-                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-                    ..Default::default()
-                };
-                let _ = GetMonitorInfoW(h_monitor, &mut mi);
-
-                let work_w = (mi.rcWork.right - mi.rcWork.left) as f32;
-                let work_h = (mi.rcWork.bottom - mi.rcWork.top) as f32;
-                let work_left = mi.rcWork.left as f32;
-                let work_top = mi.rcWork.top as f32;
-
-                let pixels_per_point = ctx.pixels_per_point();
-                let (available_width, available_height) =
-                    crate::gui::window_state::available_size_points();
-                let initial_width = WINDOW_WIDTH.min(available_width);
-                let initial_height = WINDOW_HEIGHT.min(available_height);
-                let win_w_physical = initial_width * pixels_per_point;
-                let win_h_physical = initial_height * pixels_per_point;
-
-                let center_x_physical = work_left + (work_w - win_w_physical) / 2.0;
-                let center_y_physical = work_top + (work_h - win_h_physical) / 2.0;
-
-                let x_logical = center_x_physical / pixels_per_point;
-                let y_logical = center_y_physical / pixels_per_point;
-
-                // Only a first run gets centred at the default size. With a
-                // saved geometry these two commands would overwrite what the
-                // user resized the window to, every single launch — which they
-                // did, silently, even before the save path was fixed.
-                // A saved position is physical, so it is applied to the window
-                // that now exists, on whichever monitor it was created.
+        use StartupStage::*;
+        match self.startup_stage {
+            Position => {
                 crate::gui::window_state::apply_restored_position();
-                if !self.config.start_in_tray && !crate::gui::window_state::restored_geometry() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(
-                        x_logical, y_logical,
-                    )));
-                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                        initial_width,
-                        initial_height,
-                    )));
-                }
-
-                self.startup_stage = 1;
-                ctx.request_repaint();
-            }
-        } else if self.startup_stage == 1 {
-            // --- EARLY INIT: TRULY BEFORE SPLASH ---
-
-            // 1. Start favorite bubble (WebView creation)
-            if self.config.show_favorite_bubble {
-                crate::overlay::favorite_bubble::show_favorite_bubble();
-            }
-
-            // 2. Trigger auto-update check (Network/Disk IO)
-            if let Some(updater) = &self.updater {
-                updater.auto_check_for_updates();
-            }
-
-            self.startup_stage = 2;
-            ctx.request_repaint();
-        } else if self.startup_stage < 35 {
-            // Wait for ~35 frames to let background windows (Bubble/Tray) settle
-            self.startup_stage += 1;
-            ctx.request_repaint();
-        } else if self.startup_stage == 35 {
-            // CRITICAL: Wait for Tray Icon to be ready before starting splash
-            // This ensures all shell integration is settled. Do not wait forever:
-            // on some Windows/VM setups tray icon init can fail or be delayed,
-            // and the app would remain permanently invisible.
-            if self.tray_icon.is_none() {
-                self.tray_startup_wait_frames = self.tray_startup_wait_frames.saturating_add(1);
-                if self.tray_startup_wait_frames < TRAY_STARTUP_GRACE_FRAMES {
-                    ctx.request_repaint();
-                    return;
-                }
-                crate::log_info!(
-                    "[Startup] Tray icon unavailable after {} frames; continuing without blocking window",
-                    self.tray_startup_wait_frames
-                );
-            } else {
-                self.tray_startup_wait_frames = 0;
-            }
-
-            if self.config.start_in_tray && self.tray_icon.is_some() {
-                // ENSURE HIDDEN: If starting in tray, we must stay invisible.
-                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                self.startup_stage = 38;
-            } else {
                 if !crate::gui::window_state::restored_geometry() {
-                    let (available_width, available_height) =
-                        crate::gui::window_state::available_size_points();
-                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                        WINDOW_WIDTH.min(available_width),
-                        WINDOW_HEIGHT.min(available_height),
-                    )));
+                    center_initial_window(ctx);
                 }
-
-                self.startup_stage = 36;
             }
-
-            ctx.request_repaint();
-        } else if self.startup_stage == 36 {
-            // Show the window using safe native chrome first. This avoids the hidden
-            // transparent/undecorated startup path that can leave the app invisible on
-            // some Windows setups. A splash keeps it cloaked until it parts.
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-            super::utils::show_main_window_native();
-            self.startup_stage = 37;
-            ctx.request_repaint();
-        } else if self.startup_stage == 37 {
-            // After one visible frame, restore the custom transparent frameless chrome.
-            self.ensure_custom_chrome(ctx);
-            self.startup_stage = 38;
+            Tray | Services => {
+                // eframe shows its window after the first paint, then processes
+                // viewport commands. Hide it on that same frame for a tray launch.
+                if self.startup_stage == Tray {
+                    crate::gui::window_state::apply_restored_position();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                }
+                if self.config.show_favorite_bubble {
+                    crate::overlay::favorite_bubble::show_favorite_bubble();
+                }
+                if crate::app_entry::automatic_refresh_enabled()
+                    && let Some(updater) = &self.updater
+                {
+                    updater.auto_check_for_updates();
+                }
+            }
+            Show => {
+                // Give native chrome one visible frame before removing the border.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                super::utils::show_main_window_native();
+            }
+            Chrome => self.ensure_custom_chrome(ctx),
+            Ready => return,
+        }
+        self.startup_stage = self.startup_stage.next();
+        if self.startup_stage != Ready {
             ctx.request_repaint();
         }
     }
@@ -331,6 +246,36 @@ impl SettingsApp {
             }
         }
     }
+}
+
+fn center_initial_window(ctx: &egui::Context) {
+    // The saved position is physical. Only center a window without saved geometry.
+    let mut cursor = POINT::default();
+    let mut monitor = MONITORINFO {
+        cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        if GetCursorPos(&mut cursor).is_err()
+            || !GetMonitorInfoW(
+                MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST),
+                &mut monitor,
+            )
+            .as_bool()
+        {
+            return;
+        }
+    }
+    let work = monitor.rcWork;
+    let pixels = ctx.pixels_per_point();
+    let (width, height) = crate::gui::window_state::available_size_points();
+    let size = egui::vec2(WINDOW_WIDTH.min(width), WINDOW_HEIGHT.min(height));
+    let center = egui::pos2(
+        (work.left as f32 + work.right as f32) * 0.5 / pixels,
+        (work.top as f32 + work.bottom as f32) * 0.5 / pixels,
+    );
+    ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(center - size * 0.5));
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
 }
 
 pub(super) fn poll_and_handle_close(ctx: &egui::Context, live_resize: bool, poll: impl FnOnce()) {

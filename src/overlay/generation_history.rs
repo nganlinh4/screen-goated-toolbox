@@ -1,6 +1,5 @@
 use crate::overlay::creation_error::{CreationError, ErrorCode};
 use crate::overlay::store_support::now_ms;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
@@ -69,38 +68,22 @@ pub struct ResultHistoryEntry {
     pub metadata: Value,
 }
 
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ResultHistoryView {
-    pub id: String,
-    pub tool: String,
-    pub source_path: String,
-    pub output_path: String,
-    pub output_name: String,
-    pub created_at_ms: u64,
-    pub metadata: Value,
+// Keep an explicit allowlist at the WebView boundary. Ownership and
+// recovery proofs must stay in the local history store.
+fn public_entry(entry: ResultHistoryEntry) -> Value {
+    Value::Object(serde_json::Map::from_iter([
+        ("id".into(), entry.id.into()),
+        ("tool".into(), entry.tool.into()),
+        ("sourcePath".into(), entry.source_path.into()),
+        ("outputPath".into(), entry.output_path.into()),
+        ("outputName".into(), entry.output_name.into()),
+        ("createdAtMs".into(), entry.created_at_ms.into()),
+        ("metadata".into(), entry.metadata),
+    ]))
 }
 
-impl From<&ResultHistoryEntry> for ResultHistoryView {
-    fn from(entry: &ResultHistoryEntry) -> Self {
-        Self {
-            id: entry.id.clone(),
-            tool: entry.tool.clone(),
-            source_path: entry.source_path.clone(),
-            output_path: entry.output_path.clone(),
-            output_name: entry.output_name.clone(),
-            created_at_ms: entry.created_at_ms,
-            metadata: entry.metadata.clone(),
-        }
-    }
-}
-
-pub fn public_entries(entries: &[ResultHistoryEntry]) -> Vec<ResultHistoryView> {
-    entries.iter().map(ResultHistoryView::from).collect()
-}
-
-pub fn public_entry(entry: &ResultHistoryEntry) -> ResultHistoryView {
-    ResultHistoryView::from(entry)
+fn newest_first(entries: &mut [ResultHistoryEntry]) {
+    entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -201,7 +184,7 @@ fn load_store(path: &Path) -> Result<ResultHistoryStore, String> {
     if !metadata.is_file() || metadata.len() > MAX_HISTORY_INDEX_BYTES {
         return Err("Saved result history is invalid.".to_string());
     }
-    serde_json::from_reader(file.take(MAX_HISTORY_INDEX_BYTES + 1))
+    crate::json_file::read_bounded(&file, metadata.len(), MAX_HISTORY_INDEX_BYTES)
         .map_err(|_| "Saved result history is invalid.".to_string())
 }
 
@@ -251,7 +234,7 @@ struct RecordOptions<'a> {
     results_per_tool: usize,
     inspected_artifact: Option<(u64, String, bool)>,
     delivery: Option<DeliveryIdentity<'a>>,
-    protected_paths: &'a std::collections::HashSet<String>,
+    pending: &'a protected::ProtectedPaths,
 }
 
 #[cfg(test)]
@@ -264,7 +247,7 @@ fn list_at(
         path,
         tool,
         results_per_tool,
-        &std::collections::HashSet::new(),
+        &protected::ProtectedPaths::default(),
     )
 }
 
@@ -272,11 +255,12 @@ fn list_at_protected(
     path: &Path,
     tool: &str,
     results_per_tool: usize,
-    protected_paths: &std::collections::HashSet<String>,
+    pending: &protected::ProtectedPaths,
 ) -> Result<Vec<ResultHistoryEntry>, String> {
     validate_tool(tool)?;
     let mut store = load_store(path)?;
-    reconcile_store_protected(path, &mut store, results_per_tool, protected_paths)?;
+    let protected_paths = pending.expanded(&store)?;
+    reconcile_store_protected(path, &mut store, results_per_tool, &protected_paths)?;
     let pending = &store.pending_renames;
     let mut entries = store
         .entries
@@ -288,7 +272,7 @@ fn list_at_protected(
                     .any(|rename| rename.tool == entry.tool && rename.entry_id == entry.id)
         })
         .collect::<Vec<_>>();
-    entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
+    newest_first(&mut entries);
     Ok(entries)
 }
 
@@ -313,7 +297,7 @@ fn record_at(
             results_per_tool,
             inspected_artifact,
             delivery,
-            protected_paths: &std::collections::HashSet::new(),
+            pending: &protected::ProtectedPaths::default(),
         },
     )
 }
@@ -330,7 +314,7 @@ fn record_at_protected(
         results_per_tool,
         inspected_artifact,
         delivery,
-        protected_paths,
+        pending,
     } = options;
     validate_tool(tool)?;
     let output = PathBuf::from(output_path);
@@ -360,7 +344,8 @@ fn record_at_protected(
         return Err("Result history entry exceeds its storage limit.".to_string());
     }
     let mut store = load_store(path)?;
-    reconcile_store_protected(path, &mut store, results_per_tool, protected_paths)?;
+    let protected_paths = pending.expanded(&store)?;
+    reconcile_store_protected(path, &mut store, results_per_tool, &protected_paths)?;
     if deletion::pending_admission(&store, &output_path, &metadata) {
         return Err("Result deletion is awaiting recovery.".to_string());
     }
@@ -436,7 +421,7 @@ fn record_at_protected(
             artifact_file_identity: identity.artifact_file_identity.to_string(),
         });
     }
-    prune_store_protected(&mut store, results_per_tool, protected_paths);
+    prune_store_protected(&mut store, results_per_tool, &protected_paths);
     retain_live_delivery_identities(&mut store);
     prepare_cleanup_quarantines(&mut store);
     save_store(path, &store)?;
@@ -540,10 +525,7 @@ pub fn list(tool: &str) -> Result<Vec<ResultHistoryEntry>, String> {
     };
     let pending = protected::ProtectedPaths::pending()?;
     let entries = match locking::try_acquire()? {
-        Some(_guard) => {
-            let protected_paths = pending.expanded(&load_store(&path)?)?;
-            list_at_protected(&path, tool, results_per_tool, &protected_paths)?
-        }
+        Some(_guard) => list_at_protected(&path, tool, results_per_tool, &pending)?,
         None => list_snapshot_at(&path, tool)?,
     };
     schedule_maintenance(path);

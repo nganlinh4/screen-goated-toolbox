@@ -4,7 +4,7 @@ use crate::api::realtime_audio::capture::{CaptureStream, CaptureWorker};
 pub(crate) struct S2sCapture {
     stream: Arc<Mutex<CaptureSlot<CaptureStream>>>,
     _watcher: CaptureWorker,
-    buffer: Arc<Mutex<Vec<i16>>>,
+    buffer: CaptureBuffer,
     per_app: bool,
     stop: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
@@ -37,7 +37,7 @@ impl S2sCapture {
         let mut owner = Self {
             stream,
             _watcher: watcher,
-            buffer: Arc::new(Mutex::new(Vec::new())),
+            buffer: CaptureBuffer::default(),
             per_app: selected_pid.is_some(),
             stop,
             pause,
@@ -114,7 +114,7 @@ impl S2sCapture {
         Ok(())
     }
 
-    pub(crate) fn buffer(&self) -> &Arc<Mutex<Vec<i16>>> {
+    pub(crate) fn buffer(&self) -> &CaptureBuffer {
         &self.buffer
     }
 
@@ -154,7 +154,9 @@ fn watch_capture<T: Send + 'static>(
 ) -> Result<CaptureWorker> {
     CaptureWorker::spawn("sgt-s2s-capture-owner", move |watcher_stop| {
         while !watcher_stop.load(Ordering::Acquire) && !should_retire() {
-            std::thread::sleep(Duration::from_millis(20));
+            if CaptureWorker::wait_for_stop(&watcher_stop, Duration::from_millis(20)) {
+                break;
+            }
         }
         let stream = {
             let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
@@ -167,8 +169,8 @@ fn watch_capture<T: Send + 'static>(
 
 fn replace_capture<T>(
     slot: &Mutex<CaptureSlot<T>>,
-    buffer: &mut Arc<Mutex<Vec<i16>>>,
-    open: impl FnOnce(Arc<Mutex<Vec<i16>>>) -> Result<T>,
+    buffer: &mut CaptureBuffer,
+    open: impl FnOnce(CaptureBuffer) -> Result<T>,
 ) -> Result<()> {
     let old = {
         let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
@@ -176,7 +178,7 @@ fn replace_capture<T>(
         slot.stream.take()
     };
     drop(old);
-    *buffer = Arc::new(Mutex::new(Vec::new()));
+    *buffer = CaptureBuffer::default();
     let new = open(buffer.clone())?;
     let mut slot = slot.lock().unwrap_or_else(|error| error.into_inner());
     anyhow::ensure!(!slot.retired, "S2S capture has been retired");
@@ -236,7 +238,7 @@ mod tests {
         let (dropped_tx, dropped_rx) = std::sync::mpsc::channel();
         let opening_slot = slot.clone();
         let opener = std::thread::spawn(move || {
-            let mut buffer = Arc::new(Mutex::new(Vec::new()));
+            let mut buffer = CaptureBuffer::default();
             replace_capture(&opening_slot, &mut buffer, |_| {
                 entered_tx.send(()).unwrap();
                 release_rx.recv().unwrap();
@@ -263,20 +265,21 @@ mod tests {
             stream: Some(()),
             retired: false,
         });
-        let mut buffer = Arc::new(Mutex::new(vec![1]));
+        let mut buffer = CaptureBuffer::default();
+        buffer.append(&[1]);
         let old = buffer.clone();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel();
         let producer = std::thread::spawn(move || {
             ready_tx.send(()).unwrap();
             release_rx.recv().unwrap();
-            old.lock().unwrap().push(2);
+            old.append(&[2]);
         });
         ready_rx.recv().unwrap();
         replace_capture(&stream, &mut buffer, |_| Ok(())).unwrap();
         release_tx.send(()).unwrap();
         producer.join().unwrap();
-        assert!(buffer.lock().unwrap().is_empty());
+        assert_eq!(buffer.len(), 0);
         assert!(
             replace_capture(&stream, &mut buffer, |_| -> Result<()> {
                 anyhow::bail!("failed")
@@ -284,7 +287,7 @@ mod tests {
             .is_err()
         );
         assert!(stream.lock().unwrap().stream.is_none());
-        assert!(buffer.lock().unwrap().is_empty());
+        assert_eq!(buffer.len(), 0);
     }
 
     #[test]

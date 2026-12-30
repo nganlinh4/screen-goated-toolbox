@@ -101,3 +101,33 @@ test('locale received before controls mount also applies to future button and ed
   assert.equal(group.querySelector('input').placeholder, strings.overlay_refine_placeholder);
   assert.equal(group.querySelector('.refine-cancel').getAttribute('aria-label'), strings.cancel);
 });
+
+test('shared action identities survive disabling and restoring mobile controls', t => {
+  const { window, document, messages } = harness(t);
+  const repo = path.resolve(__dirname, '../../../../..');
+  const contract = JSON.parse(fs.readFileSync(path.join(repo, 'parity-fixtures/preset-system/result-overlay.json')));
+  const group = document.createElement('div');
+  group.className = 'button-group';
+  group.dataset.hwnd = '42';
+  group.innerHTML = window.generateButtonsHTML('42', {
+    navDepth: 1, maxNavDepth: 2, hasUndo: true, hasRedo: true,
+  }, false);
+  document.getElementById('button-container').appendChild(group);
+  const buttons = [...group.querySelectorAll('[data-action]')];
+  const actions = contract.canvas.shared_actions;
+  assert.deepEqual(buttons.map(btn => btn.dataset.action), actions);
+  const calls = [];
+  window.action = (id, name) => calls.push([id, name]);
+  window.eval(fs.readFileSync(path.join(repo,
+    'mobile/androidApp/src/main/preset_overlay_static/preset_button_canvas_mobile.js'), 'utf8'));
+  const state = { disabledActions: actions };
+  window.registeredWindows['42'] = { state };
+  window.applyDisabledActions();
+  for (const button of buttons) button.click();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(messages.map(message => message.placeholder), actions);
+  state.disabledActions = [];
+  window.applyDisabledActions();
+  for (const button of buttons) button.click();
+  assert.deepEqual(calls, actions.map(name => ['42', name]));
+});

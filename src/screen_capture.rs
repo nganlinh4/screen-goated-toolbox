@@ -1,6 +1,9 @@
 // --- SCREEN CAPTURE ---
 // GDI-based fast screen capture for screenshot overlays.
 
+mod readback;
+pub(crate) use readback::{capture_region, visible_region};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Threading::{
     GR_GDIOBJECTS, GR_GDIOBJECTS_PEAK, GR_USEROBJECTS, GR_USEROBJECTS_PEAK, GetCurrentProcess,
@@ -50,7 +53,8 @@ fn gdi_error(context: &str) -> anyhow::Error {
 
 /// Wrapper for GDI Handle to ensure cleanup on drop.
 pub struct GdiCapture {
-    pub hbitmap: HBITMAP,
+    pub(crate) hbitmap: HBITMAP,
+    pub(crate) origin: (i32, i32),
     pub width: i32,
     pub height: i32,
 }
@@ -71,15 +75,26 @@ impl Drop for GdiCapture {
     }
 }
 
+fn desktop_bounds() -> RECT {
+    unsafe {
+        let left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        RECT {
+            left,
+            top,
+            right: left.saturating_add(GetSystemMetrics(SM_CXVIRTUALSCREEN)),
+            bottom: top.saturating_add(GetSystemMetrics(SM_CYVIRTUALSCREEN)),
+        }
+    }
+}
+
 /// Capture the entire virtual screen using GDI.
 pub fn capture_screen_fast() -> anyhow::Result<GdiCapture> {
     unsafe {
-        let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-        let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-        let width = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-        let height = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-
-        // Validate dimensions
+        let bounds = desktop_bounds();
+        let (x, y) = (bounds.left, bounds.top);
+        let width = bounds.right - x;
+        let height = bounds.bottom - y;
         if width <= 0 || height <= 0 {
             return Err(anyhow::anyhow!(
                 "GDI Error: Invalid screen dimensions ({} x {})",
@@ -99,7 +114,6 @@ pub fn capture_screen_fast() -> anyhow::Result<GdiCapture> {
         let selected = crate::win_gdi::SelectedObject::select(hdc_mem.raw(), hbitmap.raw())
             .ok_or_else(|| gdi_error("Failed to select compatible bitmap"))?;
 
-        // This is the only "heavy" part, but it's purely GPU/GDI memory move. Very fast.
         let blit_result = BitBlt(
             hdc_mem.raw(),
             0,
@@ -127,6 +141,7 @@ pub fn capture_screen_fast() -> anyhow::Result<GdiCapture> {
 
         Ok(GdiCapture {
             hbitmap: HBITMAP(hbitmap.into_raw().0),
+            origin: (x, y),
             width,
             height,
         })
@@ -156,27 +171,4 @@ pub fn with_published_capture<R>(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{capture_screen_fast, with_published_capture};
-
-    fn published() -> bool {
-        crate::APP
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .screenshot_handle
-            .is_some()
-    }
-
-    #[test]
-    fn a_published_capture_lives_exactly_as_long_as_its_overlay() {
-        let seen = with_published_capture(capture_screen_fast().unwrap(), published).unwrap();
-        assert!(seen, "the overlay must see the capture");
-        assert!(!published(), "the capture outlived its overlay");
-
-        let panicked = std::panic::catch_unwind(|| {
-            with_published_capture(capture_screen_fast().unwrap(), || panic!("overlay failed"))
-        });
-        assert!(panicked.is_err());
-        assert!(!published(), "a failed overlay kept the capture");
-    }
-}
+mod tests;

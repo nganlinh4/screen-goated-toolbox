@@ -6,10 +6,11 @@
 //! threads.
 
 use anyhow::{Result, anyhow};
+use parking_lot::{Condvar, Mutex};
+use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -68,7 +69,7 @@ impl CancellationToken {
 
 pub(crate) struct TaskContext {
     id: u64,
-    cancellation: CancellationToken,
+    cancellation: Option<CancellationToken>,
     deadline: Option<Instant>,
 }
 
@@ -78,7 +79,9 @@ impl TaskContext {
     }
 
     pub(crate) fn should_stop(&self) -> bool {
-        self.cancellation.is_cancelled()
+        self.cancellation
+            .as_ref()
+            .is_some_and(CancellationToken::is_cancelled)
             || self
                 .deadline
                 .is_some_and(|deadline| Instant::now() >= deadline)
@@ -115,7 +118,7 @@ pub(crate) fn spawn(
     name: &'static str,
     work: impl FnOnce(TaskContext) + Send + 'static,
 ) -> Result<TaskTicket> {
-    spawn_with_deadline(class, name, None, work)
+    spawn_with_deadline(class, name, None, Box::new(work))
 }
 
 pub(crate) fn spawn_detached(
@@ -123,12 +126,8 @@ pub(crate) fn spawn_detached(
     name: &'static str,
     work: impl FnOnce() + Send + 'static,
 ) {
-    if let Err(error) = spawn(class, name, move |_| work()) {
-        crate::log_info!(
-            "[TaskRuntime] detached_not_queued class={} name={name} error={error:#}",
-            class.label()
-        );
-    }
+    // No caller receives a ticket, so detached jobs need no cancellation allocation.
+    let _ = submit(class, name, None, None, Box::new(move |_| work()));
 }
 
 pub(crate) fn spawn_with_timeout(
@@ -137,28 +136,43 @@ pub(crate) fn spawn_with_timeout(
     timeout: Duration,
     work: impl FnOnce(TaskContext) + Send + 'static,
 ) -> Result<TaskTicket> {
-    spawn_with_deadline(class, name, Some(Instant::now() + timeout), work)
+    spawn_with_deadline(class, name, Some(Instant::now() + timeout), Box::new(work))
 }
+
+type TaskWork = Box<dyn FnOnce(TaskContext) + Send + 'static>;
 
 fn spawn_with_deadline(
     class: TaskClass,
     name: &'static str,
     deadline: Option<Instant>,
-    work: impl FnOnce(TaskContext) + Send + 'static,
+    work: TaskWork,
 ) -> Result<TaskTicket> {
-    let id = NEXT_TASK_ID.fetch_add(1, Ordering::Relaxed);
     let cancellation = CancellationToken::default();
+    let id = submit(class, name, Some(cancellation.clone()), deadline, work)?;
+    Ok(TaskTicket { id, cancellation })
+}
+
+// Keep queue admission and overload diagnostics shared across all job types.
+#[inline(never)]
+fn submit(
+    class: TaskClass,
+    name: &'static str,
+    cancellation: Option<CancellationToken>,
+    deadline: Option<Instant>,
+    work: TaskWork,
+) -> Result<u64> {
+    let id = NEXT_TASK_ID.fetch_add(1, Ordering::Relaxed);
     let task = Task {
         id,
         name,
-        cancellation: cancellation.clone(),
+        cancellation,
         deadline,
-        work: Box::new(work),
+        work,
     };
     if let Err(error) = class.executor().submit(task) {
         let current = snapshot();
         crate::log_info!(
-            "[TaskRuntime] submit_failed class={} id={id} queued={} active={} workers={} completed={} rejected={} error={error:#}",
+            "[TaskRuntime] submit_failed class={} name={name} id={id} queued={} active={} workers={} completed={} rejected={} error={error:#}",
             class.label(),
             current.queued,
             current.active,
@@ -168,7 +182,7 @@ fn spawn_with_deadline(
         );
         return Err(error);
     }
-    Ok(TaskTicket { id, cancellation })
+    Ok(id)
 }
 
 pub(crate) fn snapshot() -> RuntimeSnapshot {
@@ -178,23 +192,31 @@ pub(crate) fn snapshot() -> RuntimeSnapshot {
 struct Task {
     id: u64,
     name: &'static str,
-    cancellation: CancellationToken,
+    cancellation: Option<CancellationToken>,
     deadline: Option<Instant>,
-    work: Box<dyn FnOnce(TaskContext) + Send + 'static>,
+    work: TaskWork,
 }
 
 struct Executor {
     class: TaskClass,
-    sender: SyncSender<Task>,
-    receiver: Arc<Mutex<Receiver<Task>>>,
-    state: Arc<ExecutorState>,
     max_workers: usize,
+    capacity: usize,
+    pool: Arc<Pool>,
 }
 
-struct ExecutorState {
-    queued: AtomicUsize,
-    active: AtomicUsize,
-    workers: AtomicUsize,
+struct Pool {
+    queue: Mutex<Queue>,
+    ready: Condvar,
+    idle_timeout: Duration,
+}
+
+#[derive(Default)]
+struct Queue {
+    tasks: VecDeque<Task>,
+    active: usize,
+    workers: usize,
+    next_worker: usize,
+    closed: bool,
 }
 
 struct Stats {
@@ -230,96 +252,78 @@ impl Stats {
 impl Executor {
     fn new(class: TaskClass) -> Self {
         let (max_workers, capacity) = pool_shape(class);
-        let (sender, receiver) = sync_channel::<Task>(capacity);
-        let receiver = Arc::new(Mutex::new(receiver));
-        let state = Arc::new(ExecutorState {
-            queued: AtomicUsize::new(0),
-            active: AtomicUsize::new(0),
-            workers: AtomicUsize::new(0),
-        });
-        let executor = Self {
+        Self::with_limits(class, max_workers, capacity, Duration::from_secs(30))
+    }
+
+    fn with_limits(
+        class: TaskClass,
+        max_workers: usize,
+        capacity: usize,
+        idle_timeout: Duration,
+    ) -> Self {
+        Self {
             class,
-            sender,
-            receiver,
-            state,
             max_workers,
-        };
-        executor
-            .start_worker()
-            .expect("failed to start bounded task worker");
-        executor
+            capacity,
+            pool: Arc::new(Pool {
+                queue: Mutex::new(Queue::default()),
+                ready: Condvar::new(),
+                idle_timeout,
+            }),
+        }
     }
 
     fn submit(&self, task: Task) -> Result<()> {
-        GLOBAL_STATS.queued.fetch_add(1, Ordering::AcqRel);
-        self.state.queued.fetch_add(1, Ordering::AcqRel);
-        match self.sender.try_send(task) {
-            Ok(()) => {
-                self.scale_for_demand();
-                Ok(())
-            }
-            Err(TrySendError::Full(task)) => {
-                GLOBAL_STATS.queued.fetch_sub(1, Ordering::AcqRel);
-                self.state.queued.fetch_sub(1, Ordering::AcqRel);
-                GLOBAL_STATS.rejected.fetch_add(1, Ordering::Relaxed);
-                Err(anyhow!(
-                    "{} task queue is full; rejected {} ({})",
-                    self.class.label(),
-                    task.name,
-                    task.id
-                ))
-            }
-            Err(TrySendError::Disconnected(task)) => {
-                GLOBAL_STATS.queued.fetch_sub(1, Ordering::AcqRel);
-                self.state.queued.fetch_sub(1, Ordering::AcqRel);
-                GLOBAL_STATS.rejected.fetch_add(1, Ordering::Relaxed);
-                Err(anyhow!(
-                    "{} task runtime is unavailable; rejected {} ({})",
-                    self.class.label(),
-                    task.name,
-                    task.id
-                ))
-            }
+        let mut queue = self.pool.queue.lock();
+        if queue.tasks.len() >= self.capacity {
+            GLOBAL_STATS.rejected.fetch_add(1, Ordering::Relaxed);
+            return Err(anyhow!(
+                "{} task queue is full; rejected {} ({})",
+                self.class.label(),
+                task.name,
+                task.id
+            ));
         }
-    }
 
-    fn scale_for_demand(&self) {
-        let demand = self
-            .state
-            .active
-            .load(Ordering::Acquire)
-            .saturating_add(self.state.queued.load(Ordering::Acquire))
-            .min(self.max_workers);
-        while self.state.workers.load(Ordering::Acquire) < demand {
-            if let Err(error) = self.start_worker() {
-                crate::log_info!(
-                    "[TaskRuntime] worker_start_failed class={} error={error:#}",
-                    self.class.label()
-                );
-                break;
+        // Admission, demand and the last idle check use the same lock. A
+        // worker cannot retire between counting it and enqueueing its work.
+        let demand = queue.active + queue.tasks.len() + 1;
+        let mut start_error = None;
+        if queue.workers < demand.min(self.max_workers) {
+            let warm = queue.workers == 0;
+            let pool = Arc::clone(&self.pool);
+            let name = format!("sgt-{}-{}", self.class.label(), queue.next_worker + 1);
+            match crate::bg_thread::spawn_named(name, move || worker_loop(pool, warm)) {
+                Ok(_) => {
+                    queue.next_worker += 1;
+                    queue.workers += 1;
+                    GLOBAL_STATS.workers.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(error) if warm => {
+                    GLOBAL_STATS.rejected.fetch_add(1, Ordering::Relaxed);
+                    return Err(error.into());
+                }
+                Err(error) => start_error = Some(error),
             }
         }
-    }
-
-    fn start_worker(&self) -> Result<()> {
-        let index = self
-            .state
-            .workers
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |workers| {
-                (workers < self.max_workers).then_some(workers + 1)
-            })
-            .map_err(|_| anyhow!("{} worker limit reached", self.class.label()))?;
-        let receiver = Arc::clone(&self.receiver);
-        let state = Arc::clone(&self.state);
-        let name = format!("sgt-{}-{}", self.class.label(), index + 1);
-        if let Err(error) =
-            crate::bg_thread::spawn_named(name, move || worker_loop(receiver, state))
-        {
-            self.state.workers.fetch_sub(1, Ordering::AcqRel);
-            return Err(error.into());
+        queue.tasks.push_back(task);
+        GLOBAL_STATS.queued.fetch_add(1, Ordering::Relaxed);
+        drop(queue);
+        self.pool.ready.notify_one();
+        if let Some(error) = start_error {
+            crate::log_info!(
+                "[TaskRuntime] worker_start_failed class={} error={error:#}",
+                self.class.label()
+            );
         }
-        GLOBAL_STATS.workers.fetch_add(1, Ordering::Relaxed);
         Ok(())
+    }
+}
+
+impl Drop for Executor {
+    fn drop(&mut self) {
+        self.pool.queue.lock().closed = true;
+        self.pool.ready.notify_all();
     }
 }
 
@@ -333,44 +337,175 @@ fn pool_shape(class: TaskClass) -> (usize, usize) {
     }
 }
 
-fn worker_loop(receiver: Arc<Mutex<Receiver<Task>>>, state: Arc<ExecutorState>) {
+fn worker_loop(pool: Arc<Pool>, warm: bool) {
+    let mut queue = pool.queue.lock();
     loop {
-        let task = {
-            let Ok(receiver) = receiver.lock() else {
-                return;
-            };
-            match receiver.recv() {
-                Ok(task) => task,
-                Err(_) => return,
+        let Some(task) = queue.tasks.pop_front() else {
+            // Keep one worker asleep indefinitely for the next isolated task.
+            // Independent waits let every spare retire in the same quiet period.
+            if queue.closed {
+                break;
             }
+            if warm {
+                pool.ready.wait(&mut queue);
+            } else if pool
+                .ready
+                .wait_for(&mut queue, pool.idle_timeout)
+                .timed_out()
+                && queue.tasks.is_empty()
+            {
+                break;
+            }
+            continue;
         };
-        GLOBAL_STATS.queued.fetch_sub(1, Ordering::AcqRel);
-        state.queued.fetch_sub(1, Ordering::AcqRel);
-        GLOBAL_STATS.active.fetch_add(1, Ordering::AcqRel);
-        state.active.fetch_add(1, Ordering::AcqRel);
-        let context = TaskContext {
-            id: task.id,
-            cancellation: task.cancellation,
-            deadline: task.deadline,
-        };
-        if !context.should_stop()
-            && catch_unwind(AssertUnwindSafe(|| (task.work)(context))).is_err()
-        {
-            crate::log_info!(
-                "[TaskRuntime] task_panicked name={} id={}",
-                task.name,
-                task.id
-            );
-        }
-        GLOBAL_STATS.active.fetch_sub(1, Ordering::AcqRel);
-        state.active.fetch_sub(1, Ordering::AcqRel);
+        queue.active += 1;
+        GLOBAL_STATS.queued.fetch_sub(1, Ordering::Relaxed);
+        GLOBAL_STATS.active.fetch_add(1, Ordering::Relaxed);
+        drop(queue);
+        run_task(task);
+        queue = pool.queue.lock();
+        queue.active -= 1;
+        GLOBAL_STATS.active.fetch_sub(1, Ordering::Relaxed);
         GLOBAL_STATS.completed.fetch_add(1, Ordering::Relaxed);
+    }
+    queue.workers -= 1;
+    GLOBAL_STATS.workers.fetch_sub(1, Ordering::Relaxed);
+}
+
+fn run_task(task: Task) {
+    let context = TaskContext {
+        id: task.id,
+        cancellation: task.cancellation,
+        deadline: task.deadline,
+    };
+    if !context.should_stop() && catch_unwind(AssertUnwindSafe(|| (task.work)(context))).is_err() {
+        crate::log_info!(
+            "[TaskRuntime] task_panicked name={} id={}",
+            task.name,
+            task.id
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn job(work: impl FnOnce() + Send + 'static) -> Task {
+        Task {
+            id: 1,
+            name: "pool-test",
+            cancellation: Some(CancellationToken::default()),
+            deadline: None,
+            work: Box::new(move |_| work()),
+        }
+    }
+
+    fn wait_for_idle(pool: &Pool, expected: usize) {
+        let start = Instant::now();
+        loop {
+            let queue = pool.queue.lock();
+            if queue.active == 0 && queue.tasks.is_empty() && queue.workers == expected {
+                return;
+            }
+            assert!(
+                start.elapsed() < WAIT,
+                "remaining workers: {}",
+                queue.workers
+            );
+            drop(queue);
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn bursts_release_extra_workers_and_can_grow_again() {
+        let executor = Executor::with_limits(TaskClass::Io, 4, 8, Duration::from_millis(15));
+        for _ in 0..3 {
+            let (started, active) = mpsc::channel();
+            let mut releases = Vec::new();
+            for _ in 0..4 {
+                let (send, receive) = mpsc::channel::<()>();
+                releases.push(send);
+                let started = started.clone();
+                executor
+                    .submit(job(move || {
+                        started.send(()).unwrap();
+                        let _ = receive.recv_timeout(WAIT);
+                    }))
+                    .unwrap();
+            }
+            for _ in 0..4 {
+                active.recv_timeout(WAIT).unwrap();
+            }
+            assert_eq!(executor.pool.queue.lock().active, 4);
+            drop(releases);
+            wait_for_idle(&executor.pool, 1);
+        }
+        let pool = Arc::clone(&executor.pool);
+        drop(executor);
+        wait_for_idle(&pool, 0);
+    }
+
+    #[test]
+    fn a_busy_pool_rejects_overflow_but_drains_accepted_jobs_in_order() {
+        let executor =
+            Executor::with_limits(TaskClass::Maintenance, 1, 3, Duration::from_millis(5));
+        let (ready, started) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        executor
+            .submit(job(move || {
+                ready.send(()).unwrap();
+                let _ = gate.recv_timeout(WAIT);
+            }))
+            .unwrap();
+        started.recv_timeout(WAIT).unwrap();
+        let (send, received) = mpsc::channel();
+        for i in 0..3 {
+            let next = send.clone();
+            let task = job(move || next.send(i).unwrap());
+            if i == 1 {
+                task.cancellation.as_ref().unwrap().cancel();
+            }
+            executor.submit(task).unwrap();
+        }
+        assert!(executor.submit(job(|| {})).is_err());
+        let pool = Arc::clone(&executor.pool);
+        drop(executor);
+        release.send(()).unwrap();
+        wait_for_idle(&pool, 0);
+        assert_eq!(received.try_iter().collect::<Vec<_>>(), [0, 2]);
+    }
+
+    #[test]
+    fn detached_tasks_run_without_a_cancellation_handle() {
+        let (send, receive) = mpsc::channel();
+        spawn_detached(TaskClass::Interactive, "detached-test", move || {
+            send.send(()).unwrap();
+        });
+        receive.recv_timeout(WAIT).unwrap();
+    }
+
+    #[test]
+    fn ticket_cancellation_reaches_the_running_task() {
+        let (ready, started) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let (send, done) = mpsc::channel();
+        let ticket = spawn(TaskClass::Interactive, "cancellable-test", move |ctx| {
+            ready.send((ctx.id(), ctx.should_stop())).unwrap();
+            wait.recv_timeout(WAIT).unwrap();
+            send.send(ctx.should_stop()).unwrap();
+        })
+        .unwrap();
+        assert_eq!(started.recv_timeout(WAIT).unwrap(), (ticket.id(), false));
+        ticket.cancel();
+        release.send(()).unwrap();
+        assert!(done.recv_timeout(WAIT).unwrap());
+    }
+
     #[test]
     fn cancellation_is_monotonic() {
         let cancellation = CancellationToken::default();
@@ -383,14 +518,11 @@ mod tests {
     fn expired_deadline_skips_work() {
         let ran = Arc::new(AtomicBool::new(false));
         let ran_in_task = Arc::clone(&ran);
-        let _ticket = spawn_with_timeout(
-            TaskClass::Maintenance,
-            "expired-test",
-            Duration::ZERO,
-            move |_| ran_in_task.store(true, Ordering::Release),
-        )
-        .unwrap();
-        thread::sleep(Duration::from_millis(25));
+        let executor = Executor::new(TaskClass::Maintenance);
+        let mut task = job(move || ran_in_task.store(true, Ordering::Release));
+        task.deadline = Some(Instant::now());
+        executor.submit(task).unwrap();
+        wait_for_idle(&executor.pool, 1);
         assert!(!ran.load(Ordering::Acquire));
     }
 

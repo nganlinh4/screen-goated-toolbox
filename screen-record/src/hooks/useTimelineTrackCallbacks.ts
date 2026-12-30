@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import { useCallback, type MutableRefObject } from "react";
 import type {
   AudioGainPoint,
   ImportedAudioSegment,
@@ -7,7 +7,8 @@ import type {
   ProjectComposition,
   VideoSegment,
 } from "@/types/video";
-import { getTimelineContentEnd, resizeSegmentDuration } from "@/lib/timelineDuration";
+import { audioClipEnd } from "@/lib/audioSegmentTime";
+import { resizeCompositionRootDuration, resizeSegmentDuration } from "@/lib/timelineDuration";
 import { deleteNarrationTakes, updateNarrationTake } from "@/lib/narrationGroupTakes";
 import { updateLiveNarrationSegments } from "@/lib/liveNarrationStreamStore";
 import { markNarrationTakesDeleted } from "@/lib/narrationBatchRetirements";
@@ -35,7 +36,6 @@ interface TimelineTrackCallbacksOptions {
   persistCurrentComposition: (reason: string) => void;
   segmentRef: MutableRefObject<VideoSegment | null>;
   setComposition: CompositionSetter;
-  setCurrentProjectData: Dispatch<SetStateAction<Project | null>>;
   setEditorPreviewDuration: (duration: number) => void;
   setSegment: SegmentSetter;
   updateCurrentMusicSegments: (
@@ -63,7 +63,6 @@ export function useTimelineTrackCallbacks({
   persistCurrentComposition,
   segmentRef,
   setComposition,
-  setCurrentProjectData,
   setEditorPreviewDuration,
   setSegment,
   updateCurrentMusicSegments,
@@ -78,55 +77,24 @@ export function useTimelineTrackCallbacks({
       const baseComposition =
         currentProjectDataRef.current?.composition ?? composition ?? null;
       if (!baseComposition) return;
-      const nextAudioSegments = (baseComposition.audioSegments ?? []).map((segment) =>
-        segment.id === id ? { ...segment, ...patch } : segment,
-      );
-      const nextDuration = Math.max(
-        duration,
-        segmentRef.current.trimEnd,
-        getTimelineContentEnd(
-          segmentRef.current,
-          nextAudioSegments,
-          baseComposition.narrationSegments,
-        ),
-        1,
-      );
-      const nextSegment = resizeSegmentDuration(segmentRef.current, nextDuration);
-      const nextComposition = {
-        ...baseComposition,
-        audioSegments: nextAudioSegments,
-        clips: baseComposition.clips.map((clip) =>
-          clip.id === "root"
-            ? { ...clip, duration: nextDuration, segment: nextSegment }
-            : clip,
-        ),
-        globalSegment: baseComposition.globalSegment
-          ? nextSegment
-          : baseComposition.globalSegment,
-        placeholderVideoForSubtitles: baseComposition.placeholderVideoForSubtitles,
-        timelineOnly: false,
-      };
-      setSegment(nextSegment);
-      setEditorPreviewDuration(nextDuration);
-      setComposition(nextComposition);
-      currentProjectDataRef.current = currentProjectDataRef.current
-        ? {
-            ...currentProjectDataRef.current,
-            composition: nextComposition,
-            duration: nextDuration,
-            segment: nextSegment,
-          }
-        : currentProjectDataRef.current;
-      setCurrentProjectData((prev) =>
-        prev
-          ? {
-              ...prev,
-              composition: nextComposition,
-              duration: nextDuration,
-              segment: nextSegment,
-            }
-          : prev,
-      );
+      const audio = baseComposition.audioSegments ?? [];
+      const index = audio.findIndex((segment) => segment.id === id);
+      if (index === -1) return;
+      const edited = { ...audio[index], ...patch };
+      const nextAudioSegments = audio.slice();
+      nextAudioSegments[index] = edited;
+      const nextComposition = { ...baseComposition, audioSegments: nextAudioSegments };
+      // Only the edited clip can extend the preview. Reconcile all tracks once on commit.
+      const end = audioClipEnd(edited);
+      if (end > segmentRef.current.trimEnd && Number.isFinite(end)) {
+        const nextDuration = Math.max(duration, end, 1);
+        const nextSegment = resizeSegmentDuration(segmentRef.current, nextDuration);
+        setSegment(nextSegment);
+        setEditorPreviewDuration(nextDuration);
+        setComposition(resizeCompositionRootDuration(nextComposition, nextSegment, nextDuration));
+      } else {
+        setComposition(nextComposition);
+      }
       return;
     }
     updateCurrentMusicSegments(
@@ -144,7 +112,6 @@ export function useTimelineTrackCallbacks({
     isPlaceholderBackedProject,
     segmentRef,
     setComposition,
-    setCurrentProjectData,
     setEditorPreviewDuration,
     setSegment,
     updateCurrentMusicSegments,

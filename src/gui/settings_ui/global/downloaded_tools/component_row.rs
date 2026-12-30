@@ -215,6 +215,51 @@ mod tests {
     use crate::gui::locale::LocaleText;
 
     #[test]
+    fn checking_and_ready_controls_reserve_the_same_row_height() {
+        use super::{RowOperations, render_component_row};
+        use eframe::egui;
+
+        let ctx = egui::Context::default();
+        crate::gui::configure_fonts(&ctx);
+        crate::gui::theme::AppTheme::apply_global_style(&ctx, false);
+        let text = LocaleText::get("en");
+        crate::gui::test_support::run_ui(&ctx, egui::RawInput::default(), |ui| {
+            for width in [280.0, 600.0] {
+                let mut heights = Vec::new();
+                for state in [
+                    ComponentState::Checking,
+                    ComponentState::Missing,
+                    ComponentState::Installing { percent: 10.0 },
+                ] {
+                    let rect = ui
+                        .scope(|ui| {
+                            ui.set_width(width);
+                            render_component_row(
+                                ui,
+                                &text,
+                                text.auxiliary.managed_tools.tool_vc_runtime,
+                                RowOperations {
+                                    install: None,
+                                    removal: "row-layout",
+                                },
+                                state,
+                            );
+                        })
+                        .response
+                        .rect;
+                    heights.push(rect.height());
+                }
+                assert!(
+                    heights
+                        .windows(2)
+                        .all(|pair| (pair[0] - pair[1]).abs() < 1.0),
+                    "{width} {heights:?}"
+                );
+            }
+        });
+    }
+
+    #[test]
     fn each_state_offers_only_the_actions_that_apply() {
         use RowAction::{Install, Remove};
         let installed = ComponentState::Installed {

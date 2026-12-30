@@ -23,10 +23,6 @@ fn listed(tool: &str, id: &str) -> Result<ResultHistoryEntry, CreationError> {
         })
 }
 
-fn to_value(value: impl Serialize) -> Result<Value, CreationError> {
-    serde_json::to_value(value).map_err(|error| error.to_string().into())
-}
-
 fn rename_command(
     tool: &str,
     args: &Value,
@@ -37,7 +33,7 @@ fn rename_command(
     let previous = listed(tool, id)?;
     let updated = rename(tool, id, new_name)?;
     (hooks.remap)(&previous.output_path, &updated.output_path);
-    to_value(public_entry(&updated))
+    Ok(public_entry(updated))
 }
 
 fn delete_command(
@@ -65,7 +61,7 @@ pub(crate) fn dispatch(
     Some(match cmd {
         "history_results" => list(tool)
             .map_err(CreationError::from)
-            .and_then(|entries| to_value(public_entries(&entries))),
+            .map(|entries| Value::Array(entries.into_iter().map(public_entry).collect())),
         "rename_history_result" => rename_command(tool, args, hooks),
         "delete_history_result" => delete_command(tool, args, hooks),
         "delete_all_history_results" => delete_all_command(tool, hooks),

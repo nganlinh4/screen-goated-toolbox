@@ -37,10 +37,10 @@ pub(super) const fn get() -> TtsPlaygroundLocaleText {
         tts_playground_draft_save_failed: "Không lưu được văn bản của TTS Playground",
         tts_playground_saved_fmt: "Đã lưu {path}",
         tts_playground_previewing_fmt: "Đang nghe thử {voice}",
-        tts_playground_mic_recording: "Đang ghi âm từ micro. Bấm Dừng khi xong.",
+        tts_playground_mic_recording: "Đang ghi âm. Tự dừng và lưu sau {minutes} phút.",
         tts_playground_mic_saved_fmt: "Đã lưu đoạn ghi micro ({seconds} giây) làm âm thanh nguồn",
         tts_playground_no_audio_captured: "Không ghi được âm thanh nào.",
-        tts_playground_mic_save_failed: "Không lưu được đoạn ghi micro",
+        tts_playground_mic_save_failed: "Chưa lưu được bản ghi. Đóng cửa sổ này để thử lưu lại",
         tts_playground_save_failed: "Không lưu được tệp âm thanh",
         tts_playground_clip_not_cached: "Đoạn âm thanh này không còn nữa. Hãy tạo lại.",
     }

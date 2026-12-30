@@ -15,20 +15,6 @@ pub(super) static CANCEL_FLAG: LazyLock<Mutex<Option<Arc<AtomicBool>>>> =
 
 pub(super) static PLAYBACK_TIMER: LazyLock<Mutex<Option<PlaybackTimer>>> =
     LazyLock::new(|| Mutex::new(None));
-pub(super) static MIC_SESSION: LazyLock<Mutex<Option<MicSession>>> =
-    LazyLock::new(|| Mutex::new(None));
-
-pub(super) struct MicSession {
-    pub(super) samples: Arc<Mutex<Vec<i16>>>,
-    pub(super) stop_flag: Arc<AtomicBool>,
-    pub(super) _stream: cpal::Stream,
-}
-
-// SAFETY: cpal marks every Stream !Send for portability. On Windows (WASAPI) the
-// stream is a handle to its own audio thread, and dropping it from another
-// thread only signals and joins that thread. MicSession lives in a Mutex, so
-// it never needs Sync.
-unsafe impl Send for MicSession {}
 
 #[derive(Clone)]
 pub(super) struct PlaybackTimer {

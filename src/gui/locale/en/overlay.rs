@@ -5,6 +5,7 @@ pub(super) const fn get() -> OverlayLocaleText {
         overlay_copy_tooltip: "Copy",
         overlay_copy_image_tooltip: "Copy translated image",
         overlay_copy_image_failed: "Could not copy the translated image. Please try again.",
+        overlay_copy_color_failed: "Couldn't copy the color. Try again.",
         audio_preview_unavailable: "Audio preview is unavailable for this recording. Processing uses the full audio.",
         overlay_undo_tooltip: "Undo",
         overlay_redo_tooltip: "Redo",

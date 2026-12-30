@@ -1,5 +1,6 @@
 //! Audio capture implementations: per-app WASAPI, device loopback, and microphone
 
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use anyhow::Result;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{
@@ -116,6 +117,30 @@ fn current_default_render_endpoint_id() -> Option<String> {
     None
 }
 
+fn endpoint_changed(opened: Option<&str>, observed: Option<&str>) -> bool {
+    matches!((opened, observed), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b))
+}
+
+fn poll_endpoint(
+    opened: &str,
+    stopped: impl Fn() -> bool,
+    resolve: impl FnOnce() -> Option<String>,
+    reconnect: impl FnOnce(),
+) -> bool {
+    if stopped() {
+        return true;
+    }
+    let current = resolve();
+    if stopped() {
+        return true;
+    }
+    if endpoint_changed(Some(opened), current.as_deref()) {
+        reconnect();
+        return true;
+    }
+    false
+}
+
 mod lifetime;
 mod microphone_monitor;
 mod per_app;
@@ -125,7 +150,7 @@ pub(crate) use per_app::start_per_app_capture;
 /// Start device loopback capture (captures all system audio)
 /// Returns the stream and device-monitor owner that must be kept alive.
 fn start_device_loopback_capture(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     owner: Option<RealtimeCaptureOwner>,
@@ -150,6 +175,11 @@ fn start_device_loopback_capture(
             return Err(err.into());
         }
     };
+    let format = config.sample_format();
+    anyhow::ensure!(
+        matches!(format, cpal::SampleFormat::F32 | cpal::SampleFormat::I16),
+        "Unsupported audio format"
+    );
     let initial_default_output_id = current_default_render_endpoint_id();
 
     let sample_rate = config.sample_rate();
@@ -175,112 +205,70 @@ fn start_device_loopback_capture(
         let Some(initial_id) = initial_default_output_id else {
             return;
         };
-        while !stop_signal_monitor.load(Ordering::Relaxed)
-            && !monitor_stop.load(Ordering::Acquire)
-            && !DEVICE_RECONNECT_REQUESTED.load(Ordering::SeqCst)
+        let stopped = || {
+            stop_signal_monitor.load(Ordering::Relaxed)
+                || monitor_stop.load(Ordering::Acquire)
+                || DEVICE_RECONNECT_REQUESTED.load(Ordering::SeqCst)
+        };
+        while !stopped() && !CaptureWorker::wait_for_stop(&monitor_stop, Duration::from_millis(750))
         {
-            std::thread::sleep(Duration::from_millis(750));
-            if monitor_stop.load(Ordering::Acquire) {
-                break;
-            }
-            let current_id = current_default_render_endpoint_id();
-            if current_id.is_some() && current_id != Some(initial_id.clone()) {
-                request_device_reconnect("default output device changed", monitor_owner.as_ref());
+            if poll_endpoint(
+                &initial_id,
+                stopped,
+                current_default_render_endpoint_id,
+                || {
+                    request_device_reconnect(
+                        "default output device changed",
+                        monitor_owner.as_ref(),
+                    )
+                },
+            ) {
                 break;
             }
         }
     })?;
 
-    let stream = match config.sample_format() {
-        cpal::SampleFormat::F32 => device
-            .build_input_stream(
-                config.into(),
-                move |data: &[f32], _: &_| {
-                    if stop_signal_audio.load(Ordering::Relaxed)
-                        || pause_signal_audio.load(Ordering::Relaxed)
-                        || crate::api::tts::TTS_MANAGER
-                            .is_playing
-                            .load(Ordering::SeqCst)
-                    {
-                        converter.reset();
-                        return;
-                    }
-
-                    let resampled = converter.push(data.iter().map(|sample| *sample as f64));
-
-                    if let Ok(mut buf) = audio_buffer_clone.lock() {
-                        let dropped =
-                            crate::api::audio::retention::append_pending(&mut buf, &resampled);
-                        drop(buf);
-                        drops.note("loopback", dropped);
-                    }
-
-                    // Calculate RMS for volume visualization
-                    if !resampled.is_empty() {
-                        let sum_sq: f64 = resampled
-                            .iter()
-                            .map(|&s| (s as f64 / 32768.0).powi(2))
-                            .sum();
-                        let rms = (sum_sq / resampled.len() as f64).sqrt() as f32;
-                        publish_capture_rms(rms, meter_owner.as_ref());
-                    }
-                },
-                err_fn,
-                None,
-            )
-            .map_err(|err| {
-                request_device_reconnect(
-                    &format!("failed to build loopback stream: {err}"),
-                    owner.as_ref(),
-                );
-                err
-            })?,
-        cpal::SampleFormat::I16 => device
-            .build_input_stream(
-                config.into(),
-                move |data: &[i16], _: &_| {
-                    if stop_signal_audio.load(Ordering::Relaxed)
-                        || pause_signal_audio.load(Ordering::Relaxed)
-                        || crate::api::tts::TTS_MANAGER
-                            .is_playing
-                            .load(Ordering::SeqCst)
-                    {
-                        converter.reset();
-                        return;
-                    }
-
-                    let resampled =
-                        converter.push(data.iter().map(|sample| *sample as f64 / 32768.0));
-
-                    if let Ok(mut buf) = audio_buffer_clone.lock() {
-                        let dropped =
-                            crate::api::audio::retention::append_pending(&mut buf, &resampled);
-                        drop(buf);
-                        drops.note("loopback", dropped);
-                    }
-
-                    // Calculate RMS for volume visualization
-                    if !resampled.is_empty() {
-                        let sum_sq: f64 = resampled
-                            .iter()
-                            .map(|&s| (s as f64 / 32768.0).powi(2))
-                            .sum();
-                        let rms = (sum_sq / resampled.len() as f64).sqrt() as f32;
-                        publish_capture_rms(rms, meter_owner.as_ref());
-                    }
-                },
-                err_fn,
-                None,
-            )
-            .map_err(|err| {
-                request_device_reconnect(
-                    &format!("failed to build loopback stream: {err}"),
-                    owner.as_ref(),
-                );
-                err
-            })?,
-        _ => return Err(anyhow::anyhow!("Unsupported audio format")),
-    };
+    let mut resampled = Vec::new();
+    let stream = device
+        .build_input_stream_raw(
+            config.into(),
+            format,
+            move |data, _| {
+                if stop_signal_audio.load(Ordering::Relaxed)
+                    || pause_signal_audio.load(Ordering::Relaxed)
+                    || crate::api::tts::TTS_MANAGER
+                        .is_playing
+                        .load(Ordering::SeqCst)
+                {
+                    converter.reset();
+                    return;
+                }
+                if let Some(samples) = data.as_slice::<f32>() {
+                    converter.convert(samples.iter().map(|sample| *sample as f64), &mut resampled);
+                } else {
+                    let samples = data
+                        .as_slice::<i16>()
+                        .expect("host supplied incorrect sample type");
+                    converter.convert(
+                        samples.iter().map(|sample| *sample as f64 / 32768.0),
+                        &mut resampled,
+                    );
+                }
+                drops.note("loopback", audio_buffer_clone.append(&resampled));
+                if !resampled.is_empty() {
+                    let rms = crate::api::gemini_transcribe::compute_i16_rms(&resampled);
+                    publish_capture_rms(rms, meter_owner.as_ref());
+                }
+            },
+            err_fn,
+            None,
+        )
+        .inspect_err(|err| {
+            request_device_reconnect(
+                &format!("failed to build loopback stream: {err}"),
+                owner.as_ref(),
+            );
+        })?;
 
     if let Err(err) = stream.play() {
         request_device_reconnect(
@@ -293,7 +281,7 @@ fn start_device_loopback_capture(
 }
 
 pub(crate) fn start_device_loopback_capture_resilient(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     owner: Option<RealtimeCaptureOwner>,
@@ -355,7 +343,7 @@ pub fn concrete_default_output_device() -> Option<cpal::Device> {
 /// Start microphone capture
 /// Returns the cpal Stream that must be kept alive
 pub fn start_mic_capture(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
 ) -> Result<cpal::Stream> {
@@ -374,7 +362,7 @@ pub fn start_mic_capture(
 }
 
 fn start_mic_capture_diagnosed(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     diagnostics: crate::api::audio::capture_diagnostics::CaptureDiagnostics,
@@ -385,7 +373,7 @@ fn start_mic_capture_diagnosed(
 }
 
 fn open_mic_stream(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     diagnostics: crate::api::audio::capture_diagnostics::CaptureDiagnostics,
@@ -403,19 +391,13 @@ fn open_mic_stream(
         &device,
         &config,
         crate::api::audio::pcm_capture::CaptureOptions {
-            interleaved: false,
             stop: stop_signal,
             pause: pause_signal,
             diagnostics: callback_diagnostics,
         },
-        move |pcm| {
-            let rms = crate::api::gemini_transcribe::compute_i16_rms(&pcm);
+        move |pcm, rms| {
             publish_capture_rms(rms, meter_owner.as_ref());
-            if let Ok(mut buffer) = audio_buffer.lock() {
-                let dropped = crate::api::audio::retention::append_pending(&mut buffer, &pcm);
-                drop(buffer);
-                drops.note("realtime", dropped);
-            }
+            drops.note("realtime", audio_buffer.append(pcm));
         },
         move |error| handle_capture_stream_error(error, owner.as_ref()),
     )?;
@@ -426,7 +408,7 @@ fn open_mic_stream(
 }
 
 pub(crate) fn start_mic_capture_resilient(
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     owner: Option<RealtimeCaptureOwner>,

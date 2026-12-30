@@ -222,6 +222,23 @@ impl SegmentQueue {
     }
 }
 
+/// Consume complete frames with one move of the incomplete tail. A cancelled
+/// epoch discards the remainder, including the tail, before capture resumes.
+#[cfg(not(feature = "recorder-worker"))]
+fn consume_frames(pending: &mut Vec<i16>, mut visit: impl FnMut(&[i16]) -> bool) {
+    let (frames, tail) = pending.as_chunks::<FRAME_SAMPLES>();
+    for frame in frames {
+        if !visit(frame) {
+            pending.clear();
+            return;
+        }
+    }
+    let consumed = pending.len() - tail.len();
+    if consumed != 0 {
+        pending.drain(..consumed);
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "VAD loop needs the audio buffer, stop signal, senders, overlay, and session/mode context"
@@ -279,9 +296,7 @@ pub(super) fn run_vad_loop(
         if current_epoch != input_epoch {
             pending.clear();
             segmenter.clear_preroll();
-            if let Ok(mut guard) = capture.buffer().lock() {
-                guard.clear();
-            }
+            capture.buffer().clear();
             input_epoch = current_epoch;
         }
 
@@ -295,21 +310,13 @@ pub(super) fn run_vad_loop(
             }
         }
 
-        {
-            let mut guard = capture.buffer().lock().unwrap();
-            if !guard.is_empty() {
-                pending.extend(guard.drain(..));
-            }
-        }
-
-        while pending.len() >= FRAME_SAMPLES {
+        capture.buffer().drain_into(&mut pending);
+        consume_frames(&mut pending, |frame| {
             if crate::api::tts::TTS_MANAGER.realtime_epoch() != input_epoch {
-                pending.clear();
                 segmenter.clear_preroll();
-                break;
+                return false;
             }
-            let frame: Vec<i16> = pending.drain(..FRAME_SAMPLES).collect();
-            let rms = calculate_rms(&frame);
+            let rms = calculate_rms(frame);
             crate::overlay::realtime_webview::state::publish_if_engine_current(
                 session_id,
                 &stop_signal,
@@ -329,17 +336,18 @@ pub(super) fn run_vad_loop(
                 },
             );
 
-            match segmenter.push_frame(&frame) {
+            match segmenter.push_frame(frame) {
                 VadStep::Buffered => {}
                 VadStep::SpeechStarted => active_playback_epoch = capture.playback_epoch(),
                 VadStep::Cut(cut) => {
                     if !queue.submit(cut, active_playback_epoch) {
                         stop_signal.store(true, Ordering::SeqCst);
-                        break;
+                        return false;
                     }
                 }
             }
-        }
+            true
+        });
 
         std::thread::sleep(Duration::from_millis(20));
     }

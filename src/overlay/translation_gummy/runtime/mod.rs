@@ -364,7 +364,7 @@ fn run_single_session(
 ) -> anyhow::Result<()> {
     // The microphone opens first, so a missing one never spends a Live
     // session; it stays paused until the session is ready.
-    let buffer = Arc::new(Mutex::new(Vec::<i16>::new()));
+    let buffer = crate::api::audio::capture_buffer::CaptureBuffer::default();
     let pause = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let _keep_stream_alive = start_mic_capture(buffer.clone(), stop.clone(), pause.clone())?;
     if stop.load(Ordering::SeqCst) {

@@ -119,3 +119,15 @@ fn missing_or_lost_ack_never_authorizes_exit() {
             .contains("lost its acknowledgement")
     );
 }
+
+#[test]
+fn a_recording_save_failure_cannot_acknowledge_a_successful_exit() {
+    let (sender, receiver) = mpsc::sync_channel(1);
+    sender
+        .send(Err(io::Error::other("audio write failed")))
+        .unwrap();
+    let failure = wait_for_ack(&receiver, Duration::ZERO).unwrap_err();
+    assert_eq!(failure.to_string(), "audio write failed");
+    sender.send(Ok(())).unwrap();
+    wait_for_ack(&receiver, Duration::ZERO).unwrap();
+}

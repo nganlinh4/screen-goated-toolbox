@@ -24,14 +24,6 @@ pub struct HistoryItem {
     media_proof: Option<MediaProof>,
 }
 
-impl HistoryItem {
-    pub(crate) fn matches_query(&self, lowercase_query: &str) -> bool {
-        lowercase_query.is_empty()
-            || self.text.to_lowercase().contains(lowercase_query)
-            || self.timestamp.contains(lowercase_query)
-    }
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub(crate) struct MediaProof {
     file_identity: String,
@@ -119,7 +111,7 @@ impl VerifiedMedia {
 
 pub struct HistoryManager {
     tx: Sender<HistoryAction>,
-    items: Arc<Mutex<Vec<HistoryItem>>>,
+    items: Arc<HistoryCache>,
     persistence_failed: Arc<AtomicBool>,
     load_failed: bool,
     submission: Mutex<()>,
@@ -127,9 +119,14 @@ pub struct HistoryManager {
 }
 
 mod media_names;
+mod search;
+mod snapshot;
 mod worker;
 
 use media_names::history_media_name_matches;
+pub(crate) use search::HistorySearch;
+use snapshot::HistoryCache;
+pub(crate) use snapshot::HistorySnapshot;
 
 impl HistoryManager {
     pub fn new(max_items: usize) -> Self {
@@ -151,7 +148,7 @@ impl HistoryManager {
                 (Vec::new(), true)
             }
         };
-        let items = Arc::new(Mutex::new(initial_items));
+        let items = Arc::new(HistoryCache::new(initial_items));
         let clear_epoch = Arc::new(AtomicU64::new(0));
         let persistence_failed = Arc::new(AtomicBool::new(load_failed));
         if load_failed {
@@ -164,7 +161,7 @@ impl HistoryManager {
                 worker::process_queue(
                     rx,
                     worker_items,
-                    max_items.clamp(10, 200),
+                    max_items,
                     worker_epoch,
                     worker_failed,
                     db_path,
@@ -182,24 +179,8 @@ impl HistoryManager {
         }
     }
 
-    /// Identifies the published list without copying it, so a view can reuse
-    /// what it derived from the last snapshot until the list changes.
-    pub(crate) fn content_key_and_count(&self) -> (u64, usize) {
-        use std::hash::{Hash, Hasher};
-        let items = self.items.lock().unwrap_or_else(|error| error.into_inner());
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        items.len().hash(&mut hasher);
-        for item in items.iter() {
-            (item.id, item.text.len(), item.media_path.len()).hash(&mut hasher);
-        }
-        (hasher.finish(), items.len())
-    }
-
-    pub fn snapshot(&self) -> Vec<HistoryItem> {
-        self.items
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .clone()
+    pub(crate) fn snapshot(&self) -> Arc<HistorySnapshot> {
+        self.items.snapshot()
     }
 
     /// Admits an open of `item`'s media against the current committed
@@ -211,7 +192,7 @@ impl HistoryManager {
         {
             return None;
         }
-        let items = self.items.lock().unwrap_or_else(|error| error.into_inner());
+        let items = self.snapshot();
         let mut matches = items.iter().filter(|current| current.id == item.id);
         if matches.next() != Some(item) || matches.next().is_some() {
             return None;
@@ -260,9 +241,10 @@ impl HistoryManager {
         });
     }
 
-    pub fn save_audio(&self, wav_data: Vec<u8>, text: String) {
+    pub fn save_audio(&self, wav_data: impl Into<Arc<[u8]>>, text: String) {
+        let wav_data = wav_data.into();
         self.enqueue_save(|clear_epoch| HistoryAction::SaveAudio {
-            wav_data: wav_data.into(),
+            wav_data,
             text,
             cancel_token: None,
             clear_epoch,
@@ -299,26 +281,31 @@ impl HistoryManager {
         }
     }
 
-    pub fn delete(&self, id: i64) {
+    pub(crate) fn delete(&self, selected: &HistoryItem) {
         let _submission = self
             .submission
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        let items = self.items.lock().unwrap_or_else(|error| error.into_inner());
-        let mut matches = items.iter().filter(|item| item.id == id);
-        let Some(item) = matches.next().cloned() else {
+        let items = self.snapshot();
+        let mut matches = items.iter().filter(|item| item.id == selected.id);
+        let Some(item) = matches.next() else {
             return;
         };
-        let ambiguous = matches.next().is_some();
-        drop(matches);
-        drop(items);
-        if ambiguous {
+        if matches.next().is_some() {
             self.persistence_failed.store(true, Ordering::Release);
             drop(_submission);
             notify_ui();
             return;
         }
-        if self.tx.send(HistoryAction::Delete { item }).is_err() {
+        // A newer commit can arrive between drawing the row and handling its click.
+        if item != selected {
+            return;
+        }
+        if self
+            .tx
+            .send(HistoryAction::Delete { item: item.clone() })
+            .is_err()
+        {
             self.persistence_failed.store(true, Ordering::Release);
             drop(_submission);
             notify_ui();
@@ -362,11 +349,7 @@ impl HistoryManager {
             .submission
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if self
-            .tx
-            .send(HistoryAction::Prune(limit.clamp(10, 200)))
-            .is_err()
-        {
+        if self.tx.send(HistoryAction::Prune(limit)).is_err() {
             self.persistence_failed.store(true, Ordering::Release);
             drop(_submission);
             notify_ui();
@@ -388,8 +371,7 @@ fn load_items(path: &Path) -> std::io::Result<Vec<HistoryItem>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error),
     };
-    serde_json::from_reader(file)
-        .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    crate::json_file::read(&file)
 }
 
 fn save_db_at(path: &Path, items: &[HistoryItem]) -> bool {
@@ -439,7 +421,7 @@ mod cancellation_tests {
         let (tx, _rx) = channel();
         let history = HistoryManager {
             tx,
-            items: Arc::new(Mutex::new(vec![item.clone()])),
+            items: Arc::new(HistoryCache::new(vec![item.clone()])),
             persistence_failed: Arc::new(AtomicBool::new(false)),
             load_failed: false,
             submission: Mutex::new(()),
@@ -457,12 +439,11 @@ mod cancellation_tests {
         assert_eq!(admitted(&stale), None);
         let mut executable = item.clone();
         executable.media_path = "source.txt.exe".into();
-        *history.items.lock().unwrap() = vec![executable.clone()];
+        history.items.publish(vec![executable.clone()]);
         assert_eq!(admitted(&executable), None);
-        *history.items.lock().unwrap() = vec![item.clone()];
-        history.items.lock().unwrap().push(stale);
+        history.items.publish(vec![item.clone(), stale]);
         assert_eq!(admitted(&item), None);
-        history.items.lock().unwrap().pop();
+        history.items.publish(vec![item.clone()]);
         history.persistence_failed.store(true, Ordering::Release);
         assert_eq!(admitted(&item), None);
     }
@@ -481,7 +462,7 @@ mod cancellation_tests {
     #[test]
     fn clear_orders_queued_saves_without_changing_committed_cache() {
         let (tx, rx) = channel();
-        let items = Arc::new(Mutex::new(vec![HistoryItem {
+        let items = Arc::new(HistoryCache::new(vec![HistoryItem {
             id: 1,
             timestamp: String::new(),
             item_type: HistoryType::Image,
@@ -497,13 +478,14 @@ mod cancellation_tests {
             submission: Mutex::new(()),
             clear_epoch: Arc::new(AtomicU64::new(0)),
         };
-        history.save_audio(vec![1], "before".into());
+        let shared: Arc<[u8]> = Arc::from([1]);
+        history.save_audio(shared.clone(), "before".into());
         history.clear_all();
         history.save_audio(vec![2], "after".into());
-        assert_eq!(items.lock().unwrap().len(), 1);
+        assert_eq!(items.snapshot().len(), 1);
         assert!(matches!(
             rx.recv().unwrap(),
-            HistoryAction::SaveAudio { clear_epoch: 0, .. }
+            HistoryAction::SaveAudio { clear_epoch: 0, wav_data, .. } if Arc::ptr_eq(&wav_data, &shared)
         ));
         assert!(matches!(rx.recv().unwrap(), HistoryAction::ClearAll(None)));
         assert!(matches!(

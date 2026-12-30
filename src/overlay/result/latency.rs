@@ -11,6 +11,7 @@ struct Trace {
     phases: HashMap<&'static str, f64>,
     window_phases: HashMap<&'static str, HashSet<isize>>,
     expected_final_cells: Option<usize>,
+    pixel_generation: u64,
 }
 
 static TRACES: LazyLock<Mutex<HashMap<String, Trace>>> =
@@ -37,6 +38,7 @@ pub(crate) fn begin(trace_id: &str) {
             phases: HashMap::new(),
             window_phases: HashMap::new(),
             expected_final_cells: None,
+            pixel_generation: 0,
         },
     );
     drop(traces);
@@ -153,14 +155,30 @@ fn record_window_phase_after(
     trace.window_phases.entry(phase).or_default().insert(id)
 }
 
-pub(crate) fn mark_card_phase(id: isize, phase: &str, payload_len: usize, text_len: usize) {
+pub(crate) fn mark_card_phase(
+    id: isize,
+    phase: &str,
+    payload_len: usize,
+    text_len: usize,
+    generation: u64,
+) {
     let has_content = text_len > 0 || payload_len > 0;
     let trace_phase = match phase {
         "document_load_requested" => Some("document_load_requested"),
         "document_loaded" => Some("document_loaded"),
         "interactive_document_alive" => Some("interactive_document_alive"),
         "interactive_surface_visible" => Some("interactive_surface_visible"),
-        "interactive_pixels_visible" => Some("interactive_pixels_visible"),
+        "interactive_pixels_visible" => {
+            if let Some(trace_id) = trace_id_for_id(id) {
+                // Keep the first-paint timestamp, but require a new proof after
+                // every renderer replacement, even for an unchanged document.
+                if let Some(trace) = TRACES.lock().unwrap().get_mut(&trace_id) {
+                    trace.pixel_generation = trace.pixel_generation.max(generation);
+                }
+                mark(&trace_id, "interactive_pixels_visible");
+            }
+            None
+        }
         "content_queued" => {
             if has_content {
                 mark_id_after(id, "compositor_received", "provider_first_output");
@@ -204,19 +222,35 @@ pub(crate) fn wait_for_phase(
     phase: &'static str,
     timeout: std::time::Duration,
 ) -> bool {
+    wait_for_trace(trace_id, timeout, |trace| trace.phases.contains_key(phase))
+}
+
+pub(super) fn wait_for_pixels(
+    trace_id: &str,
+    generation: u64,
+    timeout: std::time::Duration,
+) -> bool {
+    generation != 0
+        && wait_for_trace(trace_id, timeout, |trace| {
+            trace.pixel_generation == generation
+        })
+}
+
+fn wait_for_trace(
+    trace_id: &str,
+    timeout: std::time::Duration,
+    ready: impl Fn(&Trace) -> bool,
+) -> bool {
     let deadline = Instant::now() + timeout;
-    while Instant::now() < deadline {
-        if TRACES
-            .lock()
-            .unwrap()
-            .get(trace_id)
-            .is_some_and(|trace| trace.phases.contains_key(phase))
-        {
+    loop {
+        if TRACES.lock().unwrap().get(trace_id).is_some_and(&ready) {
             return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    false
 }
 
 #[cfg(any(debug_assertions, test))]
@@ -278,14 +312,14 @@ mod tests {
             if !late_expectation {
                 expect_final_cells(&trace_id, 2);
             }
-            mark_card_phase(ids[0], "final_painted", 1, 1);
-            mark_card_phase(ids[0], "final_painted", 1, 1);
+            mark_card_phase(ids[0], "final_painted", 1, 1, 1);
+            mark_card_phase(ids[0], "final_painted", 1, 1, 1);
             assert!(
                 !TRACES.lock().unwrap()[&trace_id]
                     .phases
                     .contains_key("all_cells_settled")
             );
-            mark_card_phase(ids[1], "final_painted", 1, 1);
+            mark_card_phase(ids[1], "final_painted", 1, 1, 1);
             if late_expectation {
                 assert!(
                     !TRACES.lock().unwrap()[&trace_id]
@@ -301,6 +335,30 @@ mod tests {
             );
             unbind_logical_scene_ids(ids);
         }
+    }
+
+    #[test]
+    fn replacement_requires_its_own_pixels_and_preserves_first_paint() {
+        let trace = "latency-pixel-replacement";
+        let id = -901_245;
+        begin(trace);
+        bind_logical_scene_ids([id], trace);
+        let seen = |generation| wait_for_pixels(trace, generation, std::time::Duration::ZERO);
+        assert!(!seen(0));
+        mark_card_phase(id, "interactive_pixels_visible", 0, 0, 1);
+        let first = TRACES.lock().unwrap()[trace].phases["interactive_pixels_visible"];
+        assert!(seen(1));
+        mark_card_phase(id, "interactive_pixels_rejected", 0, 0, 2);
+        assert!(!seen(2));
+        mark_card_phase(id, "interactive_pixels_visible", 0, 0, 2);
+        mark_card_phase(id, "interactive_pixels_visible", 0, 0, 1);
+        assert!(seen(2));
+        assert!(!seen(1));
+        assert_eq!(
+            TRACES.lock().unwrap()[trace].phases["interactive_pixels_visible"],
+            first
+        );
+        unbind_logical_scene_ids([id]);
     }
 
     #[test]
@@ -351,7 +409,7 @@ mod tests {
         mark(trace_id, "provider_first_output");
         bind_logical_scene_ids([logical_id], trace_id);
 
-        mark_card_phase(logical_id, "final_painted", 1, 1);
+        mark_card_phase(logical_id, "final_painted", 1, 1, 1);
 
         assert!(wait_for_phase(
             trace_id,

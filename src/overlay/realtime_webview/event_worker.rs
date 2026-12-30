@@ -1,5 +1,4 @@
 //! Bounded, ordered delivery of renderer events that can block the parent.
-use std::io::{self, BufRead, Read};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, LazyLock};
@@ -30,20 +29,6 @@ const MAX_QUEUED_EVENTS: usize = 64;
 const STALL_TIMEOUT_MS: u64 = 30_000;
 static DISABLED: AtomicBool = AtomicBool::new(false);
 static IN_FLIGHT_SINCE: AtomicU64 = AtomicU64::new(0);
-
-pub(super) fn read_frame(reader: &mut impl BufRead) -> io::Result<Option<Vec<u8>>> {
-    let mut line = Vec::new();
-    let read = reader
-        .take((MAX_EVENT_BYTES + 1) as u64)
-        .read_until(b'\n', &mut line)?;
-    if read > MAX_EVENT_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "renderer event exceeded size limit",
-        ));
-    }
-    Ok((read != 0).then_some(line))
-}
 
 struct QueuedEvent {
     generation: u64,
@@ -125,11 +110,7 @@ static QUEUE: LazyLock<Option<Queue>> = LazyLock::new(|| {
             if matches!(item.event, ChildEvent::ResyncRequested) {
                 super::parent::queue_snapshot();
             } else {
-                super::parent::handle_child_event(
-                    item.event.clone(),
-                    item.session_id,
-                    item.generation,
-                );
+                super::parent::handle_child_event(&item.event, item.session_id, item.generation);
             }
             IN_FLIGHT_SINCE.store(0, Ordering::SeqCst);
         }

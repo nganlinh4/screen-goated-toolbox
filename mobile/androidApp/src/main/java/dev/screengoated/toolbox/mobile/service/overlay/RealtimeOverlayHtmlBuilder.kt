@@ -14,7 +14,16 @@ internal class RealtimeOverlayHtmlBuilder(
 ) {
     private val baseHtml by lazy { asset("base.html") }
     private val baseCss by lazy { asset("style.css") }
-    private val baseMainJs by lazy { asset("main.js") + asset("main_part2.js") }
+    private val baseMainJs by lazy {
+        fillOverlayTemplate(
+            asset("main.js") + asset("main_part2.js"),
+            mapOf(
+                "FONT_SIZE" to "16",
+                "CHECK_SVG" to materialSymbol("check"),
+                "COPY_SVG" to materialSymbol("content_copy"),
+            ),
+        )
+    }
     private val baseLogicJs by lazy { asset("logic.js") }
     private val baseMobileShimJs by lazy { asset("mobile_shim.js") }
     private val symbols = MaterialSymbolSvgs.fromAssets(context)
@@ -31,7 +40,7 @@ internal class RealtimeOverlayHtmlBuilder(
                     fontSize = 16,
                     isDark = settings.isDark,
                 ),
-                "JS_CONTENT" to javascript(locale, settings.isTranslation),
+                "JS_CONTENT" to javascript(settings.isTranslation),
                 "TITLE_CONTENT" to "",
                 "AUDIO_SELECTOR" to controls(settings.isTranslation, locale),
                 "LOADING_ICON" to loadingIcon(settings.isTranslation),
@@ -58,32 +67,19 @@ internal class RealtimeOverlayHtmlBuilder(
                 "CUSTOM_VOCABULARY_TITLE" to locale.overlay.customVocabularyTitle,
                 "CUSTOM_VOCABULARY_PROMPT" to locale.overlay.customVocabularyPrompt,
             )
-            replacements.entries.fold(baseHtml) { html, (token, value) ->
-                html.replace("{{$token}}", value)
-            }
+            fillOverlayTemplate(baseHtml, replacements)
         }
     }
 
-    private fun javascript(
-        locale: MobileLocaleText,
-        isTranslation: Boolean,
-    ): String {
-        return buildString {
-            append(overlayBridgePrelude())
-            append('\n')
-            append(
-                baseMainJs
-                    .replace("{{FONT_SIZE}}", "16")
-                    .replace("{{CHECK_SVG}}", materialSymbol("check"))
-                    .replace("{{COPY_SVG}}", materialSymbol("content_copy")),
-            )
-            append('\n')
-            append(
-                baseLogicJs
-                    .replace("{{PLACEHOLDER_TEXT}}", locale.overlay.placeholderText)
-                    .replace("{{ENABLE_INLINE_DIFF}}", isTranslation.toString()),
-            )
-            append('\n')
+    private fun javascript(isTranslation: Boolean): String {
+        val prelude = overlayBridgePrelude()
+        val mode = "const inlineDiffEnabled = $isTranslation;"
+        val size = prelude.length + baseMainJs.length + mode.length + baseLogicJs.length + baseMobileShimJs.length + 4
+        return buildString(size) {
+            appendLine(prelude)
+            appendLine(baseMainJs)
+            appendLine(mode)
+            appendLine(baseLogicJs)
             append(baseMobileShimJs)
         }
     }

@@ -1,8 +1,11 @@
 mod apply_worker;
 mod backend;
+mod disk_sync;
 mod events;
+mod gallery_task;
 mod pointer_size;
 mod preview;
+mod preview_loader;
 mod worker;
 
 use crate::gui::locale::LocaleText;
@@ -16,9 +19,9 @@ use backend::{
 use eframe::egui;
 use pointer_size::{restore_generation, restore_original_cursor};
 use preview::{
-    PreviewLoader, PreviewTexture, preview_strip_width, render_collection_previews,
-    render_status_label,
+    PreviewTexture, preview_strip_width, render_collection_previews, render_status_label,
 };
+use preview_loader::PreviewLoader;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -29,8 +32,6 @@ const TITLE_COLUMN_WIDTH: f32 = 280.0;
 const PREVIEW_ICON_SIZE: f32 = 24.0;
 const ACTION_COLUMN_WIDTH: f32 = 104.0;
 const STATUS_COLUMN_WIDTH: f32 = 120.0;
-const DISK_SYNC_INTERVAL_SECS: f64 = 1.2;
-const DISK_SYNC_IDLE_INTERVAL_SECS: f64 = 8.0;
 const POINTER_SIZE_SLIDER_WIDTH: f32 = 180.0;
 const DEFAULT_POINTER_SIZE: u32 = 32;
 const LIVE_PREVIEW_APPLY_INTERVAL_SECS: f64 = 0.09;
@@ -50,26 +51,25 @@ pub(super) struct CollectionState {
     spec: CursorCollectionSpec,
     status: CollectionStatus,
     files: HashMap<String, PathBuf>,
-    file_order: Vec<String>,
 }
 
 pub(super) enum GalleryEvent {
     Progress {
-        id: String,
+        id: &'static str,
         downloaded: usize,
         total: usize,
     },
     FileReady {
-        id: String,
+        id: &'static str,
         file_name: String,
         path: PathBuf,
     },
     Ready {
-        id: String,
+        id: &'static str,
         files: HashMap<String, PathBuf>,
     },
     Error {
-        id: String,
+        id: &'static str,
         message: String,
     },
     Paused,
@@ -81,12 +81,12 @@ pub struct PointerGallery {
     collections: Vec<CollectionState>,
     preload_started: bool,
     downloads_paused: bool,
-    last_disk_sync_secs: f64,
+    disk_sync: disk_sync::DiskSync,
     event_rx: Option<Receiver<GalleryEvent>>,
     status_message: Option<(bool, String)>,
-    preview_textures: HashMap<String, PreviewTexture>,
+    preview_textures: HashMap<PathBuf, PreviewTexture>,
     preview_loader: PreviewLoader,
-    failed_previews: HashSet<String>,
+    failed_previews: HashSet<PathBuf>,
     stop_signal: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pointer_size: u32,
     pointer_size_loaded: bool,
@@ -156,11 +156,11 @@ impl PointerGallery {
             collections,
             preload_started: false,
             downloads_paused: false,
-            last_disk_sync_secs: 0.0,
+            disk_sync: disk_sync::DiskSync::default(),
             event_rx: None,
             status_message: None,
             preview_textures: HashMap::new(),
-            preview_loader: PreviewLoader::new(),
+            preview_loader: PreviewLoader::default(),
             failed_previews: HashSet::new(),
             stop_signal: new_stop_signal(),
             pointer_size: DEFAULT_POINTER_SIZE,
@@ -173,31 +173,36 @@ impl PointerGallery {
         }
     }
 
+    fn release_previews(&mut self) {
+        self.preview_loader.cancel();
+        self.disk_sync.reset();
+        // Reopening can reuse the PNG cache. A closed gallery need not own
+        // every GPU frame the user scrolled past.
+        self.preview_textures.clear();
+        self.failed_previews.clear();
+    }
+
     pub fn render(&mut self, ctx: &egui::Context, text: &LocaleText) {
         if !self.show_window {
+            self.release_previews();
             return;
         }
 
         self.reconcile_with_restore();
         self.ensure_pointer_size_loaded();
-        self.ensure_preload_started();
+        self.ensure_preload_started(ctx);
         self.poll_worker_events();
         self.drain_apply_outcomes(ctx, text);
         self.sync_collections_from_disk(ctx);
         self.adopt_applied_pack();
 
-        // Upload any previews decoded on the background thread. Keep repainting
-        // while decodes are still in flight so freshly-decoded icons appear.
         let now = ctx.input(|i| i.time);
-        let previews_pending = self.preview_loader.drain(
+        self.preview_loader.drain(
             ctx,
             &mut self.preview_textures,
             &mut self.failed_previews,
             now,
         );
-        if previews_pending {
-            ctx.request_repaint_after(Duration::from_millis(33));
-        }
 
         let mut open = true;
         let mut pending_apply: Option<String> = None;
@@ -283,7 +288,7 @@ impl PointerGallery {
                                 .clicked()
                         {
                             self.downloads_paused = false;
-                            self.restart_preload();
+                            self.restart_preload(ctx);
                         }
 
                         let has_missing = self
@@ -297,7 +302,7 @@ impl PointerGallery {
                                 .button(text.auxiliary.managed_tools.pointer_action_start_download)
                                 .clicked()
                         {
-                            self.restart_preload();
+                            self.restart_preload(ctx);
                         }
 
                         let (min_size, max_size) = cursor_base_size_bounds();
@@ -427,9 +432,14 @@ impl PointerGallery {
             });
 
         self.show_window = open;
+        if !open {
+            self.release_previews();
+        } else if !retry_requested {
+            self.preview_loader.submit(ctx);
+        }
 
         if retry_requested {
-            self.restart_preload();
+            self.restart_preload(ctx);
         }
 
         if let Some(id) = pending_apply {

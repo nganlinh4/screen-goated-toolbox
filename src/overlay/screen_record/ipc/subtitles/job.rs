@@ -314,13 +314,14 @@ fn run_subtitle_generation_inner(
         let media_started_at = Instant::now();
         let prepared_media =
             prepare_clip_media(request.subtitle_method, &request.source_type, clip)?;
+        let (format, bytes) = prepared_media.content.info();
         crate::log_info!(
-            "[SubtitleGen][job={}][clip={}] prepared-media {:.3}s mime_type={} bytes={} compact_sec={:.3}",
+            "[SubtitleGen][job={}][clip={}] prepared-media {:.3}s format={} bytes={} compact_sec={:.3}",
             job_id,
             clip.clip_id,
             media_started_at.elapsed().as_secs_f64(),
-            prepared_media.mime_type,
-            prepared_media.bytes.len(),
+            format,
+            bytes,
             prepared_media.duration_sec
         );
         let mut publish_progress =

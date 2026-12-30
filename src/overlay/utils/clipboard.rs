@@ -8,6 +8,9 @@ use windows::core::w;
 
 mod dib;
 mod keep;
+mod publication;
+
+pub(crate) use publication::PreparedImage;
 
 pub(crate) use keep::lend_clipboard;
 
@@ -54,29 +57,38 @@ impl Drop for ClipboardOwner {
     }
 }
 
-fn set_global_clipboard_data(format: u32, data: &[u8]) -> bool {
-    unsafe {
-        let Ok(memory) = GlobalAlloc(GMEM_MOVEABLE, data.len()) else {
-            return false;
+/// Keeps ownership until Windows accepts the unlocked allocation. Failure or
+/// cancellation before publication releases it on this thread.
+struct GlobalBlock(windows::core::Owned<HGLOBAL>);
+
+impl GlobalBlock {
+    fn write(len: usize, fill: impl FnOnce(&mut [u8])) -> Option<Self> {
+        // Zero initialization covers unused header fields and scanline padding.
+        let memory = unsafe {
+            windows::core::Owned::new(GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, len).ok()?)
         };
-        {
-            let Some(lock) = crate::win_raii::GlobalLockGuard::lock(memory) else {
-                let _ = GlobalFree(Some(memory));
-                return false;
-            };
-            std::ptr::copy_nonoverlapping(
-                data.as_ptr(),
-                lock.as_mut_ptr().cast::<u8>(),
-                data.len(),
-            );
-        }
-        if SetClipboardData(format, Some(HANDLE(memory.0))).is_ok() {
-            true
-        } else {
-            let _ = GlobalFree(Some(memory));
-            false
-        }
+        let lock = unsafe { crate::win_raii::GlobalLockGuard::lock(*memory)? };
+        // The freshly allocated block is pinned and exclusively owned during fill.
+        fill(unsafe { std::slice::from_raw_parts_mut(lock.as_mut_ptr().cast::<u8>(), len) });
+        drop(lock);
+        Some(Self(memory))
     }
+
+    fn copy(data: &[u8]) -> Option<Self> {
+        Self::write(data.len(), |bytes| bytes.copy_from_slice(data))
+    }
+
+    fn publish(self, format: u32) -> bool {
+        if unsafe { SetClipboardData(format, Some(HANDLE((*self.0).0))) }.is_err() {
+            return false;
+        }
+        std::mem::forget(self);
+        true
+    }
+}
+
+fn set_global_clipboard_data(format: u32, data: &[u8]) -> bool {
+    GlobalBlock::copy(data).is_some_and(|memory| memory.publish(format))
 }
 
 fn set_dword_format(name: windows::core::PCWSTR, value: u32) -> bool {
@@ -129,46 +141,9 @@ fn settled_sequence(published: bool, owner: ClipboardOwner) -> Option<u32> {
     (published && sequence != 0).then_some(sequence)
 }
 
-/// Publish a decoded image with an acknowledged clipboard write.
-pub fn try_copy_image_to_clipboard(image_bytes: &[u8], hwnd: HWND) -> anyhow::Result<()> {
-    copy_image_with_sequence(image_bytes, hwnd).map(|_| ())
-}
-
+/// Decode and allocate both formats before opening the clipboard.
 pub(crate) fn copy_image_with_sequence(image_bytes: &[u8], hwnd: HWND) -> anyhow::Result<u32> {
-    use anyhow::{Context, ensure};
-    // RGB DIB is broadly pasteable; PNG retains the exact encoded image for
-    // consumers that support the registered format. Allocate before opening.
-    let image = crate::image_decode::load_from_memory(image_bytes)?.to_rgb8();
-    let dib = crate::image_decode::encode_dib_rgb24(image.as_raw(), image.width(), image.height())?;
-    let owner = ClipboardOwner::new(hwnd)?;
-    let Some(clipboard) = crate::win_raii::ClipboardGuard::open_with_retry(
-        Some(owner.hwnd),
-        5,
-        std::time::Duration::from_millis(10),
-    ) else {
-        anyhow::bail!("clipboard remained locked");
-    };
-    let result = unsafe {
-        (|| -> anyhow::Result<()> {
-            EmptyClipboard().context("clipboard could not be cleared")?;
-            ensure!(
-                set_global_clipboard_data(8, &dib),
-                "clipboard bitmap publication failed"
-            );
-            if image_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-                let png_format = RegisterClipboardFormatW(w!("PNG"));
-                if png_format != 0 {
-                    set_global_clipboard_data(png_format, image_bytes);
-                }
-            }
-            mark_for_history();
-            Ok(())
-        })()
-    };
-    let closed = clipboard.close();
-    result?;
-    ensure!(closed, "clipboard could not be closed");
-    settled_sequence(true, owner).context("clipboard sequence unavailable")
+    PreparedImage::new(image_bytes)?.publish(hwnd)
 }
 
 /// The clipboard's current Unicode text, if it holds any.
@@ -291,7 +266,7 @@ mod tests {
             });
             let mut png = std::io::Cursor::new(Vec::new());
             image.write_to(&mut png, image::ImageFormat::Png)?;
-            try_copy_image_to_clipboard(png.get_ref(), hwnd)?;
+            copy_image_with_sequence(png.get_ref(), hwnd)?;
             let readback = get_clipboard_image_bytes()
                 .ok_or_else(|| anyhow::anyhow!("missing clipboard bitmap"))?;
             assert_eq!(
@@ -299,7 +274,7 @@ mod tests {
                 image
             );
             let sequence = unsafe { GetClipboardSequenceNumber() };
-            assert!(try_copy_image_to_clipboard(b"invalid image", hwnd).is_err());
+            assert!(copy_image_with_sequence(b"invalid image", hwnd).is_err());
             assert_eq!(unsafe { GetClipboardSequenceNumber() }, sequence);
             Ok(())
         })();

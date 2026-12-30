@@ -266,6 +266,10 @@ pub(super) fn spawn(command: &HelperCommand, job: &JobControl) -> Result<(Child,
         .as_ref()
         .map(|path| -> Result<Vec<u16>> {
             ensure!(path.is_absolute(), "Helper directory must be absolute");
+            #[cfg(not(feature = "recorder-worker"))]
+            let short = crate::verbatim_path::working_directory(path)?;
+            #[cfg(not(feature = "recorder-worker"))]
+            let path = short.as_ref().unwrap_or(path);
             let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
             ensure!(
                 !units.contains(&0),

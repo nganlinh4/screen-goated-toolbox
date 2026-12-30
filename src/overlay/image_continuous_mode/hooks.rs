@@ -218,18 +218,22 @@ unsafe fn begin_gesture_capture(_: WPARAM, _: LPARAM) {
 
         // Hide all badges BEFORE capture so they never appear in the screenshot.
         crate::overlay::text_selection::hide_all_badges_for_capture();
-        match graphics::capture_screen_now() {
-            Ok(capture) => {
-                *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = Some(CapturedGesture {
-                    image: capture,
-                    destination,
-                });
-            }
-            Err(err) => {
-                crate::log_info!("[ImageContinuous] Capture Error: {err}");
-            }
-        }
+        SURFACE.invalidate();
+        let result = crate::screen_capture::capture_screen_fast();
         crate::overlay::text_selection::restore_badges_after_capture();
+        let capture = match result {
+            Ok(capture) => capture,
+            Err(error) => {
+                GESTURE.cancel();
+                restore_cancelled_gesture();
+                crate::overlay::image_capture_target::report_capture_error(&error);
+                return;
+            }
+        };
+        *crate::win_raii::lock_unpoisoned(&GESTURE_CAPTURE) = Some(CapturedGesture {
+            image: capture,
+            destination,
+        });
 
         // Trigger fade-in animation
         let hwnd_val = RECT_OVERLAY_HWND.load(Ordering::SeqCst);

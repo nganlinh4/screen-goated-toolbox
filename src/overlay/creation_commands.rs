@@ -37,7 +37,7 @@ impl Drop for Permit {
 struct Target {
     active: AtomicBool,
     pending: Arc<AtomicUsize>,
-    replies: Mutex<Vec<(Permit, String)>>,
+    replies: Mutex<Vec<(Permit, Box<str>)>>,
     handler: Handler,
     message: u32,
     max_request_bytes: usize,
@@ -83,7 +83,7 @@ impl Target {
         replies.clear();
     }
 
-    fn complete(&self, permit: Permit, mut script: String, fallback: String) -> bool {
+    fn complete(&self, permit: Permit, mut script: String, id: &str) -> bool {
         let mut replies = self
             .replies
             .lock()
@@ -96,9 +96,10 @@ impl Target {
             - replies.iter().map(|(_, value)| value.len()).sum::<usize>()
             - remaining * ERROR_RESERVE;
         if script.len() > available {
-            script = fallback;
+            script = reply_script(id, Err("Creation reply storage is full.".into()));
         }
-        replies.push((permit, script));
+        // Retained bytes must match the budget even if formatting reserved extra space.
+        replies.push((permit, script.into_boxed_str()));
         true
     }
 
@@ -110,7 +111,7 @@ impl Target {
         // Release permits under the same lock used to reserve reply storage.
         std::mem::take(&mut *replies)
             .into_iter()
-            .map(|(_, script)| script)
+            .map(|(_, script)| script.into_string())
             .collect()
     }
 }
@@ -220,12 +221,12 @@ fn process_with(
     if let Err(error) = &result {
         crate::log_info!("[Creation] {} failed: {error}", request.envelope.cmd);
     }
-    let script = reply_script(&request.envelope.id, result);
-    let fallback = reply_script(
-        &request.envelope.id,
-        Err("Creation reply storage is full.".into()),
-    );
-    if request.target.complete(request.permit, script, fallback) {
+    if !request.target.active.load(Ordering::Acquire) {
+        return;
+    }
+    let id = &request.envelope.id;
+    let script = reply_script(id, result);
+    if request.target.complete(request.permit, script, id) {
         notify(request.hwnd.0);
     }
 }
@@ -243,11 +244,31 @@ pub(crate) fn take_replies(hwnd: HWND) -> Vec<String> {
 
 /// The reply exposes only the stable code; callers log the detailed cause.
 pub(crate) fn reply_script(id: &str, result: Result<Value, CreationError>) -> String {
+    event_script(id, result.map_err(|error| error.code().as_str()), 0)
+}
+
+pub(super) fn event_script(
+    id: &str,
+    result: Result<Value, &'static str>,
+    payload_bytes: usize,
+) -> String {
+    use std::fmt::Write as _;
+
     let payload = match result {
-        Ok(value) => json!({ "id": id, "result": value }),
-        Err(error) => json!({ "id": id, "error": error.code().as_str() }),
+        Ok(value) => {
+            let mut payload = json!({ "id": id });
+            payload["result"] = value;
+            payload
+        }
+        Err(code) => json!({ "id": id, "error": code }),
     };
-    format!("window.dispatchEvent(new CustomEvent('ipc-reply', {{ detail: {payload} }}));")
+    let mut script = String::with_capacity(id.len() + payload_bytes + 128);
+    write!(
+        script,
+        "window.dispatchEvent(new CustomEvent('ipc-reply', {{ detail: {payload} }}));"
+    )
+    .expect("writing the reply into a string");
+    script
 }
 
 #[cfg(test)]

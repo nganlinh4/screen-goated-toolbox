@@ -8,17 +8,20 @@ use std::sync::{
 };
 
 pub(crate) struct CaptureOptions {
-    pub interleaved: bool,
     pub stop: Arc<AtomicBool>,
     pub pause: Arc<AtomicBool>,
     pub diagnostics: CaptureDiagnostics,
 }
 
+// Callbacks may take ownership for a queued recording. Synchronous consumers
+// borrow the samples so the next callback can reuse the buffer.
+type Delivery = Box<dyn FnMut(&mut Vec<i16>, f32) + Send>;
+
 pub(crate) fn build(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
     options: CaptureOptions,
-    deliver: impl FnMut(Vec<i16>) + Send + 'static,
+    deliver: impl FnMut(&mut Vec<i16>, f32) + Send + 'static,
     error: impl FnMut(cpal::Error) + Send + 'static,
 ) -> Result<cpal::Stream> {
     build_boxed(device, config, options, Box::new(deliver), Box::new(error))
@@ -29,18 +32,36 @@ fn build_boxed(
     device: &cpal::Device,
     config: &cpal::SupportedStreamConfig,
     options: CaptureOptions,
-    deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
-    error: Box<dyn FnMut(cpal::Error) + Send + 'static>,
+    deliver: Delivery,
+    mut error: Box<dyn FnMut(cpal::Error) + Send + 'static>,
 ) -> Result<cpal::Stream> {
     options.diagnostics.configure(device, config);
     options
         .diagnostics
         .controls(options.stop.clone(), options.pause.clone());
-    let processor = CaptureProcessor::new(config, options, deliver)?;
+    let mut processor = CaptureProcessor::new(config, options, deliver)?;
     let error_diagnostics = processor.options.diagnostics.clone();
+    let decode = decoder(config.sample_format())?;
+    Ok(device.build_input_stream_raw(
+        (*config).into(),
+        config.sample_format(),
+        move |data, _| {
+            let started = std::time::Instant::now();
+            decode(data, &mut processor.scratch);
+            processor.process_scratch(started);
+        },
+        move |err| handle_stream_error(&error_diagnostics, &mut *error, err),
+        None,
+    )?)
+}
+
+type Decoder = fn(&cpal::Data, &mut Vec<f64>);
+
+// Specialize only the conversion, sharing stream setup and error handling.
+fn decoder(sample_format: cpal::SampleFormat) -> Result<Decoder> {
     macro_rules! format { ($($variant:ident => $ty:ty),* $(,)?) => {
-        match config.sample_format() {
-            $(cpal::SampleFormat::$variant => typed::<$ty>(device, config, processor, error_diagnostics, error),)*
+        match sample_format {
+            $(cpal::SampleFormat::$variant => Ok(normalize::<$ty>),)*
             other => anyhow::bail!("unsupported microphone sample format: {other:?}"),
         }
     }; }
@@ -51,13 +72,14 @@ fn build_boxed(
 struct CaptureProcessor {
     options: CaptureOptions,
     converter: PcmConverter,
-    deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
+    deliver: Delivery,
     last_summary: std::time::Instant,
     frames: u64,
     active_frames: u64,
     maximum_rms: f32,
     activity: super::activity::SpeechActivity,
     scratch: Vec<f64>,
+    pcm: Vec<i16>,
 }
 
 impl CaptureProcessor {
@@ -65,21 +87,9 @@ impl CaptureProcessor {
     fn new(
         config: &cpal::SupportedStreamConfig,
         options: CaptureOptions,
-        deliver: Box<dyn FnMut(Vec<i16>) + Send + 'static>,
+        deliver: Delivery,
     ) -> Result<Self> {
-        let converter = PcmConverter::new(
-            if options.interleaved {
-                1
-            } else {
-                config.channels() as usize
-            },
-            config.sample_rate(),
-            if options.interleaved {
-                config.sample_rate()
-            } else {
-                16000
-            },
-        )?;
+        let converter = PcmConverter::new(config.channels() as usize, config.sample_rate(), 16000)?;
         Ok(Self {
             options,
             converter,
@@ -90,12 +100,12 @@ impl CaptureProcessor {
             maximum_rms: 0.0,
             activity: super::activity::SpeechActivity::default(),
             scratch: Vec::new(),
+            pcm: Vec::new(),
         })
     }
 
     #[inline(never)]
-    fn process_scratch(&mut self) {
-        let callback_started = std::time::Instant::now();
+    fn process_scratch(&mut self, callback_started: std::time::Instant) {
         let suppressed =
             self.options.stop.load(Ordering::Relaxed) || self.options.pause.load(Ordering::Relaxed);
         self.options
@@ -106,12 +116,13 @@ impl CaptureProcessor {
             self.options.diagnostics.callback_finished(callback_started);
             return;
         }
-        let pcm = self.converter.push(self.scratch.iter().copied());
+        let pcm = &mut self.pcm;
+        self.converter.convert(self.scratch.iter().copied(), pcm);
         self.options
             .diagnostics
             .delivered(pcm.iter().map(|s| *s as f64 / 32768.0));
         if !pcm.is_empty() {
-            let rms = crate::api::gemini_transcribe::compute_i16_rms(&pcm);
+            let rms = crate::api::gemini_transcribe::compute_i16_rms(pcm);
             self.frames += 1;
             self.maximum_rms = self.maximum_rms.max(rms);
             self.active_frames += u64::from(self.activity.observe(rms, std::time::Instant::now()));
@@ -128,7 +139,7 @@ impl CaptureProcessor {
                 self.maximum_rms = 0.0;
                 self.last_summary = std::time::Instant::now();
             }
-            (self.deliver)(pcm);
+            (self.deliver)(pcm, rms);
         }
         self.options.diagnostics.callback_finished(callback_started);
     }
@@ -144,41 +155,39 @@ fn handle_stream_error(
     error(err);
 }
 
-fn typed<T: cpal::SizedSample>(
-    device: &cpal::Device,
-    config: &cpal::SupportedStreamConfig,
-    mut processor: CaptureProcessor,
-    error_diagnostics: CaptureDiagnostics,
-    mut error: Box<dyn FnMut(cpal::Error) + Send + 'static>,
-) -> Result<cpal::Stream>
+fn normalize<T: cpal::SizedSample>(data: &cpal::Data, scratch: &mut Vec<f64>)
 where
     f64: cpal::FromSample<T>,
 {
-    Ok(device.build_input_stream(
-        (*config).into(),
-        move |data: &[T], _| {
-            processor.scratch.clear();
-            processor
-                .scratch
-                .extend(data.iter().map(|s| s.to_sample::<f64>()));
-            processor.process_scratch();
-        },
-        move |err| handle_stream_error(&error_diagnostics, &mut *error, err),
-        None,
-    )?)
+    let samples = data
+        .as_slice::<T>()
+        .expect("host supplied incorrect sample type");
+    scratch.clear();
+    scratch.extend(samples.iter().map(|s| s.to_sample::<f64>()));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use cpal::Sample;
+
+    fn normalize_block<T: cpal::SizedSample>(samples: &mut [T]) -> Vec<f64> {
+        // SAFETY: The typed slice supplies the format, alignment and sample count.
+        // It remains exclusively borrowed until the test decoder returns.
+        let data = unsafe {
+            cpal::Data::from_parts(samples.as_mut_ptr().cast(), samples.len(), T::FORMAT)
+        };
+        let mut scratch = vec![0.125; 9];
+        decoder(T::FORMAT).unwrap()(&data, &mut scratch);
+        scratch
+    }
+
     #[test]
     fn signed_unsigned_and_float_formats_share_normalized_pcm_contract() {
         macro_rules! check {
             ($values:expr) => {{
                 let mut converter = PcmConverter::new(1, 16000, 16000).unwrap();
                 assert_eq!(
-                    converter.push($values.into_iter().map(|v| v.to_sample::<f64>())),
+                    converter.push(normalize_block(&mut $values).into_iter()),
                     [-32768, 0, 16384]
                 );
             }};
@@ -215,12 +224,11 @@ mod tests {
                 &device,
                 &config,
                 CaptureOptions {
-                    interleaved: false,
                     stop: stop.clone(),
                     pause: pause.clone(),
                     diagnostics: CaptureDiagnostics::new("capture-acceptance", "mic"),
                 },
-                move |pcm| {
+                move |pcm, _| {
                     count_callback.fetch_add(pcm.len(), Ordering::SeqCst);
                 },
                 move |_| {

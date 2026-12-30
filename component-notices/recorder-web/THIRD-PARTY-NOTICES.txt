@@ -11,4 +11,8 @@ declares a standard license without packaging its own copy, the inventory maps
 it to one complete deduplicated license text from the same resolved dependency
 graph.
 
+In inventory version 2, look up each file's sha256 in documents. Read text
+as UTF-8 with its original line endings, or decode base64 for binary files.
+The same lookup applies to files in standardLicenseTexts.
+
 This notice does not alter or replace any dependency license.

@@ -1,6 +1,5 @@
 //! Main audio recording functions.
 
-use std::io::Cursor;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -78,14 +77,11 @@ pub fn record_audio_and_transcribe(
         &device,
         &config,
         super::pcm_capture::CaptureOptions {
-            // Downmix and resample in the callback: speech providers consume
-            // 16 kHz mono, and native-rate stereo would be ~6x larger inline.
-            interleaved: false,
             stop: stop_signal.clone(),
             pause: pause_signal_audio.clone(),
             diagnostics: callback_diagnostics,
         },
-        move |pcm| {
+        move |pcm, rms| {
             if !should_capture(&callback_stop, &callback_token) {
                 return;
             }
@@ -94,9 +90,8 @@ pub fn record_audio_and_transcribe(
                 crate::overlay::recording::stop_if_current_recording(&callback_token);
                 return;
             }
-            let rms = crate::api::gemini_transcribe::compute_i16_rms(&pcm);
             crate::overlay::recording::update_viz_if_current_recording(&callback_token, rms);
-            let _ = tx.send(pcm);
+            let _ = tx.send(std::mem::take(pcm));
         },
         |_| {},
     );
@@ -232,18 +227,8 @@ pub fn record_audio_and_transcribe(
         return;
     }
 
-    let mut wav_cursor = Cursor::new(Vec::new());
-    {
-        let mut writer =
-            hound::WavWriter::new(&mut wav_cursor, spec).expect("Failed to create memory writer");
-        for sample in &samples {
-            writer
-                .write_sample(*sample)
-                .expect("Failed to write sample");
-        }
-        writer.finalize().expect("Failed to finalize WAV");
-    }
-    let wav_data = wav_cursor.into_inner();
+    let wav_data = super::encode_wav(&samples, spec.sample_rate, spec.channels);
+    drop(samples);
 
     if recording_token.is_cancelled() {
         return;
@@ -340,6 +325,7 @@ fn process_recorded_audio(
     {
         return;
     }
+    let wav_data: Arc<[u8]> = wav_data.into();
     let initial_audio = crate::overlay::process::chain::initial_audio_blocks(
         &preset.blocks,
         &preset.block_connections,
@@ -354,7 +340,7 @@ fn process_recorded_audio(
             let app = crate::APP.lock().unwrap();
             if let Some(token) = &recording_token {
                 app.history.save_audio_shared_cancellable(
-                    wav_data.clone().into(),
+                    wav_data.clone(),
                     String::new(),
                     token.clone(),
                 );

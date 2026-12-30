@@ -2,8 +2,9 @@
 //! the attempt budget come from [`ReconnectBudget`], which spans sessions that
 //! open and then fail again.
 
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -22,7 +23,7 @@ pub(super) struct ReconnectContext<'a, 'r, S> {
     /// What ended the current session, reported if the budget is spent;
     /// `None` for a planned rotation.
     pub cause: Option<anyhow::Error>,
-    pub audio_buffer: &'a Arc<Mutex<Vec<i16>>>,
+    pub audio_buffer: &'a CaptureBuffer,
     pub silence_buffer: &'a mut Vec<i16>,
     pub audio_mode: &'a mut AudioMode,
     pub mode_start: &'a mut Instant,
@@ -104,8 +105,7 @@ pub(super) fn try_reconnect<S: StreamSession>(
             return ReconnectOutcome::Cancelled;
         }
         {
-            let mut buf = audio_buffer.lock().unwrap();
-            retain_pending(&mut reconnect_buffer, &std::mem::take(&mut *buf));
+            retain_pending(&mut reconnect_buffer, &audio_buffer.take());
         }
         let handle = resumption_handle.take();
         let resumed = handle.is_some();
@@ -113,8 +113,7 @@ pub(super) fn try_reconnect<S: StreamSession>(
         let error = match opened {
             Ok(new_session) => {
                 {
-                    let mut buf = audio_buffer.lock().unwrap();
-                    retain_pending(&mut reconnect_buffer, &std::mem::take(&mut *buf));
+                    retain_pending(&mut reconnect_buffer, &audio_buffer.take());
                 }
                 silence_buffer.clear();
                 retain_pending(silence_buffer, &reconnect_buffer);

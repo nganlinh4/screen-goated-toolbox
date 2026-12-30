@@ -101,10 +101,18 @@ impl ContainedChild {
             Arc::new(Mutex::new(completion::Members::default())),
         );
         policy::configure(&job, inheritance)?;
-        let child = command
-            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
-            .spawn()
-            .context("launch suspended command process")?;
+        command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+        let child = if let Some(path) = command.get_current_dir()
+            && let Some(short) = crate::verbatim_path::working_directory(path)?
+        {
+            let original = path.to_owned();
+            let result = command.current_dir(short).spawn();
+            command.current_dir(original);
+            result
+        } else {
+            command.spawn()
+        }
+        .context("launch suspended command process")?;
         let mut child = Self {
             child: Child::Standard(child),
             job,

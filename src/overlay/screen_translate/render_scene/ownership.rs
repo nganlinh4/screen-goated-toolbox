@@ -83,7 +83,7 @@ pub(super) fn join_lines(
     obstacles: &[PixelRegion],
 ) -> Vec<PixelRegion> {
     let mut lines = members.to_vec();
-    lines.sort_by_key(|r| (r.y, r.x));
+    super::super::order::by_axes(&mut lines, |r| (r.y, r.x));
     for pair in lines.windows(2) {
         let [a, b] = [pair[0], pair[1]];
         let top = a.y + a.height;

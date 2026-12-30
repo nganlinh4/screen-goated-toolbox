@@ -1,7 +1,7 @@
 // --- SELECTION MESSAGES ---
 // Window procedure and keyboard hook for selection overlay.
 
-use super::render::{extract_crop_from_hbitmap, sync_layered_window_contents};
+use super::render::sync_layered_window_contents;
 use super::state::*;
 use crate::APP;
 use crate::overlay::magnifier;
@@ -76,8 +76,11 @@ unsafe fn selection_wnd_proc_inner(
             return result;
         }
         match msg {
-            WM_DISPLAYCHANGE if super::draw_region::active() => {
-                super::draw_region::begin();
+            WM_DISPLAYCHANGE => {
+                // A frozen bitmap cannot follow a layout change.
+                if super::draw_region::active() {
+                    super::draw_region::begin();
+                }
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
                 LRESULT(0)
             }
@@ -245,7 +248,7 @@ unsafe fn selection_wnd_proc_inner(
                 }
 
                 // Cleanup cached back buffer resources
-                crate::overlay::cached_dib::with(&CACHED_DIB, |dib| dib.release());
+                SURFACE.release();
 
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
@@ -255,50 +258,17 @@ unsafe fn selection_wnd_proc_inner(
 }
 
 /// Handle color picker click
-unsafe fn handle_color_picker(hwnd: HWND) {
-    unsafe {
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-
-        let hex_color = {
-            let guard = crate::win_raii::lock_unpoisoned(&APP);
-            if let Some(capture) = &guard.screenshot_handle {
-                let Some(hdc_screen) = crate::win_gdi::WindowDc::get(None) else {
-                    return;
-                };
-                let Some(hdc_mem) =
-                    crate::win_gdi::MemoryDc::create_compatible(Some(hdc_screen.raw()))
-                else {
-                    return;
-                };
-                let Some(selected) =
-                    crate::win_gdi::SelectedObject::select(hdc_mem.raw(), capture.hbitmap.into())
-                else {
-                    return;
-                };
-
-                let sx = GetSystemMetrics(SM_XVIRTUALSCREEN);
-                let sy = GetSystemMetrics(SM_YVIRTUALSCREEN);
-                let local_x = pt.x - sx;
-                let local_y = pt.y - sy;
-
-                let color = GetPixel(hdc_mem.raw(), local_x, local_y);
-                drop((selected, hdc_mem, hdc_screen));
-
-                let r = (color.0 & 0x000000FF) as u8;
-                let g = ((color.0 & 0x0000FF00) >> 8) as u8;
-                let b = ((color.0 & 0x00FF0000) >> 16) as u8;
-
-                Some(format!("#{:02X}{:02X}{:02X}", r, g, b))
-            } else {
-                None
-            }
-        };
-
-        if let Some(hex) = hex_color {
-            crate::overlay::utils::copy_to_clipboard(&hex, hwnd);
-            crate::overlay::auto_copy_badge::show_auto_copy_badge_text(&hex);
-        }
+fn handle_color_picker(hwnd: HWND) {
+    let mut point = POINT::default();
+    if unsafe { GetCursorPos(&mut point) }.is_err() {
+        return;
+    }
+    let color = crate::win_raii::lock_unpoisoned(&APP)
+        .screenshot_handle
+        .as_ref()
+        .map(|image| image.color_at(point));
+    if let Some(result) = color {
+        crate::overlay::image_capture_target::copy_color(result, hwnd);
     }
 }
 
@@ -363,15 +333,12 @@ unsafe fn handle_selection(hwnd: HWND, rect: RECT) -> Option<LRESULT> {
             let _ = SetTimer(Some(hwnd), FADE_TIMER_ID, 16, None);
         }
 
-        let cropped_img = {
-            let guard = APP.lock().unwrap();
-            let capture = guard
-                .screenshot_handle
-                .as_ref()
-                .expect("Screenshot handle missing");
-            extract_crop_from_hbitmap(capture, rect)
-        };
-        final_target.process(cropped_img, rect, destination);
+        let crop = crate::win_raii::lock_unpoisoned(&APP)
+            .screenshot_handle
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("capture unavailable"))
+            .and_then(|image| image.crop(rect));
+        final_target.process_crop(crop, rect, destination);
 
         if crate::overlay::image_continuous_mode::is_active() {
             update_session(|s| s.is_fading_out = true);

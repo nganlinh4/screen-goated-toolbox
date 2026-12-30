@@ -1,5 +1,5 @@
 import type { MeltedGlassBackgroundPreset } from '@/lib/backgroundPresets';
-import { clamp01, hashNoise, hexToLinear, linearToSrgb, mix, smoothstep } from './gradientMath';
+import { clamp01, distance2D, hashNoise, hexToLinear, linearToSrgbByte, mix, smoothstep } from './gradientMath';
 
 function samplePoolField(
   point: [number, number],
@@ -51,7 +51,7 @@ export function fillMeltedGlassBackgroundPixels(
       const edgeBias = mix(
         preset.centerCalm,
         1,
-        smoothstep(0.16, 0.88, Math.hypot(centeredX, centeredY))
+        smoothstep(0.16, 0.88, distance2D(centeredX, centeredY))
       );
 
       let litR = mix(baseStartColor[0], baseEndColor[0], baseMix) * mix(0.84, 0.98, ambient);
@@ -78,7 +78,7 @@ export function fillMeltedGlassBackgroundPixels(
 
       const gradX = poolA.gradX + poolB.gradX + poolC.gradX;
       const gradY = poolA.gradY + poolB.gradY + poolC.gradY;
-      const gradLength = Math.max(Math.hypot(gradX, gradY), 1e-5);
+      const gradLength = Math.max(distance2D(gradX, gradY), 1e-5);
       const normalX = -gradX / gradLength;
       const normalY = -gradY / gradLength;
       const highlight = Math.pow(clamp01((normalX * lightDirX) + (normalY * lightDirY)), 2.2) * inner * preset.highlightStrength;
@@ -96,7 +96,7 @@ export function fillMeltedGlassBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(centeredX, centeredY)
+        distance2D(centeredX, centeredY)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.84, vignette);
       litG = mix(litG, litG * 0.84, vignette);
@@ -109,9 +109,9 @@ export function fillMeltedGlassBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }

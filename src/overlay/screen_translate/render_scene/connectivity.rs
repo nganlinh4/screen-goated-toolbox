@@ -24,7 +24,7 @@ pub(super) fn connected_components(
         members.sort_unstable();
         components.push(members);
     }
-    components.sort_by_key(|members| members[0]);
+    super::super::order::by_rank(&mut components, |members| u64::from(members[0]));
     components
 }
 

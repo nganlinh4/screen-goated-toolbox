@@ -1,0 +1,10 @@
+{
+  "displayHz": 100,
+  "idleRms": 0.001,
+  "activeRms": 0.1,
+  "activeHeight": 21,
+  "restHeight": 3,
+  "barCount": 14,
+  "pauseMs": 43200000,
+  "maxActiveDrawsPerSecond": 51
+}

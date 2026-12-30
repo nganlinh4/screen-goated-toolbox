@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
 import dev.screengoated.toolbox.mobile.preset.triLang
+import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
 import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 
@@ -14,7 +15,7 @@ internal class PresetButtonCanvasHtmlBuilder(
     private val context: Context,
 ) {
     private val canvasCss by lazy { asset("windows_button_canvas.css") }
-    private val canvasJs by lazy { patchedJs(asset("windows_button_canvas.js")) }
+    private val canvasJs by lazy { asset("windows_button_canvas.js") }
     private val darkThemeCss by lazy { asset("windows_button_canvas_theme_dark.css") }
     private val lightThemeCss by lazy { asset("windows_button_canvas_theme_light.css") }
     private val iconsJson by lazy { buttonCanvasIconsJson(MaterialSymbolSvgs.fromAssets(context)) }
@@ -29,27 +30,11 @@ internal class PresetButtonCanvasHtmlBuilder(
                 .replace("#ICON_SVGS_JSON#", iconsJson),
             "MOBILE_CANVAS_JS" to asset("preset_button_canvas_mobile.js"),
         )
-        return replacements.entries.fold(presetButtonCanvasBaseHtmlTemplate()) { html, (token, value) ->
-            html.replace("{{$token}}", value)
-        }
+        return fillOverlayTemplate(presetButtonCanvasBaseHtmlTemplate(), replacements)
     }
 
     private fun asset(name: String): String {
         return context.assets.open("preset_overlay/$name").bufferedReader().use { it.readText() }
-    }
-
-    private fun patchedJs(source: String): String {
-        return source
-            .replace("onclick=\"action('${'$'}{hwnd}', 'back')\"", "data-action=\"back\" onclick=\"action('${'$'}{hwnd}', 'back')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'forward')\"", "data-action=\"forward\" onclick=\"action('${'$'}{hwnd}', 'forward')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'copy')\"", "data-action=\"copy\" onclick=\"action('${'$'}{hwnd}', 'copy')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'undo')\"", "data-action=\"undo\" onclick=\"action('${'$'}{hwnd}', 'undo')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'redo')\"", "data-action=\"redo\" onclick=\"action('${'$'}{hwnd}', 'redo')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'edit')\"", "data-action=\"edit\" onclick=\"action('${'$'}{hwnd}', 'edit')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'markdown')\"", "data-action=\"markdown\" onclick=\"action('${'$'}{hwnd}', 'markdown')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'download')\"", "data-action=\"download\" onclick=\"action('${'$'}{hwnd}', 'download')\"")
-            .replace("onclick=\"action('${'$'}{hwnd}', 'speaker')\"", "data-action=\"speaker\" onclick=\"action('${'$'}{hwnd}', 'speaker')\"")
-            .replace("class=\"btn broom\"", "class=\"btn broom\" data-action=\"broom_click\"")
     }
 }
 

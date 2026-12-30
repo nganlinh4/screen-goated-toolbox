@@ -378,7 +378,7 @@ pub enum AudioResultMode {
 pub fn show_audio_result(
     preset: Preset,
     transcription_text: String,
-    wav_data: Vec<u8>, // Audio data for input overlay
+    wav_data: Arc<[u8]>,
     rect: RECT,
     _unused_rect: Option<RECT>,
     recording_hwnd: HWND, // Recording overlay window - keep alive until first visible block
@@ -423,15 +423,15 @@ pub fn show_audio_result(
         block_idx: 0,
         input_text: String::new(),
         current_rect: rect,
-        blocks: preset.blocks.clone(),
-        connections: preset.block_connections.clone(),
+        blocks: preset.blocks,
+        connections: preset.block_connections,
         graph_explicit: preset.graph_explicit,
         config,
         parent_hwnd: Arc::new(Mutex::new(None)),
         context: if wav_data.is_empty() {
             RefineContext::None
         } else {
-            RefineContext::Audio(wav_data.into())
+            RefineContext::Audio(wav_data)
         },
         skip_execution: false,
         preprocessed_audio,
@@ -443,7 +443,7 @@ pub fn show_audio_result(
             super::chain::ProcessingIndicator::recording(SendHwnd(hwnd), session_id)
         }),
         cancel_token: recording_token.unwrap_or_else(ChainCancelToken::new),
-        preset_id: preset.id.clone(),
+        preset_id: preset.id,
         disable_auto_paste: is_streaming_result,
         auto_paste_destination,
         chain_id,

@@ -1,7 +1,8 @@
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use crate::api::audio::live_reconnect::{ReconnectBudget, open_failure_is_retryable};
 use crate::api::audio::retention::append_pending;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::api::gemini_live::ready_session::{ReadyLiveSession, peer_close_error};
@@ -17,7 +18,7 @@ pub(super) struct ReconnectContext<'a> {
     pub(super) cause: Option<anyhow::Error>,
     pub(super) api_key: &'a str,
     pub(super) model: &'a str,
-    pub(super) audio_buffer: &'a Arc<Mutex<Vec<i16>>>,
+    pub(super) audio_buffer: &'a CaptureBuffer,
     pub(super) silence_buffer: &'a mut Vec<i16>,
     pub(super) audio_mode: &'a mut AudioMode,
     pub(super) mode_start: &'a mut Instant,
@@ -52,7 +53,7 @@ pub(super) fn try_reconnect(context: ReconnectContext<'_>) -> anyhow::Result<boo
                 Duration::from_millis(20).min(deadline.saturating_duration_since(Instant::now())),
             );
         }
-        let captured = std::mem::take(&mut *context.audio_buffer.lock().unwrap());
+        let captured = context.audio_buffer.take();
         if capture_may_have_dropped(&captured) {
             show_audio_gap(context.gap_notified);
         }
@@ -70,7 +71,7 @@ pub(super) fn try_reconnect(context: ReconnectContext<'_>) -> anyhow::Result<boo
         ) {
             Ok(new_session) => {
                 *context.resumption_handle = handle;
-                let captured = std::mem::take(&mut *context.audio_buffer.lock().unwrap());
+                let captured = context.audio_buffer.take();
                 if capture_may_have_dropped(&captured) {
                     show_audio_gap(context.gap_notified);
                 }

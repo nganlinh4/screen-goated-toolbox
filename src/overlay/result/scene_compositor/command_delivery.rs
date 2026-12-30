@@ -1,8 +1,10 @@
 //! Browser application, not native receipt, completes a scene revision.
 use super::super::{button_input, child_commands, input_surface, processing, visual_region};
 use super::{CARDS, COMMANDS, ChildEvent, HostCommand, INPUT_SURFACE_HWND, RENDERER_READY};
+use crate::overlay::renderer_supervisor::frames;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::io::Write as _;
 use std::sync::atomic::Ordering;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -86,7 +88,7 @@ pub(super) fn drain(hwnd: HWND) {
     if commands.is_empty() {
         return;
     }
-    let mut scripts = String::new();
+    let mut script = b"window.__SGT_APPLY_SCENE_BATCH__(function(){".to_vec();
     let mut revision = 0;
     for command in commands {
         if let HostCommand::CaptureExclusion { enabled } = command {
@@ -99,7 +101,7 @@ pub(super) fn drain(hwnd: HWND) {
             }
             continue;
         }
-        if command == HostCommand::Shutdown {
+        if matches!(command, HostCommand::Shutdown) {
             unsafe {
                 let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
             }
@@ -112,19 +114,19 @@ pub(super) fn drain(hwnd: HWND) {
         let Some(command) = super::topology::localize(command, super::topology::origin()) else {
             crate::crash_report::exit(1, "renderer-coordinate-overflow");
         };
-        if !child_commands::apply(&command) {
-            continue;
+        // Encode straight into the final batch and transfer owned card buffers
+        // into native state. Rejected gestures must leave no browser command.
+        let before = script.len();
+        if let Err(error) = frames::append_command(&mut script, &command) {
+            super::emit_event(ChildEvent::CommandError {
+                command: "scene_serialization".into(),
+                id: None,
+                error: error.to_string(),
+            });
+            return;
         }
-        match serde_json::to_string(&command) {
-            Ok(json) => scripts.push_str(&format!("window.applyHostCommand({json});")),
-            Err(error) => {
-                super::emit_event(ChildEvent::CommandError {
-                    command: "scene_serialization".into(),
-                    id: None,
-                    error: error.to_string(),
-                });
-                return;
-            }
+        if !child_commands::apply(command) {
+            script.truncate(before);
         }
     }
     let input_val = INPUT_SURFACE_HWND.load(Ordering::SeqCst);
@@ -167,25 +169,44 @@ pub(super) fn drain(hwnd: HWND) {
         visual_region::hide(input_hwnd);
         crate::crash_report::exit(1, "renderer-window-stack-failed");
     }
-    let acknowledgement = if revision > 0 {
-        serde_json::to_string(&ChildEvent::StateAcknowledged {
-            revision,
-            visible_cards: applied.visible_cards,
-            input_rect_count: applied.input_region_count,
-        })
-        .expect("scene acknowledgement must serialize")
+    script.extend_from_slice(b"},");
+    if revision > 0 {
+        frames::encode(
+            &mut script,
+            &ChildEvent::StateAcknowledged {
+                revision,
+                visible_cards: applied.visible_cards,
+                input_rect_count: applied.input_region_count,
+            },
+        )
+        .expect("scene acknowledgement must serialize");
     } else {
-        "null".to_string()
-    };
+        script.extend_from_slice(b"null");
+    }
     let batch_id = register_batch();
-    super::evaluate_script(&format!(
-        "window.__SGT_APPLY_SCENE_BATCH__(function(){{{scripts}}},{acknowledgement},{paint_token},'{batch_id}');"
-    ));
+    write!(&mut script, ",{paint_token},'{batch_id}');").expect("writing a batch to memory");
+    let script = String::from_utf8(script).expect("serialized scene commands are UTF-8");
+    super::evaluate_script(&script);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batched_commands_preserve_the_wire_format() {
+        let mut script = Vec::new();
+        let mut expected = String::new();
+        for command in [
+            HostCommand::Remove { id: -42 },
+            HostCommand::ApplyRevision { revision: 7 },
+        ] {
+            frames::append_command(&mut script, &command).unwrap();
+            let json = serde_json::to_string(&command).unwrap();
+            expected.push_str(&format!("window.applyHostFrame({json});"));
+        }
+        assert_eq!(script, expected.as_bytes());
+    }
 
     #[test]
     fn only_a_visible_current_editor_keeps_native_refine_focus() {

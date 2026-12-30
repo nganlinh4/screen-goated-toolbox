@@ -3,6 +3,67 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
 #[test]
+fn routine_refresh_keeps_the_previous_value_until_the_new_one_arrives() {
+    let cache = StatusCache::new();
+    let (tx, rx) = mpsc::channel();
+    cache.get(
+        Duration::ZERO,
+        || 11,
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+    let (go, wait) = mpsc::channel();
+    let (tx, rx) = mpsc::channel();
+    let delay = Duration::from_secs(10);
+    let during = cache.get(
+        delay,
+        move || {
+            wait.recv_timeout(Duration::from_secs(3)).unwrap();
+            12
+        },
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    let concurrent = cache.get(delay, || 13, || {});
+    go.send(()).unwrap();
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!((during, concurrent), (Some(11), Some(11)));
+    assert_eq!(cache.get(delay, || 14, || {}), Some(12));
+}
+
+#[test]
+fn failed_refresh_clears_the_last_good_result_and_backs_off() {
+    let cache = StatusCache::new();
+    let (tx, rx) = mpsc::channel();
+    cache.get(
+        Duration::ZERO,
+        || 11,
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let during = cache.get(
+        Duration::ZERO,
+        || panic!("probe failure"),
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    let state = cache.state.lock().unwrap();
+    assert_eq!(during, Some(11));
+    assert!(state.value.is_none());
+    assert!(!state.running);
+    assert!(state.expires > Instant::now());
+}
+
+#[test]
 fn blocked_probe_does_not_block_caller_or_spawn_replacement() {
     let cache = StatusCache::new();
     let (entered_tx, entered_rx) = mpsc::channel();
@@ -127,6 +188,7 @@ fn wake_panic_during_probe_unwind_is_contained() {
             let _guard = ProbeGuard {
                 cache: cache.clone(),
                 generation: 0,
+                result: None,
                 wake: Box::new(move || {
                     wake_count.fetch_add(1, Ordering::SeqCst);
                     panic!("injected wake failure");
@@ -155,4 +217,58 @@ fn wake_panic_during_probe_unwind_is_contained() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+}
+
+#[test]
+fn failed_scan_is_unavailable_until_retry_or_explicit_invalidation() {
+    let cache = StatusCache::new();
+    let (tx, rx) = mpsc::channel();
+    let ttl = Duration::from_secs(10);
+    cache.get(
+        ttl,
+        || Err(()),
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+    assert_eq!(cache.get(ttl, || Ok(1), || {}), Some(Err(())));
+    assert!(!cache.state.lock().unwrap().running);
+    cache.invalidate();
+    assert_eq!(cache.get(ttl, || Ok(2), || {}), None);
+}
+
+#[test]
+fn identical_status_renews_expiry_without_an_immediate_repaint() {
+    let cache = StatusCache::new();
+    let (tx, rx) = mpsc::channel();
+    cache.get(
+        Duration::ZERO,
+        || 11,
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(3)).unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let ttl = Duration::from_secs(30);
+    assert_eq!(
+        cache.get(
+            ttl,
+            || 11,
+            move || {
+                let _ = tx.send(());
+            }
+        ),
+        Some(11)
+    );
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(3)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    let (value, delay) = cache.poll(ttl, || 12, || || {});
+    assert_eq!(value, Some(11));
+    assert!(delay > Duration::ZERO && delay <= ttl);
+    assert!(!cache.state.lock().unwrap().running);
 }

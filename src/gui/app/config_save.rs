@@ -32,7 +32,9 @@ impl ConfigSaveQueue {
         base: &Config,
         current: &Config,
     ) -> anyhow::Result<()> {
-        if let Some(pending) = &mut self.pending {
+        if let Some(pending) = &mut self.pending
+            && base != current
+        {
             pending.base = merge_settings_edits(base, current, &pending.base)?;
         }
         Ok(())

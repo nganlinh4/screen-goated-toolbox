@@ -110,11 +110,25 @@ fn start_capture_with_core(
 
 fn verify_pixels(stream: &IStream, evidence_name: &str) -> Result<usize, String> {
     let bytes = read_stream(stream)?;
-    let evidence_dir = crate::paths::app_sgt_dir().join("acceptance");
-    let _ = std::fs::create_dir_all(&evidence_dir);
-    let _ = std::fs::write(evidence_dir.join(format!("{evidence_name}.png")), &bytes);
-    let image = image::load_from_memory_with_format(&bytes, ImageFormat::Png)
+    let path = crate::paths::app_sgt_dir()
+        .join("acceptance")
+        .join(format!("{evidence_name}.png"));
+    save_preview(&bytes, &path)
+}
+
+fn save_preview(bytes: &[u8], path: &std::path::Path) -> Result<usize, String> {
+    let image = image::load_from_memory_with_format(bytes, ImageFormat::Png)
         .map_err(|error| format!("invalid preview PNG: {error}"))?;
+    let count = count_visible_marker(&image)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| format!("preview directory: {error}"))?;
+    }
+    crate::atomic_json::write_bytes_atomic(path, bytes)
+        .map_err(|error| format!("save preview: {error}"))?;
+    Ok(count)
+}
+
+fn count_visible_marker(image: &image::DynamicImage) -> Result<usize, String> {
     let dimensions = image.dimensions();
     let mut nontransparent = 0_usize;
     let mut opaque = 0_usize;
@@ -127,7 +141,8 @@ fn verify_pixels(stream: &IStream, evidence_name: &str) -> Result<usize, String>
             if pixel[3] == u8::MAX {
                 opaque += 1;
             }
-            pixel[0].abs_diff(AUTHORED_PIXEL[0]) <= 2
+            pixel[3] == u8::MAX
+                && pixel[0].abs_diff(AUTHORED_PIXEL[0]) <= 2
                 && pixel[1].abs_diff(AUTHORED_PIXEL[1]) <= 2
                 && pixel[2].abs_diff(AUTHORED_PIXEL[2]) <= 2
         })
@@ -165,18 +180,46 @@ fn read_stream(stream: &IStream) -> Result<Vec<u8>, String> {
         if read_status.is_err() {
             return Err(format!("preview stream read failed: {read_status:?}"));
         }
-        bytes.truncate(read as usize);
+        if read as usize != size {
+            return Err(format!("incomplete preview stream: {read} of {size} bytes"));
+        }
         Ok(bytes)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{AUTHORED_PIXEL, MIN_AUTHORED_PIXELS};
+    use super::{AUTHORED_PIXEL, MIN_AUTHORED_PIXELS, count_visible_marker};
 
     #[test]
     fn authored_pixel_contract_is_distinct_and_substantial() {
         assert_eq!(AUTHORED_PIXEL, [13, 177, 91]);
         assert!(std::hint::black_box(MIN_AUTHORED_PIXELS) >= 4_096);
+    }
+
+    #[test]
+    fn invisible_rgb_is_not_proof_of_recovery() {
+        let [r, g, b] = AUTHORED_PIXEL;
+        let sample = |alpha| {
+            let frame = image::RgbaImage::from_pixel(100, 100, image::Rgba([r, g, b, alpha]));
+            count_visible_marker(&frame.into())
+        };
+        assert!(sample(0).is_err());
+        assert_eq!(sample(255), Ok(10_000));
+    }
+
+    #[test]
+    fn only_saved_validated_pixels_count_as_evidence() {
+        let dir = crate::paths::TestTempDir::new("renderer-preview");
+        let path = dir.join("acceptance").join("result.png");
+        let [r, g, b] = AUTHORED_PIXEL;
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let frame = image::RgbaImage::from_pixel(80, 80, image::Rgba([r, g, b, 255]));
+        frame.write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let bytes = bytes.into_inner();
+        assert_eq!(super::save_preview(&bytes, &path), Ok(6400));
+        assert!(super::save_preview(b"invalid", &path).is_err());
+        assert!(super::save_preview(&bytes, &path.join("blocked")).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
     }
 }

@@ -40,27 +40,24 @@ pub(super) fn keeps_refine_focus(visible: bool, controls: &SceneControls) -> boo
 }
 
 pub(super) fn handle_renderer_message(
-    body: &str,
+    message: &serde_json::Value,
     host: HWND,
     cards: &HashMap<isize, SceneCard>,
 ) -> RendererInput {
-    let Ok(message) = serde_json::from_str::<serde_json::Value>(body) else {
-        return RendererInput::Unhandled;
-    };
     let Some(action) = message.get("action").and_then(|value| value.as_str()) else {
         return RendererInput::Unhandled;
     };
     if action == "restore_clickable_regions" {
-        settle_drag(gesture_id(&message));
-        update_regions(&message);
+        settle_drag(gesture_id(message));
+        update_regions(message);
         return RendererInput::RefreshRegion;
     }
     if action == "processing_control_regions" {
-        super::processing::control_regions(&message);
+        super::processing::control_regions(message);
         return RendererInput::RefreshRegion;
     }
     if action == "update_clickable_regions" {
-        update_regions(&message);
+        update_regions(message);
         return RendererInput::RefreshRegion;
     }
     if action == "release_refine_focus" {
@@ -109,15 +106,15 @@ pub(super) fn handle_renderer_message(
                 None => RendererInput::Handled,
             }
         }
-        "result_drag_start" => begin_drag(id, DragMode::One, &message, cards, host),
-        "result_group_drag_start" => begin_drag(id, DragMode::Group, &message, cards, host),
-        "result_all_drag_start" => begin_drag(id, DragMode::All, &message, cards, host),
-        "result_drag_preview" => preview_drag_from_message(&message),
-        "result_drag_finish" => finish_drag_from_message(&message),
-        "result_resize_start" => begin_resize(id, &message, cards, host),
-        "result_resize_preview" => preview_resize_from_message(&message),
-        "result_resize_finish" => finish_resize_from_message(&message),
-        _ => button_action(id, action, &message)
+        "result_drag_start" => begin_drag(id, DragMode::One, message, cards, host),
+        "result_group_drag_start" => begin_drag(id, DragMode::Group, message, cards, host),
+        "result_all_drag_start" => begin_drag(id, DragMode::All, message, cards, host),
+        "result_drag_preview" => preview_drag_from_message(message),
+        "result_drag_finish" => finish_drag_from_message(message),
+        "result_resize_start" => begin_resize(id, message, cards, host),
+        "result_resize_preview" => preview_resize_from_message(message),
+        "result_resize_finish" => finish_resize_from_message(message),
+        _ => button_action(id, action, message)
             .map(RendererInput::Event)
             .unwrap_or(RendererInput::RefreshRegion),
     }

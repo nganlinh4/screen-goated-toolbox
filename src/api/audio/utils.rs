@@ -1,4 +1,4 @@
-//! Audio utility functions for WAV encoding, PCM extraction, and resampling.
+//! Audio utility functions for PCM extraction, and resampling.
 
 use std::io::Cursor;
 use std::sync::mpsc;
@@ -12,28 +12,6 @@ use crate::overlay::result::{
     RefineContext, ResultWindowParams, WindowType, create_result_window, get_chain_color,
 };
 use crate::win_types::SendHwnd;
-
-/// Encode PCM samples to WAV format
-pub fn encode_wav(samples: &[i16], sample_rate: u32, channels: u16) -> Vec<u8> {
-    let spec = hound::WavSpec {
-        channels,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut wav_cursor = Cursor::new(Vec::new());
-    {
-        let mut writer =
-            hound::WavWriter::new(&mut wav_cursor, spec).expect("Failed to create memory writer");
-        for sample in samples {
-            writer
-                .write_sample(*sample)
-                .expect("Failed to write sample");
-        }
-        writer.finalize().expect("Failed to finalize WAV");
-    }
-    wav_cursor.into_inner()
-}
 
 /// Extract PCM i16 samples from WAV data
 pub fn extract_pcm_from_wav(wav_data: &[u8]) -> anyhow::Result<Vec<i16>> {
@@ -67,14 +45,13 @@ pub fn extract_pcm_from_wav(wav_data: &[u8]) -> anyhow::Result<Vec<i16>> {
         samples
     };
 
-    // Resample to 16kHz if needed (nearest-neighbor; shared with resample_to_16khz)
-    Ok(resample_to_16khz(&mono_samples, spec.sample_rate))
+    Ok(resample_to_16khz(mono_samples, spec.sample_rate))
 }
 
 /// Simple nearest-neighbor resampling to 16kHz
-pub fn resample_to_16khz(samples: &[i16], source_rate: u32) -> Vec<i16> {
+fn resample_to_16khz(samples: Vec<i16>, source_rate: u32) -> Vec<i16> {
     if source_rate == 16000 {
-        return samples.to_vec();
+        return samples;
     }
     let ratio = 16000.0 / source_rate as f64;
     let new_len = (samples.len() as f64 * ratio) as usize;

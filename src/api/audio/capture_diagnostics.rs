@@ -2,7 +2,7 @@
 
 use cpal::traits::DeviceTrait;
 use std::sync::{
-    Arc, Mutex,
+    Arc, Mutex, OnceLock, Weak,
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use std::time::Instant;
@@ -21,6 +21,7 @@ struct Inner {
     stats: Mutex<Stats>,
     skipped: AtomicU64,
     callback_max_us: AtomicU64,
+    monitor: OnceLock<std::thread::Thread>,
 }
 
 #[derive(Default, Clone)]
@@ -99,7 +100,39 @@ impl Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
+        if let Some(monitor) = self.monitor.get() {
+            monitor.unpark();
+        }
         self.report("released");
+    }
+}
+
+fn monitor(weak: Weak<Inner>, snapshot: impl Fn(Option<&str>, bool) -> String) {
+    let mut previous = String::new();
+    let mut inventory = true;
+    while let Some(inner) = weak.upgrade() {
+        inner.monitor.get_or_init(std::thread::current);
+        let selected = inner.stats.lock().ok().and_then(|s| s.selected.clone());
+        // Endpoint queries and formatting run outside the audio callback.
+        let state = snapshot(selected.as_deref(), inventory);
+        if state != previous {
+            crate::log_info!(
+                "[AudioCapture] id={} phase=endpoints state={}",
+                inner.id,
+                state
+            );
+            previous = state;
+        }
+        inventory = false;
+        inner.report("health");
+        let delay = crate::debug_log::diagnostics::health_interval();
+        drop(inner);
+        // If the last owner released during the report, this thread performed
+        // the final drop itself. Otherwise unpark also covers a drop just before park.
+        if weak.strong_count() == 0 {
+            break;
+        }
+        std::thread::park_timeout(delay);
     }
 }
 
@@ -116,6 +149,7 @@ impl CaptureDiagnostics {
             stats: Mutex::new(Stats::default()),
             skipped: AtomicU64::new(0),
             callback_max_us: AtomicU64::new(0),
+            monitor: OnceLock::new(),
         });
         crate::log_info!(
             "[AudioCapture] id={} phase=opening pid={} owner={:?} source={:?}",
@@ -128,28 +162,7 @@ impl CaptureDiagnostics {
         let id = inner.id;
         if let Err(error) = std::thread::Builder::new()
             .name("audio-diagnostics".into())
-            .spawn(move || {
-                let mut previous = String::new();
-                let mut inventory = true;
-                loop {
-                    let Some(inner) = weak.upgrade() else { break };
-                    let selected = inner.stats.lock().ok().and_then(|s| s.selected.clone());
-                    // Endpoint queries and formatting run outside the audio callback.
-                    let state = endpoints::snapshot(selected.as_deref(), inventory);
-                    if state != previous {
-                        crate::log_info!(
-                            "[AudioCapture] id={} phase=endpoints state={}",
-                            id,
-                            state
-                        );
-                        previous = state;
-                    }
-                    inventory = false;
-                    inner.report("health");
-                    drop(inner);
-                    std::thread::sleep(crate::debug_log::diagnostics::health_interval());
-                }
-            })
+            .spawn(move || monitor(weak, endpoints::snapshot))
         {
             crate::log_info!(
                 "[AudioCapture] id={} phase=monitor_error error={:?}",
@@ -216,20 +229,21 @@ impl CaptureDiagnostics {
         }
         stats.last_callback = Some(now);
         let channels = stats.channels.max(1);
-        let mut count = 0;
+        let mut channel = 0;
         let mut sum = 0.0;
-        for (index, value) in samples.enumerate() {
-            if let Some(level) = stats.raw.get_mut(index % channels) {
+        for value in samples {
+            if let Some(level) = stats.raw.get_mut(channel) {
                 level.observe(value);
             }
             sum += value;
-            count += 1;
-            if count % channels == 0 {
+            channel += 1;
+            if channel == channels {
+                channel = 0;
                 stats.mono.observe(sum / channels as f64);
                 sum = 0.0;
             }
         }
-        stats.malformed += u64::from(count % channels != 0);
+        stats.malformed += u64::from(channel != 0);
     }
 
     pub(crate) fn delivered(&self, samples: impl Iterator<Item = f64>) {
@@ -248,6 +262,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn last_owner_wakes_the_monitor_before_the_next_health_check() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let capture = observer();
+        let weak = Arc::downgrade(&capture.0);
+        let (polled, first) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            monitor(weak, |_, _| {
+                let _ = polled.send(());
+                String::new()
+            });
+            done.send(()).unwrap();
+        });
+        first.recv_timeout(Duration::from_secs(3)).unwrap();
+        // Wait until only the real owner remains, so this tests an external
+        // wake and not just the worker finishing its own last report.
+        let start = Instant::now();
+        while Arc::strong_count(&capture.0) > 1 {
+            assert!(start.elapsed() < Duration::from_secs(3));
+            std::thread::yield_now();
+        }
+        drop(capture);
+        finished.recv_timeout(Duration::from_secs(3)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn final_release_during_endpoint_query_skips_the_idle_wait() {
+        let diagnostics = observer();
+        let weak = Arc::downgrade(&diagnostics.0);
+        let (sent, finished) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let owner = std::cell::Cell::new(Some(diagnostics));
+            monitor(weak, |_, _| {
+                drop(owner.take().unwrap());
+                String::new()
+            });
+            sent.send(()).unwrap();
+        });
+        finished
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn distinguishes_silence_from_invalid_or_clipped_samples() {
         let mut level = Level::default();
         for sample in [0.0, 0.5, -1.0, f64::NAN] {
@@ -264,6 +325,7 @@ mod tests {
     fn observer() -> CaptureDiagnostics {
         CaptureDiagnostics(Arc::new(Inner {
             callback_max_us: AtomicU64::new(0),
+            monitor: OnceLock::new(),
             id: 0,
             started: Instant::now(),
             skipped: AtomicU64::new(0),

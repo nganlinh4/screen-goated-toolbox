@@ -1,4 +1,6 @@
+use super::super::capture::CaptureWorker;
 use super::*;
+use crate::api::audio::capture_buffer::CaptureBuffer;
 
 pub(super) mod capture_owner;
 mod connect;
@@ -185,61 +187,87 @@ impl Drop for S2sRunWorkers {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SourceUpdate {
+    Pending,
+    Keep,
+    Replace(u32),
+}
+
+// Only refresh a process while startup is unresolved. The consumer can drain
+// every packet before this poll, and the current input may start during lookup.
+fn poll_capture_source(
+    initial: u32,
+    buffer: &CaptureBuffer,
+    started: Instant,
+    resolve: impl FnOnce() -> Option<u32>,
+) -> SourceUpdate {
+    let settled =
+        || started.elapsed() >= Duration::from_secs(10) || buffer.signal_samples() >= FRAME_SAMPLES;
+    if settled() {
+        return SourceUpdate::Keep;
+    }
+    match resolve() {
+        Some(pid) if pid != 0 && pid != initial => {
+            if settled() {
+                SourceUpdate::Keep
+            } else {
+                SourceUpdate::Replace(pid)
+            }
+        }
+        _ => SourceUpdate::Pending,
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "per-app capture refresh retains the run and capture identities"
 )]
 fn spawn_s2s_per_app_audio_pid_refresh(
     initial_pid: u32,
-    capture: super::super::capture::CaptureWorker,
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    capture: CaptureWorker,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause: Arc<AtomicBool>,
     session_id: u64,
     engine_revision: u64,
     mode: S2sMode,
-) -> Result<super::super::capture::CaptureWorker> {
-    super::super::capture::CaptureWorker::spawn("sgt-per-app-pid-monitor", move |monitor_stop| {
+) -> Result<CaptureWorker> {
+    CaptureWorker::spawn("sgt-per-app-pid-monitor", move |monitor_stop| {
         let mut capture = Some(capture);
         let started = Instant::now();
-        let mut last_observed_samples = 0usize;
+        let current = || {
+            !monitor_stop.load(Ordering::Acquire)
+                && !stop_signal.load(Ordering::Relaxed)
+                && !is_stale_session(session_id)
+                && crate::overlay::realtime_webview::state::engine_is_current(engine_revision)
+                && !AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
+                && !TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
+        };
         let mut refresh_pending = true;
-        while !stop_signal.load(Ordering::Relaxed)
-            && !monitor_stop.load(Ordering::Acquire)
-            && !is_stale_session(session_id)
-            && crate::overlay::realtime_webview::state::engine_is_current(engine_revision)
-            && !AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
-            && !TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
-        {
-            std::thread::sleep(Duration::from_millis(100));
-            if monitor_stop.load(Ordering::Acquire)
-                || stop_signal.load(Ordering::Relaxed)
-                || is_stale_session(session_id)
-                || !crate::overlay::realtime_webview::state::engine_is_current(engine_revision)
-                || AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
-                || TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
+        while current() {
+            if CaptureWorker::wait_for_stop(&monitor_stop, Duration::from_millis(100)) || !current()
             {
                 break;
             }
             if !refresh_pending {
                 continue;
             }
-            let observed_samples = audio_buffer.lock().map(|buffer| buffer.len()).unwrap_or(0);
-            if observed_samples > last_observed_samples + FRAME_SAMPLES
-                || started.elapsed() >= Duration::from_secs(10)
-            {
-                refresh_pending = false;
-                continue;
-            }
-            last_observed_samples = observed_samples;
-            let Some(refreshed_pid) =
-                crate::overlay::realtime_webview::app_selection::refresh_selected_audio_capture_pid(
-                )
-            else {
-                continue;
+            let refreshed_pid = match poll_capture_source(
+                initial_pid,
+                &audio_buffer,
+                started,
+                crate::overlay::realtime_webview::app_selection::refresh_selected_audio_capture_pid,
+            ) {
+                SourceUpdate::Keep => {
+                    refresh_pending = false;
+                    continue;
+                }
+                SourceUpdate::Pending => continue,
+                SourceUpdate::Replace(pid) => pid,
             };
-            if refreshed_pid == 0 || refreshed_pid == initial_pid {
-                continue;
+            if !current() {
+                break;
             }
             crate::log_info!(
                 "[{}] restart per-app capture initial_pid={} refreshed_pid={} elapsed_ms={}",
@@ -250,13 +278,7 @@ fn spawn_s2s_per_app_audio_pid_refresh(
             );
             // The previous producer must finish before a replacement can publish samples.
             drop(capture.take());
-            if monitor_stop.load(Ordering::Acquire)
-                || stop_signal.load(Ordering::Relaxed)
-                || is_stale_session(session_id)
-                || !crate::overlay::realtime_webview::state::engine_is_current(engine_revision)
-                || AUDIO_SOURCE_CHANGE.load(Ordering::SeqCst)
-                || TRANSCRIPTION_MODEL_CHANGE.load(Ordering::SeqCst)
-            {
+            if !current() {
                 break;
             }
             if !crate::overlay::realtime_webview::state::publish_if_engine_current(
@@ -335,4 +357,51 @@ fn wait_for_selected_app(
         std::thread::sleep(Duration::from_millis(100));
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn active_input_does_not_need_a_backlog_to_settle() {
+        let input = CaptureBuffer::default();
+        let start = Instant::now();
+        input.append_metered(&[0; FRAME_SAMPLES * 2], 0.0);
+        assert_eq!(
+            poll_capture_source(5, &input, start, || Some(5)),
+            SourceUpdate::Pending
+        );
+        assert_eq!(
+            poll_capture_source(5, &input, start, || Some(7)),
+            SourceUpdate::Replace(7)
+        );
+        input.clear();
+        for _ in 0..10 {
+            input.append_metered(&[1; FRAME_SAMPLES / 10], 0.001);
+            drop(input.take());
+        }
+        assert_eq!(input.len(), 0);
+        assert_eq!(
+            poll_capture_source(5, &input, start, || panic!("unexpected lookup")),
+            SourceUpdate::Keep
+        );
+    }
+
+    #[test]
+    fn progress_during_lookup_rejects_a_stale_replacement() {
+        let input = CaptureBuffer::default();
+        let update = poll_capture_source(5, &input, Instant::now(), || {
+            input.append_metered(&[1; FRAME_SAMPLES], 0.001);
+            Some(7)
+        });
+        assert_eq!(update, SourceUpdate::Keep);
+        let expired = Instant::now() - Duration::from_secs(11);
+        assert_eq!(
+            poll_capture_source(5, &CaptureBuffer::default(), expired, || panic!(
+                "lookup past deadline"
+            )),
+            SourceUpdate::Keep
+        );
+    }
 }

@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::backgrounds::pack_status;
-use super::utils::{format_size, start_removal, tool_card};
+use super::utils::{pack_count, start_removal, tool_card};
 
 static BADGE_MONITOR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &LocaleText) {
-    let snapshot = pack_status::pointers(ui.ctx());
+    let status = pack_status::pointers(ui.ctx());
+    let snapshot = status.and_then(Result::ok);
     let downloading_count = pointer_gallery::downloading_collection_count();
     let status_id = egui::Id::new("pointer_pack_tools_status");
     let theme = AppTheme::from_ui(ui);
@@ -41,7 +42,7 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
                     return;
                 }
                 let Some(snapshot) = snapshot else {
-                    if pack_status::pointer_unavailable() {
+                    if matches!(status, Some(Err(()))) {
                         ui.label(text.auxiliary.managed_tools.tool_status_unavailable);
                     } else {
                         ui.spinner();
@@ -100,31 +101,16 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
             },
         );
 
-        ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let Some(snapshot) = snapshot else {
-                    return;
-                };
-                let summary = snapshot.summary;
-                let count_text = text
-                    .auxiliary
-                    .managed_tools
-                    .tool_pointer_downloaded_count_fmt
-                    .replacen("{}", &summary.downloaded_count.to_string(), 1)
-                    .replacen("{}", &summary.total_count.to_string(), 1);
-                let count_text =
-                    format!("{} ({})", count_text, format_size(summary.downloaded_bytes));
-                let color =
-                    if summary.total_count > 0 && summary.downloaded_count == summary.total_count {
-                        theme.success()
-                    } else if summary.downloaded_count > 0 {
-                        theme.warning()
-                    } else {
-                        theme.on_surface_variant()
-                    };
-                ui.label(egui::RichText::new(count_text).color(color));
-            });
-        });
+        pack_count(
+            ui,
+            &theme,
+            text.auxiliary
+                .managed_tools
+                .tool_pointer_downloaded_count_fmt,
+            snapshot
+                .map(|v| v.summary)
+                .map(|s| (s.downloaded_count, s.total_count, s.downloaded_bytes)),
+        );
 
         if let Some(result) = ui
             .ctx()
@@ -168,7 +154,7 @@ fn start_missing_with_badge(text: &LocaleText) {
         }
         BADGE_MONITOR_ACTIVE.store(false, Ordering::Release);
         pack_status::invalidate_pointers();
-        pack_status::repaint();
+        super::utils::request_gui_repaint();
     });
 }
 

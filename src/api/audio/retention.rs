@@ -1,6 +1,6 @@
 //! Bounded optional audio attachment for continuous transcription.
 pub(crate) const MAX_RECORDING_SECONDS: usize = 60 * 10;
-const MAX_ATTACHMENT_SAMPLES: usize = 16_000 * MAX_RECORDING_SECONDS;
+pub(crate) const MAX_RECORDING_SAMPLES: usize = 16_000 * MAX_RECORDING_SECONDS;
 pub(crate) const MAX_PENDING_SAMPLES: usize = 16_000 * 60;
 
 pub(crate) struct CaptureBudget {
@@ -40,7 +40,7 @@ impl AudioAttachment {
         if self.exceeded {
             return false;
         }
-        if pcm.len() > MAX_ATTACHMENT_SAMPLES.saturating_sub(self.samples.len()) {
+        if pcm.len() > MAX_RECORDING_SAMPLES.saturating_sub(self.samples.len()) {
             self.samples = Vec::new();
             self.exceeded = true;
             return true;
@@ -85,9 +85,16 @@ pub(crate) struct DropReport {
 
 impl DropReport {
     pub(crate) fn note(&mut self, owner: &str, dropped: usize) {
-        if let Some(total) = self.note_at(dropped, std::time::Instant::now()) {
+        if let Some(total) = self.report(dropped) {
             crate::log_info!("[AudioCapture] owner={owner} pending_dropped_samples={total}");
         }
+    }
+
+    pub(crate) fn report(&mut self, dropped: usize) -> Option<usize> {
+        if self.unreported == 0 && dropped == 0 {
+            return None;
+        }
+        self.note_at(dropped, std::time::Instant::now())
     }
 
     fn note_at(&mut self, dropped: usize, now: std::time::Instant) -> Option<usize> {

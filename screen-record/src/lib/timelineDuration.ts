@@ -8,33 +8,27 @@ import type {
 } from "@/types/video";
 import { getVisibleSubtitleSegments } from "@/lib/subtitleTracks";
 import { materializeNarrationGroupTakes } from "@/lib/narrationGroupTakes";
+import { audioClipEnd, type AudioTiming } from "@/lib/audioSegmentTime";
 
 function maxSegmentEnd(segments: readonly TextSegment[] | readonly SubtitleSegment[] | undefined) {
-  return Math.max(
-    0,
-    ...(segments ?? [])
-      .map((segment) => segment.endTime)
-      .filter((time) => Number.isFinite(time)),
-  );
+  let end = 0;
+  if (segments) {
+    for (const segment of segments) {
+      if (Number.isFinite(segment.endTime) && segment.endTime > end) end = segment.endTime;
+    }
+  }
+  return end;
 }
 
-interface AudioLikeSegment {
-  startTime: number;
-  inPoint: number;
-  outPoint: number;
-  playbackRate?: number;
-}
-
-function audioLikeEnd(segments: readonly AudioLikeSegment[] | undefined) {
-  return Math.max(
-    0,
-    ...(segments ?? []).map((segment) => {
-      const trimmed = Math.max(segment.outPoint - segment.inPoint, 0);
-      const rate = segment.playbackRate && segment.playbackRate > 0 ? segment.playbackRate : 1;
-      const visibleDuration = trimmed / rate;
-      return segment.startTime + visibleDuration;
-    }),
-  );
+function audioLikeEnd(segments: readonly AudioTiming[] | undefined) {
+  let end = 0;
+  if (segments) {
+    for (const segment of segments) {
+      const time = audioClipEnd(segment);
+      if (Number.isFinite(time) && time > end) end = time;
+    }
+  }
+  return end;
 }
 
 export function getImportedAudioEnd(audioSegments: readonly ImportedAudioSegment[] | undefined) {
@@ -86,6 +80,7 @@ export function resizeCompositionRootDuration(
   composition: ProjectComposition | null | undefined,
   segment: VideoSegment,
   duration: number,
+  rawVideoPath?: string,
 ): ProjectComposition | null {
   if (!composition) return null;
   const safeDuration = Math.max(duration, 1);
@@ -95,6 +90,7 @@ export function resizeCompositionRootDuration(
       clip.id === "root"
         ? {
             ...clip,
+            ...(rawVideoPath ? { rawVideoPath } : {}),
             duration: safeDuration,
             segment,
           }

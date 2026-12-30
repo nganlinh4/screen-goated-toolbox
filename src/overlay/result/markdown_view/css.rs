@@ -23,7 +23,9 @@ pub fn get_compositor_font_style() -> String {
 }
 
 /// CSS styling for the markdown content
-pub const MARKDOWN_CSS: &str = r#"
+pub fn get_markdown_css() -> &'static str {
+    sgt_templates::packed_str!(
+        r#"
     :root {
         --bg: transparent;
     }
@@ -335,7 +337,9 @@ pub const MARKDOWN_CSS: &str = r#"
     .katex-display {
         margin: 0;
     }
-"#;
+"#
+    )
+}
 
 /// Get theme CSS variables based on mode
 pub fn get_theme_css(is_dark: bool) -> String {
@@ -398,19 +402,21 @@ pub fn get_theme_css(is_dark: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::MARKDOWN_CSS;
+    use super::get_markdown_css;
 
     #[test]
     fn ordered_list_gutter_is_compact_but_scales_with_fitted_text() {
-        assert!(MARKDOWN_CSS.contains("ul { padding-inline-start: 20px"));
-        assert!(MARKDOWN_CSS.contains("ol { padding-inline-start: max(22px, 1.3em)"));
-        assert!(!MARKDOWN_CSS.contains("ul, ol { padding-left: 20px"));
+        assert!(get_markdown_css().contains("ul { padding-inline-start: 20px"));
+        assert!(get_markdown_css().contains("ol { padding-inline-start: max(22px, 1.3em)"));
+        assert!(!get_markdown_css().contains("ul, ol { padding-left: 20px"));
     }
 
     #[test]
     fn hover_neighbors_inherit_each_cards_foreground_color() {
-        assert!(MARKDOWN_CSS.contains(".word:hover + .word {\n        color: inherit;"));
-        assert!(MARKDOWN_CSS.contains(".word:has(+ .word:hover) {\n        color: inherit;"));
-        assert!(!MARKDOWN_CSS.contains(".word:hover + .word {\n        color: var(--h4-color)"));
+        assert!(get_markdown_css().contains(".word:hover + .word {\n        color: inherit;"));
+        assert!(get_markdown_css().contains(".word:has(+ .word:hover) {\n        color: inherit;"));
+        assert!(
+            !get_markdown_css().contains(".word:hover + .word {\n        color: var(--h4-color)")
+        );
     }
 }

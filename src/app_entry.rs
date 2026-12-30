@@ -9,9 +9,22 @@ mod single_instance;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+pub(crate) use settings_window::native_options_for_wgpu;
+
 use arguments::StartupArgs;
 use single_instance::InstanceOutcome;
 use std::process::ExitCode;
+
+// Native geometry probes relaunch the same isolated app many times. Background
+// updates would change the fixture and issue remote checks on every sample.
+pub(crate) fn automatic_refresh_enabled() -> bool {
+    #[cfg(debug_assertions)]
+    if crate::gui::window_state::acceptance::enabled() {
+        return false;
+    }
+    true
+}
 
 pub(crate) fn run() -> eframe::Result<ExitCode> {
     let successor_reservation = crate::runtime_support::has_restart_parent_marker()
@@ -130,8 +143,11 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     crate::component_registry::reconcile_interrupted_installs_in_background();
     crate::ui_assets::warm_in_background();
     crate::overlay::computer_control::clear_retained_history();
-    crate::component_registry::update_catalog::refresh_in_background();
-    crate::model_feed::store::refresh_in_background();
+    let refresh = automatic_refresh_enabled();
+    crate::component_registry::update_catalog::activate_at_startup(refresh);
+    if refresh {
+        crate::model_feed::store::refresh_in_background();
+    }
 
     let isolated_root = crate::paths::runtime_state_root().is_some();
     let enable_isolated_hotkeys = std::env::var_os("SGT_ENABLE_ISOLATED_HOTKEYS").as_deref()

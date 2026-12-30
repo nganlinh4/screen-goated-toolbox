@@ -7,7 +7,7 @@ use super::*;
 #[cfg(target_os = "windows")]
 pub(crate) fn start_per_app_capture(
     process_id: u32,
-    audio_buffer: Arc<Mutex<Vec<i16>>>,
+    audio_buffer: CaptureBuffer,
     stop_signal: Arc<AtomicBool>,
     pause_signal: Arc<AtomicBool>,
     owner: Option<RealtimeCaptureOwner>,
@@ -94,12 +94,15 @@ pub(crate) fn start_per_app_capture(
 
         // Buffer for reading audio data
         let mut capture_buffer: VecDeque<u8> = VecDeque::new();
+        let mut samples = Vec::new();
         let mut drops = crate::api::audio::retention::DropReport::default();
 
         // Capture loop
         while !stop_signal.load(Ordering::Relaxed) && !capture_stop.load(Ordering::Acquire) {
             if pause_signal.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(100));
+                if CaptureWorker::wait_for_stop(&capture_stop, Duration::from_millis(100)) {
+                    break;
+                }
                 continue;
             }
             // Wait for buffer to be ready (up to 100ms timeout)
@@ -113,44 +116,19 @@ pub(crate) fn start_per_app_capture(
 
             // Read captured data
             match capture_client.read_from_device_to_deque(&mut capture_buffer) {
-                Ok(_buffer_info) => {
-                    // Check if we received any data
-                    if !capture_buffer.is_empty() {
-                        // Convert bytes to i16 samples (16-bit = 2 bytes per sample)
-                        // Format is 16-bit mono at 16kHz
-                        let bytes_per_sample = 2;
-                        let sample_count = capture_buffer.len() / bytes_per_sample;
-
-                        if sample_count > 0 {
-                            // Drain buffer and convert to i16
-                            let mut samples: Vec<i16> = Vec::with_capacity(sample_count);
-
-                            while capture_buffer.len() >= bytes_per_sample {
-                                let low = capture_buffer.pop_front().unwrap_or(0);
-                                let high = capture_buffer.pop_front().unwrap_or(0);
-                                let sample = i16::from_le_bytes([low, high]);
-                                samples.push(sample);
-                            }
-
-                            // Audio received from per-app capture - add to buffer
-
-                            // Push to shared audio buffer
-                            if let Ok(mut buf) = audio_buffer.lock() {
-                                let dropped = crate::api::audio::retention::append_pending(
-                                    &mut buf, &samples,
-                                );
-                                drop(buf);
-                                drops.note("per-app", dropped);
-                            }
-
-                            // Calculate RMS for volume visualization
-                            if !samples.is_empty() {
-                                let sum_sq: f64 =
-                                    samples.iter().map(|&s| (s as f64 / 32768.0).powi(2)).sum();
-                                let rms = (sum_sq / samples.len() as f64).sqrt() as f32;
-                                publish_capture_rms(rms, owner.as_ref());
-                            }
-                        }
+                Ok(info) => {
+                    if pause_signal.load(Ordering::Relaxed)
+                        || stop_signal.load(Ordering::Relaxed)
+                        || capture_stop.load(Ordering::Acquire)
+                    {
+                        capture_buffer.clear();
+                        continue;
+                    }
+                    read_samples(&mut capture_buffer, info.flags.silent, &mut samples);
+                    if !samples.is_empty() {
+                        let rms = crate::api::gemini_transcribe::compute_i16_rms(&samples);
+                        drops.note("per-app", audio_buffer.append_metered(&samples, rms));
+                        publish_capture_rms(rms, owner.as_ref());
                     }
                 }
                 Err(e) => {
@@ -167,4 +145,55 @@ pub(crate) fn start_per_app_capture(
         let _ = audio_client.stop_stream();
         // Per-app capture stopped
     })
+}
+
+// Process loopback has no reliable buffer-size query. Reuse the actual packet
+// bytes and decode each little-endian, mono PCM16 frame once.
+fn read_samples(input: &mut std::collections::VecDeque<u8>, silent: bool, samples: &mut Vec<i16>) {
+    samples.clear();
+    if silent {
+        samples.resize(input.len() / 2, 0);
+        input.clear();
+        return;
+    }
+    samples.extend(
+        input
+            .make_contiguous()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(i16::from_le_bytes),
+    );
+    input.drain(..samples.len() * 2);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_samples;
+    use std::collections::VecDeque;
+
+    #[test]
+    fn wraps_and_incomplete_samples_keep_byte_order() {
+        let mut input = VecDeque::with_capacity(6);
+        input.extend([0, 0, 0, 0, 0xff]);
+        let mut pcm = Vec::new();
+        read_samples(&mut input, false, &mut pcm);
+        assert_eq!(pcm, [0, 0]);
+        let storage = pcm.as_ptr();
+        input.extend([0x7f, 0x00, 0x80, 5]);
+        read_samples(&mut input, false, &mut pcm);
+        assert_eq!(storage, pcm.as_ptr());
+        assert_eq!(pcm, [i16::MAX, i16::MIN]);
+        read_samples(&mut input, false, &mut pcm);
+        assert!(pcm.is_empty());
+        input.push_back(0);
+        read_samples(&mut input, false, &mut pcm);
+        assert_eq!(pcm, [5]);
+        assert!(input.is_empty());
+        input.extend([0xff, 0x7f, 5, 0]);
+        read_samples(&mut input, true, &mut pcm);
+        assert_eq!(pcm, [0, 0]);
+        assert!(input.is_empty());
+    }
 }

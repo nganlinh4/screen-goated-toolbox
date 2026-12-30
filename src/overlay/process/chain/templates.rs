@@ -4,12 +4,10 @@
 use crate::gui::locale::LocaleText;
 use crate::overlay::html_components::icons::OverlayIcon;
 use crate::overlay::utils::js_string_literal;
+use crate::overlay::utils::media::embed_media;
 
 /// Generate HTML for displaying an image in the input adapter.
 pub fn generate_image_display_html(img_data: &[u8]) -> String {
-    use base64::Engine;
-    let base64_img = base64::engine::general_purpose::STANDARD.encode(img_data);
-
     // Simple magic byte detection for MIME type
     let mime_type = if img_data.starts_with(&[0xff, 0xd8, 0xff]) {
         "image/jpeg"
@@ -20,12 +18,12 @@ pub fn generate_image_display_html(img_data: &[u8]) -> String {
     // Get locally cached font CSS for proper Unicode support
     let font_css = crate::overlay::html_components::font_manager::get_font_css();
 
-    format!(
+    let header = format!(
         r#"<!DOCTYPE html>
 <html>
 <head>
 <style>
-{}
+{font_css}
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 body {{
     display: flex;
@@ -57,12 +55,9 @@ body {{
 </head>
 <body>
 <div class="container">
-    <img class="image" id="img" src="data:{};base64,{}" />
-</div>
-</body>
-</html>"#,
-        font_css, mime_type, base64_img
-    )
+    <img class="image" id="img" src="data:{mime_type};base64,"#
+    );
+    embed_media(header, img_data, "\" />\n</div>\n</body>\n</html>")
 }
 
 /// Generate HTML for the audio player in the input adapter.
@@ -74,8 +69,6 @@ pub fn generate_audio_player_html(wav_data: &[u8], locale: &LocaleText) -> Strin
             crate::overlay::utils::escape_html(locale.overlay.audio_preview_unavailable)
         );
     }
-    use base64::Engine;
-    let base64_audio = base64::engine::general_purpose::STANDARD.encode(wav_data);
     // Get locally cached font CSS for proper Unicode support
     let font_css = crate::overlay::html_components::font_manager::get_font_css();
     let play_icon = OverlayIcon::PlayArrow.svg();
@@ -83,12 +76,12 @@ pub fn generate_audio_player_html(wav_data: &[u8], locale: &LocaleText) -> Strin
     let play_icon_js = js_string_literal(&play_icon);
     let pause_icon_js = js_string_literal(&OverlayIcon::Pause.svg());
     let done_icon_js = js_string_literal(&OverlayIcon::Check.svg());
-    format!(
+    let header = sgt_templates::packed_text_format!(
         r#"<!DOCTYPE html>
 <html>
 <head>
 <style>
-{}
+{font_css}
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 body {{
     display: flex;
@@ -268,7 +261,7 @@ audio {{ display: none; }}
 </head>
 <body>
 <div class="audio-player">
-    <div class="toast" id="toast">{}</div>
+    <div class="toast" id="toast">{downloaded}</div>
     <div class="waveform" id="waveform"></div>
     <div class="controls">
         <button class="play-btn" id="playBtn">
@@ -283,13 +276,18 @@ audio {{ display: none; }}
                 <span id="duration">0:00</span>
             </div>
         </div>
-        <button class="download-btn" id="downloadBtn" aria-label="{}">
+        <button class="download-btn" id="downloadBtn" aria-label="{tooltip}">
             {download_icon}
         </button>
     </div>
 </div>
 <audio id="audio">
-    <source src="data:audio/wav;base64,{}" type="audio/wav">
+    <source src="data:audio/wav;base64,"#,
+        downloaded = locale.shell.downloaded_successfully,
+        tooltip = crate::overlay::utils::escape_html(locale.shell.download_recording_tooltip),
+    );
+    let footer = sgt_templates::packed_text_format!(
+        r#"" type="audio/wav">
 </audio>
 <script>
 const audio = document.getElementById('audio');
@@ -410,17 +408,39 @@ progressBar.onclick = (e) => {{
 }};
 </script>
 </body>
-</html>"#,
-        font_css,
-        locale.shell.downloaded_successfully,
-        crate::overlay::utils::escape_html(locale.shell.download_recording_tooltip),
-        base64_audio
-    )
+</html>"#
+    );
+    embed_media(header, wav_data, &footer)
 }
 
 #[cfg(test)]
-mod audio_preview_tests {
+mod media_preview_tests {
     use super::*;
+
+    #[test]
+    fn inline_payload_and_trailing_markup_survive_base64_padding_and_chunking() {
+        use base64::Engine;
+
+        let locale = LocaleText::get("en");
+        let data: Vec<u8> = [0xff, 0xd8, 0xff, 0, 1, 2]
+            .into_iter()
+            .cycle()
+            .take(65_537)
+            .collect();
+        for len in [0, 1, 2, 3, data.len()] {
+            let bytes = &data[..len];
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let image = generate_image_display_html(bytes);
+            let mime = if len >= 3 { "image/jpeg" } else { "image/png" };
+            assert!(image.ends_with(&format!(
+                "src=\"data:{mime};base64,{encoded}\" />\n</div>\n</body>\n</html>"
+            )));
+            let audio = generate_audio_player_html(bytes, &locale);
+            assert!(audio.contains(&format!(
+                "src=\"data:audio/wav;base64,{encoded}\" type=\"audio/wav\">\n</audio>"
+            )));
+        }
+    }
 
     #[test]
     fn large_audio_is_not_embedded_in_preview() {

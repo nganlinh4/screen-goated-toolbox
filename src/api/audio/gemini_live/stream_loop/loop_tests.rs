@@ -3,6 +3,7 @@
 //! reconnects all run without a socket, credentials or real waiting.
 
 use super::*;
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use crate::api::gemini_live::server_frame::{LiveGoAway, LiveServerFrame, LiveSessionResumption};
 use crate::api::gemini_live::setup_failure::LIVE_TRANSCRIPTION_RECONNECT_ATTEMPTS;
 use crate::model_config::GEMINI_LIVE_API_MODEL_2_5;
@@ -25,7 +26,7 @@ struct FakeClock {
     capture: bool,
     next_sample: Cell<i16>,
     captured: RefCell<Vec<i16>>,
-    audio: Arc<Mutex<Vec<i16>>>,
+    audio: CaptureBuffer,
     stop: Arc<AtomicBool>,
 }
 
@@ -43,7 +44,7 @@ impl FakeClock {
                 .set(if value == i16::MAX { 1 } else { value + 1 });
         }
         self.captured.borrow_mut().extend_from_slice(&chunk);
-        self.audio.lock().unwrap().extend(chunk);
+        self.audio.append(&chunk);
     }
 }
 
@@ -185,7 +186,7 @@ impl Scenario {
             mut reopen,
         } = self;
         let wire = Rc::new(RefCell::new(Wire::default()));
-        let audio = Arc::new(Mutex::new(Vec::new()));
+        let audio = CaptureBuffer::default();
         let stop = Arc::new(AtomicBool::new(false));
         let start = Instant::now();
         let clock = FakeClock {
@@ -241,7 +242,7 @@ impl Scenario {
             real_start.elapsed() < Duration::from_secs(5),
             "virtual time leaked into a real wait"
         );
-        let leftover = std::mem::take(&mut *audio.lock().unwrap());
+        let leftover = audio.take();
         let accumulated = accumulated.lock().unwrap().clone();
         Run {
             result,
@@ -526,7 +527,7 @@ fn tail_waits_past_its_grace_for_a_late_final_then_stops() {
         capture: false,
         next_sample: Cell::new(1),
         captured: RefCell::new(Vec::new()),
-        audio: Arc::new(Mutex::new(Vec::new())),
+        audio: CaptureBuffer::default(),
         stop,
     };
     let accumulated = Arc::new(Mutex::new(String::new()));

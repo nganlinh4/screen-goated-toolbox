@@ -58,11 +58,7 @@ fn render_onnx_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
     use crate::component_registry::local_asr::{self, ComponentStatus};
 
     let theme = AppTheme::from_ui(ui);
-    let wake = ui.ctx().clone();
-    let status = ONNX_STATUS.get(STATUS_TTL, local_asr::current_status, move || {
-        wake.request_repaint()
-    });
-    ui.ctx().request_repaint_after(STATUS_TTL);
+    let status = ONNX_STATUS.watch(ui.ctx(), STATUS_TTL, local_asr::current_status);
     let state = match &status {
         None => ComponentState::Checking,
         Some(ComponentStatus::Installed { bytes, .. }) => ComponentState::Installed {
@@ -110,11 +106,7 @@ fn render_vc_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
     use crate::component_registry::vc_runtime::{self, VcRuntimeStatus};
 
     let theme = AppTheme::from_ui(ui);
-    let wake = ui.ctx().clone();
-    let status = VC_STATUS.get(STATUS_TTL, vc_runtime::current_status, move || {
-        wake.request_repaint()
-    });
-    ui.ctx().request_repaint_after(STATUS_TTL);
+    let status = VC_STATUS.watch(ui.ctx(), STATUS_TTL, vc_runtime::current_status);
     let state = match &status {
         None => ComponentState::Checking,
         Some(VcRuntimeStatus::Installed { bytes, .. }) => ComponentState::Installed {

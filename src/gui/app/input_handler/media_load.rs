@@ -1,7 +1,6 @@
 //! Audio decoding for drag-and-drop and paste input. The thin host uses the
 //! Windows media stack; optional fallback codecs stay in removable workers.
 
-use std::io::Cursor;
 use std::path::Path;
 
 /// Shared with the recorder worker, which imports dropped audio under the
@@ -36,21 +35,7 @@ fn decode_with_media_foundation(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
 
-    let spec = hound::WavSpec {
-        channels,
-        sample_rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
-    let mut wav = Cursor::new(Vec::new());
-    {
-        let mut writer = hound::WavWriter::new(&mut wav, spec).ok()?;
-        for sample in samples {
-            writer.write_sample(sample).ok()?;
-        }
-        writer.finalize().ok()?;
-    }
-    Some(wav.into_inner())
+    crate::api::audio::wav::try_encode_wav(&samples, sample_rate, channels).ok()
 }
 
 #[cfg(test)]

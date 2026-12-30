@@ -61,14 +61,19 @@ struct EmbeddedCatalogBaseline {
     sequence: u64,
 }
 
-pub(crate) fn refresh_in_background() {
+pub(crate) fn activate_at_startup(refresh: bool) {
     if cfg!(sgt_staging_delivery) {
         crate::log_info!("[Component updates] Production catalog disabled for staging debug build");
         return;
     }
     if let Ok(Some(catalog)) = cache::load_highest() {
         activate(catalog);
-        super::external_tools::schedule_periodic_updates();
+        if refresh {
+            super::external_tools::schedule_periodic_updates();
+        }
+    }
+    if !refresh {
+        return;
     }
     crate::task_runtime::spawn_detached(
         crate::task_runtime::TaskClass::Io,

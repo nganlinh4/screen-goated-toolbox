@@ -214,7 +214,7 @@ fn restoring_button_regions_settles_only_the_awaited_drag() {
     // No `regions` key: the shared hit-region list is left to its own test.
     let restore = |gesture_id: u64| {
         handle_renderer_message(
-            &format!(r#"{{"action":"restore_clickable_regions","gesture_id":{gesture_id}}}"#),
+            &serde_json::json!({"action":"restore_clickable_regions","gesture_id":gesture_id}),
             HWND::default(),
             &cards,
         )

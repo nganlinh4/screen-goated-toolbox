@@ -61,7 +61,7 @@ fn unverified_primary_cannot_schedule_companion_cleanup() {
     let mut store = load_store(&store_path).unwrap();
     entry.managed_artifact = true;
     store.delivery_identities.clear();
-    assert!(!queue_managed_cleanup(&mut store, entry));
+    assert!(!queue_managed_cleanup(&mut store, &entry));
     assert!(store.pending_cleanup.is_empty());
     assert!(companion.exists());
     std::fs::remove_dir_all(root).unwrap();

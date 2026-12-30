@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 
 import dev.screengoated.toolbox.mobile.preset.ResolvedPreset
 import dev.screengoated.toolbox.mobile.preset.triLang
+import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
 import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
 import dev.screengoated.toolbox.mobile.shared.preset.PresetType
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
@@ -35,9 +36,7 @@ internal class FavoriteBubbleHtmlBuilder(
             "FAVORITES_HTML" to favoritesHtml(settings),
             "PANEL_JS" to favoriteBubblePanelJavascript(),
         )
-        return replacements.entries.fold(favoriteBubbleBaseHtmlTemplate()) { html, (token, value) ->
-            html.replace("{{$token}}", value)
-        }
+        return fillOverlayTemplate(favoriteBubbleBaseHtmlTemplate(), replacements)
     }
 
     private fun favoritesHtml(settings: FavoriteBubblePanelSettings): String {

@@ -54,7 +54,10 @@ class Renderer:
         raise RuntimeError('Renderer event deadline exceeded')
 
     def send(self, command):
-        self.process.stdin.write(json.dumps(command) + '\n')
+        fields = command.copy()
+        name = fields.pop('type')
+        frame = {name: fields} if fields else name
+        self.process.stdin.write(json.dumps(frame) + '\n')
         self.process.stdin.flush()
 
     def scene(self, cards, revision):

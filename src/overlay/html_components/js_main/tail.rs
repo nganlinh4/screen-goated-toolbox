@@ -1,5 +1,6 @@
-pub(super) fn get() -> String {
-    r###"        // Update settings from native side (used when overlay is shown with saved config)
+pub(super) fn get() -> &'static str {
+    sgt_templates::packed_str!(
+        r###"        // Update settings from native side (used when overlay is shown with saved config)
         window.updateSettings = function(settings) {
             // Update audio source toggle
             if (settings.audioSource && micBtn && deviceBtn) {
@@ -96,5 +97,5 @@ pub(super) fn get() -> String {
         let currentOldTextLength = 0;
         let previousFullText = '';
 "###
-    .to_string()
+    )
 }

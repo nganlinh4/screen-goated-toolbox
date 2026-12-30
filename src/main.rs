@@ -31,6 +31,7 @@ mod image_decode;
 mod initialization;
 mod install_activity;
 mod install_progress;
+mod json_file;
 pub mod lang_detect;
 mod loopback_resource;
 mod model_config;

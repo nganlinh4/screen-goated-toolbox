@@ -36,7 +36,6 @@ export interface AppTimelineControllerArgs {
   isPlaceholderBackedProject: boolean;
   isPlaying: boolean;
   loadedClipIdRef: MutableRefObject<string | null>;
-  loadProjects: () => Promise<unknown>;
   pendingAutoSubtitleArmed: boolean;
   pendingAutoSubtitleProjectId: import('./useAppDropActions').PendingAutoSubtitleRequest | null;
   projects: ProjectsState;
@@ -79,7 +78,6 @@ export function useAppTimelineControllers(args: AppTimelineControllerArgs) {
     isPlaceholderBackedProject,
     loadedClipIdRef,
     isPlaying,
-    loadProjects,
     pendingAutoSubtitleArmed,
     pendingAutoSubtitleProjectId,
     projects,
@@ -117,7 +115,7 @@ export function useAppTimelineControllers(args: AppTimelineControllerArgs) {
     handleEditorRawVideoPathChange,
     isPlaceholderBackedProject,
     isPlaying,
-    loadProjects,
+    refreshProjectEntry: projects.refreshProjectEntry,
     rawSetComposition,
     rawSetSegment,
     segmentRef,
@@ -140,7 +138,6 @@ export function useAppTimelineControllers(args: AppTimelineControllerArgs) {
     persistCurrentComposition: timelineWorkspace.persistCurrentComposition,
     segmentRef,
     setComposition,
-    setCurrentProjectData,
     setEditorPreviewDuration,
     setSegment,
     updateCurrentMusicSegments: timelineWorkspace.updateCurrentMusicSegments,

@@ -104,7 +104,7 @@ fn strings(value: &Value) -> Vec<&str> {
 /// `action`, and reports whether persistence failed.
 fn run(
     root: &Root,
-    cache: &Arc<Mutex<Vec<HistoryItem>>>,
+    cache: &Arc<HistoryCache>,
     action: Option<HistoryAction>,
     persists: bool,
 ) -> bool {
@@ -126,12 +126,11 @@ fn run(
     failed.load(Ordering::Acquire)
 }
 
-fn operation(cache: &Mutex<Vec<HistoryItem>>, operation: &Value) -> HistoryAction {
+fn operation(cache: &HistoryCache, operation: &Value) -> HistoryAction {
     match operation["type"].as_str().unwrap() {
         "delete" => HistoryAction::Delete {
             item: cache
-                .lock()
-                .unwrap()
+                .snapshot()
                 .iter()
                 .find(|item| item.id == operation["id"].as_i64().unwrap())
                 .unwrap()
@@ -147,7 +146,9 @@ fn start(root: &Root, case: &Value, stored: Vec<HistoryItem>) {
     match case["startup"].as_str() {
         None => {
             assert!(save_db_at(&root.db, &stored));
-            let cache = Arc::new(Mutex::new(super::super::load_items(&root.db).unwrap()));
+            let cache = Arc::new(HistoryCache::new(
+                super::super::load_items(&root.db).unwrap(),
+            ));
             assert!(!run(root, &cache, None, true), "{name}");
             if let Some(value) = case.get("operation") {
                 let action = operation(&cache, value);
@@ -178,7 +179,7 @@ fn start(root: &Root, case: &Value, stored: Vec<HistoryItem>) {
                 })
                 .collect();
             assert!(
-                run(root, &Arc::new(Mutex::new(over_limit)), None, false),
+                run(root, &Arc::new(HistoryCache::new(over_limit)), None, false),
                 "{name}"
             );
         }
@@ -236,7 +237,7 @@ fn current_writer_media_is_never_swept() {
     kept.committed = true;
     let kept_path = root.media.join(&kept.filename);
     drop(kept);
-    sweep_legacy_orphans(&root.media, &Mutex::new(Vec::new()));
+    sweep_legacy_orphans(&root.media, &HistoryCache::new(Vec::new()));
     for media in &held {
         assert!(!legacy_media_name(&media.filename), "{}", media.filename);
         assert!(root.media.join(&media.filename).exists());

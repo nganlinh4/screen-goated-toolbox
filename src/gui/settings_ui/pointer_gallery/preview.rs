@@ -1,11 +1,10 @@
-use super::{CollectionState, CollectionStatus};
+use super::{CollectionState, CollectionStatus, PreviewLoader};
 use crate::gui::locale::LocaleText;
 use crate::gui::theme::AppTheme;
 use eframe::egui;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Duration;
 
 const SLOT_GAP: f32 = 3.0;
@@ -22,109 +21,6 @@ pub(super) struct PreviewTexture {
     pub(super) last_update_secs: f64,
 }
 
-struct PreviewRequest {
-    key: String,
-    path: PathBuf,
-}
-
-struct PreviewResult {
-    key: String,
-    /// Decoded frames; empty means the source failed to decode.
-    frames: Vec<egui::ColorImage>,
-}
-
-/// Decodes cursor previews on a background thread so scrolling / first open of
-/// the gallery never blocks the UI thread on GDI rendering or PNG decoding.
-pub(super) struct PreviewLoader {
-    tx: Sender<PreviewRequest>,
-    rx: Receiver<PreviewResult>,
-    pending: HashSet<String>,
-}
-
-impl PreviewLoader {
-    pub(super) fn new() -> Self {
-        let (req_tx, req_rx) = mpsc::channel::<PreviewRequest>();
-        let (res_tx, res_rx) = mpsc::channel::<PreviewResult>();
-
-        crate::bg_thread::spawn(move || {
-            while let Ok(req) = req_rx.recv() {
-                let frames = decode_preview_frames(&req.path);
-                if res_tx
-                    .send(PreviewResult {
-                        key: req.key,
-                        frames,
-                    })
-                    .is_err()
-                {
-                    break;
-                }
-            }
-        });
-
-        Self {
-            tx: req_tx,
-            rx: res_rx,
-            pending: HashSet::new(),
-        }
-    }
-
-    /// Queue a decode for `key` unless one is already in flight.
-    fn request(&mut self, key: &str, path: &Path) {
-        if self.pending.contains(key) {
-            return;
-        }
-        self.pending.insert(key.to_string());
-        let _ = self.tx.send(PreviewRequest {
-            key: key.to_string(),
-            path: path.to_path_buf(),
-        });
-    }
-
-    /// Upload any finished decodes into the texture cache. Returns true if the
-    /// loader still has work in flight (so the caller can keep repainting).
-    pub(super) fn drain(
-        &mut self,
-        ctx: &egui::Context,
-        texture_cache: &mut HashMap<String, PreviewTexture>,
-        failed: &mut HashSet<String>,
-        now: f64,
-    ) -> bool {
-        while let Ok(result) = self.rx.try_recv() {
-            self.pending.remove(&result.key);
-
-            if result.frames.is_empty() {
-                failed.insert(result.key);
-                continue;
-            }
-
-            let mut handles = Vec::with_capacity(result.frames.len());
-            for (idx, image) in result.frames.into_iter().enumerate() {
-                handles.push(ctx.load_texture(
-                    format!("pointer_preview_{}_{}", result.key, idx),
-                    image,
-                    egui::TextureOptions::LINEAR,
-                ));
-            }
-
-            texture_cache.insert(
-                result.key.clone(),
-                PreviewTexture {
-                    animated: handles.len() > 1,
-                    frames: handles,
-                    ani_step: 0,
-                    last_update_secs: now,
-                },
-            );
-        }
-
-        !self.pending.is_empty()
-    }
-
-    pub(super) fn forget(&mut self, key: &str) {
-        self.pending.remove(key);
-    }
-}
-
 pub(super) fn preview_strip_width(slot_count: usize, icon_size: f32) -> f32 {
     let gaps = slot_count.saturating_sub(1) as f32 * SLOT_GAP;
     slot_count as f32 * icon_size + gaps
@@ -135,9 +31,9 @@ pub(super) fn render_collection_previews(
     ui: &mut egui::Ui,
     ctx: &egui::Context,
     collection: &CollectionState,
-    texture_cache: &mut HashMap<String, PreviewTexture>,
+    texture_cache: &mut HashMap<PathBuf, PreviewTexture>,
     loader: &mut PreviewLoader,
-    failed: &HashSet<String>,
+    failed: &HashSet<PathBuf>,
     slot_names: &[&str],
     icon_size: f32,
 ) {
@@ -150,18 +46,7 @@ pub(super) fn render_collection_previews(
                 continue;
             };
 
-            let key = path.to_string_lossy().to_string();
-
-            if !texture_cache.contains_key(&key) {
-                // Decode happens off-thread; show a placeholder until it lands.
-                if !failed.contains(&key) {
-                    loader.request(&key, path);
-                }
-                render_preview_placeholder(ui, icon_size, file_name);
-                continue;
-            }
-
-            if let Some(preview) = texture_cache.get_mut(&key) {
+            if let Some(preview) = texture_cache.get_mut(path) {
                 if preview.animated && preview.frames.len() > 1 {
                     if now - preview.last_update_secs >= ANI_FRAME_INTERVAL_SECS {
                         preview.ani_step = (preview.ani_step + 1) % preview.frames.len();
@@ -178,6 +63,9 @@ pub(super) fn render_collection_previews(
                     render_preview_placeholder(ui, icon_size, file_name);
                 }
             } else {
+                if !failed.contains(path) {
+                    loader.request(path);
+                }
                 render_preview_placeholder(ui, icon_size, file_name);
             }
         }
@@ -262,21 +150,26 @@ fn render_preview_placeholder(ui: &mut egui::Ui, icon_size: f32, file_name: &str
 }
 
 #[cfg(target_os = "windows")]
-fn decode_preview_frames(path: &Path) -> Vec<egui::ColorImage> {
+pub(super) fn decode_preview_frames(path: &Path) -> Vec<egui::ColorImage> {
+    let cache = PreviewCache::new(path);
     let mut frames = Vec::new();
 
     if let Some(total_steps) = ani_frame_count(path).filter(|steps| *steps > 1) {
         for ani_step in sample_ani_steps(total_steps) {
-            if let Some(image) =
-                load_or_render_cached_preview_image(path, ani_step, PREVIEW_RENDER_SIZE)
-            {
+            if let Some(image) = load_or_render_cached_preview_image(
+                path,
+                cache.as_ref(),
+                ani_step,
+                PREVIEW_RENDER_SIZE,
+            ) {
                 frames.push(image);
             }
         }
     }
 
     if frames.is_empty()
-        && let Some(image) = load_or_render_cached_preview_image(path, 0, PREVIEW_RENDER_SIZE)
+        && let Some(image) =
+            load_or_render_cached_preview_image(path, cache.as_ref(), 0, PREVIEW_RENDER_SIZE)
     {
         frames.push(image);
     }
@@ -287,44 +180,53 @@ fn decode_preview_frames(path: &Path) -> Vec<egui::ColorImage> {
 #[cfg(target_os = "windows")]
 fn load_or_render_cached_preview_image(
     path: &Path,
+    cache: Option<&PreviewCache>,
     ani_step: u32,
     size: i32,
 ) -> Option<egui::ColorImage> {
-    if let Some(cache_path) = preview_cache_file(path, ani_step, size)
-        && let Some(image) = read_cached_preview_png(&cache_path, size)
+    let cache_path = cache.map(|entry| entry.file(ani_step, size));
+    if let Some(cache_path) = &cache_path
+        && let Some(image) = read_cached_preview_png(cache_path, size)
     {
         return Some(image);
     }
 
     let image = cursor_file_to_color_image(path, ani_step, size)?;
-    if let Some(cache_path) = preview_cache_file(path, ani_step, size) {
+    if let Some(cache_path) = cache_path {
         let _ = write_cached_preview_png(&cache_path, &image);
     }
     Some(image)
 }
 
 #[cfg(target_os = "windows")]
-fn preview_cache_file(path: &Path, ani_step: u32, size: i32) -> Option<std::path::PathBuf> {
-    let collection_dir = path.parent()?;
-    let gallery_root = collection_dir.parent().unwrap_or(collection_dir);
-    let collection_id =
-        sanitize_cache_component(collection_dir.file_name()?.to_string_lossy().as_ref());
-    let stem = sanitize_cache_component(path.file_stem()?.to_string_lossy().as_ref());
-    let ext = sanitize_cache_component(path.extension()?.to_string_lossy().as_ref());
-    let (file_len, modified_ns) = source_file_fingerprint(path)?;
+struct PreviewCache {
+    directory: PathBuf,
+    prefix: String,
+}
 
-    let file_name = format!(
-        "{}_{}_{}_{}_{}_{}.png",
-        stem, ext, file_len, modified_ns, size, ani_step
-    );
+#[cfg(target_os = "windows")]
+impl PreviewCache {
+    fn new(path: &Path) -> Option<Self> {
+        let collection_dir = path.parent()?;
+        let gallery_root = collection_dir.parent().unwrap_or(collection_dir);
+        let collection_id =
+            sanitize_cache_component(&collection_dir.file_name()?.to_string_lossy());
+        let stem = sanitize_cache_component(&path.file_stem()?.to_string_lossy());
+        let ext = sanitize_cache_component(&path.extension()?.to_string_lossy());
+        let (file_len, modified_ns) = source_file_fingerprint(path)?;
+        Some(Self {
+            directory: gallery_root
+                .join(super::backend::PREVIEW_CACHE_DIR)
+                .join(PREVIEW_CACHE_VERSION)
+                .join(collection_id),
+            prefix: format!("{stem}_{ext}_{file_len}_{modified_ns}"),
+        })
+    }
 
-    Some(
-        gallery_root
-            .join(super::backend::PREVIEW_CACHE_DIR)
-            .join(PREVIEW_CACHE_VERSION)
-            .join(collection_id)
-            .join(file_name),
-    )
+    fn file(&self, ani_step: u32, size: i32) -> PathBuf {
+        self.directory
+            .join(format!("{}_{size}_{ani_step}.png", self.prefix))
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -363,7 +265,9 @@ fn read_cached_preview_png(path: &Path, expected_size: i32) -> Option<egui::Colo
     if image.width() as i32 != expected_size || image.height() as i32 != expected_size {
         return None;
     }
-    Some(egui::ColorImage::from_rgba_unmultiplied(
+    // Color32::to_array writes premultiplied channels. Applying the
+    // alpha a second time would darken translucent edges on cache hits.
+    Some(egui::ColorImage::from_rgba_premultiplied(
         [image.width() as usize, image.height() as usize],
         image.as_raw(),
     ))
@@ -388,7 +292,7 @@ fn write_cached_preview_png(path: &Path, image: &egui::ColorImage) -> Option<()>
 }
 
 #[cfg(not(target_os = "windows"))]
-fn decode_preview_frames(_path: &Path) -> Vec<egui::ColorImage> {
+pub(super) fn decode_preview_frames(_path: &Path) -> Vec<egui::ColorImage> {
     Vec::new()
 }
 
@@ -489,7 +393,7 @@ fn sample_ani_steps(total_steps: u32) -> Vec<u32> {
     let sampled_steps = total_steps.min(MAX_ANI_PREVIEW_FRAMES);
     let mut steps = Vec::with_capacity(sampled_steps as usize);
     for idx in 0..sampled_steps {
-        let step = idx.saturating_mul(total_steps) / sampled_steps;
+        let step = (u64::from(idx) * u64::from(total_steps) / u64::from(sampled_steps)) as u32;
         if steps.last().copied() != Some(step) {
             steps.push(step);
         }
@@ -503,36 +407,76 @@ fn sample_ani_steps(total_steps: u32) -> Vec<u32> {
 }
 
 fn ani_frame_count(path: &Path) -> Option<u32> {
-    let bytes = fs::read(path).ok()?;
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"ACON" {
+    use std::io::{BufReader, Read, Seek, SeekFrom};
+    // Only the animation header is needed. A cursor can contain many large
+    // images, while the step count is in the first few bytes of anih.
+    let mut stream = BufReader::with_capacity(512, fs::File::open(path).ok()?);
+    let mut header = [0; 12];
+    stream.read_exact(&mut header).ok()?;
+    if &header[0..4] != b"RIFF" || &header[8..12] != b"ACON" {
         return None;
     }
-
-    let mut offset = 12usize;
-    while offset + 8 <= bytes.len() {
-        let chunk_id = &bytes[offset..offset + 4];
-        let chunk_size =
-            u32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().ok()?) as usize;
-        let data_start = offset + 8;
-        let data_end = data_start.saturating_add(chunk_size);
-        if data_end > bytes.len() {
-            break;
-        }
-
-        if chunk_id == b"anih" && chunk_size >= 12 {
-            let steps = u32::from_le_bytes(bytes[data_start + 8..data_start + 12].try_into().ok()?);
+    let mut chunk = [0; 8];
+    while stream.read_exact(&mut chunk).is_ok() {
+        let len = u32::from_le_bytes(chunk[4..8].try_into().ok()?);
+        if &chunk[..4] == b"anih" && len >= 12 {
+            let end = stream.stream_position().ok()?.checked_add(u64::from(len))?;
+            if end > stream.get_ref().metadata().ok()?.len() {
+                return None;
+            }
+            stream.read_exact(&mut header).ok()?;
+            let steps = u32::from_le_bytes(header[8..12].try_into().ok()?);
             if steps > 0 {
                 return Some(steps);
             }
-        }
-
-        let padded = if chunk_size % 2 == 1 {
-            chunk_size + 1
+            stream
+                .seek(SeekFrom::Start(end + u64::from(len & 1)))
+                .ok()?;
         } else {
-            chunk_size
-        };
-        offset = data_start.saturating_add(padded);
+            stream
+                .seek_relative(i64::from(len) + i64::from(len & 1))
+                .ok()?;
+        }
+    }
+    None
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn cached_preview_preserves_translucent_edges() {
+        let tmp = crate::paths::TestTempDir::new("cached-cursor");
+        let path = tmp.path().join("preview.png");
+        let pixels = (0..=255)
+            .map(|a| egui::Color32::from_rgba_unmultiplied(242, 140, 63, a))
+            .collect();
+        let image = egui::ColorImage::new([16, 16], pixels);
+        write_cached_preview_png(&path, &image).unwrap();
+        assert_eq!(
+            read_cached_preview_png(&path, 16).unwrap().pixels,
+            image.pixels
+        );
+        assert!(read_cached_preview_png(&path, 72).is_none());
     }
 
-    None
+    #[test]
+    fn animation_header_skips_padding_and_rejects_truncated_chunks() {
+        let tmp = crate::paths::TestTempDir::new("ani-header");
+        let path = tmp.path().join("busy.ani");
+        let mut bytes = b"RIFF\x22\0\0\0ACONJUNK\x01\0\0\0x\0anih\x0c\0\0\0".to_vec();
+        bytes.extend([0; 8]);
+        bytes.extend(19u32.to_le_bytes());
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(ani_frame_count(&path), Some(19));
+        assert_eq!(sample_ani_steps(19).len(), MAX_ANI_PREVIEW_FRAMES as usize);
+        assert_eq!(
+            sample_ani_steps(u32::MAX).len(),
+            MAX_ANI_PREVIEW_FRAMES as usize
+        );
+        bytes.pop();
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(ani_frame_count(&path), None);
+    }
 }

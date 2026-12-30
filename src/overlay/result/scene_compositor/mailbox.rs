@@ -235,9 +235,7 @@ fn merge_controls(previous: &mut Vec<SceneControlUpdate>, next: &[SceneControlUp
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::overlay::result::scene_compositor::protocol::{
-        SceneControls, SceneFinalize, SceneStream,
-    };
+    use crate::overlay::result::scene_compositor::protocol::{SceneControls, SceneStream};
 
     fn stream(id: isize, body: &str) -> HostCommand {
         HostCommand::Stream {
@@ -258,7 +256,7 @@ mod tests {
 
     fn finalize(id: isize, body: &str) -> HostCommand {
         HostCommand::Finalize {
-            card: SceneFinalize {
+            card: SceneStream {
                 id,
                 body: body.to_string(),
                 document: None,

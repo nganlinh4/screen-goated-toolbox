@@ -66,8 +66,7 @@ fn renamed_model_keeps_companion_for_export_and_delete() {
         Some(companion.clone())
     );
     assert!(
-        serde_json::to_value(public_entry(&renamed))
-            .unwrap()
+        public_entry(renamed.clone())
             .get("companionOriginPath")
             .is_none()
     );

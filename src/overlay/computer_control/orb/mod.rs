@@ -10,10 +10,11 @@
 //! it via `PostMessageW` custom messages (show / hide / run-script).
 
 mod dcomp;
-mod glyphs;
 mod html;
 mod ipc;
 mod placement;
+#[cfg(test)]
+mod static_page;
 mod touch;
 mod window;
 mod wnd_proc;

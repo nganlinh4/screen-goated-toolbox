@@ -107,8 +107,19 @@ unsafe extern "system" fn window_proc(
                 super::state::sync_to_webview();
                 LRESULT(0)
             }
+            super::WM_APP_MIC_FINISHED => {
+                if super::WINDOW_LIFECYCLE
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .is_ready_window(hwnd.0 as isize, wparam.0)
+                {
+                    super::runtime_sources::stop_at_limit();
+                }
+                LRESULT(0)
+            }
             WM_CLOSE => {
-                if !super::flush_draft_or_notify() {
+                if !super::runtime_sources::stop_mic_recording() || !super::flush_draft_or_notify()
+                {
                     return LRESULT(0);
                 }
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -121,7 +132,8 @@ unsafe extern "system" fn window_proc(
                 {
                     return LRESULT(0);
                 }
-                if !super::flush_draft_or_notify() {
+                if !super::runtime_sources::stop_mic_recording() || !super::flush_draft_or_notify()
+                {
                     super::FAILED_REMOVAL.store(request, std::sync::atomic::Ordering::Release);
                     return LRESULT(0);
                 }
@@ -133,11 +145,11 @@ unsafe extern "system" fn window_proc(
                 }
                 super::runtime::cancel_generation();
                 super::runtime::stop();
-                super::runtime_sources::stop_mic_recording();
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
             }
             WM_DESTROY => {
+                super::runtime_sources::stop_mic_recording();
                 super::WEBVIEW.with(|webview| {
                     *webview.borrow_mut() = None;
                 });

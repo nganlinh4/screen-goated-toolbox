@@ -2,6 +2,58 @@
 
 use std::path::Path;
 
+/// CreateProcessW needs room for a separator and NUL. A verbatim working
+/// directory can also stall child initialization before its entry point.
+/// Prefer the ordinary spelling, then a verified short name on supporting volumes.
+pub(crate) fn working_directory(path: &Path) -> std::io::Result<Option<std::path::PathBuf>> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::{Component, PathBuf, Prefix};
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+    use windows::core::PCWSTR;
+
+    const LIMIT: usize = 258;
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return Ok(None);
+    };
+    if !path.is_absolute()
+        || (!prefix.kind().is_verbatim()
+            && (path.as_os_str().len() <= LIMIT || path.as_os_str().encode_wide().count() <= LIMIT))
+    {
+        return Ok(None);
+    }
+    let canonical = path.canonicalize()?;
+    let equivalent = |candidate: &Path| {
+        let units = ordinary_namespace(candidate, candidate.as_os_str().encode_wide().collect())?;
+        if units.len() > LIMIT {
+            return None;
+        }
+        let ordinary = PathBuf::from(OsString::from_wide(&units));
+        let Component::Prefix(prefix) = ordinary.components().next()? else {
+            return None;
+        };
+        (matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(..))
+            && ordinary.canonicalize().ok()? == canonical)
+            .then_some(ordinary)
+    };
+    if let Some(ordinary) = equivalent(path) {
+        return Ok(Some(ordinary));
+    }
+    let long: Vec<_> = canonical.as_os_str().encode_wide().chain([0]).collect();
+    // A verbatim UNC prefix costs six extra units before conversion.
+    let mut buffer = [0u16; LIMIT + 6 + 1];
+    let len = unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buffer)) } as usize;
+    if (1..buffer.len()).contains(&len)
+        && let Some(short) = equivalent(Path::new(&OsString::from_wide(&buffer[..len])))
+    {
+        return Ok(Some(short));
+    }
+    Err(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        "Windows cannot use this working directory and no equivalent short path is available",
+    ))
+}
+
 /// Encodes a path for direct Win32 file APIs without a trailing NUL. Unlike
 /// std::fs these APIs do not automatically handle long local and UNC paths.
 /// The final name may not exist yet, so never canonicalize the destination.

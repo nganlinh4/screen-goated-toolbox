@@ -69,7 +69,7 @@ fn removal(case: &serde_json::Value) -> &'static str {
     media.replace(&filename, replacement);
     remove_unreferenced(
         &media.0,
-        &Mutex::new(Vec::new()),
+        &HistoryCache::new(Vec::new()),
         &[MediaRef {
             filename: filename.clone(),
             item_type: HistoryType::Text,
@@ -112,10 +112,10 @@ fn open(case: &serde_json::Value) -> &'static str {
     let (tx, _rx) = mpsc::channel();
     let history = super::super::HistoryManager {
         tx,
-        items: Arc::new(Mutex::new(items)),
+        items: Arc::new(HistoryCache::new(items)),
         persistence_failed: Arc::new(AtomicBool::new(failed)),
         load_failed: failed,
-        submission: Mutex::new(()),
+        submission: std::sync::Mutex::new(()),
         clear_epoch: Arc::new(AtomicU64::new(0)),
     };
     match history.media_open_for(&media.0, &requested) {

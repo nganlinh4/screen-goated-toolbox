@@ -7,7 +7,6 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 #[cfg(all(target_os = "windows", target_env = "msvc"))]
 mod bsdtar;
 mod legacy;
@@ -37,7 +36,7 @@ pub(super) fn archive_locations(path: &Path) -> [PathBuf; 2] {
 pub(super) fn preload_missing_from_github(
     spec: CursorCollectionSpec,
     local_dir: &Path,
-    tx: &Sender<GalleryEvent>,
+    tx: &dyn Fn(GalleryEvent),
     stop_signal: &AtomicBool,
     files: &mut HashMap<String, PathBuf>,
     downloaded: &mut usize,
@@ -56,13 +55,13 @@ pub(super) fn preload_missing_from_github(
         download_pinned(&url, &local_path, source.file_pin(index))?;
         files.insert(file_name.to_string(), local_path.clone());
         *downloaded += 1;
-        let _ = tx.send(GalleryEvent::FileReady {
-            id: spec.id.to_string(),
+        tx(GalleryEvent::FileReady {
+            id: spec.id,
             file_name: file_name.to_string(),
             path: local_path,
         });
-        let _ = tx.send(GalleryEvent::Progress {
-            id: spec.id.to_string(),
+        tx(GalleryEvent::Progress {
+            id: spec.id,
             downloaded: *downloaded,
             total,
         });
@@ -78,7 +77,7 @@ pub(super) fn preload_missing_from_github(
 pub(super) fn preload_missing_from_zip(
     spec: CursorCollectionSpec,
     local_dir: &Path,
-    tx: &Sender<GalleryEvent>,
+    tx: &dyn Fn(GalleryEvent),
     stop_signal: &AtomicBool,
     files: &mut HashMap<String, PathBuf>,
     downloaded: &mut usize,
@@ -131,13 +130,13 @@ pub(super) fn preload_missing_from_zip(
         extract_zip_entry(&mut archive, entry_index, &local_path)?;
         files.insert(file_name.to_string(), local_path.clone());
         *downloaded += 1;
-        let _ = tx.send(GalleryEvent::FileReady {
-            id: spec.id.to_string(),
+        tx(GalleryEvent::FileReady {
+            id: spec.id,
             file_name: file_name.to_string(),
             path: local_path,
         });
-        let _ = tx.send(GalleryEvent::Progress {
-            id: spec.id.to_string(),
+        tx(GalleryEvent::Progress {
+            id: spec.id,
             downloaded: *downloaded,
             total,
         });
@@ -154,7 +153,7 @@ pub(super) fn preload_missing_from_zip(
 pub(super) fn preload_missing_from_rar(
     spec: CursorCollectionSpec,
     local_dir: &Path,
-    tx: &Sender<GalleryEvent>,
+    tx: &dyn Fn(GalleryEvent),
     stop_signal: &AtomicBool,
     files: &mut HashMap<String, PathBuf>,
     downloaded: &mut usize,
@@ -210,13 +209,13 @@ pub(super) fn preload_missing_from_rar(
 
             files.insert(entry.local_name.clone(), local_path.clone());
             *downloaded += 1;
-            let _ = tx.send(GalleryEvent::FileReady {
-                id: spec.id.to_string(),
+            tx(GalleryEvent::FileReady {
+                id: spec.id,
                 file_name: entry.local_name,
                 path: local_path,
             });
-            let _ = tx.send(GalleryEvent::Progress {
-                id: spec.id.to_string(),
+            tx(GalleryEvent::Progress {
+                id: spec.id,
                 downloaded: *downloaded,
                 total,
             });
@@ -245,7 +244,7 @@ pub(super) fn preload_missing_from_rar(
 pub(super) fn preload_missing_from_rar(
     _spec: CursorCollectionSpec,
     _local_dir: &Path,
-    _tx: &Sender<GalleryEvent>,
+    _tx: &dyn Fn(GalleryEvent),
     _stop_signal: &AtomicBool,
     _files: &mut HashMap<String, PathBuf>,
     _downloaded: &mut usize,

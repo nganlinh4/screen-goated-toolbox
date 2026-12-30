@@ -12,8 +12,13 @@ test("loads the editor with mocked native IPC and synthetic fixture support", as
     audioCount: 2,
   });
 
-  const state = await page.evaluate(() => window.__SGT_TEST__?.getEditorState());
-  expect(state?.projectId).toBe("synthetic-small");
+  await expect.poll(() => page.evaluate(() => window.__SGT_TEST__?.getEditorState())).toMatchObject(summary!);
+  const preview = page.locator(".preview-canvas-element");
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate((canvas: HTMLCanvasElement) => ({
+    width: canvas.width, height: canvas.height,
+    alpha: canvas.getContext("2d")?.getImageData(0, 0, 1, 1).data[3],
+  }))).toEqual({ width: 1920, height: 1080, alpha: 255 });
 });
 
 test("keeps imported audio track label actions hidden until label hover", async ({ page }) => {

@@ -11,9 +11,30 @@ export function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-export function linearToSrgb(c: number): number {
+function linearToSrgb(c: number): number {
   if (c <= 0.0031308) return c * 12.92;
   return 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+}
+
+const SRGB_STEPS = 16384;
+const srgbBytes = new Uint8Array(SRGB_STEPS + 1);
+for (let i = 0; i <= SRGB_STEPS; i++) {
+  srgbBytes[i] = Math.round(linearToSrgb(i / SRGB_STEPS) * 255);
+}
+
+// The transfer curve is monotone at byte precision. Only intervals that
+// straddle a rounding boundary need the full transfer function per pixel.
+export function linearToSrgbByte(value: number): number {
+  if (!(value > 0)) return 0;
+  if (value >= 1) return 255;
+  const index = Math.floor(value * SRGB_STEPS);
+  const low = srgbBytes[index];
+  return low === srgbBytes[index + 1] ? low : Math.round(linearToSrgb(value) * 255);
+}
+
+// The preset geometry uses bounded, normalized coordinates.
+export function distance2D(x: number, y: number): number {
+  return Math.sqrt(x * x + y * y);
 }
 
 export function hashNoise(x: number, y: number): number {

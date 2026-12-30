@@ -70,6 +70,13 @@ fn enabled_root(flag: Option<&OsStr>, isolated: Option<PathBuf>) -> Option<PathB
     (flag == Some(OsStr::new("1"))).then(|| root.join("geometry-acceptance"))
 }
 
+pub(crate) fn enabled() -> bool {
+    PROBE
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .is_some()
+}
+
 fn existing_request_id(path: &std::path::Path) -> u64 {
     std::fs::metadata(path)
         .ok()

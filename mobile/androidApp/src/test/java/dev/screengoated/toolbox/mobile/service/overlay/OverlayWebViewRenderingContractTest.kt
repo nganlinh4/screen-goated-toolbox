@@ -12,6 +12,17 @@ import org.junit.Test
 
 class OverlayWebViewRenderingContractTest {
     @Test
+    fun onlyTheTemplateCanIntroduceSlots() {
+        val file = repoFile("parity-fixtures/android-webview-overlays/template-substitution.json")
+        val fixture = Json.parseToJsonElement(file.readText()).jsonObject
+        for (entry in fixture.getValue("cases").jsonArray) {
+            val case = entry.jsonObject
+            val values = case.getValue("values").jsonObject.mapValues { it.value.jsonPrimitive.content }
+            assertEquals(case.string("expected"), fillOverlayTemplate(case.string("template"), values))
+        }
+    }
+
+    @Test
     fun windowFlagsEnableHardwareAccelerationWithoutDroppingFeatureFlags() {
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN

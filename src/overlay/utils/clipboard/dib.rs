@@ -42,7 +42,7 @@ pub(super) fn decode_png(bytes: &[u8]) -> Option<RgbaImage> {
     reader.limits(limits);
     let image = reader.decode().ok()?;
     crate::image_decode::validate_dimensions(image.width(), image.height()).ok()?;
-    Some(image.to_rgba8())
+    Some(image.into_rgba8())
 }
 
 #[derive(Clone, Copy)]

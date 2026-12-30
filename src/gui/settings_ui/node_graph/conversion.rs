@@ -101,6 +101,9 @@ pub fn blocks_to_snarl(
 
     // Default layout parameters
     let start_x = 50.0;
+    // Keep the output pin in place as the input card shrinks, including
+    // graphs where the input is only present in the editor.
+    let input_inset = super::EDITOR_WIDTH - super::INPUT_WIDTH;
     let start_y = 300.0; // Center vertically
     let spacing_x = 250.0; // Increased to widen the graph
     let spacing_y = 225.0; // Increased to prevent vertical overlap (nodes are tall)
@@ -198,7 +201,7 @@ pub fn blocks_to_snarl(
             ..Default::default()
         };
         let node = ChainNode::from_block(&input_block, "input");
-        let pos = egui::pos2(start_x, start_y);
+        let pos = egui::pos2(start_x + input_inset, start_y);
         virtual_input_id = Some(snarl.insert_node(pos, node));
     }
 
@@ -235,6 +238,9 @@ pub fn blocks_to_snarl(
         }
 
         let mut node = ChainNode::from_block(block, role);
+        if node.is_input() {
+            pos.x += input_inset;
+        }
         node.set_source(i, block);
         let node_id = snarl.insert_node(pos, node);
         node_ids.push(node_id);

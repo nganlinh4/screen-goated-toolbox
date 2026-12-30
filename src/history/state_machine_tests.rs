@@ -27,12 +27,7 @@ impl Fixture {
         }
     }
 
-    fn run(
-        &self,
-        cache: &Arc<Mutex<Vec<HistoryItem>>>,
-        limit: usize,
-        action: Option<HistoryAction>,
-    ) {
+    fn run(&self, cache: &Arc<HistoryCache>, limit: usize, action: Option<HistoryAction>) {
         let (tx, rx) = mpsc::channel();
         if let Some(action) = action {
             tx.send(action).unwrap();
@@ -51,7 +46,7 @@ impl Fixture {
         assert!(!failed.load(Ordering::Acquire));
         assert_eq!(
             super::super::load_items(&self.db).unwrap(),
-            *cache.lock().unwrap()
+            cache.snapshot()[..]
         );
     }
 }
@@ -95,17 +90,15 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
             "legacy_android_default_200_migrates_to_windows_default_50" => continue,
             "search_matches_text_and_timestamp_only" => {
                 let items: Vec<_> = case["items"].as_array().unwrap().iter().map(item).collect();
-                let query = case["query"].as_str().unwrap().to_lowercase();
+                let items = HistoryCache::new(items).snapshot();
+                let mut search = crate::history::HistorySearch::default();
                 assert_eq!(
-                    items
-                        .iter()
-                        .filter(|item| item.matches_query(&query))
-                        .count() as u64,
+                    search.rows(&items, case["query"].as_str().unwrap()).len() as u64,
                     case["expectedMatchCount"].as_u64().unwrap()
                 );
-                for item in items {
-                    assert!(item.matches_query(&item.text.to_lowercase()));
-                    assert!(!item.matches_query(&item.media_path.to_lowercase()));
+                for (i, item) in items.iter().enumerate() {
+                    assert!(search.rows(&items, &item.text).contains(&i));
+                    assert!(!search.rows(&items, &item.media_path).contains(&i));
                 }
                 continue;
             }
@@ -124,7 +117,9 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
             }
         }
         assert!(save_db_at(&files.db, &initial));
-        let cache = Arc::new(Mutex::new(super::super::load_items(&files.db).unwrap()));
+        let cache = Arc::new(HistoryCache::new(
+            super::super::load_items(&files.db).unwrap(),
+        ));
         let mut limit = case["storedSettings"]["maxItems"]
             .as_u64()
             .unwrap_or(default as u64) as usize;
@@ -147,8 +142,7 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
                 }
                 "delete_by_result_text" => HistoryAction::Delete {
                     item: cache
-                        .lock()
-                        .unwrap()
+                        .snapshot()
                         .iter()
                         .find(|item| item.text == operation["resultText"].as_str().unwrap())
                         .unwrap()
@@ -159,7 +153,7 @@ fn shared_history_state_machine_replays_worker_storage_and_search() {
             };
             files.run(&cache, limit, Some(action));
         }
-        let items = cache.lock().unwrap();
+        let items = cache.snapshot();
         if let Some(order) = case["expectedOrder"].as_array() {
             assert_eq!(
                 serde_json::to_value(items.iter().map(|item| &item.text).collect::<Vec<_>>())

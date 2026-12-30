@@ -63,7 +63,7 @@ pub fn generate_html() -> String {
     };
 
     use crate::compressed_assets::{TextAsset, text};
-    sgt_templates::packed_format!(
+    sgt_templates::packed_text_format!(
         r#"
 <!DOCTYPE html>
 <html>

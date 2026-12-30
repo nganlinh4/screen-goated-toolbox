@@ -1,8 +1,9 @@
 use super::mailbox::{CommandBuffer, PushResult};
 use super::protocol::{ChildEvent, HostCommand, StatusSnapshot};
 use crate::overlay::renderer_supervisor::ProcessState;
+use crate::overlay::renderer_supervisor::frames;
 use crate::process_job::Output;
-use std::io::{BufRead, BufReader};
+use std::io::BufReader;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{LazyLock, Mutex};
@@ -170,8 +171,10 @@ fn signal_delivery() {
 }
 
 fn read_events(stdout: Output, generation: u64) {
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        let Ok(event) = serde_json::from_str::<ChildEvent>(&line) else {
+    let mut input = BufReader::new(stdout);
+    let mut frame = frames::Frame::default();
+    while let Some(line) = frame.line(&mut input) {
+        let Ok(event) = serde_json::from_str::<ChildEvent>(line) else {
             crate::log_info!(
                 "[StatusCompositor] invalid event generation={generation} bytes={}",
                 line.len()
@@ -182,6 +185,13 @@ fn read_events(stdout: Output, generation: u64) {
             return;
         }
         match event {
+            ChildEvent::ScenePainted { .. }
+            | ChildEvent::Rehearsed
+            | ChildEvent::RecordingRegions { .. } => {
+                crate::log_info!(
+                    "[StatusCompositor] unexpected local event generation={generation}"
+                );
+            }
             ChildEvent::Ready => SUPERVISOR.renderer_ready(generation),
             ChildEvent::Heartbeat => SUPERVISOR.renderer_heartbeat(generation),
             ChildEvent::RecordingReady { session_id } => {

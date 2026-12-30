@@ -149,7 +149,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn is_main_ui_ready(&self) -> bool {
-        self.startup_stage >= 38
+        self.startup_stage == super::startup::StartupStage::Ready
             && self.custom_chrome_ready
             && self.custom_chrome_resize_pulse_stage == 0
     }

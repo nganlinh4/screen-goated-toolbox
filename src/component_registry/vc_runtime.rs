@@ -28,7 +28,7 @@ const DISPLAY_NAME: &str = "Microsoft VC runtime support";
 const MAX_COMPONENT_FILES: usize = 16;
 
 #[cfg(not(feature = "recorder-worker"))]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VcRuntimeStatus {
     Installed { bytes: u64, version: String },
     Installing { progress: f32 },

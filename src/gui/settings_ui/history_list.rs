@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::gui::icons::{Icon, draw_icon_static, icon_button};
 use crate::gui::locale::LocaleText;
-use crate::history::{HistoryItem, HistoryManager, HistoryType};
+use crate::history::{HistoryItem, HistoryManager, HistorySnapshot, HistoryType};
 use eframe::egui;
 
 const PREVIEW_LINES: usize = 4;
@@ -85,18 +85,23 @@ pub(super) struct ListStyle {
 /// Renders the rows inside the History scroll area.
 pub(super) fn render_history_rows(
     ui: &mut egui::Ui,
-    items: &[HistoryItem],
-    content_key: u64,
+    items: &HistorySnapshot,
+    rows: &[usize],
     history_manager: &HistoryManager,
     text: &LocaleText,
     style: &ListStyle,
 ) {
     let visible = ui.clip_rect().y_range();
     let width = ui.available_width();
-    let mut id_to_delete = None;
+    let mut selected = None;
     LIST.with_borrow_mut(|list| {
-        list.begin_frame(width, content_key);
-        for item in items {
+        if list.content_key != items.revision {
+            list.expanded
+                .retain(|id| items.iter().any(|item| item.id == *id));
+        }
+        list.begin_frame(width, items.revision);
+        for &i in rows {
+            let item = &items[i];
             let top = ui.cursor().top();
             if let Some(height) = list.skip(item.id, top, visible) {
                 ui.add_space(height + ui.spacing().item_spacing.y + ROW_GAP);
@@ -105,7 +110,7 @@ pub(super) fn render_history_rows(
             let expanded = list.expanded.contains(&item.id);
             let row = render_row(ui, item, expanded, history_manager, text, style);
             if row.delete {
-                id_to_delete = Some(item.id);
+                selected = Some(item);
             }
             if row.toggle {
                 list.toggle(item.id);
@@ -116,8 +121,8 @@ pub(super) fn render_history_rows(
             ui.add_space(ROW_GAP);
         }
     });
-    if let Some(id) = id_to_delete {
-        history_manager.delete(id);
+    if let Some(item) = selected {
+        history_manager.delete(item);
     }
 }
 

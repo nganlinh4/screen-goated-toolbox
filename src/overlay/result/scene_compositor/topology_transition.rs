@@ -4,6 +4,7 @@ use super::{
     CARDS, ChildEvent, HOST, HostCommand, INPUT_SURFACE_HWND, RENDERER_READY, command_delivery,
     topology,
 };
+use crate::overlay::renderer_supervisor::frames;
 use std::cell::RefCell;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -145,7 +146,7 @@ fn apply(hwnd: HWND) -> Option<()> {
     let dy = old.y.checked_sub(new.y)?;
     let (geometry, controls) = {
         let mut cards = CARDS.lock().unwrap();
-        topology::rebase_cards(&mut cards, old, new)?;
+        topology::rebase_cards(std::sync::Arc::make_mut(&mut cards), old, new)?;
         let geometry = cards
             .values()
             .map(|card| SceneGeometry {
@@ -193,17 +194,16 @@ fn apply(hwnd: HWND) -> Option<()> {
         state.epoch = state.epoch.checked_add(1)?;
         Some(state.epoch)
     })?;
-    let mut scripts = super::super::control_surface::monitor_work_areas_script((new.x, new.y));
+    let mut scripts =
+        super::super::control_surface::monitor_work_areas_script((new.x, new.y)).into_bytes();
     for command in [
         HostCommand::Geometry { cards: geometry },
         HostCommand::Controls { cards: controls },
         HostCommand::Processing { effects },
     ] {
-        scripts.push_str(&format!(
-            "window.applyHostCommand({});",
-            serde_json::to_string(&command).ok()?
-        ));
+        frames::append_command(&mut scripts, &command).ok()?;
     }
+    let scripts = std::str::from_utf8(&scripts).ok()?;
     super::evaluate_script(&format!(
         "window.__SGT_REBASE_TOPOLOGY__('{epoch}',function(){{{scripts}}});"
     ));

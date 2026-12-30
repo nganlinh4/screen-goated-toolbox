@@ -24,8 +24,7 @@ fn reproduce_cursor_archive_inventory() {
         fs::copy(archives.join(spec.id).join(name), &path).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().len(), pin.size, "{}", spec.id);
         assert_eq!(digest(&path), pin.sha256, "{}", spec.id);
-        let (tx, _rx) = mpsc::channel();
-        let files = preload_collection_inner(spec, scratch.path(), &tx, &AtomicBool::new(false))
+        let files = preload_collection_inner(spec, scratch.path(), &drop, &AtomicBool::new(false))
             .unwrap_or_else(|error| panic!("{}: {error}", spec.id));
         assert!(!path.exists(), "redundant archive retained for {}", spec.id);
         writeln!(output, "    (\"{}\", \"{}\", [", spec.id, pin.sha256).unwrap();
@@ -57,7 +56,7 @@ fn reproduce_cursor_archive_inventory() {
             fs::write(&changed, b"changed cursor").unwrap();
             fs::copy(archives.join(spec.id).join(name), legacy.join(name)).unwrap();
             let restored =
-                preload_collection_inner(spec, scratch.path(), &tx, &AtomicBool::new(false))
+                preload_collection_inner(spec, scratch.path(), &drop, &AtomicBool::new(false))
                     .unwrap();
             for (index, role) in REQUIRED_FILES.into_iter().enumerate() {
                 assert_eq!(restored[role], dir.join(role));

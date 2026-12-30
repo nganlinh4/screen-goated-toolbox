@@ -39,6 +39,7 @@
   ],
   "canvas": {
     "reveal_model": "tap_and_linger",
+    "shared_actions": ["back", "forward", "copy", "undo", "redo", "edit", "download", "speaker"],
     "model_badge": {
       "identity": "actual_successful_retry_endpoint",
       "format": "provider_display_name_middle_dot_full_api_model",

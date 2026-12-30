@@ -51,9 +51,8 @@ pub static IS_HOTKEY_HELD: AtomicBool = AtomicBool::new(false);
 pub static CONTINUOUS_ACTIVATED_THIS_SESSION: AtomicBool = AtomicBool::new(false);
 pub static HOLD_DETECTED_THIS_SESSION: AtomicBool = AtomicBool::new(false);
 
-// --- CACHED BACK BUFFER ---
-pub static CACHED_DIB: Mutex<crate::overlay::cached_dib::CachedDib> =
-    Mutex::new(crate::overlay::cached_dib::CachedDib::empty());
+pub(super) static SURFACE: crate::overlay::selection_surface::SelectionSurface =
+    crate::overlay::selection_surface::SelectionSurface::new();
 
 /// UI-thread-only state for the active selection overlay message loop.
 /// Stored in a `Cell` so nested Win32 callbacks cannot trigger borrow panics.

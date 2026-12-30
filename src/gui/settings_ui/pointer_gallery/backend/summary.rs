@@ -124,3 +124,62 @@ mod bounded_tests {
         fs::remove_dir(&root).unwrap();
     }
 }
+
+/// Return only catalog roles found in a real pack directory. Directory entries
+/// already carry attributes on Windows, including the reparse flag.
+pub(super) fn installed_roles(dir: &Path) -> Vec<&'static str> {
+    let Ok(Some(_parents)) = crate::overlay::storage_files::guard_ancestors(dir) else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some(name) = super::REQUIRED_FILES
+            .iter()
+            .copied()
+            .find(|name| file.eq_ignore_ascii_case(std::ffi::OsStr::new(*name)))
+        else {
+            continue;
+        };
+        if entry
+            .metadata()
+            .is_ok_and(|m| m.is_file() && !is_reparse(&m))
+            && !found.contains(&name)
+        {
+            found.push(name);
+        }
+        if found.len() == super::REQUIRED_FILES.len() {
+            break;
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod role_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_scan_ignores_directories_and_unrelated_files() {
+        let tmp = crate::paths::TestTempDir::new("catalog-roles");
+        let pack = tmp.path().join("pack");
+        let [first, second, ..] = super::super::REQUIRED_FILES;
+        assert!(installed_roles(&pack).is_empty());
+        fs::create_dir(&pack).unwrap();
+        fs::write(pack.join(first), b"file").unwrap();
+        fs::create_dir(pack.join(second)).unwrap();
+        fs::write(pack.join("extra.bin"), b"extra").unwrap();
+        assert_eq!(installed_roles(&pack), vec![first]);
+        fs::remove_dir(pack.join(second)).unwrap();
+        for name in super::super::REQUIRED_FILES {
+            fs::write(pack.join(name), b"file").unwrap();
+        }
+        assert_eq!(
+            installed_roles(&pack).len(),
+            super::super::REQUIRED_FILES.len()
+        );
+    }
+}

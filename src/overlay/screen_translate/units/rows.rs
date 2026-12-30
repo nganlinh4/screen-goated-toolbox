@@ -46,7 +46,7 @@ pub(super) fn independent(cells: &[Cell], connected: impl Fn(usize, usize) -> bo
             }
         }
     }
-    rows.sort_by_key(|row| cells[row.left].rect.y);
+    super::super::order::by_rank(&mut rows, |row| u64::from(cells[row.left].rect.y));
     let mut before = vec![1; rows.len()];
     let mut after = vec![1; rows.len()];
     let mut parents: Vec<_> = (0..rows.len()).collect();

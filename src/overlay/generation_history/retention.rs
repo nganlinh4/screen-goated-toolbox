@@ -1,3 +1,4 @@
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
@@ -102,16 +103,16 @@ pub(super) fn path_identity(path: &str) -> String {
 
 pub(super) fn queue_managed_cleanup(
     store: &mut ResultHistoryStore,
-    entry: ResultHistoryEntry,
+    entry: &ResultHistoryEntry,
 ) -> bool {
     if !entry.managed_artifact || entry.artifact_size_bytes == 0 || entry.artifact_sha256.is_empty()
     {
         return false;
     }
-    match companion::checked_from_entry(&entry) {
+    match companion::checked_from_entry(entry) {
         Err(()) => return false,
         Ok(Some(_)) => {
-            let Some(pending) = deletion::retention_pair(store, &entry) else {
+            let Some(pending) = deletion::retention_pair(store, entry) else {
                 return false;
             };
             if store
@@ -135,24 +136,23 @@ pub(super) fn queue_managed_cleanup(
     if !crate::overlay::creation_file_identity::valid(&artifact_file_identity) {
         return false;
     }
-    let cleanup = PendingCleanup {
+    if store.pending_cleanup.iter().any(|pending| {
+        same_path(&pending.output_path, &entry.output_path)
+            && pending.artifact_size_bytes == entry.artifact_size_bytes
+            && pending.artifact_sha256 == entry.artifact_sha256
+            && pending.artifact_file_identity == artifact_file_identity
+    }) {
+        return false;
+    }
+    store.pending_cleanup.push(PendingCleanup {
         output_path: entry.output_path.clone(),
         artifact_size_bytes: entry.artifact_size_bytes,
         artifact_sha256: entry.artifact_sha256.clone(),
         artifact_file_identity,
         quarantine_path: String::new(),
-        history_entry: Some(entry),
+        history_entry: Some(entry.clone()),
         resolution: CleanupResolution::Pending,
-    };
-    if store.pending_cleanup.iter().any(|pending| {
-        same_path(&pending.output_path, &cleanup.output_path)
-            && pending.artifact_size_bytes == cleanup.artifact_size_bytes
-            && pending.artifact_sha256 == cleanup.artifact_sha256
-            && pending.artifact_file_identity == cleanup.artifact_file_identity
-    }) {
-        return false;
-    }
-    store.pending_cleanup.push(cleanup);
+    });
     true
 }
 
@@ -193,9 +193,7 @@ pub(super) fn prune_store_protected(
     results_per_tool: usize,
     protected_paths: &std::collections::HashSet<String>,
 ) -> bool {
-    store
-        .entries
-        .sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
+    newest_first(&mut store.entries);
     let pending_pair_bytes = store
         .pending_deletes
         .iter()
@@ -227,25 +225,26 @@ pub(super) fn prune_store_protected(
         })
         .map(|entry| entry.id.clone())
         .collect::<std::collections::HashSet<_>>();
+    // Most reads are already within both limits. Avoid reopening companion
+    // files and rebuilding counts when there is nothing to prune.
+    if !under_pressure && candidate_counts.values().all(|&n| n <= results_per_tool) {
+        return false;
+    }
     let pending = &store.pending_renames;
     let mut counts = std::collections::HashMap::<String, usize>::new();
-    let mut pruned = Vec::new();
-    store.entries.retain(|entry| {
-        let count = counts.entry(entry.tool.clone()).or_default();
-        *count += 1;
-        if *count <= results_per_tool
-            || ineligible.contains(&entry.id)
-            || pending
-                .iter()
-                .any(|rename| rename.tool == entry.tool && rename.entry_id == entry.id)
-            || protected_paths.contains(&path_identity(&entry.output_path))
-        {
-            true
-        } else {
-            pruned.push(entry.clone());
-            false
-        }
-    });
+    let mut pruned: Vec<_> = store
+        .entries
+        .extract_if(.., |entry| {
+            let count = counts.entry(entry.tool.clone()).or_default();
+            *count += 1;
+            *count > results_per_tool
+                && !ineligible.contains(&entry.id)
+                && !pending
+                    .iter()
+                    .any(|rename| rename.tool == entry.tool && rename.entry_id == entry.id)
+                && !protected_paths.contains(&path_identity(&entry.output_path))
+        })
+        .collect();
 
     let mut newest_tools = std::collections::HashSet::new();
     let protected = store
@@ -287,14 +286,15 @@ pub(super) fn prune_store_protected(
         pruned.push(store.entries.remove(index));
     }
 
-    for entry in pruned.iter().cloned() {
-        if !queue_managed_cleanup(store, entry.clone())
+    let changed = !pruned.is_empty();
+    for entry in pruned {
+        if !queue_managed_cleanup(store, &entry)
             && !matches!(companion::checked_from_entry(&entry), Ok(None))
         {
             store.entries.push(entry);
         }
     }
-    !pruned.is_empty()
+    changed
 }
 
 pub(super) fn reconcile_store_protected(

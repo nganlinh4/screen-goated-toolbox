@@ -1,9 +1,5 @@
 use super::*;
 
-fn endpoint_changed(opened: Option<&str>, observed: Option<&str>) -> bool {
-    matches!((opened, observed), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b))
-}
-
 #[cfg(any(target_os = "windows", test))]
 #[derive(Debug, PartialEq, Eq)]
 enum CommunicationsEndpoint {
@@ -79,26 +75,6 @@ fn current_selected_endpoint() -> Option<String> {
         .map(|id| id.id().to_string())
 }
 
-fn poll(
-    opened: &str,
-    stopped: impl Fn() -> bool,
-    resolve: impl FnOnce() -> Option<String>,
-    reconnect: impl FnOnce(),
-) -> bool {
-    if stopped() {
-        return true;
-    }
-    let current = resolve();
-    if stopped() {
-        return true;
-    }
-    if endpoint_changed(Some(opened), current.as_deref()) {
-        reconnect();
-        return true;
-    }
-    false
-}
-
 pub(super) fn attach(
     stream: cpal::Stream,
     opened_id: Option<String>,
@@ -110,7 +86,7 @@ pub(super) fn attach(
     };
     let monitor = CaptureWorker::spawn("sgt-microphone-device-monitor", move |monitor_stop| {
         loop {
-            if poll(
+            if poll_endpoint(
                 &opened_id,
                 || stop.load(Ordering::Acquire) || monitor_stop.load(Ordering::Acquire),
                 current_selected_endpoint,
@@ -118,7 +94,9 @@ pub(super) fn attach(
             ) {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(750));
+            if CaptureWorker::wait_for_stop(&monitor_stop, Duration::from_millis(750)) {
+                break;
+            }
         }
     })?;
     Ok(CaptureStream::with_monitor(stream, monitor))
@@ -148,7 +126,7 @@ mod tests {
     #[test]
     fn initial_poll_detects_change_during_capture_open() {
         let calls = Cell::new(0);
-        assert!(poll(
+        assert!(poll_endpoint(
             "opened",
             || false,
             || Some("replacement".into()),
@@ -160,7 +138,7 @@ mod tests {
     #[test]
     fn stop_during_lookup_prevents_reconnect() {
         let stopped = Cell::new(false);
-        assert!(poll(
+        assert!(poll_endpoint(
             "opened",
             || stopped.get(),
             || {
@@ -173,7 +151,7 @@ mod tests {
 
     #[test]
     fn transient_lookup_failure_retries() {
-        assert!(!poll(
+        assert!(!poll_endpoint(
             "opened",
             || false,
             || None,

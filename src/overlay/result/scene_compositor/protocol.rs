@@ -42,9 +42,9 @@ pub struct SceneCard {
     pub presentation: ResultPresentation,
     #[serde(default)]
     pub backdrop_data_url: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub foreground_color: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred_font_size: Option<f32>,
     #[serde(default)]
     pub source_replacement: bool,
@@ -52,7 +52,7 @@ pub struct SceneCard {
     pub source_vertical: bool,
     #[serde(default)]
     pub source_regions: Vec<SourceReplacementRegion>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_segments: Vec<String>,
 }
 
@@ -77,23 +77,6 @@ pub struct SceneGeometry {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SceneStream {
-    pub id: isize,
-    pub body: String,
-    pub document: Option<String>,
-    pub refining: bool,
-    #[serde(default)]
-    pub navigation_loading: bool,
-    pub background: String,
-    pub opacity: u8,
-    pub visible: bool,
-    #[serde(default)]
-    pub streaming_enabled: bool,
-    #[serde(default)]
-    pub controls: SceneControls,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct SceneFinalize {
     pub id: isize,
     pub body: String,
     pub document: Option<String>,
@@ -167,7 +150,7 @@ pub enum DragOutcome {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
+#[serde(rename_all = "snake_case")]
 pub enum HostCommand {
     SourceImage {
         request: super::source_image::RenderRequest,
@@ -192,7 +175,7 @@ pub enum HostCommand {
         card: SceneStream,
     },
     Finalize {
-        card: SceneFinalize,
+        card: SceneStream,
     },
     Geometry {
         cards: Vec<SceneGeometry>,
@@ -386,7 +369,7 @@ mod tests {
         };
         let batch = HostCommand::UpsertBatch { cards: vec![card] };
         let encoded = serde_json::to_string(&batch).unwrap();
-        assert!(encoded.contains("\"type\":\"upsert_batch\""));
+        assert!(encoded.starts_with("{\"upsert_batch\":{"));
         assert_eq!(
             serde_json::from_str::<HostCommand>(&encoded).unwrap(),
             batch
@@ -429,7 +412,7 @@ mod tests {
             },
         };
         let settled_json = serde_json::to_string(&settled).unwrap();
-        assert!(settled_json.contains("\"type\":\"drag_settled\""));
+        assert!(settled_json.starts_with("{\"drag_settled\":{"));
         assert!(settled_json.contains("\"gesture_id\":7"));
         assert!(!settled_json.contains("html"));
     }
@@ -463,7 +446,7 @@ mod tests {
     #[test]
     fn finalization_preserves_the_canonical_document_for_navigation() {
         let command = HostCommand::Finalize {
-            card: SceneFinalize {
+            card: SceneStream {
                 id: 42,
                 body: "<p>final body</p>".to_string(),
                 document: Some("<html><body><p>final body</p></body></html>".to_string()),

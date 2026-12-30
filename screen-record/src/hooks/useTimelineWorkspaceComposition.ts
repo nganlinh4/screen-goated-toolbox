@@ -62,7 +62,7 @@ interface TimelineWorkspaceCompositionOptions {
   handleEditorRawVideoPathChange: (value: string) => void;
   isPlaceholderBackedProject: boolean;
   isPlaying: boolean;
-  loadProjects: () => Promise<unknown>;
+  refreshProjectEntry: (id: string) => Promise<unknown>;
   rawSetComposition: Dispatch<SetStateAction<ProjectComposition | null>>;
   rawSetSegment: Dispatch<SetStateAction<VideoSegment | null>>;
   segmentRef: MutableRefObject<VideoSegment | null>;
@@ -87,7 +87,7 @@ export function useTimelineWorkspaceComposition({
   handleEditorRawVideoPathChange,
   isPlaceholderBackedProject,
   isPlaying,
-  loadProjects,
+  refreshProjectEntry,
   rawSetComposition,
   rawSetSegment,
   segmentRef,
@@ -102,7 +102,7 @@ export function useTimelineWorkspaceComposition({
 }: TimelineWorkspaceCompositionOptions) {
   const hasDeferredNarrationEditorFlushRef = useRef(false);
   const applyCurrentComposition = useAudioCompositionPersistence({
-    currentProjectDataRef, currentProjectId, currentProjectIdRef, loadProjects, setComposition,
+    currentProjectDataRef, currentProjectId, currentProjectIdRef, refreshProjectEntry, setComposition,
   });
 
   const updateCurrentMusicSegments = useCallback(
@@ -270,12 +270,14 @@ export function useTimelineWorkspaceComposition({
           ),
           1,
         );
-        nextSegment = resizeSegmentDuration(nextSegment, nextDuration);
-        nextComposition = resizeCompositionRootDuration(
-          nextComposition,
-          nextSegment,
-          nextDuration,
-        ) ?? nextComposition;
+        if (nextDuration > nextSegment.trimEnd) {
+          nextSegment = resizeSegmentDuration(nextSegment, nextDuration);
+          nextComposition = resizeCompositionRootDuration(
+            nextComposition,
+            nextSegment,
+            nextDuration,
+          ) ?? nextComposition;
+        }
       }
 
       // This live path deliberately avoids a React state write while playing.
@@ -429,7 +431,7 @@ export function useTimelineWorkspaceComposition({
       }
       if (owner && !owner.isCurrent()) return false;
       if (owner) publish();
-      await loadProjects().catch((error) => console.warn(`[TimelineDuration] refresh failed reason="${reason}"`, error));
+      await refreshProjectEntry(projectId).catch((error) => console.warn(`[TimelineDuration] refresh failed reason="${reason}"`, error));
       return true;
     },
     [
@@ -437,7 +439,7 @@ export function useTimelineWorkspaceComposition({
       currentProjectId,
       currentProjectIdRef,
       handleEditorRawVideoPathChange,
-      loadProjects,
+      refreshProjectEntry,
       setComposition,
       setCurrentProjectData,
       setEditorPreviewDuration,
@@ -445,77 +447,70 @@ export function useTimelineWorkspaceComposition({
     ],
   );
 
+  const resizeVersion = useRef(0);
+  const pendingVideo = useRef<{
+    ownerId: string;
+    epoch: number;
+    duration: number;
+    video: Promise<{ path: string }>;
+  } | null>(null);
+  useEffect(() => () => {
+    resizeVersion.current++;
+    pendingVideo.current = null;
+  }, []);
+
   const updatePlaceholderProjectDuration = useCallback(
     async (requestedDuration: number, reason: string) => {
       const ownerId = currentProjectIdRef.current;
-      const ownerEpoch = narrationProjectEpoch(currentProjectIdRef);
-      const isCurrent = () => ownerId !== null && currentProjectIdRef.current === ownerId
-        && narrationProjectEpoch(currentProjectIdRef) === ownerEpoch;
-      if (!isCurrent()) return;
+      const epoch = narrationProjectEpoch(currentProjectIdRef);
+      const version = ++resizeVersion.current;
+      const isCurrent = () => version === resizeVersion.current &&
+        currentProjectIdRef.current === ownerId && narrationProjectEpoch(currentProjectIdRef) === epoch;
       const currentSegment = segmentRef.current;
-      if (!currentSegment) return;
-      const currentComposition =
-        currentProjectDataRef.current?.composition ?? composition ?? null;
-      const contentEnd = getTimelineContentEnd(
-        currentSegment,
-        currentComposition?.audioSegments,
-        currentComposition?.narrationSegments,
-      );
+      if (!ownerId || !currentSegment) return;
+      const base = currentProjectDataRef.current?.composition ?? composition ?? null;
+      const contentEnd = getTimelineContentEnd(currentSegment, base?.audioSegments, base?.narrationSegments);
       const nextDuration = Math.max(requestedDuration, contentEnd, 1);
-      let nextSegment = resizeSegmentDuration(currentSegment, nextDuration);
-      let nextComposition = resizeCompositionRootDuration(
-        currentComposition,
-        nextSegment,
-        nextDuration,
-      );
-      let nextRawVideoPath: string | undefined;
-      if (nextComposition) {
-        const placeholder = await createAudioPlaceholderVideo(
-          nextDuration,
-          "placeholder-project-duration",
-        );
-        if (!isCurrent()) return;
-        nextRawVideoPath = placeholder.path;
-        nextSegment = { ...nextSegment, mediaMode: undefined };
-        nextComposition = {
-          ...nextComposition,
-          clips: nextComposition.clips.map((clip) =>
-            clip.id === "root"
-              ? {
-                  ...clip,
-                  duration: nextDuration,
-                  rawVideoPath: placeholder.path,
-                  segment: nextSegment,
-                }
-              : clip,
-          ),
-          globalSegment: nextComposition.globalSegment
-            ? nextSegment
-            : nextComposition.globalSegment,
-          placeholderVideoForAudio: currentComposition?.placeholderVideoForAudio,
-          placeholderVideoForSubtitles:
-            currentComposition?.placeholderVideoForSubtitles,
-          timelineOnly: false,
-        };
-      }
-      await persistTimelineWorkspaceState(
-        nextSegment,
-        nextComposition,
-        nextDuration,
-        reason,
-        nextRawVideoPath,
-      );
-      if (!isCurrent()) return;
-      if (nextRawVideoPath) {
-        const mediaUrl = await getMediaServerUrl(nextRawVideoPath);
+      const timelineOnly = base?.timelineOnly || currentSegment.mediaMode === "timelineOnly";
+      const media = videoRef.current;
+      // The preview and project durations may already reflect a live drag past the end of the file.
+      const matchesMedia = media && !media.error && Math.abs(media.duration - nextDuration) < 0.001;
+      let path: string | undefined;
+      try {
+        if (base && !timelineOnly && !matchesMedia) {
+          let request = pendingVideo.current;
+          if (!request || request.ownerId !== ownerId || request.epoch !== epoch ||
+              request.duration !== nextDuration) {
+            request = {
+              ownerId, epoch, duration: nextDuration,
+              video: createAudioPlaceholderVideo(nextDuration, "placeholder-project-duration"),
+            };
+            pendingVideo.current = request;
+          }
+          const result = await request.video;
+          if (!isCurrent() || segmentRef.current !== currentSegment ||
+              (currentProjectDataRef.current?.composition ?? composition) !== base) return;
+          path = result.path;
+        }
+        const changed = currentSegment.trimEnd !== nextDuration;
+        const nextSegment = changed ? resizeSegmentDuration(currentSegment, nextDuration) : currentSegment;
+        const nextComposition = changed || path
+          ? resizeCompositionRootDuration(base, nextSegment, nextDuration, path)
+          : base;
+        await persistTimelineWorkspaceState(nextSegment, nextComposition, nextDuration, reason, path);
+        if (!path || !isCurrent()) return;
+        const videoUrl = await getMediaServerUrl(path);
         if (!isCurrent()) return;
         const loadedUrl = await videoControllerRef.current?.loadVideo({
-          videoUrl: mediaUrl,
+          videoUrl,
           initialTime: Math.min(currentTime, nextDuration),
           debugLabel: "placeholder-project-duration",
         });
-        if (!isCurrent()) return;
-        setCurrentVideo(loadedUrl ?? mediaUrl);
+        if (isCurrent()) setCurrentVideo(loadedUrl ?? videoUrl);
+      } catch (error) {
+        if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) throw error;
+      } finally {
+        if (version === resizeVersion.current) pendingVideo.current = null;
       }
     },
     [
@@ -527,6 +522,7 @@ export function useTimelineWorkspaceComposition({
       segmentRef,
       setCurrentVideo,
       videoControllerRef,
+      videoRef,
     ],
   );
 

@@ -35,8 +35,14 @@ impl PcmConverter {
         self.weighted = 0.0;
     }
 
-    pub(crate) fn push(&mut self, samples: impl Iterator<Item = f64>) -> Vec<i16> {
-        let mut output = Vec::new();
+    pub(crate) fn convert(&mut self, samples: impl Iterator<Item = f64>, output: &mut Vec<i16>) {
+        output.clear();
+        let frames = samples.size_hint().0.saturating_add(self.channel_count) / self.channels;
+        let count = (frames as u64)
+            .saturating_mul(self.output_rate)
+            .saturating_add(self.filled)
+            / self.input_rate;
+        output.reserve(count.min(self.output_rate) as usize);
         for sample in samples {
             self.channel_sum += if sample.is_finite() {
                 sample.clamp(-1.0, 1.0)
@@ -69,6 +75,12 @@ impl PcmConverter {
                 }
             }
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn push(&mut self, samples: impl Iterator<Item = f64>) -> Vec<i16> {
+        let mut output = Vec::new();
+        self.convert(samples, &mut output);
         output
     }
 }
@@ -100,6 +112,26 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn output_is_reused_or_transferred_and_partial_blocks_clear_old_samples() {
+        let mut converter = PcmConverter::new(2, 48000, 16000).unwrap();
+        let mut pcm = Vec::new();
+        converter.convert([0.5; 960].into_iter(), &mut pcm);
+        assert_eq!(pcm, [16384; 160]);
+        let storage = pcm.as_ptr();
+        converter.convert([0.25; 960].into_iter(), &mut pcm);
+        assert_eq!(storage, pcm.as_ptr());
+        let queued = std::mem::take(&mut pcm);
+        converter.convert([1.0; 12].into_iter(), &mut pcm);
+        assert_eq!(pcm, [32767; 2]);
+        converter.convert([0.25; 5].into_iter(), &mut pcm);
+        assert!(pcm.is_empty());
+        converter.reset();
+        converter.convert([-0.5; 6].into_iter(), &mut pcm);
+        assert_eq!(pcm, [-16384]);
+        assert_eq!(queued, [8192; 160]);
+    }
+
     #[test]
     fn signal_partitioning_and_invalid_samples_are_deterministic() {
         let input: Vec<_> = (0..44100).map(|n| (n as f64 * 0.13).sin() * 0.02).collect();

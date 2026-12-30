@@ -1,7 +1,11 @@
 use crate::gui::icons::{Icon, draw_icon_static, icon_button};
 use crate::gui::locale::LocaleText;
-use crate::history::{HistoryItem, HistoryManager};
+use crate::history::{HistoryManager, HistorySearch};
 use eframe::egui;
+
+#[cfg(test)]
+#[path = "history_measurement.rs"]
+mod measurement;
 
 pub fn render_history_panel(
     ui: &mut egui::Ui,
@@ -14,7 +18,8 @@ pub fn render_history_panel(
     let theme = crate::gui::theme::AppTheme::from_dark(is_dark);
     let card_bg = theme.card_bg();
     let card_stroke = theme.card_stroke();
-    let (content_key, count) = history_manager.content_key_and_count();
+    let snapshot = history_manager.snapshot();
+    let count = snapshot.len();
 
     // The panel (a native side-panel) already bounds the width; don't force a
     // hardcoded max that exceeds it (that overran the panel and clipped the text).
@@ -111,11 +116,14 @@ pub fn render_history_panel(
     if history_manager.load_failed() {
         return;
     }
-    let filtered = FILTERED.with_borrow_mut(|cache| {
-        cache.get(content_key, search_query, || history_manager.snapshot())
-    });
+    // Keep the potentially expensive search outside both the history and egui locks.
+    let mut index = ui
+        .ctx()
+        .memory_mut(|m| m.caches.cache::<PanelSearch>().index.take())
+        .unwrap_or_default();
+    let rows = index.rows(&snapshot, search_query);
 
-    if filtered.is_empty() {
+    if rows.is_empty() {
         ui.centered_and_justified(|ui| {
             ui.label(text.workspace.history_empty);
         });
@@ -130,8 +138,8 @@ pub fn render_history_panel(
             egui::ScrollArea::vertical().show(ui, |ui| {
                 super::history_list::render_history_rows(
                     ui,
-                    &filtered,
-                    content_key,
+                    &snapshot,
+                    rows,
                     history_manager,
                     text,
                     &super::history_list::ListStyle {
@@ -142,78 +150,48 @@ pub fn render_history_panel(
             });
         });
     }
+    ui.ctx().memory_mut(|m| {
+        *m.caches.cache::<PanelSearch>() = PanelSearch {
+            index: Some(index),
+            used: true,
+        };
+    });
 }
 
-thread_local! {
-    static FILTERED: std::cell::RefCell<FilteredHistory> =
-        std::cell::RefCell::new(FilteredHistory::default());
-}
-
-/// The search result for one (history content, query) pair. Copying and
-/// lowercasing every item is done once per change, not once per frame.
+/// The cache survives consecutive passes. Leaving the panel for one pass
+/// releases the search text and its matches, even if history changes while hidden.
 #[derive(Default)]
-struct FilteredHistory {
-    key: Option<(u64, String)>,
-    items: std::rc::Rc<Vec<HistoryItem>>,
+struct PanelSearch {
+    index: Option<HistorySearch>,
+    used: bool,
 }
 
-impl FilteredHistory {
-    fn get(
-        &mut self,
-        content_key: u64,
-        query: &str,
-        snapshot: impl FnOnce() -> Vec<HistoryItem>,
-    ) -> std::rc::Rc<Vec<HistoryItem>> {
-        let current = self
-            .key
-            .as_ref()
-            .is_some_and(|(key, cached)| *key == content_key && cached == query);
-        if !current {
-            let lowercase = query.to_lowercase();
-            let items = snapshot()
-                .into_iter()
-                .filter(|item| item.matches_query(&lowercase))
-                .collect();
-            self.items = std::rc::Rc::new(items);
-            self.key = Some((content_key, query.to_owned()));
+impl egui::cache::CacheTrait for PanelSearch {
+    fn update(&mut self) {
+        if !std::mem::take(&mut self.used) {
+            self.index = None;
         }
-        self.items.clone()
+    }
+
+    fn len(&self) -> usize {
+        usize::from(self.index.is_some())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::FilteredHistory;
-    use crate::history::{HistoryItem, HistoryType};
-
-    fn item(id: i64, text: &str) -> HistoryItem {
-        serde_json::from_value(serde_json::json!({
-            "id": id,
-            "timestamp": "2026-01-01 00:00",
-            "item_type": "Text",
-            "text": text,
-            "media_path": "",
-        }))
-        .unwrap()
-    }
+    use super::*;
 
     #[test]
-    fn history_search_is_recomputed_only_when_content_or_query_changes() {
-        let mut cache = FilteredHistory::default();
-        let mut snapshots = 0;
-        let mut take = |items: Vec<HistoryItem>| {
-            snapshots += 1;
-            items
+    fn the_view_releases_its_search_cache_after_an_absent_pass() {
+        let mut caches = egui::cache::CacheStorage::default();
+        *caches.cache::<PanelSearch>() = PanelSearch {
+            index: Some(HistorySearch::default()),
+            used: true,
         };
-        let all = vec![item(1, "Alpha"), item(2, "beta")];
-        assert_eq!(cache.get(7, "ALP", || take(all.clone())).len(), 1);
-        assert_eq!(cache.get(7, "ALP", || take(all.clone())).len(), 1);
-        assert_eq!(cache.get(7, "", || take(all.clone())).len(), 2);
-        assert_eq!(
-            cache.get(8, "", || take(vec![item(3, "gamma")]))[0].text,
-            "gamma"
-        );
-        assert_eq!(snapshots, 3);
-        assert_eq!(cache.items[0].item_type, HistoryType::Text);
+        caches.update();
+        assert!(caches.cache::<PanelSearch>().index.is_some());
+        caches.update();
+        assert!(caches.cache::<PanelSearch>().index.is_none());
     }
 }

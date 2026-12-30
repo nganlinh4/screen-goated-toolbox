@@ -12,7 +12,8 @@ pub use super::html_document::normalize_html_content;
 /// This provides an in-memory fallback so scripts don't crash
 pub fn inject_storage_polyfill(html: &str) -> String {
     // Polyfill script that provides in-memory storage when real storage is blocked
-    let polyfill = r#"<script>
+    let polyfill = sgt_templates::packed_str!(
+        r#"<script>
 (function() {
     // Check if localStorage is accessible
     try {
@@ -44,7 +45,8 @@ pub fn inject_storage_polyfill(html: &str) -> String {
         }
     }
 })();
-</script>"#;
+</script>"#
+    );
 
     // Before any authored script: right after the <head>, <html> or doctype opener.
     let position = open_tag_end(html, "head")

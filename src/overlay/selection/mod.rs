@@ -2,6 +2,8 @@
 // Screen selection overlay with zoom, pan, and color picker support.
 
 mod draw_region;
+#[cfg(test)]
+mod measurement;
 mod messages;
 mod region_editor;
 mod region_editor_paint;
@@ -29,7 +31,6 @@ pub struct CapturedRegion {
 
 // Re-export public items
 pub(crate) use region_editor::{dragged as drag_region, handles as region_handles};
-pub use render::extract_crop_from_hbitmap_public;
 pub use state::is_selection_overlay_active;
 
 pub(crate) fn edit_region(initial: RECT, bounds: RECT) -> anyhow::Result<Option<RECT>> {

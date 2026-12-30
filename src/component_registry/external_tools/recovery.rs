@@ -23,7 +23,7 @@ const MAX_RECOVERY_ENTRIES: usize = 128;
 const MAX_PRESERVED_PATHS: usize = 128;
 static RECOVERY_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExternalToolRecovery {
     pub(crate) path: PathBuf,
     pub(crate) reason: String,

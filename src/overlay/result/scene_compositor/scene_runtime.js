@@ -31,6 +31,7 @@ function reportCardDiagnostic(id, entry, phase, details) {
     opacity: String(details.opacity || ''),
     error: details.error ? String(details.error.message || details.error) : null
   }));
+  window.__SGT_CAPTURE_PROGRESS__?.(id, entry, phase, details);
 }
 function installCardStyles(shadow) {
   if (typeof CSSStyleSheet !== 'undefined' && 'adoptedStyleSheets' in shadow) {

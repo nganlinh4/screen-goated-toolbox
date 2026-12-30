@@ -37,10 +37,10 @@ pub(super) const fn get() -> TtsPlaygroundLocaleText {
         tts_playground_draft_save_failed: "Could not save the TTS Playground text",
         tts_playground_saved_fmt: "Saved {path}",
         tts_playground_previewing_fmt: "Previewing {voice}",
-        tts_playground_mic_recording: "Recording from the microphone. Click Stop when done.",
+        tts_playground_mic_recording: "Recording from your microphone. Stops and saves automatically after {minutes} minutes.",
         tts_playground_mic_saved_fmt: "Microphone clip saved ({seconds} s) as the source audio",
         tts_playground_no_audio_captured: "No audio was captured.",
-        tts_playground_mic_save_failed: "Could not save the microphone clip",
+        tts_playground_mic_save_failed: "Couldn’t save the recording. Close this window to try again",
         tts_playground_save_failed: "Could not save the audio file",
         tts_playground_clip_not_cached: "This clip is no longer available. Generate it again.",
     }

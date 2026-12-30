@@ -4,7 +4,7 @@ import {
   type TopographicFlowBackgroundPreset,
   type WindowlightCausticsBackgroundPreset,
 } from '@/lib/backgroundPresets';
-import { clamp01, hashNoise, hexToLinear, linearToSrgb, mix, smoothstep } from './gradientMath';
+import { clamp01, distance2D, hashNoise, hexToLinear, linearToSrgbByte, mix, smoothstep } from './gradientMath';
 
 const PRISM_FOLD_ROLE_POINTS: ReadonlyArray<[number, number]> = [
   [0.02, 0.02],
@@ -28,7 +28,7 @@ function signedDistanceToLine(
 ): number {
   const dx = line[2] - line[0];
   const dy = line[3] - line[1];
-  const invLen = 1 / Math.max(Math.hypot(dx, dy), 1e-6);
+  const invLen = 1 / Math.max(distance2D(dx, dy), 1e-6);
   return (((point[0] - line[0]) * -dy) + ((point[1] - line[1]) * dx)) * invLen;
 }
 
@@ -47,93 +47,78 @@ function samplePrismPane(
   return { mask, glow };
 }
 
-function rotatePoint(x: number, y: number, angle: number): [number, number] {
-  const cosA = Math.cos(angle);
-  const sinA = Math.sin(angle);
-  return [(x * cosA) - (y * sinA), (x * sinA) + (y * cosA)];
-}
-
-function signedDistanceRoundedBox(
-  point: [number, number],
-  halfSize: [number, number],
-  radius: number
+function roundedBoxDistance(
+  x: number, y: number, halfWidth: number, halfHeight: number, radius: number,
 ): number {
-  const qx = Math.abs(point[0]) - halfSize[0] + radius;
-  const qy = Math.abs(point[1]) - halfSize[1] + radius;
-  const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-  const inside = Math.min(Math.max(qx, qy), 0);
-  return outside + inside - radius;
+  const qx = Math.abs(x) - halfWidth + radius;
+  const qy = Math.abs(y) - halfHeight + radius;
+  const outside = distance2D(Math.max(qx, 0), Math.max(qy, 0));
+  return outside + Math.min(Math.max(qx, qy), 0) - radius;
 }
 
-function sampleMatteCollageLayer(
-  point: [number, number],
-  center: [number, number],
-  radii: [number, number],
-  angle: number
-): { mask: number; shade: number } {
-  const [relX, relY] = rotatePoint(point[0] - center[0], point[1] - center[1], -angle);
-  const safeSize: [number, number] = [Math.max(radii[0], 1e-5), Math.max(radii[1], 1e-5)];
-  const cornerRadius = Math.max(Math.min(safeSize[1] * 0.42, safeSize[0] * 0.18), 0.02);
-  const distance = signedDistanceRoundedBox([relX, relY], safeSize, cornerRadius);
-  const edgeSoftness = Math.max(Math.min(safeSize[1] * 0.2, 0.08), 0.028);
-  const mask = 1 - smoothstep(0, edgeSoftness, distance);
-  const light = clamp01(0.6 + ((-relX / safeSize[0]) * 0.08) + ((-relY / safeSize[1]) * 0.24));
-  return { mask, shade: mix(0.92, 1.05, light) };
+function matteLayer(
+  center: [number, number], radii: [number, number], angle: number,
+  aspect: number, scale: number, offset: [number, number], blur: number,
+) {
+  const centerX = center[0] * aspect;
+  const centerY = center[1];
+  const shadowX = centerX + offset[0] * scale;
+  const shadowY = centerY + offset[1];
+  const cos = Math.cos(-angle);
+  const sin = Math.sin(-angle);
+  const halfWidth = Math.max(radii[0] * scale, 1e-5);
+  const halfHeight = Math.max(radii[1], 1e-5);
+  const radius = Math.max(Math.min(halfHeight * 0.42, halfWidth * 0.18), 0.02);
+  const softness = Math.max(Math.min(halfHeight * 0.2, 0.08), 0.028);
+  const shadowBlur = Math.max(blur, 1e-4);
+
+  return (x: number, y: number) => {
+    const relX = (x - centerX) * cos - (y - centerY) * sin;
+    const relY = (x - centerX) * sin + (y - centerY) * cos;
+    const distance = roundedBoxDistance(relX, relY, halfWidth, halfHeight, radius);
+    const shadowDistance = roundedBoxDistance(
+      (x - shadowX) * cos - (y - shadowY) * sin,
+      (x - shadowX) * sin + (y - shadowY) * cos,
+      halfWidth, halfHeight, radius,
+    );
+    const light = clamp01(0.6 + (-relX / halfWidth) * 0.08 + (-relY / halfHeight) * 0.24);
+    return {
+      mask: 1 - smoothstep(0, softness, distance),
+      shade: mix(0.92, 1.05, light),
+      shadow: 1 - smoothstep(0, shadowBlur, shadowDistance),
+    };
+  };
 }
 
-function sampleMatteCollageShadow(
-  point: [number, number],
-  center: [number, number],
-  radii: [number, number],
-  angle: number,
-  blur: number
-): number {
-  const [relX, relY] = rotatePoint(point[0] - center[0], point[1] - center[1], -angle);
-  const safeSize: [number, number] = [Math.max(radii[0], 1e-5), Math.max(radii[1], 1e-5)];
-  const cornerRadius = Math.max(Math.min(safeSize[1] * 0.42, safeSize[0] * 0.18), 0.02);
-  const distance = signedDistanceRoundedBox([relX, relY], safeSize, cornerRadius);
-  return 1 - smoothstep(0, Math.max(blur, 1e-4), distance);
-}
-
-function getMatteCollageAspectScale(aspect: number): number {
-  return Math.min(mix(1, aspect, 0.24), 1.28);
-}
-
-function sampleWindowlightBeam(
-  point: [number, number],
-  center: [number, number],
-  angle: number,
-  width: number,
-  length: number,
-  intensity: number,
-  causticFreq: number,
-  causticWarp: number,
-  causticStrength: number
-): number {
+function windowlightBeam(
+  center: [number, number], angle: number, width: number, length: number, intensity: number,
+  causticFreq: number, causticWarp: number, causticStrength: number,
+) {
   const cosA = Math.cos(-angle);
   const sinA = Math.sin(-angle);
-  const relX = ((point[0] - center[0]) * cosA) - ((point[1] - center[1]) * sinA);
-  const relY = ((point[0] - center[0]) * sinA) + ((point[1] - center[1]) * cosA);
   const halfLength = length * 0.5;
   const halfWidth = width * 0.5;
   const radius = halfWidth * 0.82;
-  const qx = Math.abs(relX) - halfLength + radius;
-  const qy = Math.abs(relY) - halfWidth + radius;
-  const outside = Math.hypot(Math.max(qx, 0), Math.max(qy, 0));
-  const inside = Math.min(Math.max(qx, qy), 0);
-  const distance = outside + inside - radius;
-  const mask = 1 - smoothstep(0, Math.max(width * 0.9, 0.08), distance);
-  const causticA = Math.sin((relX * Math.PI * causticFreq) + (Math.sin(relY * Math.PI * causticFreq * 0.78) * causticWarp));
-  const causticB = Math.sin((relY * Math.PI * causticFreq * 0.52) - (relX * Math.PI * 0.35) + 1.3);
-  const striation = clamp01(((causticA * 0.5 + 0.5) * 0.72) + ((causticB * 0.5 + 0.5) * 0.28));
-  const edgeLift = 1 - smoothstep(halfWidth * 0.18, halfWidth * 1.35, Math.abs(relY));
-  const endFade = 1 - smoothstep(halfLength * 0.22, halfLength * 1.04, Math.abs(relX));
-  const textured = mix(
-    1 - causticStrength,
-    1 + (causticStrength * 0.42),
-    clamp01((striation * 0.82) + (edgeLift * 0.18))
-  );
-  return mask * endFade * textured * intensity;
+  const softness = Math.max(width * 0.9, 0.08);
+  return (x: number, y: number) => {
+    const relX = (x - center[0]) * cosA - (y - center[1]) * sinA;
+    const relY = (x - center[0]) * sinA + (y - center[1]) * cosA;
+    if (Math.abs(relX) >= halfLength * 1.04 || Math.abs(relY) >= halfWidth + softness) return 0;
+    const distance = roundedBoxDistance(relX, relY, halfLength, halfWidth, radius);
+    const mask = 1 - smoothstep(0, softness, distance);
+    if (!mask) return 0;
+    const causticA = Math.sin((relX * Math.PI * causticFreq) + (Math.sin(relY * Math.PI * causticFreq * 0.78) * causticWarp));
+    const causticB = Math.sin((relY * Math.PI * causticFreq * 0.52) - (relX * Math.PI * 0.35) + 1.3);
+    const striation = clamp01(((causticA * 0.5 + 0.5) * 0.72) + ((causticB * 0.5 + 0.5) * 0.28));
+    const edgeLift = 1 - smoothstep(halfWidth * 0.18, halfWidth * 1.35, Math.abs(relY));
+    const endFade = 1 - smoothstep(halfLength * 0.22, halfLength * 1.04, Math.abs(relX));
+    const textured = mix(
+      1 - causticStrength,
+      1 + (causticStrength * 0.42),
+      clamp01((striation * 0.82) + (edgeLift * 0.18))
+    );
+    return mask * endFade * textured * intensity;
+  };
 }
 
 export function fillPrismFoldBackgroundPixels(
@@ -210,7 +195,7 @@ export function fillPrismFoldBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot((ux - 0.5) * aspect, uy - 0.5)
+        distance2D((ux - 0.5) * aspect, uy - 0.5)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.82, vignette);
       litG = mix(litG, litG * 0.82, vignette);
@@ -223,9 +208,9 @@ export function fillPrismFoldBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }
@@ -254,8 +239,8 @@ export function fillTopographicFlowBackgroundPixels(
       const centeredX = (ux - 0.5) * aspect;
       const centeredY = uy - 0.5;
       const point: [number, number] = [ux * aspect, uy];
-      const distA = Math.hypot(point[0] - sourceA[0], point[1] - sourceA[1]);
-      const distB = Math.hypot(point[0] - sourceB[0], point[1] - sourceB[1]);
+      const distA = distance2D(point[0] - sourceA[0], point[1] - sourceA[1]);
+      const distB = distance2D(point[0] - sourceB[0], point[1] - sourceB[1]);
       const warp =
         (Math.sin(((point[0] * 0.82) + (point[1] * 1.14)) * Math.PI * 2 * preset.warpFreq) * preset.warpAmp) +
         (Math.sin(((point[0] * -0.58) + (point[1] * 0.92)) * Math.PI * 2 * preset.warpFreq * 0.72) * preset.warpAmp * 0.6);
@@ -269,7 +254,7 @@ export function fillTopographicFlowBackgroundPixels(
       const edgeBias = mix(
         preset.centerCalm,
         1,
-        smoothstep(0.18, 0.84, Math.hypot(centeredX, centeredY))
+        smoothstep(0.18, 0.84, distance2D(centeredX, centeredY))
       );
       const phaseMix = clamp01((Math.sin((distA - distB) * 4.6) * 0.5) + 0.5);
       const lineR = mix(lineAColor[0], lineBColor[0], phaseMix);
@@ -289,7 +274,7 @@ export function fillTopographicFlowBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(centeredX, centeredY)
+        distance2D(centeredX, centeredY)
       ) * preset.vignetteStrength;
       litR = mix(litR, ink[0], vignette);
       litG = mix(litG, ink[1], vignette);
@@ -302,9 +287,9 @@ export function fillTopographicFlowBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }
@@ -322,8 +307,16 @@ export function fillWindowlightCausticsBackgroundPixels(
   const highlightColor = hexToLinear(preset.colors.highlight);
   const ink = hexToLinear(preset.colors.ink);
   const aspect = width / Math.max(1, height);
-  const beamACenter: [number, number] = [preset.beamACenter[0] * aspect, preset.beamACenter[1]];
-  const beamBCenter: [number, number] = [preset.beamBCenter[0] * aspect, preset.beamBCenter[1]];
+  const sampleA = windowlightBeam(
+    [preset.beamACenter[0] * aspect, preset.beamACenter[1]], preset.beamAAngle,
+    preset.beamAWidth, preset.beamALength, preset.beamAIntensity,
+    preset.causticFreq, preset.causticWarp, preset.causticStrength,
+  );
+  const sampleB = windowlightBeam(
+    [preset.beamBCenter[0] * aspect, preset.beamBCenter[1]], preset.beamBAngle,
+    preset.beamBWidth, preset.beamBLength, preset.beamBIntensity,
+    preset.causticFreq * 1.12, preset.causticWarp * 0.92, preset.causticStrength * 0.85,
+  );
   const highlightCenter: [number, number] = [preset.highlightCenter[0] * aspect, preset.highlightCenter[1]];
 
   let idx = 0;
@@ -331,43 +324,23 @@ export function fillWindowlightCausticsBackgroundPixels(
     const uy = (y + 0.5) / height;
     for (let x = 0; x < width; x++) {
       const ux = (x + 0.5) / width;
-      const point: [number, number] = [ux * aspect, uy];
+      const px = ux * aspect;
       const centeredX = (ux - 0.5) * aspect;
       const centeredY = uy - 0.5;
       const edgeBias = mix(
         preset.centerCalm,
         1,
-        smoothstep(0.16, 0.84, Math.hypot(centeredX, centeredY))
+        smoothstep(0.16, 0.84, distance2D(centeredX, centeredY))
       );
       const ambient = clamp01(((1 - uy) * 0.62) + (ux * 0.18) + 0.12);
       let litR = baseColor[0] * mix(0.92, 1.08, ambient);
       let litG = baseColor[1] * mix(0.92, 1.08, ambient);
       let litB = baseColor[2] * mix(0.92, 1.08, ambient);
 
-      const beamA = sampleWindowlightBeam(
-        point,
-        beamACenter,
-        preset.beamAAngle,
-        preset.beamAWidth,
-        preset.beamALength,
-        preset.beamAIntensity,
-        preset.causticFreq,
-        preset.causticWarp,
-        preset.causticStrength
-      ) * edgeBias;
-      const beamB = sampleWindowlightBeam(
-        point,
-        beamBCenter,
-        preset.beamBAngle,
-        preset.beamBWidth,
-        preset.beamBLength,
-        preset.beamBIntensity,
-        preset.causticFreq * 1.12,
-        preset.causticWarp * 0.92,
-        preset.causticStrength * 0.85
-      ) * edgeBias;
+      const beamA = sampleA(px, uy) * edgeBias;
+      const beamB = sampleB(px, uy) * edgeBias;
       const highlight =
-        (1 - smoothstep(0, preset.highlightRadius, Math.hypot(point[0] - highlightCenter[0], point[1] - highlightCenter[1]))) *
+        (1 - smoothstep(0, preset.highlightRadius, distance2D(px - highlightCenter[0], uy - highlightCenter[1]))) *
         preset.highlightIntensity *
         edgeBias;
       const beamCoreLift = (beamA * 0.18) + (beamB * 0.15);
@@ -379,7 +352,7 @@ export function fillWindowlightCausticsBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(centeredX, centeredY)
+        distance2D(centeredX, centeredY)
       ) * preset.vignetteStrength;
       litR = mix(litR, ink[0], vignette);
       litG = mix(litG, ink[1], vignette);
@@ -392,9 +365,9 @@ export function fillWindowlightCausticsBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }
@@ -412,21 +385,18 @@ export function fillMatteCollageBackgroundPixels(
   const layerCColor = hexToLinear(preset.colors.layerC);
   const shadowColor = hexToLinear(preset.colors.shadow);
   const aspect = width / Math.max(1, height);
-  const collageAspect = getMatteCollageAspectScale(aspect);
-  const layerACenter: [number, number] = [preset.layerACenter[0] * aspect, preset.layerACenter[1]];
-  const layerBCenter: [number, number] = [preset.layerBCenter[0] * aspect, preset.layerBCenter[1]];
-  const layerCCenter: [number, number] = [preset.layerCCenter[0] * aspect, preset.layerCCenter[1]];
-  const layerARadii: [number, number] = [preset.layerARadii[0] * collageAspect, preset.layerARadii[1]];
-  const layerBRadii: [number, number] = [preset.layerBRadii[0] * collageAspect, preset.layerBRadii[1]];
-  const layerCRadii: [number, number] = [preset.layerCRadii[0] * collageAspect, preset.layerCRadii[1]];
-  const shadowOffset: [number, number] = [preset.shadowOffset[0] * collageAspect, preset.shadowOffset[1]];
+  const scale = Math.min(mix(1, aspect, 0.24), 1.28);
+  const args = [aspect, scale, preset.shadowOffset, preset.shadowBlur] as const;
+  const sampleA = matteLayer(preset.layerACenter, preset.layerARadii, preset.layerAAngle, ...args);
+  const sampleB = matteLayer(preset.layerBCenter, preset.layerBRadii, preset.layerBAngle, ...args);
+  const sampleC = matteLayer(preset.layerCCenter, preset.layerCRadii, preset.layerCAngle, ...args);
 
   let idx = 0;
   for (let y = 0; y < height; y++) {
     const uy = (y + 0.5) / height;
     for (let x = 0; x < width; x++) {
       const ux = (x + 0.5) / width;
-      const point: [number, number] = [ux * aspect, uy];
+      const px = ux * aspect;
       const centeredX = (ux - 0.5) * aspect;
       const centeredY = uy - 0.5;
       const ambient = clamp01(((1 - uy) * 0.46) + ((1 - ux) * 0.18) + 0.26);
@@ -434,35 +404,13 @@ export function fillMatteCollageBackgroundPixels(
       let litG = baseColor[1] * mix(0.92, 1.06, ambient);
       let litB = baseColor[2] * mix(0.92, 1.06, ambient);
 
-      const shadowA = sampleMatteCollageShadow(
-        point,
-        [layerACenter[0] + shadowOffset[0], layerACenter[1] + shadowOffset[1]],
-        layerARadii,
-        preset.layerAAngle,
-        preset.shadowBlur
-      );
-      const shadowB = sampleMatteCollageShadow(
-        point,
-        [layerBCenter[0] + shadowOffset[0], layerBCenter[1] + shadowOffset[1]],
-        layerBRadii,
-        preset.layerBAngle,
-        preset.shadowBlur
-      );
-      const shadowC = sampleMatteCollageShadow(
-        point,
-        [layerCCenter[0] + shadowOffset[0], layerCCenter[1] + shadowOffset[1]],
-        layerCRadii,
-        preset.layerCAngle,
-        preset.shadowBlur
-      );
-      const shadowMix = clamp01((shadowA + shadowB + shadowC) * preset.shadowStrength);
+      const layerA = sampleA(px, uy);
+      const layerB = sampleB(px, uy);
+      const layerC = sampleC(px, uy);
+      const shadowMix = clamp01((layerA.shadow + layerB.shadow + layerC.shadow) * preset.shadowStrength);
       litR = mix(litR, shadowColor[0], shadowMix);
       litG = mix(litG, shadowColor[1], shadowMix);
       litB = mix(litB, shadowColor[2], shadowMix);
-
-      const layerA = sampleMatteCollageLayer(point, layerACenter, layerARadii, preset.layerAAngle);
-      const layerB = sampleMatteCollageLayer(point, layerBCenter, layerBRadii, preset.layerBAngle);
-      const layerC = sampleMatteCollageLayer(point, layerCCenter, layerCRadii, preset.layerCAngle);
 
       litR = mix(litR, layerAColor[0] * layerA.shade, layerA.mask);
       litG = mix(litG, layerAColor[1] * layerA.shade, layerA.mask);
@@ -479,7 +427,7 @@ export function fillMatteCollageBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(centeredX, centeredY)
+        distance2D(centeredX, centeredY)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.86, vignette);
       litG = mix(litG, litG * 0.86, vignette);
@@ -492,9 +440,9 @@ export function fillMatteCollageBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }

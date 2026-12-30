@@ -282,9 +282,15 @@ pub(super) fn translate_region(
                 groups.remember(&model);
             }
             crate::overlay::result::latency::mark(&trace_id, "translation_complete");
-            document
-                .regions
-                .sort_by_key(|region| region.member_ids.iter().copied().min());
+            super::order::by_rank(&mut document.regions, |region| {
+                // Empty groups precede every source id, including zero.
+                region
+                    .member_ids
+                    .iter()
+                    .copied()
+                    .min()
+                    .map_or(0, |id| u64::from(id) + 1)
+            });
             let recorded = document.clone();
             let rendered = if let Some(overlay) = overlay.take() {
                 overlay.complete(document).context(Stage::Display)?

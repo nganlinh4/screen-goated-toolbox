@@ -75,10 +75,7 @@ fn test_card(streaming: bool) -> SceneCard {
 #[test]
 fn identical_completed_sync_is_not_dispatched_again() {
     let card = test_card(false);
-    assert_eq!(
-        command_for_transition(Some(&card), &card, "result".to_string()),
-        None
-    );
+    assert_eq!(command_for_transition(Some(&card), &card), None);
 }
 
 #[test]
@@ -102,7 +99,7 @@ fn streaming_to_completed_transition_is_always_finalize() {
     let completed = test_card(false);
 
     assert!(matches!(
-        command_for_transition(Some(&streaming), &completed, "result".to_string()),
+        command_for_transition(Some(&streaming), &completed),
         Some(HostCommand::Finalize { .. })
     ));
 }

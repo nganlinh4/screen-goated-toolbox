@@ -1,3 +1,4 @@
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -33,7 +34,7 @@ pub(super) struct StreamingLoopContext<'a, S, F> {
     /// Opens the session that replaces a failed or rotated one.
     pub(super) reopen: &'a mut Reopen<'a, S>,
     pub(super) model: &'a str,
-    pub(super) audio_buffer: &'a Arc<Mutex<Vec<i16>>>,
+    pub(super) audio_buffer: &'a CaptureBuffer,
     pub(super) accumulated_text: &'a Arc<Mutex<String>>,
     pub(super) transcribe_text: &'a mut crate::api::gemini_transcribe::TranscriptState,
     pub(super) auto_paste: &'a crate::overlay::utils::StreamingAutoPaste,
@@ -171,10 +172,7 @@ where
         }
 
         if since(last_send) >= send_interval {
-            let real_audio: Vec<i16> = {
-                let mut buf = audio_buffer.lock().unwrap();
-                std::mem::take(&mut *buf)
-            };
+            let real_audio = audio_buffer.take();
 
             // Samples that did not reach the socket, or a failed flush.
             let mut unsent: Option<Vec<i16>> = None;

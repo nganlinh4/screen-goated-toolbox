@@ -1,10 +1,10 @@
 use super::*;
 
-pub(super) fn reclaimable_entries(
-    store: &ResultHistoryStore,
+pub(super) fn reclaimable_entries<'a>(
+    store: &'a ResultHistoryStore,
     files: &HashMap<String, u64>,
     protected_paths: &HashSet<String>,
-) -> Vec<ResultHistoryEntry> {
+) -> Vec<&'a ResultHistoryEntry> {
     let mut newest_by_tool: HashMap<&str, &ResultHistoryEntry> = HashMap::new();
     for entry in &store.entries {
         let replace = newest_by_tool
@@ -25,20 +25,22 @@ pub(super) fn reclaimable_entries(
         .entries
         .iter()
         .filter(|entry| {
-            entry.managed_artifact
-                && entry.artifact_size_bytes > 0
-                && entry.artifact_sha256.len() == 64
-                && !protected_ids.contains(entry.id.as_str())
-                && !protected_paths.contains(&path_key(Path::new(&entry.output_path)))
-                && files.get(&path_key(Path::new(&entry.output_path)))
-                    == Some(&entry.artifact_size_bytes)
+            if !entry.managed_artifact
+                || entry.artifact_size_bytes == 0
+                || entry.artifact_sha256.len() != 64
+                || protected_ids.contains(entry.id.as_str())
+            {
+                return false;
+            }
+            let path = path_key(Path::new(&entry.output_path));
+            !protected_paths.contains(&path)
+                && files.get(&path) == Some(&entry.artifact_size_bytes)
                 && match companion::checked_from_entry(entry) {
                     Ok(None) => deletion::reclaimable_primary(store, entry),
                     Ok(Some(_)) => retention_eligible(store, entry),
                     Err(()) => false,
                 }
         })
-        .cloned()
         .collect::<Vec<_>>();
     entries.sort_by_key(|entry| entry.created_at_ms);
     entries
@@ -81,8 +83,8 @@ pub(super) fn plan_reclamation(
         reclaimable_entries(store, files, protected_paths)
             .into_iter()
             .map(|entry| {
-                let bytes = candidate_bytes(&entry, files);
-                (entry.id, bytes)
+                let bytes = candidate_bytes(entry, files);
+                (entry.id.as_str(), bytes)
             })
             .collect::<Vec<_>>()
     } else {
@@ -98,7 +100,7 @@ pub(super) fn plan_reclamation(
     if required > 0 {
         for (id, bytes) in candidates {
             selected = selected.saturating_add(bytes);
-            ids.insert(id);
+            ids.insert(id.to_owned());
             if selected >= required {
                 break;
             }

@@ -7,9 +7,10 @@ mod main_loop;
 mod reconnect;
 mod restart_policy;
 
+use crate::api::audio::capture_buffer::CaptureBuffer;
 use anyhow::Result;
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -450,7 +451,7 @@ fn run_realtime_transcription(
         return Ok(());
     }
 
-    let audio_buffer: Arc<Mutex<Vec<i16>>> = Arc::new(Mutex::new(Vec::new()));
+    let audio_buffer = CaptureBuffer::default();
 
     use crate::overlay::realtime_webview::REALTIME_TTS_ENABLED;
     let tts_enabled = REALTIME_TTS_ENABLED.load(Ordering::SeqCst);

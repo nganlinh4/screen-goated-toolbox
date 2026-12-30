@@ -51,6 +51,7 @@ pub(crate) use scene_groups::{
     prewarm_source_group, register_retirement_wake as register_source_group_retirement_wake,
     remove_source_group, restore_snapshot as source_group_restore_snapshot, reveal_source_card,
 };
+pub(super) use supervisor::wait_for_card_pixels;
 pub(crate) use supervisor::{recover_after_failure_and_wait, restart_and_wait, wait_until_ready};
 pub(crate) use sync_scheduler::queue_window_sync;
 

@@ -520,7 +520,7 @@ function App() {
     composition, currentProjectDataRef, currentProjectId: projects.currentProjectId, currentProjectIdRef,
     currentRawVideoPath, currentTime, duration, editorHistory, handleEditorRawVideoPathChange,
     handleGenerateSubtitles, isGeneratingSubtitles, isPlaceholderBackedProject, isPlaying, loadedClipIdRef,
-    loadProjects: projects.loadProjects, pendingAutoSubtitleArmed, pendingAutoSubtitleProjectId,
+    pendingAutoSubtitleArmed, pendingAutoSubtitleProjectId,
     projects, rawSetComposition, rawSetSegment, segment, segmentRef, selectedSubtitleIdsRef,
     selectedTextIdsRef, setActivePanel, setComposition, setCompositionSilently, setCurrentProjectData, setError,
     setCurrentVideo, setEditorPreviewDuration, setEditingSubtitleId, setPendingAutoSubtitleArmed,

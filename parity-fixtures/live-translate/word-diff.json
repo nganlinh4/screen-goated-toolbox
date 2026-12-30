@@ -1,10 +1,30 @@
 {
-  "canonical_windows_files": ["src/overlay/html_components/js_logic.rs"],
+  "canonical_windows_files": ["src/overlay/html_components/js_logic.rs", "ui-shared/live-translate/realtime_overlay/logic.js"],
   "cases": [
   {"text":"Yes says this", "tokens":["Yes", " ", "says", " ", "this"]},
   {"text":"  a\tb\n", "tokens":["  ", "a", "\t", "b", "\n"]},
   {"text":"café  emoji🙂", "tokens":["café", "  ", "emoji🙂"]},
   {"text":"slash\\s space", "tokens":["slash\\s", " ", "space"]},
   {"text":"", "tokens":[]}
+  ],
+  "corrections": [
+    {"before":"one word", "after":"one words", "changed":["words"]},
+    {"before":"one a\tb  end", "after":"one x\ny  end", "changed":["x","y"]},
+    {"before":"chữ\u00a0 cũ! \n🙂", "after":"chữ\u00a0 mới \n🙂", "changed":["mới"]},
+    {"before":"한 글자", "after":"한 글씨", "changed":["글씨"]},
+    {"before":"a b c d e f g h", "after":"r s t u v w x y", "changed":["r","s","t","u","v","w","x","y"]},
+    {"before":"a b c d e f g h i", "after":"r s t u v w x y z", "changed":[]},
+    {"before":"a b", "after":"a  b", "changed":[]},
+    {"before":"one word", "after":"one !", "changed":[]},
+    {"before":"one word", "after":"one two words", "changed":[]}
+  ],
+  "sequence": [
+    {"committed":"", "draft":"first  before", "highlight":[]},
+    {"committed":"first", "draft":"  before", "highlight":[]},
+    {"committed":"first", "draft":"  after", "highlight":["after"]},
+    {"committed":"first", "draft":"  after\n끝", "highlight":[]},
+    {"committed":"first  after", "draft":"\n끝", "highlight":[]},
+    {"committed":"first", "draft":"  after\n끝", "highlight":[]},
+    {"committed":"", "draft":"", "highlight":[]}
   ]
 }

@@ -242,10 +242,8 @@ export function getActiveSubtitleTrack(segment: VideoSegment | null | undefined)
 
 export function getVisibleSubtitleSegments(segment: VideoSegment | null | undefined): SubtitleSegment[] {
   if (!segment) return [];
-  const hasCanonicalTracks =
-    Array.isArray(segment.subtitleTracks) &&
-    segment.subtitleTracks.some((track) => track.id === ORIGINAL_SUBTITLE_TRACK_ID);
-  if (!hasCanonicalTracks && Array.isArray(segment.subtitleSegments)) {
+  if (!segment.subtitleTracks?.length && segment.activeSubtitleView?.kind !== 'custom' &&
+      Array.isArray(segment.subtitleSegments)) {
     return segment.subtitleSegments;
   }
   const cached = visibleSubtitleCache.get(segment);

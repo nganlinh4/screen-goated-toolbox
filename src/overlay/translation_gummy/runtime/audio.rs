@@ -4,7 +4,8 @@
 //! end-of-speech boundaries without discarding quiet input. Constants are the parity contract
 //! against the Android runtime — see `.claude/parity/translation-gummy.md`.
 
-use std::sync::{Arc, Mutex};
+use crate::api::audio::capture_buffer::CaptureBuffer;
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::api::realtime_audio::websocket::{send_audio_chunk, send_audio_stream_end};
@@ -33,17 +34,12 @@ impl LocalInputTurnState {
 
 pub(super) fn flush_audio(
     socket: &mut tungstenite::WebSocket<native_tls::TlsStream<std::net::TcpStream>>,
-    buffer: &Arc<Mutex<Vec<i16>>>,
+    buffer: &CaptureBuffer,
     pending_audio: &mut Vec<i16>,
     input_turn: &mut LocalInputTurnState,
     owner: &Arc<std::sync::atomic::AtomicBool>,
 ) -> anyhow::Result<()> {
-    {
-        let mut guard = buffer.lock().unwrap();
-        if !guard.is_empty() {
-            pending_audio.extend(guard.drain(..));
-        }
-    }
+    buffer.drain_into(pending_audio);
 
     while pending_audio.len() >= CHUNK_SAMPLES {
         if owner.load(std::sync::atomic::Ordering::SeqCst) {

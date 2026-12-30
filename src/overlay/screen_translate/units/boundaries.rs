@@ -80,7 +80,7 @@ pub(super) fn partition(
         feature.independent = independent;
     }
     let mut order = (0..sources.len()).collect::<Vec<_>>();
-    order.sort_by_key(|&i| (features[i].box_.y, features[i].box_.x));
+    super::super::order::by_axes(&mut order, |&i| (features[i].box_.y, features[i].box_.x));
     let mut used = vec![false; sources.len()];
     let mut result = Vec::new();
     for &start in &order {
@@ -117,7 +117,9 @@ pub(super) fn partition(
         }
         // Vertical source columns conventionally read from right to left.
         if members.iter().all(|&i| vertical(features[i].box_)) {
-            members.sort_by_key(|&i| (std::cmp::Reverse(features[i].box_.x), features[i].box_.y));
+            super::super::order::by_axes(&mut members, |&i| {
+                (u32::MAX - features[i].box_.x, features[i].box_.y)
+            });
         }
         result.push(members);
     }

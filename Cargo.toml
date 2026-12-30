@@ -58,6 +58,7 @@ eframe = { version = "0.36", default-features = false, features = ["wgpu_no_defa
 egui-snarl = { path = "libs/egui-snarl", features = ["serde"] }
 tray-icon = "0.24.1"
 cpal = "0.18"
+bytemuck = "1.25"
 hound = "3.5"
 wasapi = "0.23"
 # Markdown Rendering

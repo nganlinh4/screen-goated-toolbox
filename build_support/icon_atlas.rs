@@ -8,7 +8,6 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-pub const ATLAS_COLUMNS: u32 = 9;
 pub const ATLAS_GUTTER: u32 = 2;
 
 const COORD_SCALE: f32 = 30_000.0;
@@ -306,7 +305,7 @@ pub fn generate_rust(manifest: &Manifest) -> String {
     output.push_str("        }\n    }\n}\n");
     writeln!(
         output,
-        "const ICON_SPRITE_COUNT: usize = {};\nconst ICON_ATLAS_COLUMNS: u32 = {ATLAS_COLUMNS};\nconst ICON_ATLAS_GUTTER: u32 = {ATLAS_GUTTER};\nconst ICON_VECTORS_DEFLATED: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/icon-vectors.bin\"));",
+        "const ICON_SPRITE_COUNT: usize = {};\nconst ICON_ATLAS_GUTTER: u32 = {ATLAS_GUTTER};\nconst ICON_VECTORS_DEFLATED: &[u8] = include_bytes!(concat!(env!(\"OUT_DIR\"), \"/icon-vectors.bin\"));",
         manifest.sprites.len()
     )
     .unwrap();

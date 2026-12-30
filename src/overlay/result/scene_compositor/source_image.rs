@@ -1,10 +1,11 @@
 //! Copies the original capture with source-relative, settled translation pixels.
 use super::protocol::{HostCommand, SceneRect};
+use crate::overlay::utils::clipboard::PreparedImage;
 use anyhow::{Context, Result, ensure};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::sync::{
-    Arc, LazyLock, Mutex,
+    Arc, Condvar, LazyLock, Mutex, MutexGuard,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
@@ -41,30 +42,111 @@ pub struct RenderResult {
     pub error: Option<String>,
 }
 
+// Keep a single owner from encoding through publication. The renderer may
+// reply before the worker starts waiting, or while a replacement is arriving.
+enum Reply {
+    Waiting,
+    Ready(RenderResult),
+    Preparing,
+}
+
 struct Pending {
     id: isize,
     token: u64,
-    dimensions: (u32, u32),
-    started: Instant,
+    reply: Reply,
 }
-static PENDING: LazyLock<Mutex<Option<Pending>>> = LazyLock::new(|| Mutex::new(None));
+
+impl Pending {
+    fn matches(&self, id: isize, token: u64) -> bool {
+        self.id == id && self.token == token
+    }
+}
+
+#[derive(Default)]
+struct Requests {
+    active: Mutex<Option<Pending>>,
+    changed: Condvar,
+}
+
+impl Requests {
+    fn start(&self, id: isize, token: u64) -> Option<isize> {
+        let old = self.active.lock().unwrap().replace(Pending {
+            id,
+            token,
+            reply: Reply::Waiting,
+        });
+        if old.is_some() {
+            self.changed.notify_all();
+        }
+        old.map(|previous| previous.id)
+    }
+
+    fn cancel(&self, id: isize) {
+        let old = self.active.lock().unwrap().take_if(|p| p.id == id);
+        if old.is_some() {
+            self.changed.notify_all();
+        }
+    }
+
+    fn current(&self, id: isize, token: u64) -> bool {
+        self.active
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|p| p.matches(id, token))
+    }
+
+    fn complete(&self, result: RenderResult) {
+        let mut active = self.active.lock().unwrap();
+        if let Some(p) = active.as_mut()
+            && p.matches(result.id, result.token)
+            && matches!(p.reply, Reply::Waiting)
+        {
+            p.reply = Reply::Ready(result);
+            self.changed.notify_all();
+        }
+    }
+
+    fn wait(&self, id: isize, token: u64, deadline: Instant) -> Result<Option<RenderResult>> {
+        let (mut active, _) = self
+            .changed
+            .wait_timeout_while(
+                self.active.lock().unwrap(),
+                deadline.saturating_duration_since(Instant::now()),
+                |slot| {
+                    slot.as_ref()
+                        .is_some_and(|p| p.matches(id, token) && matches!(p.reply, Reply::Waiting))
+                },
+            )
+            .unwrap();
+        let Some(pending) = active.as_mut().filter(|p| p.matches(id, token)) else {
+            return Ok(None);
+        };
+        match std::mem::replace(&mut pending.reply, Reply::Preparing) {
+            Reply::Ready(result) if Instant::now() < deadline => Ok(Some(result)),
+            _ => anyhow::bail!("image export timed out"),
+        }
+    }
+
+    // Serialize only the final clipboard handoff against a newer request.
+    fn claim(&self, id: isize, token: u64) -> Option<MutexGuard<'_, Option<Pending>>> {
+        let mut active = self.active.lock().unwrap();
+        active.take_if(|p| p.matches(id, token))?;
+        Some(active)
+    }
+}
+
+static REQUESTS: LazyLock<Requests> = LazyLock::new(Requests::default);
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 const MAX_PNG_BYTES: usize = 64 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) fn cancel(id: isize) {
-    let mut pending = PENDING.lock().unwrap();
-    if pending.as_ref().is_some_and(|value| value.id == id) {
-        pending.take();
-    }
+    REQUESTS.cancel(id);
 }
 
-fn current(id: isize, token: u64) -> bool {
-    PENDING
-        .lock()
-        .unwrap()
-        .as_ref()
-        .is_some_and(|value| value.id == id && value.token == token)
+pub(super) fn complete(result: RenderResult) {
+    REQUESTS.complete(result);
 }
 
 pub(super) fn request(id: isize) {
@@ -73,39 +155,51 @@ pub(super) fn request(id: isize) {
         return;
     };
     let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
-    let previous = PENDING.lock().unwrap().replace(Pending {
-        id,
-        token,
-        dimensions: snapshot.image.dimensions(),
-        started: Instant::now(),
-    });
-    if let Some(previous) = previous {
-        status(previous.id, false);
+    let deadline = Instant::now() + TIMEOUT;
+    if let Some(previous) = REQUESTS.start(id, token) {
+        status(previous, false);
     }
     crate::bg_thread::spawn(move || {
-        match render_request(id, token, snapshot) {
-            Ok(request) if current(id, token) => {
-                super::delivery::send_command(HostCommand::SourceImage { request })
-            }
-            Ok(_) => return,
-            Err(error) => {
-                failed(id, token, &error.to_string());
-                return;
-            }
-        }
-        while current(id, token) {
-            let expired = PENDING
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|value| value.started.elapsed() >= TIMEOUT);
-            if expired {
-                failed(id, token, "image export timed out");
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(100));
+        if let Err(error) = export(id, token, snapshot, deadline)
+            && REQUESTS.claim(id, token).is_some()
+        {
+            status(id, false);
+            report_error(&error.to_string());
         }
     });
+}
+
+fn export(id: isize, token: u64, snapshot: Snapshot, deadline: Instant) -> Result<()> {
+    if !REQUESTS.current(id, token) {
+        return Ok(());
+    }
+    let dimensions = snapshot.image.dimensions();
+    let request = render_request(id, token, snapshot)?;
+    if !REQUESTS.current(id, token) {
+        return Ok(());
+    }
+    ensure!(Instant::now() < deadline, "image export timed out");
+    super::delivery::send_command(HostCommand::SourceImage { request });
+    let Some(result) = REQUESTS.wait(id, token, deadline)? else {
+        return Ok(());
+    };
+    // Decode both formats without blocking cancellation or replacement.
+    let prepared = prepare(result, dimensions)?;
+    ensure!(Instant::now() < deadline, "image export timed out");
+    let Some(claim) = REQUESTS.claim(id, token) else {
+        return Ok(());
+    };
+    if !super::scene_groups::has_source_image(id) {
+        return Ok(());
+    }
+    let copied = prepared.publish(windows::Win32::Foundation::HWND(id as _));
+    drop(claim);
+    status(id, copied.is_ok());
+    match copied {
+        Ok(_) => crate::overlay::auto_copy_badge::show_auto_copy_badge_image(),
+        Err(error) => report_error(&error.to_string()),
+    }
+    Ok(())
 }
 
 fn render_request(id: isize, token: u64, snapshot: Snapshot) -> Result<RenderRequest> {
@@ -134,10 +228,7 @@ fn render_request(id: isize, token: u64, snapshot: Snapshot) -> Result<RenderReq
     Ok(RenderRequest {
         id,
         token,
-        source: format!(
-            "data:image/png;base64,{}",
-            base64::engine::general_purpose::STANDARD.encode(png)
-        ),
+        source: crate::overlay::utils::media::data_url("image/png", &png),
         width,
         height,
         cells: snapshot.cells,
@@ -145,89 +236,33 @@ fn render_request(id: isize, token: u64, snapshot: Snapshot) -> Result<RenderReq
     })
 }
 
-pub(super) fn complete(result: RenderResult) {
-    crate::bg_thread::spawn(move || {
-        if !current(result.id, result.token) {
-            return;
-        }
-        let decoded = (|| -> Result<Vec<u8>> {
-            ensure!(
-                result.error.is_none(),
-                "{}",
-                result.error.as_deref().unwrap_or_default()
-            );
-            let encoded = result
-                .png
-                .as_deref()
-                .context("renderer returned no image")?;
-            ensure!(
-                encoded.len() <= MAX_PNG_BYTES.div_ceil(3) * 4,
-                "export image is too large"
-            );
-            let bytes = base64::engine::general_purpose::STANDARD.decode(encoded)?;
-            let dimensions = image::ImageReader::with_format(
-                std::io::Cursor::new(&bytes),
-                image::ImageFormat::Png,
-            )
+fn decode_bounded(encoded: String, limit: usize) -> Result<Vec<u8>> {
+    ensure!(
+        encoded.len() <= limit.div_ceil(3) * 4,
+        "export image is too large"
+    );
+    // Consume the string before decoding pixels. Base64 padding can round the
+    // encoded limit up by two bytes, so check the exact length as well.
+    let bytes = base64::engine::general_purpose::STANDARD.decode(encoded)?;
+    ensure!(bytes.len() <= limit, "export image is too large");
+    Ok(bytes)
+}
+
+fn prepare(result: RenderResult, expected: (u32, u32)) -> Result<PreparedImage> {
+    if let Some(error) = result.error {
+        anyhow::bail!("{error}");
+    }
+    let png = result.png.context("renderer returned no image")?;
+    let bytes = decode_bounded(png, MAX_PNG_BYTES)?;
+    let dimensions =
+        image::ImageReader::with_format(std::io::Cursor::new(&bytes), image::ImageFormat::Png)
             .into_dimensions()?;
-            let pending = PENDING.lock().unwrap();
-            ensure!(
-                pending.as_ref().is_some_and(
-                    |value| value.token == result.token && value.dimensions == dimensions
-                ),
-                "image export identity or dimensions changed"
-            );
-            Ok(bytes)
-        })();
-        let bytes = match decoded {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                failed(result.id, result.token, &error.to_string());
-                return;
-            }
-        };
-        // The last requested copy owns the clipboard; late results never replace it.
-        let mut pending = PENDING.lock().unwrap();
-        if !pending
-            .as_ref()
-            .is_some_and(|value| value.id == result.id && value.token == result.token)
-        {
-            return;
-        }
-        if !super::scene_groups::has_source_image(result.id) {
-            pending.take();
-            return;
-        }
-        let copied = crate::overlay::utils::try_copy_image_to_clipboard(
-            &bytes,
-            windows::Win32::Foundation::HWND(result.id as _),
-        );
-        pending.take();
-        drop(pending);
-        status(result.id, copied.is_ok());
-        match copied {
-            Ok(()) => crate::overlay::auto_copy_badge::show_auto_copy_badge_image(),
-            Err(error) => report_error(&error.to_string()),
-        }
-    });
+    ensure!(dimensions == expected, "image export dimensions changed");
+    PreparedImage::new(&bytes)
 }
 
 fn status(id: isize, success: bool) {
     super::delivery::send_command(HostCommand::SourceImageStatus { id, success });
-}
-
-fn failed(id: isize, token: u64, error: &str) {
-    let mut pending = PENDING.lock().unwrap();
-    if !pending
-        .as_ref()
-        .is_some_and(|value| value.id == id && value.token == token)
-    {
-        return;
-    }
-    pending.take();
-    drop(pending);
-    status(id, false);
-    report_error(error);
 }
 
 fn report_error(error: &str) {
@@ -243,6 +278,80 @@ fn report_error(error: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reply(id: isize, token: u64) -> RenderResult {
+        RenderResult {
+            id,
+            token,
+            png: Some("AA==".into()),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn early_reply_is_consumed_once_and_a_replacement_owns_publication() {
+        let requests = Requests::default();
+        let deadline = Instant::now() + TIMEOUT;
+        assert_eq!(requests.start(9, 1), None);
+        requests.complete(reply(9, 1));
+        requests.complete(RenderResult {
+            error: Some("duplicate".into()),
+            ..reply(9, 1)
+        });
+        assert_eq!(requests.wait(9, 1, deadline).unwrap(), Some(reply(9, 1)));
+        assert_eq!(requests.start(9, 2), Some(9));
+        assert!(requests.claim(9, 1).is_none());
+        requests.complete(reply(9, 1));
+        requests.complete(reply(8, 2));
+        requests.cancel(8);
+        requests.complete(reply(9, 2));
+        assert_eq!(requests.wait(9, 2, deadline).unwrap(), Some(reply(9, 2)));
+        assert!(requests.claim(9, 2).is_some());
+        assert!(requests.claim(9, 2).is_none());
+    }
+
+    #[test]
+    fn waiting_export_wakes_on_reply_cancel_or_replacement() {
+        let requests = Requests::default();
+        for id in 1..=3 {
+            requests.start(id, 1);
+            std::thread::scope(|scope| {
+                let worker = scope.spawn(|| {
+                    requests
+                        .wait(id, 1, Instant::now() + Duration::from_secs(2))
+                        .unwrap()
+                });
+                match id {
+                    1 => requests.complete(reply(id, 1)),
+                    2 => requests.cancel(id),
+                    _ => {
+                        requests.start(id, 2);
+                    }
+                }
+                assert_eq!(worker.join().unwrap(), (id == 1).then(|| reply(id, 1)));
+            });
+            requests.cancel(id);
+            assert!(requests.claim(id, 1).is_none());
+        }
+        requests.start(1, 3);
+        assert!(requests.wait(1, 3, Instant::now()).is_err());
+        assert!(requests.claim(1, 3).is_some());
+    }
+
+    #[test]
+    fn padded_exports_respect_the_decoded_size_limit() {
+        let base64 = base64::engine::general_purpose::STANDARD;
+        for size in 0..=12 {
+            let encoded = base64.encode(vec![17; size]);
+            for limit in 0..=12 {
+                assert_eq!(
+                    decode_bounded(encoded.clone(), limit).is_ok(),
+                    size <= limit
+                );
+            }
+        }
+        assert!(decode_bounded("####".into(), 4).is_err());
+    }
 
     #[test]
     fn export_encodes_owned_source_and_original_cell_coordinates() {
@@ -280,6 +389,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(image::load_from_memory(&bytes).unwrap().to_rgba8(), *image);
+        let result = RenderResult {
+            id: request.id,
+            token: request.token,
+            png: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+            error: None,
+        };
+        assert!(prepare(result.clone(), (24, 32)).is_err());
+        assert!(prepare(result, image.dimensions()).is_ok());
         assert_eq!(request.cells, vec![cell]);
         assert_eq!(
             (

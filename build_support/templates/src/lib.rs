@@ -52,10 +52,20 @@ impl Parse for Template {
 
 #[proc_macro]
 pub fn packed_format(input: TokenStream) -> TokenStream {
+    expand(parse_macro_input!(input as Template), false)
+}
+
+/// All fields borrow as strings, so the host can reserve the exact output size.
+#[proc_macro]
+pub fn packed_text_format(input: TokenStream) -> TokenStream {
+    expand(parse_macro_input!(input as Template), true)
+}
+
+fn expand(input: Template, text_only: bool) -> TokenStream {
     let Template {
         literal,
         mut values,
-    } = parse_macro_input!(input as Template);
+    } = input;
     let mut text = String::new();
     let mut slots = Vec::new();
     let mut used = vec![false; values.len()];
@@ -89,8 +99,12 @@ pub fn packed_format(input: TokenStream) -> TokenStream {
                     values.len() - 1
                 };
                 used[index] = true;
-                slots.push(index);
-                text.push('\0');
+                // Capture byte offsets at UTF-8 boundaries. Neighboring fields
+                // share an offset, even when the field names differ.
+                let (Ok(end), Ok(index)) = (u32::try_from(text.len()), u32::try_from(index)) else {
+                    return error("packed template exceeds the offset table");
+                };
+                slots.push(quote! { (#end, #index) });
             }
             '}' | '\0' => return error("unexpected delimiter in packed template"),
             _ => text.push(ch),
@@ -102,9 +116,14 @@ pub fn packed_format(input: TokenStream) -> TokenStream {
     let data = compress(&literal, &text);
     let args = values.iter().map(|(_, value)| value);
     let len = text.len();
+    let render = if text_only {
+        quote! { crate::compressed_assets::render_text }
+    } else {
+        quote! { crate::compressed_assets::render }
+    };
     quote! {{
         static CACHE: ::std::sync::OnceLock<String> = ::std::sync::OnceLock::new();
-        crate::compressed_assets::render(
+        #render(
             crate::compressed_assets::inflate_cached(&CACHE, #data, #len),
             &[#(#slots),*], &[#(&(#args)),*]
         )

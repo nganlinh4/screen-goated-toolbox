@@ -29,6 +29,7 @@ function display() {
     requestAnimationFrame: callback => queue.push(callback),
     get pending() { return queue.length; },
     get now() { return time; },
+    skip(ms) { time += ms; },
     run(milliseconds) {
       const end = time + milliseconds;
       while (time < end) {
@@ -48,8 +49,8 @@ function countingCanvas(size) {
 
 function realtimeWaveform(screen) {
   const canvas = countingCanvas({ width: 90, height: 24 });
-  const source = unescapeFormat(between(read('html_components/js_logic.rs'),
-    'const volumeCanvas =', 'window.updateVolume = updateVolume;'));
+  const source = between(read('../../ui-shared/live-translate/realtime_overlay/logic.js'),
+    'const volumeCanvas =', 'window.updateVolume = updateVolume;');
   const window = {};
   vm.runInNewContext(source, {
     window, document: { getElementById: () => canvas }, requestAnimationFrame: screen.requestAnimationFrame,
@@ -97,6 +98,30 @@ for (const [name, start] of [
     assert.equal(screen.pending, 0, 'room noise keeps drawing');
   });
 }
+
+test('live translate resumes with only the visible bars after suspension', () => {
+  const spec = JSON.parse(read('../../parity-fixtures/live-translate/waveform.json'));
+  const screen = display();
+  const { canvas, level } = realtimeWaveform(screen);
+  const ctx = canvas.getContext('2d');
+  const heights = [];
+  ctx.roundRect = (x, y, width, height) => heights.push(height);
+  level(spec.idleRms);
+  screen.run(1000);
+  assert.equal(canvas.frames, 1);
+  assert.ok(heights.length && heights.every(h => h === spec.restHeight));
+  level(spec.activeRms);
+  screen.run(1000);
+  assert.ok(canvas.frames - 1 <= spec.maxActiveDrawsPerSecond);
+  heights.length = 0;
+  screen.skip(spec.pauseMs);
+  screen.run(1000 / spec.displayHz);
+  assert.ok(heights.length > 0 && heights.length <= spec.barCount);
+  assert.ok(heights.every(h => h === spec.activeHeight));
+  level(spec.idleRms);
+  screen.run(4000);
+  assert.equal(screen.pending, 0);
+});
 
 test('recording: repeated levels do not rewrite the labels, and a pause stops the wave', () => {
   const screen = display();

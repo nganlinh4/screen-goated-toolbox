@@ -1,5 +1,6 @@
 use super::*;
 use sha2::{Digest as _, Sha256};
+use std::io::Read as _;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DeliveryArtifactIdentity {
@@ -98,7 +99,6 @@ pub(crate) fn record_delivery(
     pending.extend(&protected::ProtectedPaths::pending()?);
     let entry = {
         let _guard = locking::acquire()?;
-        let protected_paths = pending.expanded(&load_store(&path)?)?;
         record_at_protected(
             &path,
             tool,
@@ -116,7 +116,7 @@ pub(crate) fn record_delivery(
                     dispatch_id,
                     artifact_file_identity: &artifact.file_identity,
                 }),
-                protected_paths: &protected_paths,
+                pending: &pending,
             },
         )?
     };

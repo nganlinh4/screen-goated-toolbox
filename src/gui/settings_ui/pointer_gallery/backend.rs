@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 #[cfg(test)]
@@ -26,7 +25,7 @@ use sources::{preload_missing_from_github, preload_missing_from_rar, preload_mis
 #[cfg(target_os = "windows")]
 use system::{refresh_cursor_settings, write_accessibility_cursor_size};
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct PointerCollectionSummary {
     pub downloaded_count: usize,
     pub total_count: usize,
@@ -140,12 +139,11 @@ pub(crate) fn start_download_all_missing() -> usize {
     let started = missing.len();
     crate::bg_thread::spawn(move || {
         let _activity = activity;
-        let (tx, _rx) = mpsc::channel();
         for spec in missing {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let _ = preload_collection(spec, &root, &tx, &stop);
+            let _ = preload_collection(spec, &root, &drop, &stop);
         }
     });
     started
@@ -281,7 +279,7 @@ pub(super) fn restore_original_cursor_backup() -> Result<(), String> {
 pub(super) fn preload_collection(
     spec: CursorCollectionSpec,
     cache_root: &Path,
-    tx: &Sender<GalleryEvent>,
+    tx: &dyn Fn(GalleryEvent),
     stop_signal: &AtomicBool,
 ) -> Result<HashMap<String, PathBuf>, String> {
     // A worker that is still winding down owns the folder until it notices
@@ -302,7 +300,7 @@ pub(super) fn preload_collection(
 fn preload_collection_inner(
     spec: CursorCollectionSpec,
     cache_root: &Path,
-    tx: &Sender<GalleryEvent>,
+    tx: &dyn Fn(GalleryEvent),
     stop_signal: &AtomicBool,
 ) -> Result<HashMap<String, PathBuf>, String> {
     let local_dir = spec.local_dir(cache_root);
@@ -322,8 +320,8 @@ fn preload_collection_inner(
                 .is_some_and(|pack| pack.copy_role(index, &local_path, stop_signal))
         {
             files.insert(file_name.to_string(), local_path.clone());
-            let _ = tx.send(GalleryEvent::FileReady {
-                id: spec.id.to_string(),
+            tx(GalleryEvent::FileReady {
+                id: spec.id,
                 file_name: file_name.to_string(),
                 path: local_path,
             });
@@ -332,8 +330,8 @@ fn preload_collection_inner(
 
     if files.len() == REQUIRED_FILES.len() {
         cleanup::after_install(spec, cache_root);
-        let _ = tx.send(GalleryEvent::Progress {
-            id: spec.id.to_string(),
+        tx(GalleryEvent::Progress {
+            id: spec.id,
             downloaded: REQUIRED_FILES.len(),
             total: REQUIRED_FILES.len(),
         });
@@ -348,8 +346,8 @@ fn preload_collection_inner(
     }
     let total = REQUIRED_FILES.len();
     let mut downloaded = files.len();
-    let _ = tx.send(GalleryEvent::Progress {
-        id: spec.id.to_string(),
+    tx(GalleryEvent::Progress {
+        id: spec.id,
         downloaded,
         total,
     });
@@ -395,6 +393,10 @@ fn preload_collection_inner(
         cleanup::after_install(spec, cache_root);
     }
     Ok(files)
+}
+
+pub(super) fn installed_roles(directory: &Path) -> Vec<&'static str> {
+    summary::installed_roles(directory)
 }
 
 pub(super) fn expected_file_count() -> usize {

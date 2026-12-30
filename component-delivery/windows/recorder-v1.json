@@ -2,53 +2,53 @@
   "architecture": "x64",
   "components": [
     {
-      "asset": "screen-recorder-5.7.0-05392de70d2cdeb7.zip",
-      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-recorder-5.7.0-05392de70d2cdeb7.zip",
+      "asset": "screen-recorder-5.7.0-7be1253a9c4c39c1.zip",
+      "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-recorder-5.7.0-7be1253a9c4c39c1.zip",
       "files": [
         {
           "path": "bin/x64/sgt-recorder-worker.exe",
-          "sha256": "cd9c2bbc191cb339b85fff700f7936c02e2023941cbc8e77ed5b8374f7a5c12f",
-          "sizeBytes": 8804352
+          "sha256": "7f601256f681c4e8af49575ad7fa3aaa46564f28424d24e1288c9b532afd531b",
+          "sizeBytes": 8767488
         },
         {
           "path": "licenses/worker/THIRD-PARTY-LICENSES.json",
-          "sha256": "c0c7a2f57d87f02751f33f033cd27282c645530e4a782f4bb7c3ec892c3c78f8",
-          "sizeBytes": 3374485
+          "sha256": "390f1fe0f2fe8ff8dc5f893c06c3f1e6f460b666e110b1d2bacc78a854476920",
+          "sizeBytes": 725199
         },
         {
           "path": "licenses/worker/THIRD-PARTY-NOTICES.txt",
-          "sha256": "f7338ccb3f701e6c7b3911e6f3d1acbb9e4f130f8c04a42270eecb5ae4a7b17d",
-          "sizeBytes": 1072
+          "sha256": "a1fbe1df9780862e3c66c24e936839f8d335075bf7eadc065c02f5320c7698ee",
+          "sizeBytes": 1282
         },
         {
           "path": "web/assets/AudioPanel.js",
-          "sha256": "9c8182e18c1fe7459c135c18de9db2564c7bf21887de91ea249a1db2e47aeddc",
+          "sha256": "f4220e4a9a5007a09e002b6806db3073cef0e62a749b6808c3f7c4952ac4c66f",
           "sizeBytes": 9738
         },
         {
           "path": "web/assets/BackgroundPanel.js",
-          "sha256": "6649f7ab64b9376f9e936d77cb87638b6b5cf10e7896edcfcf0a0f133322e034",
+          "sha256": "4d9640f6486b7ecc69d3ded1988da9df0c6cc23f9bd35b5c8c6178d9d6f67074",
           "sizeBytes": 19426
         },
         {
           "path": "web/assets/BlurPanel.js",
-          "sha256": "abfc3e02953ca00f7864cfd852d40f898506357a129d7593ce145097399a5975",
+          "sha256": "6a405d1bb11fe7fccbcdb680a9bb535fa0be211f5f8959a08afa1ef6eda1f1f6",
           "sizeBytes": 860
         },
         {
           "path": "web/assets/CameraPanel.js",
-          "sha256": "ef5ecf7cec2f43b547347d7bd0f1819a9c8015cb04d3bb0d461eb9a3eeebc626",
+          "sha256": "2af8e7bd0d17c31eeaa5f4cbf19b1ddbedf58560bc9c488077800d6fb2e2a115",
           "sizeBytes": 2805
         },
         {
           "path": "web/assets/CursorPanel.js",
-          "sha256": "05d2953baef01d00676e50f531108c6efbe71c158fa98f382a4e44f1eb3f764e",
+          "sha256": "83f1ca24da26a8ebde226da8452e81dfc0c494bf0a3d7561c2aac226049e5885",
           "sizeBytes": 7332
         },
         {
           "path": "web/assets/EditorMain.js",
-          "sha256": "f86df4a530d4021298e7d1821abd5eb74010b0af47bb172d40b32a158f720a9f",
-          "sizeBytes": 255100
+          "sha256": "09c9004c06cc7f1689ea6b9f4a86e1090e155cb900cb330db190adb4842d2fcc",
+          "sizeBytes": 255587
         },
         {
           "path": "web/assets/EditorOverlays.css",
@@ -57,8 +57,8 @@
         },
         {
           "path": "web/assets/EditorOverlays.js",
-          "sha256": "57535e31cc13972025a013316bb1b0034d279a7d9e3aef03c1a3a9ba20af892e",
-          "sizeBytes": 72848
+          "sha256": "0826b630feab12c51d3bea4a1e0fdf3016322faf9ba7b56a90e079a8978669b8",
+          "sizeBytes": 72836
         },
         {
           "path": "web/assets/FieldLabelContext.js",
@@ -67,8 +67,8 @@
         },
         {
           "path": "web/assets/NarrationPanel.js",
-          "sha256": "65be73f48518034b886576fcd0145c480aacb7ed76770ff9f62729019c38c56c",
-          "sizeBytes": 57919
+          "sha256": "05eed01ce326c7e8596b47e937689d395c23e788d20b97df5d43bb897bc7547b",
+          "sizeBytes": 57920
         },
         {
           "path": "web/assets/PanelCard.js",
@@ -82,7 +82,7 @@
         },
         {
           "path": "web/assets/RecoveryNotices.js",
-          "sha256": "497483c3233d78505c6df4c64373cc20617d1da2ae4281148c446c04861a7238",
+          "sha256": "994cb9c925d7b8dab56b10f3121f5c2ddb5d18148be166d3c74b7ee28ae080ce",
           "sizeBytes": 8034
         },
         {
@@ -97,42 +97,42 @@
         },
         {
           "path": "web/assets/SmartSplitControl.js",
-          "sha256": "4e176d54a086d14cc3d456bf416949868a6f3453d70ca1168238cd1221373d00",
+          "sha256": "2df0c8d2091ed3fcf1e2fb96f86af63e218659896745e07d2bc8459a2d81af93",
           "sizeBytes": 6853
         },
         {
           "path": "web/assets/SubtitlePanel.js",
-          "sha256": "cb121d7bf777bf2777da5b8e044371508cfef6a3d2214e7cc5a3739314b7586d",
+          "sha256": "3fab69d3ee7e1d92b2c8180793404c287b7129adf6d8a588a1bf58ae92cf39a1",
           "sizeBytes": 37323
         },
         {
           "path": "web/assets/TextPanel.js",
-          "sha256": "a1922d25c5462128e440b17c26c2c1a109790e7bcf4fd62aa473587930cfba4c",
-          "sizeBytes": 11823
+          "sha256": "77dd8f89cc0dbbc558494fdeb0e4296d0440508a0c8a21a50524deb2abdae143",
+          "sizeBytes": 11828
         },
         {
           "path": "web/assets/ZoomPanel.js",
-          "sha256": "d652e6bb41be7d34767ed83ed2607c541c6e518fcf5a1d3401ba68af1f943073",
+          "sha256": "b199bb707c764b468e9a04c343a11573f6ea3493d5b8134b8084f00b560c7939",
           "sizeBytes": 1913
         },
         {
           "path": "web/assets/audioSegmentTime.js",
-          "sha256": "3b613323e07d693510b842b6882afc2301e4137c3661c12fac65b126d0915e42",
-          "sizeBytes": 286
+          "sha256": "f8bc5d38e35e8b0c88ef9456b087816b33184c1646030a337d435580f5f3d237",
+          "sizeBytes": 321
         },
         {
           "path": "web/assets/compositionExport.js",
-          "sha256": "2d81197735001034b7c2a091e22faac461ed2e9045c480332c31142329ca15d9",
+          "sha256": "63e2e1d3e8c4b271465c6a648ec90d2d55bba5d9a28d1fb41517db4f11e0b364",
           "sizeBytes": 3665
         },
         {
           "path": "web/assets/editor-renderer.js",
-          "sha256": "07ff0cf9ef7c45cca974af244e7368a4a88719901d05a6a0e2667a4368372cef",
-          "sizeBytes": 127536
+          "sha256": "f1f46546e6bded9686b10277870aec62dcde2b2718fc0e4acd40dde216ed4e8c",
+          "sizeBytes": 126638
         },
         {
           "path": "web/assets/exportStaging.js",
-          "sha256": "5dff14e2de22a244f4522b9f1f1279bdd37fa1e5d468207abbaf06a3d5759d5e",
+          "sha256": "827922e8c1997365e7c93597c491e0898b5530af413a4a902699eb92655670ff",
           "sizeBytes": 1817
         },
         {
@@ -142,8 +142,8 @@
         },
         {
           "path": "web/assets/index.js",
-          "sha256": "e9304aaf3141a29db4f955826f4f6de9bb3f2551ae68074a2de082d727dad74b",
-          "sizeBytes": 614625
+          "sha256": "6dd83db1d20e544c82140eb19baa43f3220d3c6f82e71f3d2501fff87331489f",
+          "sizeBytes": 614392
         },
         {
           "path": "web/assets/persistedState.js",
@@ -187,7 +187,7 @@
         },
         {
           "path": "web/assets/videoExporter.js",
-          "sha256": "03b7c88cb4681b427a2aa8837c4563cf68ab9054856f5f929ea8aa042056fd85",
+          "sha256": "e347a5669d90dbabc466ec9a1b366c82eb5984798d4f077b35578b95f2012265",
           "sizeBytes": 11514
         },
         {
@@ -1062,19 +1062,19 @@
         },
         {
           "path": "web/licenses/THIRD-PARTY-LICENSES.json",
-          "sha256": "e430a5e51b951bcd847cc183c8d61bdf511e6373bb2e0388384ca5339ad838b4",
-          "sizeBytes": 115187
+          "sha256": "a6d540449290d5ff78be6579369314dcaf59c1fd65150462d7269db3e10a1f0f",
+          "sizeBytes": 47246
         },
         {
           "path": "web/licenses/THIRD-PARTY-NOTICES.txt",
-          "sha256": "a24d9e1bf4242659dab0edc6162104a5b7a388ae871e24ee44319716bcd1193e",
-          "sizeBytes": 717
+          "sha256": "f4721e5da4f30217e80126ea4c4ded48d42264c5efc13d641f6a0928ebdaa376",
+          "sizeBytes": 927
         }
       ],
       "id": "screen-recorder",
-      "sha256": "05392de70d2cdeb71e665b7aad84e269fdca415b9e0eecbaa05b16d2ff1fa623",
-      "sizeBytes": 5608605,
-      "unpackedSizeBytes": 14966219,
+      "sha256": "7be1253a9c4c39c17cc215ea4c29191655abed02f0f5ec90f38190111728cb7a",
+      "sizeBytes": 5278927,
+      "unpackedSizeBytes": 12211933,
       "version": "5.7.0"
     }
   ],

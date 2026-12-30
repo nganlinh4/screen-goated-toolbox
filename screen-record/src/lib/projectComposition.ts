@@ -410,14 +410,14 @@ export function updateCompositionClip(
   clipId: string,
   updates: Partial<ProjectCompositionClip>,
 ): ProjectComposition {
-  const normalizedUpdates = updates.segment
-    ? { ...updates, segment: normalizeSubtitleTrackState(updates.segment) }
-    : updates;
   return {
     ...composition,
-    clips: composition.clips.map((clip) =>
-      clip.id === clipId ? { ...clip, ...normalizedUpdates } : clip,
-    ),
+    clips: composition.clips.map((clip) => {
+      if (clip.id !== clipId) return clip;
+      // Synchronizing other clip metadata must not fork a second copy of every cue.
+      if (!updates.segment || updates.segment === clip.segment) return { ...clip, ...updates };
+      return { ...clip, ...updates, segment: normalizeSubtitleTrackState(updates.segment) };
+    }),
   };
 }
 

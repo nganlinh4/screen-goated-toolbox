@@ -88,7 +88,7 @@ fn shared_media_lease_remains_retained_until_persistence_outcome() {
         fs::create_dir(&directory.0).unwrap();
         let media = write_bytes(&directory.0, "text", "txt", b"source").unwrap();
         let path = directory.0.join(&media.filename);
-        let cache = Mutex::new(Vec::new());
+        let cache = HistoryCache::new(Vec::new());
         let epoch = AtomicU64::new(u64::from(case["retired"].as_bool().unwrap()));
         let failed = AtomicBool::new(false);
         let context = CommitContext {
@@ -110,14 +110,14 @@ fn shared_media_lease_remains_retained_until_persistence_outcome() {
             &context,
             |_| {
                 writes += 1;
-                assert!(cache.try_lock().unwrap().is_empty());
+                assert!(cache.try_snapshot().unwrap().is_empty());
                 assert!(OpenOptions::new().write(true).open(&path).is_err());
                 case["write_success"].as_bool().unwrap()
             },
         );
         assert_eq!(writes, case["expected_save_writes"].as_u64().unwrap());
         assert_eq!(
-            cache.lock().unwrap().len() as u64,
+            cache.snapshot().len() as u64,
             case["expected_count"].as_u64().unwrap()
         );
         assert_eq!(

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::APP;
 use crate::api::client::UREQ_AGENT;
 use crate::model_config::get_model_by_id;
-use crate::overlay::screen_record::ipc::subtitles::media::PreparedSubtitleMedia;
+use crate::overlay::screen_record::ipc::subtitles::media::SubtitleFile;
 use crate::overlay::screen_record::ipc::subtitles::types::{
     CompactSubtitleSegment, SubtitleGenerationMethod,
 };
@@ -65,12 +65,13 @@ impl SubtitleBackend for GeminiSubtitleBackend {
         on_progress: &mut dyn FnMut(SubtitleBackendProgress) -> Result<(), String>,
     ) -> Result<Vec<CompactSubtitleSegment>, String> {
         let clip_duration_sec = request.media.duration_sec;
+        let media = request.media.content.into_file()?;
         let prompt = build_gemini_subtitle_prompt(request.gemini_prompt.as_deref());
         let segments = transcribe_with_gemini_structured(
             &self.api_key,
             &self.model_name,
             &prompt,
-            &request.media,
+            &media,
             clip_duration_sec,
             on_progress,
         )?;
@@ -103,7 +104,7 @@ fn transcribe_with_gemini_structured(
     api_key: &str,
     model_name: &str,
     prompt: &str,
-    media: &PreparedSubtitleMedia,
+    media: &SubtitleFile,
     clip_duration_sec: f64,
     on_progress: &mut dyn FnMut(SubtitleBackendProgress) -> Result<(), String>,
 ) -> Result<Vec<CompactSubtitleSegment>, String> {
@@ -155,11 +156,11 @@ fn transcribe_with_gemini_structured(
     parse_gemini_segments_from_text(&full_text, clip_duration_sec)
 }
 
-fn should_use_inline_media(media: &PreparedSubtitleMedia) -> bool {
+fn should_use_inline_media(media: &SubtitleFile) -> bool {
     media.mime_type == "audio/wav" && media.bytes.len() <= GEMINI_INLINE_WAV_LIMIT_BYTES
 }
 
-fn build_inline_request(model_name: &str, prompt: &str, media: &PreparedSubtitleMedia) -> Value {
+fn build_inline_request(model_name: &str, prompt: &str, media: &SubtitleFile) -> Value {
     let media_b64 = general_purpose::STANDARD.encode(&media.bytes);
     build_gemini_request(
         json!({
@@ -252,10 +253,7 @@ pub(super) fn map_gemini_request_error(error: ureq::Error) -> String {
     }
 }
 
-fn upload_gemini_file(
-    api_key: &str,
-    media: &PreparedSubtitleMedia,
-) -> Result<UploadedGeminiFile, String> {
+fn upload_gemini_file(api_key: &str, media: &SubtitleFile) -> Result<UploadedGeminiFile, String> {
     let start_response = UREQ_AGENT
         .post("https://generativelanguage.googleapis.com/upload/v1beta/files")
         .header("x-goog-api-key", api_key)
@@ -265,7 +263,7 @@ fn upload_gemini_file(
             "X-Goog-Upload-Header-Content-Length",
             &media.bytes.len().to_string(),
         )
-        .header("X-Goog-Upload-Header-Content-Type", &media.mime_type)
+        .header("X-Goog-Upload-Header-Content-Type", media.mime_type)
         .send_json(json!({
             "file": {
                 "display_name": media.file_name

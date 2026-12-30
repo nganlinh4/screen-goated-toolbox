@@ -30,6 +30,13 @@ fn fixture() -> HelperCommand {
 #[test]
 fn native_child() {
     match std::env::var(MODE).as_deref() {
+        Ok("check-directory") => {
+            let expected = std::env::var_os(READY).unwrap();
+            assert_eq!(
+                std::env::current_dir().unwrap().canonicalize().unwrap(),
+                Path::new(&expected).canonicalize().unwrap()
+            );
+        }
         Ok("report") => {
             let mut input = String::new();
             std::io::stdin().read_to_string(&mut input).unwrap();
@@ -102,6 +109,68 @@ fn wait_natural(child: &mut OwnedProcess) -> std::process::ExitStatus {
         assert!(Instant::now() < deadline, "launch fixture did not exit");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+#[test]
+fn long_worker_directory_preserves_identity_in_both_launch_paths() {
+    use crate::verbatim_path::working_directory;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    let root = crate::paths::TestTempDir::new("worker-directory");
+    let target = root
+        .path()
+        .join("nested worker directory ".repeat(8) + "end");
+    std::fs::create_dir(&target).unwrap();
+    let canonical = target.canonicalize().unwrap();
+    assert!(working_directory(Path::new("relative")).unwrap().is_none());
+    let base = root.path().canonicalize().unwrap();
+    if base.as_os_str().encode_wide().count() <= 258 {
+        let ordinary = working_directory(&base).unwrap().unwrap();
+        assert!(working_directory(&ordinary).unwrap().is_none());
+        assert_eq!(ordinary.canonicalize().unwrap(), base);
+    }
+    let wide: Vec<_> = canonical.as_os_str().encode_wide().chain([0]).collect();
+    assert!(wide.len() > 259);
+    // Ask the volume independently. Some filesystems have no 8.3 aliases.
+    let required = unsafe { GetShortPathNameW(PCWSTR(wide.as_ptr()), None) };
+    let short = working_directory(&canonical);
+    let overhead = if canonical.to_string_lossy().starts_with(r"\\?\UNC\") {
+        6
+    } else {
+        4
+    };
+    if !(1..=259 + overhead).contains(&required) {
+        assert!(short.is_err());
+        return;
+    }
+    assert_eq!(short.unwrap().unwrap().canonicalize().unwrap(), canonical);
+    let mut atomic = fixture();
+    atomic
+        .current_dir(&canonical)
+        .env(MODE, "check-directory")
+        .env(READY, &canonical);
+    let mut child = OwnedProcess::spawn_helper(&atomic, ()).unwrap();
+    child.resume().unwrap();
+    assert!(wait_natural(&mut child).success());
+
+    let mut standard = Command::new(std::env::current_exe().unwrap());
+    standard
+        .args([
+            "--exact",
+            &format!(
+                "{}::native_child",
+                module_path!().split_once("::").unwrap().1
+            ),
+        ])
+        .current_dir(&canonical)
+        .env(MODE, "check-directory")
+        .env(READY, &canonical)
+        .stdout(Stdio::null());
+    let mut child = OwnedProcess::spawn(&mut standard, ()).unwrap();
+    assert_eq!(standard.get_current_dir(), Some(canonical.as_path()));
+    child.resume().unwrap();
+    assert!(wait_natural(&mut child).success());
 }
 
 #[test]

@@ -18,7 +18,6 @@ import { alignSubtitleTracksToNarrationTiming, narrationEditorOwner } from './ed
 import { inferAudioSourceGroupAtRange } from "@/lib/subtitleSourceGroups";
 import { selectedNarrationSubtitleTimings } from "@/lib/narrationGroupTakes";
 import { getLiveNarrationState, mergeLiveNarrationSegments } from "@/lib/liveNarrationStreamStore";
-import { isScreenRecordTestHarnessEnabled } from "@/testHarness/browserIpcMock";
 import type { SubtitleSourceSnapshot } from "@/hooks/subtitleSourceOwnership";
 import { narrationProjectEpoch } from "@/hooks/narrationProjectOwnership";
 import type {
@@ -213,27 +212,6 @@ export function useEditorMainTimelineState({
       current.filter((id) => !ids.includes(id)),
     );
   }, [onDeleteNarrationSegments]);
-
-  useEffect(() => {
-    if (!isScreenRecordTestHarnessEnabled()) return;
-    const testWindow = window as Window & {
-      __SGT_EDITOR_TEST__?: { selectFirstAudioSegment: () => boolean };
-    };
-    const hooks = {
-      selectFirstAudioSegment: () => {
-        const id = composition?.audioSegments?.[0]?.id;
-        if (!id) return false;
-        setSelectedAudioSegmentIds([id]);
-        setSelectedAudioSegmentRange(null);
-        setActivePanel('audio');
-        return true;
-      },
-    };
-    testWindow.__SGT_EDITOR_TEST__ = hooks;
-    return () => {
-      if (testWindow.__SGT_EDITOR_TEST__ === hooks) delete testWindow.__SGT_EDITOR_TEST__;
-    };
-  }, [composition?.audioSegments, setActivePanel]);
 
   const handleAlignSubtitlesToNarration = useCallback(() => {
     if (!segment) return;

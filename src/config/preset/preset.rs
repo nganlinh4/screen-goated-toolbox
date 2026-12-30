@@ -12,6 +12,7 @@ use super::block::ProcessingBlock;
 use crate::config::types::Hotkey;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct WindowGeometry {
     pub x: i32,
     pub y: i32,
@@ -19,11 +20,10 @@ pub struct WindowGeometry {
     pub height: i32,
 }
 
-// ============================================================================
-// PRESET STRUCT
-// ============================================================================
-
+/// A named chain of processing blocks with its activation settings.
+/// Connections refer to positions in the ordered block list.
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[cfg_attr(not(feature = "recorder-worker"), derive(PartialEq))]
 pub struct Preset {
     /// Unique identifier. Built-in presets start with "preset_"
     pub id: String,

@@ -3,6 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { wryScratchParent } from "./scratch";
 
 const repoRoot = path.resolve(process.cwd(), "..");
 const cdpPort = Number(process.env.SGT_WEBVIEW2_CDP_PORT ?? "9333");
@@ -20,6 +21,9 @@ async function waitForCdpEndpoint(url: string, timeoutMs: number) {
   const deadline = Date.now() + timeoutMs;
   let lastError: unknown = null;
   while (Date.now() < deadline) {
+    if (launchedApp && (launchedApp.exitCode !== null || launchedApp.signalCode)) {
+      throw new Error("The recorder host exited before WebView2 became ready");
+    }
     try {
       const response = await fetch(`${url}/json/version`);
       if (response.ok) return;
@@ -70,7 +74,7 @@ async function ensureDebugAppLaunched() {
 
   isolatedStateRoot = process.env.SGT_RUNTIME_STATE_ROOT || null;
   if (!isolatedStateRoot) {
-    const parent = path.join(os.tmpdir(), "screen-goated-toolbox", "unit-tests");
+    const parent = wryScratchParent(os.tmpdir());
     fs.mkdirSync(parent, { recursive: true });
     ownedParent = fs.realpathSync(parent);
     isolatedStateRoot = fs.mkdtempSync(path.join(ownedParent, `sgt-wry-smoke-${cdpPort}-`));
@@ -102,6 +106,8 @@ async function ensureDebugAppLaunched() {
 }
 
 test.beforeAll(async () => {
+  // Playwright assigns setup hooks a separate timeout from the test itself.
+  test.setTimeout(coldFirstUseTimeoutMs + 60_000);
   try {
     await ensureDebugAppLaunched();
   } catch (error) {
@@ -170,6 +176,12 @@ test("connects to the real Wry WebView2 shell over CDP", async () => {
       const projects = page!.locator(".projects-view");
       await expect(projects.locator(".projects-count")).toHaveText("1");
       await expect(projects.locator('[role="slider"], input[type="range"]')).toHaveCount(0);
+      await expect(page!.locator(".projects-restore-clone")).toHaveCount(0);
+      const thumbnail = projects.locator(".project-thumbnail img");
+      await expect(thumbnail).toHaveCSS("opacity", "1");
+      await expect.poll(() =>
+        thumbnail.evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth > 0),
+      ).toBe(true);
       await projects.screenshot({ path: test.info().outputPath("projects.png"), animations: "disabled" });
       // Only the test-created profile can contain the synthetic import.
       expect(ownedParent).toBeTruthy();

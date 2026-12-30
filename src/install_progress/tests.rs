@@ -29,6 +29,8 @@ fn newest_measured_owner_wins_and_remaining_owner_is_restored() {
     let second = registry.start("test".into(), false).unwrap();
     first.report(20.0);
     second.report(80.0);
+    first.report(20.0);
+    assert_eq!(registry.snapshot("test"), Some(20.0));
     first.report(30.0);
     assert_eq!(registry.snapshot("test"), Some(30.0));
     drop(first);
@@ -37,6 +39,39 @@ fn newest_measured_owner_wins_and_remaining_owner_is_restored() {
     assert_eq!(registry.snapshot("test"), Some(80.0));
     second.report(140.0);
     assert_eq!(registry.snapshot("test"), Some(100.0));
+}
+
+#[test]
+fn each_visible_frame_consumes_one_wake_only_on_a_progress_change() {
+    let registry = Arc::new(Registry::default());
+    let arm = || registry.state.lock().unwrap().repaint = Some(|| {});
+    let armed = || registry.state.lock().unwrap().repaint.is_some();
+
+    arm();
+    let owner = registry.start("test".into(), true).unwrap();
+    assert!(!armed());
+    arm();
+    assert!(registry.start("test".into(), true).is_none());
+    registry.report("test", owner.generation + 1, 50.0);
+    registry.finish("test", owner.generation + 1);
+    owner.report(f32::NAN);
+    owner.clear_measurement();
+    assert!(armed());
+    for i in 1..=1000 {
+        owner.report(i as f32 / 10.0);
+    }
+    assert!(!armed());
+    assert_eq!(registry.snapshot("test"), Some(100.0));
+    arm();
+    owner.report(150.0);
+    assert!(armed());
+    owner.clear_measurement();
+    assert!(!armed());
+    assert_eq!(registry.snapshot("test"), Some(-1.0));
+    arm();
+    drop(owner);
+    assert!(!armed());
+    assert_eq!(registry.snapshot("test"), None);
 }
 
 #[test]

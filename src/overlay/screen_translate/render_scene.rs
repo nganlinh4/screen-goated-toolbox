@@ -258,7 +258,7 @@ fn source_lanes(
             pixels: source.pixels,
         })
         .collect::<Vec<_>>();
-    members.sort_by_key(|member| {
+    super::order::by_axes(&mut members, |member| {
         let (cross_start, cross_size) = cross_axis(member.pixels, vertical);
         let (along_start, _) = along_axis(member.pixels, vertical);
         (center_twice(cross_start, cross_size), along_start)
@@ -294,7 +294,7 @@ fn source_lanes(
             });
         }
     }
-    bands.sort_by_key(LaneBand::center_twice);
+    super::order::by_rank(&mut bands, |band| u64::from(band.center_twice()));
     for index in 0..bands.len().saturating_sub(1) {
         let (left, right) = bands.split_at_mut(index + 1);
         let before = &mut left[index];
@@ -313,8 +313,9 @@ fn source_lanes(
 
     let mut lanes = Vec::new();
     for mut band in bands {
-        band.members
-            .sort_by_key(|member| along_axis(member.pixels, vertical).0);
+        super::order::by_rank(&mut band.members, |member| {
+            u64::from(along_axis(member.pixels, vertical).0)
+        });
         let mut run = Vec::new();
         let mut run_end = 0;
         for member in band.members {
@@ -342,7 +343,7 @@ fn source_lanes(
             ));
         }
     }
-    lanes.sort_by_key(|lane| {
+    super::order::by_axes(&mut lanes, |lane| {
         if vertical {
             (lane.region.x, lane.region.y)
         } else {

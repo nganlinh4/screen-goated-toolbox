@@ -12,8 +12,8 @@ use super::super::failure_cause::JobFailure;
 use super::job_registry::{self, JobHandle, JobState};
 use super::media_server;
 use super::subtitles::audio::compact_to_source_time;
-use super::subtitles::media::prepare_clip_media;
-use super::subtitles::types::{SubtitleClipRequest, SubtitleGenerationMethod};
+use super::subtitles::media::prepare_clip_audio;
+use super::subtitles::types::SubtitleClipRequest;
 
 #[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,12 +333,7 @@ fn run_job_inner(
                 request.clips.len()
             );
         }
-        let prepared = prepare_clip_media(
-            SubtitleGenerationMethod::GroqWhisperAccurate,
-            &request.source_type,
-            clip,
-        )?;
-        let samples = super::wav_decode::decode_wav_mono_i16(&prepared.bytes, "S2S")?;
+        let samples = prepare_clip_audio(&request.source_type, clip)?.samples;
         crate::log_info!(
             "[S2SNarration][job={}] clip {}/{} id={} prepared_samples={} duration_sec={:.3}",
             job_id,

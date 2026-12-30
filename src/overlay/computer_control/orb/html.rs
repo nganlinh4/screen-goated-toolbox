@@ -2,15 +2,6 @@
 //! (`../stage/page`), the app font served by the local font server, and the
 //! Material Symbols slots filled from the downloaded catalog (`glyphs.rs`).
 
-const STAGE_CSS: &str = include_str!("../stage/page/stage.css");
-const STAGE_SCRIPTS: [&str; 5] = [
-    include_str!("../stage/page/stage.js"),
-    include_str!("../stage/page/ink.js"),
-    include_str!("../stage/page/notes.js"),
-    include_str!("../stage/page/canvas.js"),
-    include_str!("../stage/page/around.js"),
-];
-
 /// Build the orb HTML to load into the overlay WebView.
 pub(super) fn generate_orb_html() -> String {
     let font_css = crate::overlay::html_components::font_manager::get_font_css();
@@ -26,20 +17,37 @@ pub(super) fn generate_orb_html() -> String {
         "vi" => "Nhập lệnh…",
         _ => "Type a command…",
     };
-    let html = include_str!("orb.html")
-        .replace("/*FONT_CSS*/", &font_css)
-        .replace("/*STAGE_CSS*/", STAGE_CSS)
-        .replace("<!--STAGE-->", &stage_scripts())
-        .replace("/*CMD_PLACEHOLDER*/", placeholder);
-    super::glyphs::fill_glyph_slots(&html)
+    render_page(&font_css, placeholder)
 }
 
-/// The scripts of the stage, after the icons their buttons use.
-fn stage_scripts() -> String {
-    let icons = super::glyphs::stage_icons();
-    let scripts = STAGE_SCRIPTS.map(|script| format!("<script>\n{script}</script>\n"));
-    format!(
-        "<script type=\"application/json\" id=\"stage-icons\">{icons}</script>\n{}",
-        scripts.concat()
-    )
+fn render_page(font_css: &str, placeholder: &str) -> String {
+    let mut html = crate::compressed_assets::orb_template();
+    for (slot, value) in [
+        ("/*CMD_PLACEHOLDER*/", placeholder),
+        ("/*FONT_CSS*/", font_css),
+    ] {
+        let offset = html.find(slot).expect("orb template slot");
+        html.replace_range(offset..offset + slot.len(), value);
+    }
+    html
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn packed_page_keeps_the_downloaded_icons_stage_and_runtime_slots() {
+        let source = super::super::static_page::assemble();
+        for slot in ["/*CMD_PLACEHOLDER*/", "/*FONT_CSS*/"] {
+            assert_eq!(source.matches(slot).count(), 1);
+        }
+        for slot in ["<!--STAGE-->", "/*STAGE_CSS*/", "<!--sgt-material-symbol:"] {
+            assert!(!source.contains(slot));
+        }
+        assert_eq!(
+            super::render_page("body { color: inherit; }", "⌨…"),
+            source
+                .replace("/*FONT_CSS*/", "body { color: inherit; }")
+                .replace("/*CMD_PLACEHOLDER*/", "⌨…")
+        );
+    }
 }

@@ -8,7 +8,7 @@ use anyhow::Result;
 use super::validation::validate_delivery_status;
 use super::{ARCHITECTURE, RUNTIME_ID, ensure_runtime, optional_delivery, version_root};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ComponentStatus {
     Installed { bytes: u64, version: String },
     Installing { progress: f32 },

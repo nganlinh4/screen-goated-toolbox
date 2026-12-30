@@ -2,6 +2,10 @@ from __future__ import annotations
 
 import importlib.util
 import base64
+import hashlib
+import json
+import zipfile
+import zlib
 import sys
 import tempfile
 from scripts.dev_cache_paths import unit_test_parent
@@ -30,7 +34,9 @@ class RecorderPackageContractTests(unittest.TestCase):
             license_path.write_bytes(b"Mozilla Public License Version 2.0\n")
             text = MODULE.license_record(license_path)
         result = MODULE.complete_license_inventory("fixture", packages, {"MPL-2.0": text})
-        self.assertEqual(result["standardLicenseTexts"]["MPL-2.0"], text)
+        ref = result["standardLicenseTexts"]["MPL-2.0"]
+        self.assertEqual(ref, {key: value for key, value in text.items() if key != "base64"})
+        self.assertEqual(result["documents"][ref["sha256"]]["text"].encode(), base64.b64decode(text["base64"]))
         self.assertEqual(result["packages"][0]["licenseTextIds"], ["MPL-2.0"])
 
     def test_supplemental_text_cannot_substitute_an_unrelated_license(self) -> None:
@@ -39,6 +45,52 @@ class RecorderPackageContractTests(unittest.TestCase):
             MODULE.complete_license_inventory("fixture", packages, {
                 "MPL-2.0": {"base64": base64.b64encode(b"unrelated text").decode("ascii")},
             })
+
+    def test_original_file_bytes_are_shared_without_merging_names_or_authors(self) -> None:
+        originals = [
+            ("LICENSE", b"\xef\xbb\xbfalpha\r\ncopyright\n"),
+            ("NOTICE", b"\xef\xbb\xbfalpha\r\ncopyright\n"),
+            ("LICENSE", b"beta\r\ncopyright\r\n"),
+            ("COPYING", b"\xff\x00\xfe"),
+        ]
+        packages = []
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temp:
+            for index, (name, content) in enumerate(originals):
+                path = Path(temp) / name
+                path.write_bytes(content)
+                packages.append({"name": str(index), "version": "1", "files": [MODULE.license_record(path)]})
+        inventory = MODULE.complete_license_inventory("fixture", packages)
+        saved = json.loads(json.dumps(inventory, ensure_ascii=False))
+        self.assertEqual(saved["schemaVersion"], 2)
+        self.assertEqual(len(saved["documents"]), 3)
+        for package, (name, content) in zip(saved["packages"], originals, strict=True):
+            ref, = package["files"]
+            self.assertEqual(ref["name"], name)
+            self.assertEqual(ref["sizeBytes"], len(content))
+            self.assertEqual(ref["sha256"], hashlib.sha256(content).hexdigest())
+            self.assertNotIn("base64", ref)
+            doc = saved["documents"][ref["sha256"]]
+            restored = doc["text"].encode() if "text" in doc else base64.b64decode(doc["base64"])
+            self.assertEqual(restored, content)
+        self.assertEqual(MODULE.complete_license_inventory("fixture", packages), inventory)
+        for key, value in (("sha256", "0" * 64), ("sizeBytes", 0)):
+            invalid = dict(packages[0]["files"][0])
+            invalid[key] = value
+            with self.assertRaisesRegex(RuntimeError, "does not match"):
+                MODULE.license_reference(invalid, {})
+
+    def test_streamed_entries_use_the_requested_deflate_level(self) -> None:
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as raw_temp:
+            path = Path(raw_temp) / "notice.txt"
+            data = b"\n".join(f"{index % 1357} license text {index % 9}".encode() for index in range(12000))
+            path.write_bytes(data)
+            archive = path.with_suffix(".zip")
+            MODULE.deterministic_zip(archive, [(path.name, path)])
+            expected = zlib.compressobj(9, zlib.DEFLATED, -15)
+            size = len(expected.compress(data) + expected.flush())
+            with zipfile.ZipFile(archive) as bundle:
+                self.assertEqual(bundle.read(path.name), data)
+                self.assertEqual(bundle.getinfo(path.name).compress_size, size)
 
     def test_package_is_deterministic_and_content_addressed(self) -> None:
         with tempfile.TemporaryDirectory(dir=unit_test_parent()) as raw_temp:

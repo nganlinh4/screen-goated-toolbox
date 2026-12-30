@@ -322,16 +322,16 @@ fn signal_delivery() {
     let _ = SIGNAL.try_send(());
 }
 
-pub(super) fn handle_child_event(event: ChildEvent, session_id: u64, generation: u64) {
+pub(super) fn handle_child_event(event: &ChildEvent, session_id: u64, generation: u64) {
     match event {
         ChildEvent::LayoutChanged { layout, .. } => {
             let _publication = SCENE_PUBLICATION
                 .lock()
                 .unwrap_or_else(|error| error.into_inner());
-            SCENE.lock().unwrap().layout = layout;
+            SCENE.lock().unwrap().layout = *layout;
         }
         ChildEvent::Input { role, body, .. } => {
-            handle_card_input(role, &body, session_id, generation)
+            handle_card_input(*role, body, session_id, generation)
         }
         ChildEvent::Close { .. } => super::manager::request_close_from_renderer(session_id),
         ChildEvent::RendererError { source, error } => {

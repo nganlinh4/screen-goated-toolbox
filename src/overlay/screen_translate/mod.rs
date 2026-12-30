@@ -20,6 +20,7 @@ mod inference_telemetry;
 mod lab_output;
 #[cfg(debug_assertions)]
 mod lab_queue;
+mod order;
 mod processing;
 mod render;
 mod render_mailbox;

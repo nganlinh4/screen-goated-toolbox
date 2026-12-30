@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
+import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
 import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
 
 internal data class PresetResultHtmlSettings(
@@ -79,8 +80,6 @@ internal class PresetResultHtmlBuilder(private val asset: (String) -> String) {
             "FIT_SCRIPT" to fitScript,
             "RESULT_JS" to presetResultJavascript(asset),
         )
-        return replacements.entries.fold(presetResultBaseHtmlTemplate()) { html, (token, value) ->
-            html.replace("{{$token}}", value)
-        }
+        return fillOverlayTemplate(presetResultBaseHtmlTemplate(), replacements)
     }
 }

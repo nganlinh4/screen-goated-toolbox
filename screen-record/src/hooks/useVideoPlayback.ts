@@ -2,8 +2,8 @@ import {
   useState,
   useRef,
   useEffect,
+  useEffectEvent,
   useCallback,
-  useMemo,
   useSyncExternalStore,
 } from "react";
 import { videoRenderer } from "@/lib/videoRenderer";
@@ -11,7 +11,6 @@ import { createVideoController } from "@/lib/videoController";
 import { notifyUserError } from "@/lib/userNotifications";
 import { PREVIEW_MEDIA_MOUNTED, type PreviewMediaElements } from "@/lib/previewMediaLifecycle";
 import { cloneBackgroundConfig } from "@/lib/backgroundConfig";
-import { normalizeSubtitleTrackState } from "@/lib/subtitleTracks";
 import { thumbnailGenerator } from "@/lib/thumbnailGenerator";
 import { getBaseTimelineThumbnailCount } from "@/lib/timelineThumbnailCount";
 import { useTimelineOnlyPlayback } from "@/hooks/useTimelineOnlyPlayback";
@@ -91,10 +90,6 @@ export function useVideoPlayback({
   const thumbnailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const thumbnailCacheRef = useRef<Map<string, string[]>>(new Map());
   const currentTimeRef = useRef(0);
-  const normalizedSegment = useMemo(
-    () => (segment ? normalizeSubtitleTrackState(segment) : null),
-    [segment],
-  );
 
   const getRequestedThumbnailCount = useCallback(
     (thumbnailSegment: VideoSegment | null | undefined) => {
@@ -103,7 +98,100 @@ export function useVideoPlayback({
     [],
   );
 
-  // Initialize controller
+  const renderTimelineOnlyFrame = useCallback((time: number) => {
+    if (!segment || !videoRef.current || !canvasRef.current) return;
+    void videoRenderer.drawFrame({
+      video: videoRef.current,
+      webcamVideo: webcamVideoRef.current,
+      canvas: canvasRef.current,
+      tempCanvas: tempCanvasRef.current,
+      segment: segment.mediaMode === "timelineOnly" ? segment : { ...segment, mediaMode: "timelineOnly" },
+      backgroundConfig: cloneBackgroundConfig(backgroundConfig),
+      webcamConfig,
+      mousePositions: mousePositionsRef.current,
+      currentTime: time,
+      outputFrameRate,
+      interactiveBackgroundPreview,
+    });
+  }, [
+    backgroundConfig,
+    interactiveBackgroundPreview,
+    mousePositionsRef,
+    segment,
+    outputFrameRate,
+    webcamConfig,
+  ]);
+
+  const renderFrame = useCallback(() => {
+    if (!segment || !videoRef.current || !canvasRef.current) return;
+    if (isTimelineOnly) {
+      renderTimelineOnlyFrame(currentTimeRef.current);
+      return;
+    }
+    if (!videoRef.current.paused) return;
+
+    videoRenderer.drawFrame({
+      video: videoRef.current,
+      webcamVideo: webcamVideoRef.current,
+      canvas: canvasRef.current,
+      tempCanvas: tempCanvasRef.current,
+      segment: getPlaybackRenderSegment(segment, isCropping),
+      backgroundConfig: getPlaybackRenderBackground(backgroundConfig, isCropping),
+      webcamConfig,
+      mousePositions: mousePositionsRef.current,
+      currentTime: videoRef.current.currentTime,
+      outputFrameRate,
+      interactiveBackgroundPreview,
+    });
+  }, [
+    segment,
+    outputFrameRate,
+    backgroundConfig,
+    webcamConfig,
+    interactiveBackgroundPreview,
+    isCropping,
+    isTimelineOnly,
+    renderTimelineOnlyFrame,
+  ]);
+
+  const syncPreview = useCallback(() => {
+    const video = videoRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas || !segment) return;
+    if (isTimelineOnly) {
+      renderTimelineOnlyFrame(currentTimeRef.current);
+      return;
+    }
+    const renderOptions = buildPlaybackRenderOptions({
+      segment, backgroundConfig, webcamConfig, mousePositions: mousePositionsRef.current,
+      isCropping, outputFrameRate, interactiveBackgroundPreview,
+    });
+    // The controller schedules one frame when paused. A running loop reads
+    // the updated render context on its next frame without restarting playback.
+    videoControllerRef.current?.updateRenderOptions(renderOptions);
+    videoRenderer.updateRenderContext({
+      video,
+      webcamVideo: webcamVideoRef.current,
+      canvas,
+      tempCanvas: tempCanvasRef.current,
+      ...renderOptions,
+      currentTime: video.currentTime,
+    });
+  }, [
+    backgroundConfig,
+    interactiveBackgroundPreview,
+    isCropping,
+    isTimelineOnly,
+    mousePositionsRef,
+    outputFrameRate,
+    renderTimelineOnlyFrame,
+    segment,
+    webcamConfig,
+  ]);
+
+  // A lazy editor can attach after the render-options effect already ran.
+  // Read the latest project without recreating the controller on every edit.
+  const syncOnMount = useEffectEvent(syncPreview);
   useEffect(() => {
     let detach: (() => void) | undefined;
     let attachedVideo: HTMLVideoElement | null = null;
@@ -138,67 +226,12 @@ export function useVideoPlayback({
         controller.destroy();
         if (videoControllerRef.current === controller) videoControllerRef.current = undefined;
       };
+      if (elements) syncOnMount();
     };
     window.addEventListener(PREVIEW_MEDIA_MOUNTED, attach);
     attach();
     return () => { window.removeEventListener(PREVIEW_MEDIA_MOUNTED, attach); detach?.(); };
   }, []);
-
-  const renderTimelineOnlyFrame = useCallback((time: number) => {
-    if (!normalizedSegment || !videoRef.current || !canvasRef.current) return;
-    void videoRenderer.drawFrame({
-      video: videoRef.current,
-      webcamVideo: webcamVideoRef.current,
-      canvas: canvasRef.current,
-      tempCanvas: tempCanvasRef.current,
-      segment: { ...normalizedSegment, mediaMode: "timelineOnly" },
-      backgroundConfig: cloneBackgroundConfig(backgroundConfig),
-      webcamConfig,
-      mousePositions: mousePositionsRef.current,
-      currentTime: time,
-      outputFrameRate,
-      interactiveBackgroundPreview,
-    });
-  }, [
-    backgroundConfig,
-    interactiveBackgroundPreview,
-    mousePositionsRef,
-    normalizedSegment,
-    outputFrameRate,
-    webcamConfig,
-  ]);
-
-  const renderFrame = useCallback(() => {
-    if (!normalizedSegment || !videoRef.current || !canvasRef.current) return;
-    if (isTimelineOnly) {
-      renderTimelineOnlyFrame(currentTimeRef.current);
-      return;
-    }
-    if (!videoRef.current.paused) return;
-
-    videoRenderer.drawFrame({
-      video: videoRef.current,
-      webcamVideo: webcamVideoRef.current,
-      canvas: canvasRef.current,
-      tempCanvas: tempCanvasRef.current,
-      segment: getPlaybackRenderSegment(normalizedSegment, isCropping),
-      backgroundConfig: getPlaybackRenderBackground(backgroundConfig, isCropping),
-      webcamConfig,
-      mousePositions: mousePositionsRef.current,
-      currentTime: videoRef.current.currentTime,
-      outputFrameRate,
-      interactiveBackgroundPreview,
-    });
-  }, [
-    normalizedSegment,
-    outputFrameRate,
-    backgroundConfig,
-    webcamConfig,
-    interactiveBackgroundPreview,
-    isCropping,
-    isTimelineOnly,
-    renderTimelineOnlyFrame,
-  ]);
 
   const togglePlayPause = useCallback(() => {
     if (isTimelineOnly) {
@@ -210,7 +243,7 @@ export function useVideoPlayback({
 
   const seek = useCallback((time: number) => {
     if (isTimelineOnly) {
-      const safeDuration = Math.max(duration, normalizedSegment?.trimEnd ?? 0, 0);
+      const safeDuration = Math.max(duration, segment?.trimEnd ?? 0, 0);
       const clamped = Math.max(0, Math.min(time, safeDuration));
       currentTimeRef.current = clamped;
       setCurrentTime(clamped);
@@ -218,7 +251,7 @@ export function useVideoPlayback({
       return;
     }
     videoControllerRef.current?.seek(time);
-  }, [duration, isTimelineOnly, normalizedSegment?.trimEnd, renderTimelineOnlyFrame]);
+  }, [duration, isTimelineOnly, segment?.trimEnd, renderTimelineOnlyFrame]);
 
   const flushSeek = useCallback(() => {
     if (isTimelineOnly) return;
@@ -403,23 +436,22 @@ export function useVideoPlayback({
   }, [currentTime]);
 
   useEffect(() => {
-    if (!isTimelineOnly || !normalizedSegment) return;
-    const safeDuration = Math.max(normalizedSegment.trimEnd, duration, 1);
+    if (!isTimelineOnly || !segment) return;
+    const safeDuration = Math.max(segment.trimEnd, duration, 1);
     if (duration !== safeDuration) setDuration(safeDuration);
     setIsVideoReady(true);
     setCurrentVideo(null);
-    setThumbnails([]);
+    setThumbnails((current) => current.length ? [] : current);
     if (currentTimeRef.current > safeDuration) {
       currentTimeRef.current = safeDuration;
       setCurrentTime(safeDuration);
     }
-    renderTimelineOnlyFrame(currentTimeRef.current);
-  }, [duration, isTimelineOnly, renderTimelineOnlyFrame, normalizedSegment]);
+  }, [duration, isTimelineOnly, segment]);
 
   useTimelineOnlyPlayback({
     isTimelineOnly,
     isPlaying,
-    segment: normalizedSegment,
+    segment,
     duration,
     currentTimeRef,
     setCurrentTime,
@@ -427,77 +459,7 @@ export function useVideoPlayback({
     renderFrame: renderTimelineOnlyFrame,
   });
 
-  // Render options sync — apply isCropping overrides so the controller always
-  // renders the correct view (e.g. after seeked events, thumbnail generation).
-  useEffect(() => {
-    if (isTimelineOnly) {
-      renderFrame();
-      return;
-    }
-    if (!normalizedSegment || !videoControllerRef.current) return;
-    videoControllerRef.current.updateRenderOptions(buildPlaybackRenderOptions({
-      segment: normalizedSegment,
-      backgroundConfig,
-      webcamConfig,
-      mousePositions: mousePositionsRef.current,
-      isCropping,
-      outputFrameRate,
-      interactiveBackgroundPreview,
-    }));
-  }, [
-    normalizedSegment,
-    outputFrameRate,
-    backgroundConfig,
-    webcamConfig,
-    interactiveBackgroundPreview,
-    isCropping,
-    isTimelineOnly,
-    renderFrame,
-  ]);
-
-  // Render context sync — update the running animation loop's context when
-  // segment/backgroundConfig/isCropping change, WITHOUT restarting the loop.
-  // VideoController.handlePlay owns startAnimation; the loop self-exits on pause.
-  // This eliminates the stop→start thrashing that caused audio play/pause AbortErrors.
-  useEffect(() => {
-    if (isTimelineOnly) {
-      renderFrame();
-      return;
-    }
-    const video = videoRef.current;
-    if (!video || !normalizedSegment) return;
-    // Update context for the animation loop (picked up on next RAF tick)
-    const renderOptions = buildPlaybackRenderOptions({
-      segment: normalizedSegment,
-      backgroundConfig,
-      webcamConfig,
-      mousePositions: mousePositionsRef.current,
-      isCropping,
-      outputFrameRate,
-      interactiveBackgroundPreview,
-    });
-    videoRenderer.updateRenderContext({
-      video,
-      webcamVideo: webcamVideoRef.current,
-      canvas: canvasRef.current!,
-      tempCanvas: tempCanvasRef.current,
-      ...renderOptions,
-      currentTime: video.currentTime,
-    });
-
-    if (video.paused) {
-      renderFrame();
-    }
-  }, [
-    normalizedSegment,
-    outputFrameRate,
-    backgroundConfig,
-    webcamConfig,
-    interactiveBackgroundPreview,
-    isCropping,
-    renderFrame,
-    isTimelineOnly,
-  ]);
+  useEffect(syncPreview, [syncPreview]);
 
   // Cleanup URLs
   useEffect(() => {

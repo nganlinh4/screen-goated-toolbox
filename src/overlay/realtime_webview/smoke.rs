@@ -35,35 +35,46 @@ pub(crate) fn run() -> i32 {
         crate::debug_log::log_debug("[RealtimeSmoke] status=failed reason=first_scene_not_visible");
         return 1;
     }
+    const START: &str = "Realtime compositor 🟢";
+    const END: &str = "Realtime compositor 🟣";
+    super::parent::update_text(
+        CardRole::Transcription,
+        CardText {
+            committed: START.into(),
+            draft: String::new(),
+        },
+    );
     for frame in 0..240 {
-        super::parent::update_text(
+        super::parent::publish_text(
             CardRole::Transcription,
-            CardText {
-                committed: "Unified realtime compositor".to_string(),
-                draft: format!(" streams frame {frame} without an unbounded queue."),
-            },
+            if frame < 120 { START } else { END },
+            &format!("frame {frame}"),
         );
         super::parent::update_volume((frame as f32 * 0.11).sin().abs());
         std::thread::sleep(Duration::from_millis(8));
     }
-    let expected = super::parent::scene_snapshot().transcription;
+    let expected = format!("{END} frame 239");
+    let streamed = read_state::verify_transcript("stream", &expected);
     if !super::supervisor::restart_and_wait(Duration::from_secs(10)) {
         crate::debug_log::log_debug("[RealtimeSmoke] status=failed reason=restart_not_ready");
         return 1;
     }
-    std::thread::sleep(Duration::from_millis(500));
-    let restored = super::parent::scene_snapshot().transcription == expected;
+    let restored = read_state::verify_transcript("restore", &expected);
     let read_preserved = read_state::verify();
     super::parent::set_active(false);
     crate::debug_log::log_debug(&format!(
-        "[RealtimeSmoke] status={} restart_restored={restored} read_preserved={read_preserved}",
-        if restored && read_preserved {
+        "[RealtimeSmoke] status={} stream_visible={streamed} restart_restored={restored} read_preserved={read_preserved}",
+        if streamed && restored && read_preserved {
             "passed"
         } else {
             "failed"
         }
     ));
-    if restored && read_preserved { 0 } else { 1 }
+    if streamed && restored && read_preserved {
+        0
+    } else {
+        1
+    }
 }
 
 fn smoke_scene() -> RealtimeScene {

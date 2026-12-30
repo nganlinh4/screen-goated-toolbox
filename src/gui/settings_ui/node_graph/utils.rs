@@ -4,13 +4,6 @@ use crate::gui::widgets::filled_button;
 use eframe::egui;
 use std::collections::HashMap;
 
-/// Request a node graph view reset (scale=1.0, centered)
-/// This sets a flag that the patched egui-snarl library will check
-pub fn request_node_graph_view_reset(ctx: &egui::Context) {
-    let reset_id = egui::Id::new("snarl_reset_view");
-    ctx.data_mut(|d| d.insert_temp(reset_id, true));
-}
-
 pub fn show_language_vars(
     ui: &mut egui::Ui,
     search_hint: &str,

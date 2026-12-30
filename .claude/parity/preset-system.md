@@ -301,6 +301,7 @@
   destination. If isolated gesture support is unavailable, the embedded control
   reports failure and the native result control remains available.
 - Edit/refine, undo/redo, share/download, and speaker actions are real Android actions. Refine starts with the endpoint that actually produced the displayed text when it is text-capable, then uses the current adaptive Text-to-Text retry chain and circuit policy. Its result badge follows the endpoint that completes the refine. Every attempt has the interactive deadlines of a preset step. On Windows, a result that a vision model read from a picture keeps that picture, so its refine walks the Image-to-Text chain instead. Do not list implemented actions as placeholders.
+- Shared result buttons declare their action in the Windows markup. Android uses the same identifier for disabled states and restores the original handler when a control becomes available again.
 - Android result controls expose the Markdown/plain toggle. Plain mode escapes the source text and preserves it through streaming, refinement, history navigation, and theme changes. Raw HTML documents keep their own lifecycle and do not expose the toggle. Broom mouse-button variants remain desktop-specific.
 - Tablet acceptance exercises the real language picker and overlay WebViews in
   both distributions: language selection persists, continuous submissions clear

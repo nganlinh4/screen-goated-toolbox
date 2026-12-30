@@ -18,8 +18,7 @@ impl Drop for Resources {
             }
             logic::reset_magnification();
             *GESTURE_CAPTURE.lock().unwrap_or_else(|p| p.into_inner()) = None;
-            crate::overlay::cached_dib::with(&OVERLAY_DIB, |dib| dib.release());
-            reset_last_rendered();
+            SURFACE.release();
             RECT_OVERLAY_HWND.store(0, Ordering::SeqCst);
             DRAG_RENDER_PENDING.store(false, Ordering::SeqCst);
             OVERLAY_THREAD_ID.store(0, Ordering::SeqCst);
@@ -55,7 +54,7 @@ pub(super) fn run(id: u64, request: lifecycle::Request) -> Result<(), &'static s
         *ZOOM_LEVEL.lock().unwrap() = 1.0;
         *GESTURE_CAPTURE.lock().unwrap() = None;
         CURRENT_DIM_ALPHA.store(0, Ordering::Release);
-        reset_last_rendered();
+        SURFACE.invalidate();
         if !live(id) {
             return Ok(());
         }

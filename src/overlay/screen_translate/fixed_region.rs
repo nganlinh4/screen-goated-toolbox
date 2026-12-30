@@ -4,7 +4,7 @@ use crate::config::types::ScreenTranslateRegion;
 use anyhow::{Context, Result, ensure};
 use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Monitor {
     name: String,
     bounds: RECT,
@@ -19,23 +19,34 @@ unsafe extern "system" fn collect(
     _: *mut RECT,
     data: LPARAM,
 ) -> windows::core::BOOL {
-    unsafe {
-        let mut info = MONITORINFOEXW::default();
-        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-        if GetMonitorInfoW(monitor, &mut info.monitorInfo).as_bool() {
-            let count = info
-                .szDevice
-                .iter()
-                .position(|c| *c == 0)
-                .unwrap_or(info.szDevice.len());
-            let monitors = &mut *(data.0 as *mut Vec<Monitor>);
-            monitors.push(Monitor {
-                name: String::from_utf16_lossy(&info.szDevice[..count]),
-                bounds: info.monitorInfo.rcMonitor,
-            });
-        }
-        true.into()
+    if let Some(info) = monitor_info(monitor) {
+        // SAFETY: resolve passes this Vec to synchronous EnumDisplayMonitors.
+        let monitors = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
+        monitors.push(info);
     }
+    true.into()
+}
+
+fn monitor_info(monitor: HMONITOR) -> Option<Monitor> {
+    let mut info = MONITORINFOEXW::default();
+    info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+    if !unsafe { GetMonitorInfoW(monitor, &mut info.monitorInfo) }.as_bool() {
+        return None;
+    }
+    let count = info
+        .szDevice
+        .iter()
+        .position(|c| *c == 0)
+        .unwrap_or(info.szDevice.len());
+    Some(Monitor {
+        name: String::from_utf16_lossy(&info.szDevice[..count]),
+        bounds: info.monitorInfo.rcMonitor,
+    })
+}
+
+fn same_monitor(monitor: &Monitor, rect: RECT) -> bool {
+    let current = unsafe { MonitorFromRect(&rect, MONITOR_DEFAULTTONULL) };
+    !current.is_invalid() && monitor_info(current).as_ref() == Some(monitor)
 }
 
 fn resolve(saved: Option<&ScreenTranslateRegion>, editing: bool) -> Result<(Monitor, RECT)> {
@@ -132,24 +143,12 @@ pub(crate) fn translate() {
                 .lock()
                 .ok()
                 .and_then(|app| app.config.screen_translate.fixed_region.clone());
-            let (_, rect) = resolve(saved.as_ref(), false)?;
-            let capture = crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
-            let crop = unsafe {
-                RECT {
-                    left: rect.left - GetSystemMetrics(SM_XVIRTUALSCREEN),
-                    top: rect.top - GetSystemMetrics(SM_YVIRTUALSCREEN),
-                    right: rect.right - GetSystemMetrics(SM_XVIRTUALSCREEN),
-                    bottom: rect.bottom - GetSystemMetrics(SM_YVIRTUALSCREEN),
-                }
-            };
-            ensure!(
-                crop.left >= 0
-                    && crop.top >= 0
-                    && crop.right <= capture.width
-                    && crop.bottom <= capture.height,
-                Stage::LayoutChanged
-            );
-            let image = crate::overlay::selection::extract_crop_from_hbitmap_public(&capture, crop);
+            let (monitor, rect) = resolve(saved.as_ref(), false)?;
+            let image = crate::screen_capture::capture_region(rect);
+            // Even a different display occupying the same coordinates must
+            // never become the source of a saved-region translation.
+            ensure!(same_monitor(&monitor, rect), Stage::LayoutChanged);
+            let image = image.context(Stage::Capture)?;
             // Freeze the source before first-use progress can appear on screen.
             super::prepare_detector();
             super::capture_target().process(
@@ -182,6 +181,7 @@ pub(crate) fn edit(
                 let (monitor, rect) = resolve(saved.as_ref(), true)?;
                 let capture =
                     crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
+                ensure!(same_monitor(&monitor, rect), Stage::LayoutChanged);
                 let selected = crate::screen_capture::with_published_capture(capture, || {
                     crate::overlay::selection::edit_region(rect, monitor.bounds)
                 })??;

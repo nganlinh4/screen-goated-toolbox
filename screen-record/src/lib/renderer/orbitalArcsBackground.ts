@@ -1,5 +1,5 @@
 import type { OrbitalArcsBackgroundPreset } from '@/lib/backgroundPresets';
-import { clamp01, hashNoise, hexToLinear, linearToSrgb, mix, smoothstep } from './gradientMath';
+import { clamp01, distance2D, hashNoise, hexToLinear, linearToSrgbByte, mix, smoothstep } from './gradientMath';
 
 function sampleOrbitalArc(
   point: [number, number],
@@ -8,7 +8,7 @@ function sampleOrbitalArc(
   thickness: number,
   intensity: number
 ): { field: number; band: number; core: number } {
-  const ringDistance = Math.abs(Math.hypot(point[0] - center[0], point[1] - center[1]) - radius);
+  const ringDistance = Math.abs(distance2D(point[0] - center[0], point[1] - center[1]) - radius);
   const edgeSoftness = Math.max(thickness * 0.62, 0.025);
   const field = (1 - smoothstep(thickness * 1.4, thickness * 6.8, ringDistance)) * intensity;
   const band = (1 - smoothstep(thickness, thickness + edgeSoftness, ringDistance)) * intensity;
@@ -25,8 +25,8 @@ function sampleOrbitalSweepWeight(
   const pointDy = point[1] - center[1];
   const focusDx = canvasCenter[0] - center[0];
   const focusDy = canvasCenter[1] - center[1];
-  const pointLen = Math.max(Math.hypot(pointDx, pointDy), 1e-5);
-  const focusLen = Math.max(Math.hypot(focusDx, focusDy), 1e-5);
+  const pointLen = Math.max(distance2D(pointDx, pointDy), 1e-5);
+  const focusLen = Math.max(distance2D(focusDx, focusDy), 1e-5);
   const facing =
     ((pointDx / pointLen) * (focusDx / focusLen)) +
     ((pointDy / pointLen) * (focusDy / focusLen));
@@ -63,7 +63,7 @@ export function fillOrbitalArcsBackgroundPixels(
       const edgeBias = mix(
         preset.centerCalm,
         1,
-        smoothstep(0.16, 0.88, Math.hypot(centeredX, centeredY))
+        smoothstep(0.16, 0.88, distance2D(centeredX, centeredY))
       );
 
       let litR = mix(baseStartColor[0], baseEndColor[0], baseMix) * mix(0.82, 0.96, ambient);
@@ -122,7 +122,7 @@ export function fillOrbitalArcsBackgroundPixels(
       const vignette = smoothstep(
         preset.vignetteStart,
         preset.vignetteEnd,
-        Math.hypot(centeredX, centeredY)
+        distance2D(centeredX, centeredY)
       ) * preset.vignetteStrength;
       litR = mix(litR, litR * 0.84, vignette);
       litG = mix(litG, litG * 0.84, vignette);
@@ -135,9 +135,9 @@ export function fillOrbitalArcsBackgroundPixels(
         litB += noise;
       }
 
-      data[idx++] = Math.round(clamp01(linearToSrgb(litR)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litG)) * 255);
-      data[idx++] = Math.round(clamp01(linearToSrgb(litB)) * 255);
+      data[idx++] = linearToSrgbByte(litR);
+      data[idx++] = linearToSrgbByte(litG);
+      data[idx++] = linearToSrgbByte(litB);
       data[idx++] = 255;
     }
   }

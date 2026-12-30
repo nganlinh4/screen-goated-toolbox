@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "template": "{{LABEL}} {{SCRIPT}}",
+      "values": {"LABEL": "A {{SCRIPT}} B", "SCRIPT": "start()"},
+      "expected": "A {{SCRIPT}} B start()"
+    },
+    {
+      "template": ".panel{{{CSS}}}{{BODY}}{{BODY}}",
+      "values": {"CSS": "color:inherit", "BODY": "메모🙂"},
+      "expected": ".panel{color:inherit}메모🙂메모🙂"
+    },
+    {
+      "template": "{{UNSET}} {{BLANK}} {{X}} {{OPEN",
+      "values": {"BLANK": "", "X": "lời"},
+      "expected": "{{UNSET}}  lời {{OPEN"
+    },
+    {
+      "template": "{{broken {{REAL}}}}",
+      "values": {"REAL": "{{REAL}}!"},
+      "expected": "{{broken {{REAL}}!}}"
+    },
+    {
+      "template": "plain text",
+      "values": {"EXTRA": "unused"},
+      "expected": "plain text"
+    }
+  ]
+}

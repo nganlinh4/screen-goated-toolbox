@@ -28,3 +28,6 @@ pub mod window_selector;
 
 pub static GLOBAL_WEBVIEW_MUTEX: LazyLock<std::sync::Mutex<()>> =
     LazyLock::new(|| std::sync::Mutex::new(()));
+
+// The standalone worker has no packed template runtime.
+pub(crate) use std::format as format_page;

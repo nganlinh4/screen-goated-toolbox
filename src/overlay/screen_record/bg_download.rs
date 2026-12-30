@@ -50,7 +50,7 @@ pub struct DownloadableBackground {
     pub bytes: u64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 #[cfg(not(feature = "recorder-worker"))]
 pub struct DownloadableBackgroundSummary {
     pub downloaded_count: usize,

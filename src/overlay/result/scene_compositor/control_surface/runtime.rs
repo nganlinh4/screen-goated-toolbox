@@ -247,12 +247,12 @@ function generateButtonsHTML(hwnd, state, isVertical) {
 
     if (!state.groupActions) {
         const backHideClass = canGoBack ? '' : 'hidden';
-        buttons += `<div class="btn ${backHideClass}" onclick="action('${hwnd}', 'back')" data-l10n-title="back" aria-label="${escapeAttribute(window.L10N.back)}">
+        buttons += `<div class="btn ${backHideClass}" data-action="back" onclick="action('${hwnd}', 'back')" data-l10n-title="back" aria-label="${escapeAttribute(window.L10N.back)}">
             ${window.iconSvgs.arrow_back}
         </div>`;
 
         const forwardHideClass = canGoForward ? '' : 'hidden';
-        buttons += `<div class="btn ${forwardHideClass}" onclick="action('${hwnd}', 'forward')" data-l10n-title="forward" aria-label="${escapeAttribute(window.L10N.forward)}">
+        buttons += `<div class="btn ${forwardHideClass}" data-action="forward" onclick="action('${hwnd}', 'forward')" data-l10n-title="forward" aria-label="${escapeAttribute(window.L10N.forward)}">
             ${window.iconSvgs.arrow_forward}
         </div>`;
     }
@@ -274,36 +274,36 @@ function generateButtonsHTML(hwnd, state, isVertical) {
         </div>
     </div>`;
 
-    buttons += `<div class="btn ${state.copySuccess ? 'success' : ''} ${hideClass}" onclick="action('${hwnd}', 'copy')" data-l10n-title="copy" aria-label="${escapeAttribute(window.L10N.copy)}">
+    buttons += `<div class="btn ${state.copySuccess ? 'success' : ''} ${hideClass}" data-action="copy" onclick="action('${hwnd}', 'copy')" data-l10n-title="copy" aria-label="${escapeAttribute(window.L10N.copy)}">
         ${window.iconSvgs[state.copySuccess ? 'check' : 'content_copy']}
     </div>`;
 
     if (!state.groupActions && state.hasUndo) {
-        buttons += `<div class="btn ${hideClass}" onclick="action('${hwnd}', 'undo')" data-l10n-title="undo" aria-label="${escapeAttribute(window.L10N.undo)}">
+        buttons += `<div class="btn ${hideClass}" data-action="undo" onclick="action('${hwnd}', 'undo')" data-l10n-title="undo" aria-label="${escapeAttribute(window.L10N.undo)}">
             ${window.iconSvgs.undo}
         </div>`;
     }
 
     if (!state.groupActions && state.hasRedo) {
-        buttons += `<div class="btn ${hideClass}" onclick="action('${hwnd}', 'redo')" data-l10n-title="redo" aria-label="${escapeAttribute(window.L10N.redo)}">
+        buttons += `<div class="btn ${hideClass}" data-action="redo" onclick="action('${hwnd}', 'redo')" data-l10n-title="redo" aria-label="${escapeAttribute(window.L10N.redo)}">
             ${window.iconSvgs.redo}
         </div>`;
     }
 
-    if (state.editEnabled !== false) buttons += `<div class="btn ${hideClass}" onclick="action('${hwnd}', 'edit')" data-l10n-title="edit" aria-label="${escapeAttribute(window.L10N.edit)}">
+    if (state.editEnabled !== false) buttons += `<div class="btn ${hideClass}" data-action="edit" onclick="action('${hwnd}', 'edit')" data-l10n-title="edit" aria-label="${escapeAttribute(window.L10N.edit)}">
         ${window.iconSvgs.auto_awesome}
     </div>`;
 
     if (state.copyImage) buttons += `<div class="btn copy-image-btn ${hideClass}" onclick="window.__SGT_SOURCE_IMAGE__.request('${hwnd}')" data-l10n-title="copy_image" aria-label="${escapeAttribute(window.L10N.copy_image)}">
         ${window.iconSvgs.filter}
     </div>`;
-    else buttons += `<div class="btn ${hideClass}" onclick="action('${hwnd}', 'download')" data-l10n-title="download" aria-label="${escapeAttribute(window.L10N.download)}">
+    else buttons += `<div class="btn ${hideClass}" data-action="download" onclick="action('${hwnd}', 'download')" data-l10n-title="download" aria-label="${escapeAttribute(window.L10N.download)}">
         ${window.iconSvgs.download}
     </div>`;
 
     const speakerIcon = state.ttsLoading ? 'hourglass_empty' : (state.ttsSpeaking ? 'stop' : 'volume_up');
     const speakerClass = state.ttsLoading ? 'loading' : (state.ttsSpeaking ? 'active' : '');
-    buttons += `<div class="btn ${speakerClass} ${hideClass}" onclick="action('${hwnd}', 'speaker')" data-l10n-title="speaker" aria-label="${escapeAttribute(window.L10N.speaker)}">
+    buttons += `<div class="btn ${speakerClass} ${hideClass}" data-action="speaker" onclick="action('${hwnd}', 'speaker')" data-l10n-title="speaker" aria-label="${escapeAttribute(window.L10N.speaker)}">
         ${window.iconSvgs[speakerIcon]}
     </div>`;
 

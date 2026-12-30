@@ -2,7 +2,9 @@
 
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd, html};
 
-use super::css::{MARKDOWN_CSS, get_compositor_font_style, get_export_font_style, get_theme_css};
+use super::css::{
+    get_compositor_font_style, get_export_font_style, get_markdown_css, get_theme_css,
+};
 use super::html_utils::{
     escape_html_text, inject_gridjs, inject_render_diagnostics, inject_result_surface_css,
     inject_scrollbar_css, inject_storage_polyfill, normalize_html_content,
@@ -134,7 +136,7 @@ fn markdown_to_html_with_font_style(markdown: &str, font_style: impl FnOnce() ->
 </html>"#,
         theme_css,
         font_style,
-        MARKDOWN_CSS,
+        get_markdown_css(),
         gridjs_head,
         katex_head,
         html_output,

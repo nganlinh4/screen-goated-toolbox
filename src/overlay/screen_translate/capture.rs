@@ -4,8 +4,7 @@ use std::sync::atomic::AtomicBool;
 use anyhow::{Context, Result};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetSystemMetrics, GetWindowRect, SM_CXSCREEN, SM_CXVIRTUALSCREEN,
-    SM_CYSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+    GetForegroundWindow, GetSystemMetrics, GetWindowRect, SM_CXSCREEN, SM_CYSCREEN,
 };
 
 use super::failure::Stage;
@@ -121,30 +120,16 @@ fn report_job_end(job_id: u64, cancel: &AtomicBool, result: Result<()>) {
 }
 
 fn capture_foreground() -> Result<CapturedRegion> {
-    let capture = crate::screen_capture::capture_screen_fast().context(Stage::Capture)?;
-    let virtual_left = unsafe { GetSystemMetrics(SM_XVIRTUALSCREEN) };
-    let virtual_top = unsafe { GetSystemMetrics(SM_YVIRTUALSCREEN) };
-    let virtual_width = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) };
-    let virtual_height = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) };
     let mut window_rect = RECT::default();
     let window = unsafe { GetForegroundWindow() };
     unsafe { GetWindowRect(window, &mut window_rect) }.context(Stage::Capture)?;
-    let left = (window_rect.left - virtual_left).clamp(0, virtual_width.saturating_sub(1));
-    let top = (window_rect.top - virtual_top).clamp(0, virtual_height.saturating_sub(1));
-    let right = (window_rect.right - virtual_left).clamp(left + 1, virtual_width);
-    let bottom = (window_rect.bottom - virtual_top).clamp(top + 1, virtual_height);
-    let crop_rect = RECT {
-        left,
-        top,
-        right,
-        bottom,
-    };
-    let image = crate::overlay::selection::extract_crop_from_hbitmap_public(&capture, crop_rect);
+    let rect = crate::screen_capture::visible_region(window_rect).context(Stage::Capture)?;
+    let image = crate::screen_capture::capture_region(rect).context(Stage::Capture)?;
     Ok(CapturedRegion {
+        width: image.width(),
+        height: image.height(),
         image,
-        left: left + virtual_left,
-        top: top + virtual_top,
-        width: (right - left) as u32,
-        height: (bottom - top) as u32,
+        left: rect.left,
+        top: rect.top,
     })
 }

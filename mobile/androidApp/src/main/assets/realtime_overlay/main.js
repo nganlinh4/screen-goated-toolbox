@@ -225,6 +225,7 @@
 
         window.setAudioSource = setAudioSource;
         window.setTranslationModel = setTranslationModel;
+        window.switchModel = setTranslationModel;
         window.setTranscriptionModel = setTranscriptionModel;
         window.setFontSize = setFontSize;
         window.setTheme = function(isDark) {

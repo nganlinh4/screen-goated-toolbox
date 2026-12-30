@@ -17,7 +17,7 @@ pub(super) fn list_snapshot_at(path: &Path, tool: &str) -> Result<Vec<ResultHist
                 && output_may_exist(Path::new(&entry.output_path))
         })
         .collect::<Vec<_>>();
-    entries.sort_by_key(|entry| std::cmp::Reverse(entry.created_at_ms));
+    newest_first(&mut entries);
     Ok(entries)
 }
 

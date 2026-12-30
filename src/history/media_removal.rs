@@ -3,14 +3,13 @@
 //! the handle that was checked.
 
 use super::super::media_names::{history_media_name_matches, legacy_media_name};
-use super::{HistoryItem, MediaProof, MediaRef, file_identity};
+use super::{HistoryCache, MediaProof, MediaRef, file_identity};
 pub(super) use crate::verified_scratch::delete_through;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
-use std::sync::Mutex;
 use windows::Win32::Storage::FileSystem::{
     DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
     FILE_SHARE_READ,
@@ -19,11 +18,7 @@ use windows::Win32::Storage::FileSystem::{
 /// Removes the backing files of items that left the committed snapshot. A
 /// proved file goes only while it is still the object history wrote; a file
 /// saved before media proofs goes if its name holds a regular file.
-pub(super) fn remove_unreferenced(
-    directory: &Path,
-    cache: &Mutex<Vec<HistoryItem>>,
-    removed: &[MediaRef],
-) {
+pub(super) fn remove_unreferenced(directory: &Path, cache: &HistoryCache, removed: &[MediaRef]) {
     for media in removed {
         let filename = &media.filename;
         if !history_media_name_matches(&media.item_type, filename) || is_referenced(cache, filename)
@@ -42,7 +37,7 @@ pub(super) fn remove_unreferenced(
 /// pre-proof writer produced qualify, so in-flight creations and proved files,
 /// including preserved replacements, are never candidates. Runs once the
 /// committed snapshot is loaded and persisted.
-pub(super) fn sweep_legacy_orphans(directory: &Path, cache: &Mutex<Vec<HistoryItem>>) {
+pub(super) fn sweep_legacy_orphans(directory: &Path, cache: &HistoryCache) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
     };
@@ -58,10 +53,9 @@ pub(super) fn sweep_legacy_orphans(directory: &Path, cache: &Mutex<Vec<HistoryIt
 }
 
 /// Windows names ignore case, so any spelling of a committed name keeps its file.
-fn is_referenced(cache: &Mutex<Vec<HistoryItem>>, name: &str) -> bool {
+fn is_referenced(cache: &HistoryCache, name: &str) -> bool {
     cache
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
+        .snapshot()
         .iter()
         .any(|item| item.media_path.eq_ignore_ascii_case(name))
 }

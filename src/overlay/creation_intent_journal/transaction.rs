@@ -198,8 +198,9 @@ fn reconcile_using(path: &Path, after_current_locked: impl FnOnce()) -> Result<(
         return Err(UNAVAILABLE.to_string());
     }
     let file = lock_exact(&marker, None, true)?;
-    let transaction: Transaction = serde_json::from_reader((&file).take(MAX_MARKER_BYTES + 1))
-        .map_err(|_| UNAVAILABLE.to_string())?;
+    let transaction: Transaction =
+        crate::json_file::read_bounded(&file, marker_metadata.len(), MAX_MARKER_BYTES)
+            .map_err(|_| UNAVAILABLE.to_string())?;
     let (temporary, backup) = members(path, &transaction)?;
     let current = stamp(path)?;
     // Keep the classified journal in place until every dependent cleanup and

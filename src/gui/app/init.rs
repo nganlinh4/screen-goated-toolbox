@@ -108,6 +108,8 @@ impl SettingsApp {
             super::exit_preparation::register_tray_icon(tray_icon);
         }
 
+        let startup_stage =
+            super::startup::StartupStage::begin(config.start_in_tray, tray_icon.is_some());
         // eframe shows the window right after its first paint, long before startup has
         // settled, so the splash has to take it off the screen now.
         let splash = (config.show_startup_animation && !config.start_in_tray)
@@ -124,7 +126,6 @@ impl SettingsApp {
             tray_icon, // Created immediately
             last_ui_language: initial_ui_language,
             tray_retry_timer: 0.0,
-            tray_startup_wait_frames: 0,
             event_rx: rx,
             run_at_startup,
             startup,
@@ -152,7 +153,7 @@ impl SettingsApp {
             recording_live_translate_hotkey: false,
             live_translate_hotkey_conflict_msg: None,
             splash,
-            startup_stage: 0,
+            startup_stage,
             custom_chrome_ready: false,
             main_ui_warmed: false,
             custom_chrome_resize_pulse_stage: 0,

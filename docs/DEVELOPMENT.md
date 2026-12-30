@@ -613,6 +613,29 @@ state root, enables a loopback debugging endpoint only for that process, and
 saves screenshots and the tested executable's SHA-256 in a fresh evidence
 directory. It restores the cursor and closes its renderer on completion.
 
+### Performance investigations
+
+Use the repository skill [`$sgt-optimize`](../.agents/skills/sgt-optimize/SKILL.md)
+for a continuous performance hunt, binary size reduction, stress testing
+and visual review. Full hunts begin with a brief baseline and
+[dependency upgrades](../.agents/skills/sgt-optimize/references/measurement.md#dependency-upgrades).
+The [size workflow](../.agents/skills/sgt-optimize/references/binary-size.md)
+compares exact artifact bytes and follows growth even below budget. By
+default it moves from each verified result to the next investigation until
+you stop it. Name a specific limit for a bounded check. From the repository
+root, run `py -3.12 -B .agents/skills/sgt-optimize/scripts/inventory.py list`
+to inspect coverage without opening an app or running benchmarks. Each
+investigation keeps large artifacts in its own expiring evidence directory.
+Only bounded coverage and maintenance records persist under
+`%LOCALAPPDATA%\SGT-Development\checkpoints\sgt-optimize`.
+
+The native settings probe requires a debug build, an absolute isolated
+`SGT_RUNTIME_STATE_ROOT` and `SGT_WINDOW_GEOMETRY_ACCEPTANCE=1`. Repeated
+launches in that mode skip automatic app, component and model-feed refreshes.
+The cached signed catalog still applies. Required UI assets still use verified
+installation, so warm them before measuring. The probe polls while the window
+is open. Measure tray idle before restoring the settings window.
+
 ### Development-only Windows performance profiles
 
 The normal `release` profile remains the compact shipping baseline. It uses
@@ -668,9 +691,10 @@ and any verified components the user downloads.
 
 Keep shared overlay scripts in `build_support/compressed_assets.rs`. For
 large inline Rust templates, `sgt_templates::packed_str!` preserves literal
-text and `sgt_templates::packed_format!` accepts named display fields and
-escaped braces. Each template inflates on first use. Android reads the
-original sources during asset generation.
+text. Use `sgt_templates::packed_text_format!` for string fields to allocate
+the final document once, or `sgt_templates::packed_format!` for mixed display
+types. Both support named fields and escaped braces. Each template inflates
+on first use. Android reads the original sources during asset generation.
 
 To capture a focused ETW trace for one compositor, run the following command.
 

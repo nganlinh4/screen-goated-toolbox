@@ -25,24 +25,15 @@ $output = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
     [IO.Path]::GetFullPath($OutputDir)
 }
 $separator = [char]0x1f
-$cargoCacheRoot = if ($env:CARGO_HOME) {
-    [IO.Path]::GetFullPath($env:CARGO_HOME).TrimEnd('\')
-}
-else {
-    Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)) ".cargo"
-}
+. (Join-Path $PSScriptRoot "windows-build-paths.ps1")
+$pathMaps = @(Get-SgtBuildSourceMaps -RepoRoot $repo -ManifestPath $workerManifest)
 $buildFlags = @(
     "-C",
     "target-feature=+crt-static",
     "-C",
-    "link-arg=/Brepro",
-    "--remap-path-prefix=$repo=/sgt",
-    "--remap-path-prefix=$cargoCacheRoot=/cargo"
+    "link-arg=/Brepro"
+    $pathMaps | ForEach-Object { "--remap-path-prefix=$($_.Source)=$($_.Destination)" }
 )
-$profileRoot = [Environment]::GetFolderPath([Environment+SpecialFolder]::UserProfile)
-if (-not [string]::IsNullOrWhiteSpace($profileRoot)) {
-    $buildFlags += "--remap-path-prefix=$profileRoot=/build-user"
-}
 $previousFlags = [Environment]::GetEnvironmentVariable(
     "CARGO_ENCODED_RUSTFLAGS",
     [EnvironmentVariableTarget]::Process
@@ -77,6 +68,7 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Screen Recorder worker build failed"
     }
+    Assert-ReleaseBinaryPrivacy -BinaryPath $workerExe -PrivatePrefixes $pathMaps.Source
 
     $arguments = @(
         (Join-Path $repo "scripts\package_recorder_components.py"),

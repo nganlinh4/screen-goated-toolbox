@@ -68,7 +68,7 @@ pub(super) fn read_manifest(directory: &Path) -> Result<SnapshotManifest, String
     }
     let file = std::fs::File::open(path)
         .map_err(|_| "Saved creation source state is unavailable.".to_string())?;
-    serde_json::from_reader(file.take(MAX_MANIFEST_BYTES + 1))
+    crate::json_file::read_bounded(&file, metadata.len(), MAX_MANIFEST_BYTES)
         .map_err(|_| "Saved creation source state is invalid.".to_string())
 }
 

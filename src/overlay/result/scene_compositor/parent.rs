@@ -4,8 +4,8 @@ use super::diagnostics::{
     CardDiagnosticLog, log_card_diagnostic, log_fit_diagnostic, log_host_command,
 };
 use super::protocol::{
-    ChildEvent, HostCommand, SceneAppearance, SceneCard, SceneFinalize, SceneGeometry, SceneRect,
-    SceneStream, SceneTheme,
+    ChildEvent, HostCommand, SceneAppearance, SceneCard, SceneGeometry, SceneRect, SceneStream,
+    SceneTheme,
 };
 use crate::overlay::result::ResultPresentation;
 use crate::overlay::result::markdown_view::incremental::IncrementalMarkdown;
@@ -49,14 +49,16 @@ pub fn sync_window(hwnd: HWND, requested_visible: bool) {
         remove_window_locked(hwnd);
         return;
     }
-    let Some((card, body, text_len)) = scene_card(hwnd, requested_visible) else {
+    let Some((card, text_len)) = scene_card(hwnd, requested_visible) else {
         return;
     };
-    let mut scenes = SCENES.lock().unwrap();
-    let previous = scenes.insert(card.id, card.clone());
-    drop(scenes);
-    let Some(command) = command_for_transition(previous.as_ref(), &card, body) else {
-        return;
+    let command = {
+        let mut scenes = SCENES.lock().unwrap();
+        let Some(command) = command_for_transition(scenes.get(&card.id), &card) else {
+            return;
+        };
+        scenes.insert(card.id, card);
+        command
     };
     log_host_command(&command, text_len);
     send_command(command);
@@ -65,7 +67,7 @@ pub fn sync_window(hwnd: HWND, requested_visible: bool) {
     }
 }
 
-fn scene_card(hwnd: HWND, requested_visible: bool) -> Option<(SceneCard, String, usize)> {
+fn scene_card(hwnd: HWND, requested_visible: bool) -> Option<(SceneCard, usize)> {
     let hwnd_key = hwnd.0 as isize;
     let snapshot = {
         let states = WINDOW_STATES.lock().unwrap();
@@ -109,7 +111,7 @@ fn scene_card(hwnd: HWND, requested_visible: bool) -> Option<(SceneCard, String,
         id: hwnd_key,
         rect: geometry.rect,
         control_rect: geometry.control_rect,
-        body: body.clone(),
+        body,
         document,
         external_navigation: super::super::raw_webview::is_active(hwnd),
         navigation_loading: snapshot.2,
@@ -130,7 +132,7 @@ fn scene_card(hwnd: HWND, requested_visible: bool) -> Option<(SceneCard, String,
         source_regions: snapshot.12,
         source_segments: snapshot.13,
     };
-    Some((card, body, snapshot.0.chars().count()))
+    Some((card, snapshot.0.chars().count()))
 }
 
 fn claim_window_onboarding_pulse(hwnd_key: isize) {
@@ -177,47 +179,30 @@ fn claim_result_controls_onboarding_pulse() -> u8 {
     token
 }
 
-fn command_for_transition(
-    previous: Option<&SceneCard>,
-    card: &SceneCard,
-    stream_body: String,
-) -> Option<HostCommand> {
+fn command_for_transition(previous: Option<&SceneCard>, card: &SceneCard) -> Option<HostCommand> {
     if previous == Some(card) {
         return None;
     }
-    Some(
-        match (previous.map(|scene| scene.streaming), card.streaming) {
-            (Some(true), true) => HostCommand::Stream {
-                card: SceneStream {
-                    id: card.id,
-                    body: stream_body.clone(),
-                    document: card.document.clone(),
-                    refining: card.refining,
-                    navigation_loading: card.navigation_loading,
-                    background: card.background.clone(),
-                    opacity: card.opacity,
-                    visible: card.visible,
-                    streaming_enabled: card.streaming_enabled,
-                    controls: card.controls.clone(),
-                },
-            },
-            (Some(true), false) => HostCommand::Finalize {
-                card: SceneFinalize {
-                    id: card.id,
-                    body: stream_body,
-                    document: card.document.clone(),
-                    refining: card.refining,
-                    navigation_loading: card.navigation_loading,
-                    background: card.background.clone(),
-                    opacity: card.opacity,
-                    visible: card.visible,
-                    streaming_enabled: card.streaming_enabled,
-                    controls: card.controls.clone(),
-                },
-            },
-            _ => HostCommand::Upsert { card: card.clone() },
-        },
-    )
+    if !previous.is_some_and(|old| old.streaming) {
+        return Some(HostCommand::Upsert { card: card.clone() });
+    }
+    let update = SceneStream {
+        id: card.id,
+        body: card.body.clone(),
+        document: card.document.clone(),
+        refining: card.refining,
+        navigation_loading: card.navigation_loading,
+        background: card.background.clone(),
+        opacity: card.opacity,
+        visible: card.visible,
+        streaming_enabled: card.streaming_enabled,
+        controls: card.controls.clone(),
+    };
+    Some(if card.streaming {
+        HostCommand::Stream { card: update }
+    } else {
+        HostCommand::Finalize { card: update }
+    })
 }
 
 pub fn sync_geometry(hwnd: HWND, requested_visible: bool) {
@@ -465,7 +450,13 @@ pub(super) fn handle_child_event(event: ChildEvent, generation: u64) {
             opacity,
             error,
         } => {
-            crate::overlay::result::latency::mark_card_phase(id, &phase, payload_len, text_len);
+            crate::overlay::result::latency::mark_card_phase(
+                id,
+                &phase,
+                payload_len,
+                text_len,
+                generation,
+            );
             log_card_diagnostic(CardDiagnosticLog {
                 id,
                 phase,

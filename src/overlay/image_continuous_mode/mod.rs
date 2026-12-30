@@ -10,13 +10,10 @@ mod lifecycle;
 mod logic;
 mod worker;
 
-pub(crate) use graphics::{FrozenSelectionRender, dim_pixels, render_frozen_with_selection};
-
 use crate::GdiCapture;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, Ordering};
 use std::sync::{LazyLock, Mutex};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -65,27 +62,8 @@ static GESTURE_CAPTURE: Mutex<Option<CapturedGesture>> = Mutex::new(None);
 // Whether continuous mode holds a shared magnifier lease.
 static MAG_LEASE_HELD: AtomicBool = AtomicBool::new(false);
 
-// Cached overlay DIB section (avoid per-frame allocation — reused across renders)
-static OVERLAY_DIB: Mutex<crate::overlay::cached_dib::CachedDib> =
-    Mutex::new(crate::overlay::cached_dib::CachedDib::empty());
-#[derive(Clone, Copy)]
-struct LastRendered {
-    selection: Option<RECT>,
-    dim_alpha: u8,
-}
-
-static LAST_RENDERED: Mutex<LastRendered> = Mutex::new(LastRendered {
-    selection: None,
-    dim_alpha: 0,
-});
-
-fn reset_last_rendered() {
-    let mut last = LAST_RENDERED
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    last.selection = None;
-    last.dim_alpha = 0;
-}
+static SURFACE: crate::overlay::selection_surface::SelectionSurface =
+    crate::overlay::selection_surface::SelectionSurface::new();
 
 // Window and Hook Handles (Managed by the thread)
 static OVERLAY_THREAD_ID: AtomicU32 = AtomicU32::new(0);

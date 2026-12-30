@@ -274,6 +274,8 @@ window.__sgtStatusFrameMessage = (frame, message) => {{
     post({{type:'renderer_error',source:frame,error:String(message)}});
   }}
 }};
+{host_frames}
+installHostFrames(window.applyStatusCommand);
 {rehearsal}
 const rehearsal = createRehearsal({{
   invoke,
@@ -304,6 +306,7 @@ Promise.all(Object.entries(frames).map(([name, frame]) => new Promise(resolve =>
         documents = documents,
         font_url = serde_json::json!(font_url),
         frame_fonts = text(TextAsset::StatusFonts),
+        host_frames = text(TextAsset::HostFrames),
         rehearsal = text(TextAsset::StatusRehearsal),
         frame_placement = text(TextAsset::StatusPlacement),
         recording_width = crate::overlay::recording::layout::WIDTH,

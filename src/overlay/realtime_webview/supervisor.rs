@@ -94,8 +94,9 @@ pub(super) fn shutdown_for_exit() {
 
 fn read_events(stdout: Output, generation: u64) {
     let mut reader = BufReader::new(stdout);
+    let mut frame = crate::overlay::renderer_supervisor::frames::Frame::default();
     loop {
-        let line = match super::event_worker::read_frame(&mut reader) {
+        let line = match frame.read(&mut reader, super::event_worker::MAX_EVENT_BYTES) {
             Ok(Some(line)) => line,
             Ok(None) => break,
             Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
@@ -114,7 +115,7 @@ fn read_events(stdout: Output, generation: u64) {
             fail_generation(generation, "event processing unavailable", true);
             return;
         }
-        let event = match serde_json::from_slice::<ChildEvent>(&line) {
+        let event = match serde_json::from_slice::<ChildEvent>(line) {
             Ok(event) => event,
             Err(error) => {
                 crate::log_info!(

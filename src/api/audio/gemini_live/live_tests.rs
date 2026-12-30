@@ -127,7 +127,7 @@ fn continuous_preset_finalization_provider_acceptance() -> anyhow::Result<()> {
     let api_key = APP.lock().unwrap().config.gemini_api_key.clone();
     anyhow::ensure!(!api_key.trim().is_empty(), "Gemini credentials required");
     let mut session = open_ready_session(&api_key, &model, &[], None, || false)?;
-    let audio_buffer = Arc::new(Mutex::new(Vec::new()));
+    let audio_buffer = CaptureBuffer::default();
     let committed = Arc::new(Mutex::new(String::new()));
     let stop = Arc::new(AtomicBool::new(false));
     let producer_buffer = audio_buffer.clone();
@@ -138,8 +138,10 @@ fn continuous_preset_finalization_provider_acceptance() -> anyhow::Result<()> {
         let mut first_turn_chars = 0;
         for frame_index in 0..360 {
             let offset = frame_index % 180 * 1_600;
-            let frame = (0..1_600).map(|index| speech.get(offset + index).copied().unwrap_or(0));
-            producer_buffer.lock().unwrap().extend(frame);
+            let frame = std::array::from_fn::<_, 1_600, _>(|index| {
+                speech.get(offset + index).copied().unwrap_or(0)
+            });
+            producer_buffer.append(&frame);
             if frame_index == 179 {
                 first_turn_chars = producer_committed.lock().unwrap().chars().count();
             }
