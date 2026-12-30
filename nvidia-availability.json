@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2026-12-30T11:57:11Z",
+ "generatedAt": "2026-12-30T23:20:29Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -11,22 +11,14 @@
    "control": "effort-none",
    "modality": "text",
    "p50_ms": 381,
-   "success_rate": 0.125,
+   "success_rate": 0.167,
    "runs": 24
   },
   {
    "id": "nvidia/nemotron-3.5-lightning-30b-a3b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 384,
-   "success_rate": 1.0,
-   "runs": 24
-  },
-  {
-   "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
-   "control": "effort-none",
-   "modality": "vision",
-   "p50_ms": 444,
+   "p50_ms": 396,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -35,14 +27,6 @@
    "control": "plain",
    "modality": "text",
    "p50_ms": 498,
-   "success_rate": 0.625,
-   "runs": 24
-  },
-  {
-   "id": "qwen/qwen4-35b-a3b",
-   "control": "effort-none",
-   "modality": "text",
-   "p50_ms": 600,
    "success_rate": 0.625,
    "runs": 24
   },
