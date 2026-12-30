@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
-  "sequence": 36,
+  "sequence": 37,
   "channel": "stable",
-  "minHostVersion": "5.7.0",
-  "maxHostVersionExclusive": "5.8.0",
+  "minHostVersion": "5.8.0",
+  "maxHostVersionExclusive": "5.9.0",
   "contracts": [
     {
       "name": "windows-creation-v1",

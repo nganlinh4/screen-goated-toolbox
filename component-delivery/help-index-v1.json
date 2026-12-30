@@ -1,14 +1,14 @@
 {
   "helpIndex": {
-    "asset": "help-index-v2-50dea24ed80bbab2.json.gz",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/help-index-v2-50dea24ed80bbab2.json.gz",
-    "entryCount": 10102,
-    "expandedSha256": "306db8320aab33f429e218dee0cdb0e0e1e184ccd9a5a189020d9c4c7f80a29f",
-    "expandedSizeBytes": 46206606,
+    "asset": "help-index-v2-30b659eacc7d6163.json.gz",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/help-index-v2-30b659eacc7d6163.json.gz",
+    "entryCount": 10811,
+    "expandedSha256": "11186fbb05ca7108f0b361067260bb0e8b6ab195b21ea848ba8b32a3334cf5fc",
+    "expandedSizeBytes": 49875755,
     "format": "jsonl-gzip",
     "id": "help-index",
-    "sha256": "50dea24ed80bbab260fbcbd6d714da5d623d8d0140044011f4c07c6d63d87872",
-    "sizeBytes": 15612506
+    "sha256": "30b659eacc7d6163799a3281ff6caa8bc1fd8f83933087b77f02c9ff6a9ceeb9",
+    "sizeBytes": 17080494
   },
   "schemaVersion": 2,
   "version": "2"
