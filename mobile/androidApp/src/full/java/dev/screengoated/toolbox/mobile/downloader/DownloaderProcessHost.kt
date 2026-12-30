@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.io.ByteArrayOutputStream
 import kotlin.concurrent.thread
 import kotlinx.coroutines.CancellationException
@@ -62,7 +63,15 @@ internal class DownloaderProcessHost(
         val lease = acquireLease() ?: error("Downloader runtime is unavailable or removal is pending")
         var executableLease: YtDlpLease? = null
         var process: Process? = null
-        val analysisReaders = mutableListOf<Thread>()
+        val readers = ProcessReaders {
+            // A failed reader can leave the child blocked on a full pipe.
+            // Wake waitFor without polling during long downloads.
+            process?.let { child ->
+                if (child.isAlive && analysis?.isRetired() != true &&
+                    (processId == null || processes[processId] === child)
+                ) child.destroyForcibly()
+            }
+        }
         try {
             executableLease = upstreamStore?.acquire()
             val executable = executableLease?.tool?.executable ?: installer.ytdlpFile
@@ -85,34 +94,27 @@ internal class DownloaderProcessHost(
             val errors = StringBuffer()
             val progress = ProgressParser()
             val overflow = AtomicBoolean(false)
-            val stdout = if (analysis != null) readAnalysisStream(process.inputStream, out, 16 * 1024 * 1024, overflow) else readStream(process.inputStream, out) { line ->
-                callback?.invoke(progress.fraction(line), progress.etaSeconds(line), line)
+            if (analysis != null) {
+                readers.analysis(process.inputStream, out, 16 * 1024 * 1024, overflow)
+                readers.analysis(process.errorStream, errors, 64 * 1024, overflow)
+            } else {
+                readers.lines(process.inputStream, out) { line ->
+                    callback?.invoke(progress.fraction(line), progress.etaSeconds(line), line)
+                }
+                readers.lines(process.errorStream, errors, null)
             }
-            if (analysis != null) analysisReaders.add(stdout)
-            val stderr = if (analysis != null) readAnalysisStream(process.errorStream, errors, 64 * 1024, overflow) else readStream(process.errorStream, errors, null)
-            if (analysis != null) analysisReaders.add(stderr)
             if (analysis != null) {
                 val started = System.nanoTime()
                 while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
-                    if (analysis.isRetired() || overflow.get() || System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(90)) {
-                        process.destroyForcibly()
-                        process.waitFor()
-                        stdout.join()
-                        stderr.join()
-                        if (analysis.isRetired()) throw CancellationException("Analysis retired")
-                        if (overflow.get()) error("Analysis output exceeded its size limit")
+                    readers.checkStatus(analysis, overflow, cancelled = false)
+                    if (System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(90)) {
                         error("Analysis timed out")
                     }
                 }
             }
             val exitCode = process.waitFor()
-            stdout.join()
-            stderr.join()
-            if (analysis?.isRetired() == true) throw CancellationException("Analysis retired")
-            if (overflow.get()) error("Analysis output exceeded its size limit")
-            val cancelled = processId != null && processes[processId] !== process
-            if (processId != null) processes.remove(processId, process)
-            if (cancelled) throw CancellationException("Downloader process was cancelled")
+            readers.join()
+            readers.checkStatus(analysis, overflow, processId != null && !processes.remove(processId, process))
             if (exitCode != 0) {
                 error(boundedYtDlpError(errors.toString(), exitCode))
             }
@@ -130,10 +132,8 @@ internal class DownloaderProcessHost(
                 while (process.isAlive) {
                     try { process.waitFor() } catch (_: InterruptedException) { interrupted = true }
                 }
-                for (reader in analysisReaders) {
-                    while (reader.isAlive) {
-                        try { reader.join() } catch (_: InterruptedException) { interrupted = true }
-                    }
+                while (true) {
+                    try { readers.join(); break } catch (_: InterruptedException) { interrupted = true }
                 }
                 if (interrupted) Thread.currentThread().interrupt()
             }
@@ -195,21 +195,62 @@ internal class DownloaderProcessHost(
     }
 }
 
-internal fun readAnalysisStream(stream: InputStream, output: StringBuffer, limit: Int, overflow: AtomicBoolean): Thread =
-    thread(name = "sgt-analysis-stream", start = true) {
-        val collected = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        stream.use {
-            while (true) {
-                val count = it.read(buffer)
-                if (count < 0) break
-                val remaining = limit - collected.size()
-                if (count > remaining) overflow.set(true)
-                if (remaining > 0) collected.write(buffer, 0, minOf(count, remaining))
+// Destroying a child on Android can interrupt both pipe reads. Only the owner
+// can distinguish a cancelled command from an unexpected loss of output.
+internal class ProcessReaders(private val onFailure: () -> Unit = {}) {
+    private val threads = mutableListOf<Thread>()
+    private val failure = AtomicReference<Exception?>()
+
+    private fun start(name: String, read: () -> Unit) {
+        threads += thread(name = name) {
+            try {
+                read()
+            } catch (error: Exception) {
+                if (failure.compareAndSet(null, error)) {
+                    try {
+                        onFailure()
+                    } catch (cleanup: Exception) {
+                        error.addSuppressed(cleanup)
+                    }
+                }
             }
         }
-        output.append(collected.toString(StandardCharsets.UTF_8.name()))
     }
+
+    fun join() = threads.forEach { it.join() }
+
+    fun checkStatus(analysis: AnalysisControl?, overflow: AtomicBoolean, cancelled: Boolean) {
+        if (analysis?.isRetired() == true) throw CancellationException("Analysis retired")
+        if (cancelled) throw CancellationException("Downloader process was cancelled")
+        if (overflow.get()) error("Analysis output exceeded its size limit")
+        failure.get()?.let { throw it }
+    }
+
+    fun analysis(stream: InputStream, output: StringBuffer, limit: Int, overflow: AtomicBoolean) =
+        start("sgt-analysis-stream") {
+            readAnalysisStream(stream, output, limit, overflow)
+        }
+
+    fun lines(stream: InputStream, output: StringBuffer, onLine: ((String) -> Unit)?) =
+        start("sgt-downloader-stream") {
+            readStream(stream, output, onLine)
+        }
+}
+
+private fun readAnalysisStream(stream: InputStream, output: StringBuffer, limit: Int, overflow: AtomicBoolean) {
+    val collected = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    stream.use {
+        while (true) {
+            val count = it.read(buffer)
+            if (count < 0) break
+            val remaining = limit - collected.size()
+            if (count > remaining) overflow.set(true)
+            if (remaining > 0) collected.write(buffer, 0, minOf(count, remaining))
+        }
+    }
+    output.append(collected.toString(StandardCharsets.UTF_8.name()))
+}
 
 internal fun buildYtDlpProcessArguments(
     request: YtDlpCommand,
@@ -239,7 +280,7 @@ private fun readStream(
     stream: InputStream,
     output: StringBuffer,
     onLine: ((String) -> Unit)?,
-): Thread = thread(name = "sgt-downloader-stream", start = true) {
+) {
     stream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
         lines.forEach { line ->
             output.append(line).append('\n')

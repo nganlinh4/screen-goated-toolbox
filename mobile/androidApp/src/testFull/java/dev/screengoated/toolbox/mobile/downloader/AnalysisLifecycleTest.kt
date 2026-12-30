@@ -4,8 +4,13 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
+import java.io.InterruptedIOException
 import java.io.OutputStream
+import java.util.concurrent.CancellationException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -64,10 +69,58 @@ class AnalysisLifecycleTest {
     fun analysisOutputIsBoundedWithoutLaunchingAProcess() {
         val output = StringBuffer()
         val overflow = AtomicBoolean(false)
-        val reader = readAnalysisStream(ByteArrayInputStream("abcd".toByteArray()), output, 3, overflow)
+        val reader = ProcessReaders()
+        reader.analysis(ByteArrayInputStream("abcd".toByteArray()), output, 3, overflow)
         reader.join()
         assertTrue(overflow.get())
         assertEquals("abc", output.toString())
+        assertThrows(IllegalStateException::class.java) { reader.checkStatus(null, overflow, false) }
+    }
+
+    @Test(timeout = 5000)
+    fun closingBothBlockedPipesReportsCancellationToOwner() {
+        for (analysis in listOf(AnalysisControl(), null)) {
+            val stops = AtomicInteger()
+            val readers = ProcessReaders { stops.incrementAndGet() }
+            val overflow = AtomicBoolean()
+            val started = CountDownLatch(2)
+            val closed = CountDownLatch(1)
+            val pipes = List(2) {
+                object : InputStream() {
+                    override fun read(): Int {
+                        started.countDown()
+                        closed.await(2, TimeUnit.SECONDS)
+                        throw InterruptedIOException("pipe closed")
+                    }
+                    override fun close() = closed.countDown()
+                }
+            }
+            for (pipe in pipes) {
+                if (analysis != null) readers.analysis(pipe, StringBuffer(), 64, overflow)
+                else readers.lines(pipe, StringBuffer(), null)
+            }
+            assertTrue(started.await(1, TimeUnit.SECONDS))
+            analysis?.retire()
+            pipes.forEach { it.close() }
+            readers.join()
+            assertEquals(1, stops.get())
+            assertThrows(CancellationException::class.java) {
+                readers.checkStatus(analysis, overflow, cancelled = analysis == null)
+            }
+            // The same exception without cancellation must never yield partial success.
+            assertThrows(InterruptedIOException::class.java) { readers.checkStatus(null, overflow, false) }
+        }
+    }
+
+    @Test
+    fun progressCallbackFailureReachesOwner() {
+        val readers = ProcessReaders()
+        val failure = IllegalStateException("progress failed")
+        readers.lines("progress\n".byteInputStream(), StringBuffer()) { throw failure }
+        readers.join()
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            readers.checkStatus(null, AtomicBoolean(), false)
+        })
     }
 
     private class FakeProcess : Process() {
