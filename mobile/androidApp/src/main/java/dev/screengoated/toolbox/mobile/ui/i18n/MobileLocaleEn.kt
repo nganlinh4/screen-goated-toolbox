@@ -17,6 +17,7 @@ internal fun englishMobileLocaleText(): MobileLocaleText {
             appVideoDownloaderTitle = "Download Video",
             appFeatureUnsupportedTitle = "Not supported",
             appFeatureUnsupportedMessage = "This feature is not supported in this version.",
+            appDjTitle = "Be a DJ",
             appTranslationGummyTitle = "Translation Gummy",
             appPhoneControlTitle = "Phone Control",
             toolsCategoryImage = "Image",
@@ -330,6 +331,19 @@ internal fun englishMobileLocaleText(): MobileLocaleText {
                                 "providers. A rate-limited model cools down for five minutes, " +
                                 "and search-capable models fall back only to another " +
                                 "search-capable model.",
+                        ),
+                    ),
+                ),
+                MobileUsageTipCategoryText(
+                    id = MobileUsageTipCategoryId.CREATIVE_TOOLS,
+                    title = "Creative tools",
+                    description = "Playback behavior that continues beyond the app screen.",
+                    tips = listOf(
+                        MobileUsageTipText(
+                            id = MobileUsageTipId.DJ_BACKGROUND_PLAYBACK,
+                            text = "**Be a DJ** keeps its audio alive when you switch apps " +
+                                "and exposes play, pause, and stop controls in the notification " +
+                                "shade and on the lock screen.",
                         ),
                     ),
                 ),

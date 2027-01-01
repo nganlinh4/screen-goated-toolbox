@@ -143,6 +143,9 @@ internal fun DownloadedToolsDialog(
             // Video downloader tools — sideload-only; stubbed out on the Play flavor.
             DownloaderToolsCard(locale = locale, onHelp = { helpDialog = it })
 
+            // The music engine of the DJ. The Play flavor has none.
+            DjToolsCard(locale = locale, onHelp = { helpDialog = it })
+
             // Shown only while files from removed offline engines remain on this device.
             LegacyOfflineModelsCard(locale = locale, onHelp = { helpDialog = it })
         }

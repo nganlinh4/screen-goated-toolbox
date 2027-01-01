@@ -61,7 +61,8 @@ internal object VerifiedAssetPackStore {
             "Unexpected UI asset contract id: $id"
         }
         require(sha256.isSha256()) { "Invalid archive digest for $id" }
-        require(asset == "$assetPrefix-${sha256.take(16)}.zip") {
+        // A pack that Windows uses too also has a version in its name.
+        require(asset.matches(Regex("${Regex.escape(assetPrefix)}(-\\d+(\\.\\d+){2})?-${sha256.take(16)}\\.zip"))) {
             "UI asset archive is not content-addressed: $asset"
         }
         require(
@@ -101,19 +102,17 @@ internal object VerifiedAssetPackStore {
         )
     }
 
-    private fun packRoot(context: Context) = File(context.applicationContext.filesDir, "ui-assets")
-
-    private fun retention(context: Context) =
-        UiAssetRetention(File(context.applicationContext.noBackupFilesDir, "ui-assets"))
-
-    fun removePack(context: Context, id: String) = retention(context).removePack(File(packRoot(context), id))
-
     fun ensureInstalled(
         context: Context,
         httpClient: OkHttpClient,
         contract: UiAssetPackContract,
     ): File {
-        return install(packRoot(context), contract, retention(context)) {
+        val app = context.applicationContext
+        return install(
+            File(app.filesDir, "ui-assets"),
+            contract,
+            UiAssetRetention(File(app.noBackupFilesDir, "ui-assets")),
+        ) {
             val request = Request.Builder()
                 .url(contract.downloadUrl)
                 .header("User-Agent", "ScreenGoatedToolbox-UIAssets")

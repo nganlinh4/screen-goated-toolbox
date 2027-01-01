@@ -163,6 +163,8 @@ val controlCoreCargoTargetDir =
     layout.buildDirectory.dir("rust-target")
 apply(from = file("gradle/host-delivery.gradle.kts"))
 val generateHostDeliveryAssets = tasks.named<Sync>("generateHostDeliveryAssets")
+apply(from = file("gradle/dj-delivery.gradle.kts"))
+val generateDjDeliveryAssets = tasks.named("generateDjDeliveryAssets")
 
 val generatePresetOverlayAssets = tasks.register<Exec>("generatePresetOverlayAssets") {
     val repoRoot = rootProject.projectDir.parentFile
@@ -458,6 +460,7 @@ android {
         assets.directories.add(generatedFullCreationRuntimeDeliveryAssets.get().asFile.absolutePath)
         assets.directories.add(generatedFullDownloaderRuntimeDeliveryAssets.get().asFile.absolutePath)
         assets.directories.add(generatedComponentUpdateTrustAssets.get().asFile.absolutePath)
+        assets.directories.add(generateDjDeliveryAssets.get().outputs.files.singleFile.absolutePath)
         jniLibs.directories.add(generatedFullDownloaderLauncherJniLibs.get().asFile.absolutePath)
     }
     sourceSets.maybeCreate("testFullDebug").kotlin.directories.add(file("src/testDebug/java").absolutePath)
@@ -476,18 +479,21 @@ tasks.withType<Test>().configureEach {
     inputs.dir(generatedPresetOverlayAssets).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.projectDir.parentFile.resolve("parity-fixtures"))
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    if ("Play" !in name) dependsOn(generateDjDeliveryAssets)
 }
 
 tasks.matching {
     it.name != generatePresetOverlayAssets.name &&
         it.name != generateModelFeedTrustAssets.name &&
         it.name != generateHostDeliveryAssets.name &&
+        it.name != generateDjDeliveryAssets.name &&
         it.name != "verifyCreationModelViewerAssets" &&
         it.name.contains("Assets", ignoreCase = false)
 }.configureEach {
     dependsOn(generatePresetOverlayAssets)
     dependsOn(generateModelFeedTrustAssets)
     dependsOn(generateHostDeliveryAssets)
+    if ("Play" !in name) dependsOn(generateDjDeliveryAssets)
 }
 
 tasks.matching {
@@ -535,6 +541,7 @@ tasks.matching {
     dependsOn(generatePresetModelCatalog)
     dependsOn(generateModelFeedTrustAssets)
     dependsOn(generateHostDeliveryAssets)
+    if ("Play" !in name) dependsOn(generateDjDeliveryAssets)
 }
 
 // Compress DEX for direct APK distribution. Leave Play splits and development installs alone.

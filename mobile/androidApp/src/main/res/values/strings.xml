@@ -10,6 +10,8 @@
     <string name="live_translate_notification_running">Live translate is running</string>
     <string name="live_translate_notification_stopped">Live translate stopped</string>
     <string name="notification_action_stop">Stop</string>
+    <string name="notification_action_play">Play</string>
+    <string name="notification_action_pause">Pause</string>
     <string name="preset_audio_channel_name">SGT Preset Audio</string>
     <string name="preset_audio_channel_description">Foreground notification for preset audio capture</string>
     <string name="preset_audio_notification_title">SGT Audio Preset</string>
@@ -27,6 +29,10 @@
     <string name="help_assistant_overlay_permission_required">Overlay permission is required for Help Assistant.</string>
     <string name="projection_audio_consent_cancelled">Device audio capture consent was cancelled.</string>
     <string name="projection_unavailable">MediaProjection is unavailable on this device.</string>
+    <string name="dj_playback_channel_name">DJ Playback</string>
+    <string name="dj_playback_channel_description">Background music playback for Be a DJ</string>
+    <string name="dj_notification_title">Be a DJ</string>
+    <string name="dj_notification_text">Playing music</string>
     <string name="accessibility_service_description">Screen Goated Toolbox uses accessibility, when you enable it, to read and control visible interfaces for Phone Control and to read selected text for presets.</string>
     <string name="phone_control_title">Phone Control</string>
     <string name="phone_control_accessibility_reconnecting_toast">Reconnect SGT Accessibility.</string>

@@ -104,7 +104,8 @@
         "auto_paste_prerequisites",
         "creation_background_results",
         "search_marker_default",
-        "fallback_cooldown_search"
+        "fallback_cooldown_search",
+        "dj_background_playback"
       ],
       "excluded_tip_ids": [
         "auto_copy_ownership",

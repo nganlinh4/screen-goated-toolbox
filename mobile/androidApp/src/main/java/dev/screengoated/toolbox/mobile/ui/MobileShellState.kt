@@ -66,6 +66,7 @@ internal data class SettingsActions(
 internal data class ShellNavActions(
     val onSessionToggle: () -> Unit,
     val onDownloaderClick: () -> Unit,
+    val onDjClick: () -> Unit,
     val onTranslationGummyClick: () -> Unit,
     val onImageTo3dClick: () -> Unit,
     val onImageToSvgClick: () -> Unit,

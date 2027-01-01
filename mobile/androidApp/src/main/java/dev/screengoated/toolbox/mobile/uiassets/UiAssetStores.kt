@@ -1,6 +1,5 @@
 package dev.screengoated.toolbox.mobile.uiassets
 
-import android.app.NotificationManager
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -49,7 +48,6 @@ internal object UiAssetStores {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fonts = InstallGate()
     private val results = InstallGate()
-    private val promptDjRemoval = InstallGate()
 
     @Volatile
     private var httpClient: OkHttpClient? = null
@@ -59,13 +57,6 @@ internal object UiAssetStores {
         val ctx = context.applicationContext
         install(fonts) { ProductFonts.ensureInstalled(ctx, client) }
         install(results) { ResultAssets.ensureInstalled(ctx, client) }
-        install(promptDjRemoval) { removePromptDjLeftovers(ctx) }
-    }
-
-    /** Prompt DJ left the app, but updated devices still hold its pack and notification channel. */
-    private fun removePromptDjLeftovers(context: Context) {
-        VerifiedAssetPackStore.removePack(context, "android-prompt-dj-web")
-        context.getSystemService(NotificationManager::class.java).deleteNotificationChannel("sgt_dj_playback")
     }
 
     private fun install(gate: InstallGate, action: () -> Unit) {

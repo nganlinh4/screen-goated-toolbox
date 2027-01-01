@@ -17,6 +17,7 @@ internal fun koreanMobileLocaleText(): MobileLocaleText {
             appVideoDownloaderTitle = "비디오 다운로드",
             appFeatureUnsupportedTitle = "지원되지 않음",
             appFeatureUnsupportedMessage = "이 버전에서는 지원되지 않는 기능입니다.",
+            appDjTitle = "DJ 되기",
             appTranslationGummyTitle = "통역 곤약",
             appPhoneControlTitle = "휴대폰 제어",
             toolsCategoryImage = "이미지",
@@ -329,6 +330,19 @@ internal fun koreanMobileLocaleText(): MobileLocaleText {
                             text = "**스마트 폴백**은 비활성 또는 미설정 공급자를 " +
                                 "건너뜁니다. 요청 제한에 걸린 모델은 5분간 쉬며, 검색 " +
                                 "지원 모델은 검색을 지원하는 모델로만 폴백합니다.",
+                        ),
+                    ),
+                ),
+                MobileUsageTipCategoryText(
+                    id = MobileUsageTipCategoryId.CREATIVE_TOOLS,
+                    title = "창작 도구",
+                    description = "앱 화면 밖에서도 이어지는 재생 동작입니다.",
+                    tips = listOf(
+                        MobileUsageTipText(
+                            id = MobileUsageTipId.DJ_BACKGROUND_PLAYBACK,
+                            text = "**DJ 되기**는 다른 앱으로 전환해도 계속 재생되며, " +
+                                "알림 창과 잠금 화면에서 재생·일시정지·중지를 제어할 " +
+                                "수 있습니다.",
                         ),
                     ),
                 ),

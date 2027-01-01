@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name=".service.dj.DjActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:hardwareAccelerated="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.SGTMobile"
+            android:windowSoftInputMode="adjustNothing" />
+
+        <service
+            android:name=".service.dj.DjPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- The music engine is native code of a downloaded pack, so it stays in a process of its own. -->
+        <service
+            android:name=".service.dj.LiveMusicService"
+            android:exported="false"
+            android:process=":music" />
+
+        <!-- The music engine decodes its sound on the graphics chip. -->
+        <uses-native-library
+            android:name="libOpenCL.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-pixel.so"
+            android:required="false" />
+        <uses-native-library
+            android:name="libOpenCL-car.so"
+            android:required="false" />
+    </application>
+
+</manifest>

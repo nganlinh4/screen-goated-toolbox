@@ -19,6 +19,7 @@ interface MobileShellText {
     val appVideoDownloaderTitle: String
     val appFeatureUnsupportedTitle: String
     val appFeatureUnsupportedMessage: String
+    val appDjTitle: String
     val appTranslationGummyTitle: String
     val appPhoneControlTitle: String
     val toolsCategoryImage: String
@@ -124,6 +125,7 @@ enum class MobileUsageTipCategoryId(val stableId: String) {
     PRESETS_AUTOMATION("presets_automation"),
     RESULTS_RECOVERY("results_recovery"),
     MODELS_SEARCH("models_search"),
+    CREATIVE_TOOLS("creative_tools"),
 }
 
 enum class MobileUsageTipId(val stableId: String) {
@@ -133,6 +135,7 @@ enum class MobileUsageTipId(val stableId: String) {
     CREATION_BACKGROUND_RESULTS("creation_background_results"),
     SEARCH_MARKER_DEFAULT("search_marker_default"),
     FALLBACK_COOLDOWN_SEARCH("fallback_cooldown_search"),
+    DJ_BACKGROUND_PLAYBACK("dj_background_playback"),
 }
 
 data class MobileUsageTipText(

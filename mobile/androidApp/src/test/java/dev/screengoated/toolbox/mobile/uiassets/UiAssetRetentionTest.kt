@@ -106,22 +106,6 @@ class UiAssetRetentionTest {
     }
 
     @Test
-    fun removedPackLeavesNoFilesAndUnknownContentKeepsItsReceipt() {
-        val parent = File(root, "fonts")
-        retention.removePack(parent)
-        install(pack("first"))
-        install(pack("second"))
-        retention.removePack(parent)
-        assertFalse(parent.exists())
-        assertEquals(0, requireNotNull(receipts.listFiles()).size)
-
-        val extra = File(install(pack("third")), "extra").apply { writeText("extra") }
-        retention.removePack(parent)
-        assertEquals("extra", extra.readText())
-        assertTrue(File(receipts, "fonts.bin").exists())
-    }
-
-    @Test
     fun badReceiptLostIdentityAndBusyInstallerCannotAuthorizeRemoval() {
         val first = install(pack("first"))
         val second = install(pack("second"))

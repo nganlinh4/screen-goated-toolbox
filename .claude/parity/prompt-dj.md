@@ -1,17 +1,42 @@
 # Prompt DJ parity
 
-Prompt DJ exists on Windows only since 2027-01-01.
+Windows and Android show the same page and make their music on the device. Windows is canonical.
+Google shut down `lyria-realtime-exp`, which both apps played before, on 2026-12-15.
 
-## Why Android Has None
+## Canonical Source
 
-- Both apps played music through Google's `lyria-realtime-exp`, which Google shut down on
-  2026-12-15. Nothing could make the old page sound again.
-- Windows now makes the music itself with Magenta RealTime 2 small
-  (`native/live_music_worker`). One second of music needs 25 passes through a 200 MB
-  transformer, 300 passes through its sampler and a sound decoder, and 1 GB of memory.
-- The Windows files as they are need 14 times longer than the music on a Pixel 9. With code
-  written for phones it does keep up (see below), but that code is a test program, not yet a
-  part of the app. Until it is, Android shows no DJ.
+- Page: `promptdj-midi/`. Window and music host: `src/overlay/prompt_dj/`.
+- Engine: `native/live_music_worker/`, protocol `native/live_music_protocol/`.
+- Android host: `mobile/androidApp/src/full/java/.../service/dj/`. Its tile is in the Apps section.
+
+## What Both Keep
+
+- One published page. Android reads Windows's `prompt-dj-web` entry at build time, so there is no
+  second archive and no Android fork of the page. What differs on a phone hangs on `data-phone`,
+  which the host sets with its `phone` message.
+- The same engine protocol (`sgtm-v1`) and the same model. Styles and words mean the same.
+- Music is asked for block by block. Nobody listening means no work.
+- No account, key or internet connection is needed once the engine is there.
+- Recordings hold the music exactly as the engine made it (`promptdj-midi/tests/player.spec.ts`).
+  Other sound on the device and the system volume stay untouched.
+- Every drop stays inside the window, and below the window buttons where these cover a good part
+  of its width (`promptdj-midi/tests/drops.spec.ts`).
+- The page gives up fineness only when that makes the picture smoother
+  (`promptdj-midi/tests/effort.spec.ts`).
+
+## Where Android Differs On Purpose
+
+| What | Android | Why |
+| --- | --- | --- |
+| Which app | Only the `full` version. The Play version shows the tile and says "unsupported" | The engine is native code that is fetched later, which Play forbids |
+| Which phones | 64-bit ARM with `i8mm`, 5 GB of memory or more, and a short speed check | Slower phones are told so before the big download instead of stuttering |
+| Engine | Its own code for composer and sampler, sound decoder on the graphics chip | The Windows files need 14 times longer than the music on a Pixel 9 |
+| Engine files | Fetched one by one out of the published archive, resumable | A phone's connection breaks more often, and nothing is stored twice |
+| Volume | No slider | A phone has volume keys |
+| MIDI | No button | Not offered |
+| Sizing a drop | Pull its edge, or pinch | Fingers |
+| Away from the page | Goes on playing with a media notification, 5 minutes after a pause it closes | Windows keeps its window |
+| Recordings | Saved to Downloads | Android has no save dialog for a page |
 
 ## Measured On A Phone (2027-01-01, Pixel 9)
 
@@ -39,8 +64,8 @@ app around it, on a phone that was plugged in.
 - The processor code needs the `i8mm` instructions. Without them (Pixel 6 and 7) there is no DJ.
   Which other phones are fast enough is not measured, so the app has to measure it on the phone.
 
-Still open: a change of style while playing, the ink on the same graphics chip at the same time,
-battery power, other phones, and a listening test.
+These numbers chose the way to go. The engine itself, and what it does beside the ink, is in
+`native/live_music_worker/README.md`.
 
 ## What Others Report (looked up 2027-01-01, not checked here)
 
@@ -53,19 +78,3 @@ battery power, other phones, and a listening test.
 - No smaller live model was found. Magenta RealTime 3 has 2.3 billion parameters instead of 230
   million. Stable Audio 3 Small makes whole clips, not a stream: 33 s for 10 s of music on a
   Raspberry Pi 5, and its license is stricter.
-
-## Canonical Source
-
-- Page: `promptdj-midi/`. Window and music host: `src/overlay/prompt_dj/`.
-- Engine: `native/live_music_worker/`, protocol `native/live_music_protocol/`.
-
-## What An Android Version Would Have To Keep
-
-- The volume slider changes only what is heard, live and in the sleeve of a recording.
-  Recordings hold the music exactly as the engine made it
-  (`promptdj-midi/tests/player.spec.ts`).
-- Other sound on the device and the system volume stay untouched.
-- The page follows its window at once and keeps every drop inside. It is tested down to
-  480 × 320, so a phone held upright would need its own check.
-- Music is asked for block by block. Nobody listening means no work.
-- No account, key or internet connection is needed once the engine is there.

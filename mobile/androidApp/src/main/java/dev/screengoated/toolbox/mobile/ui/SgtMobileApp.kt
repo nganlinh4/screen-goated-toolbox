@@ -323,6 +323,7 @@ internal fun SgtMobileApp(
                                 showFeatureUnsupported = true
                             }
                         },
+                        onDjClick = { if (!openDj(appContext)) showFeatureUnsupported = true },
                         onTranslationGummyClick = { showTranslationGummy = true },
                         onImageTo3dClick = {
                             appContext.startActivity(

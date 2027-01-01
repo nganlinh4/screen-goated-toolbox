@@ -60,6 +60,10 @@ class SgtMobileE2eSmokeTest {
             cardTag = "app-card-translation-gummy",
             screenTag = "translation-gummy-screen",
         )
+        openMiniAppAndReturn(
+            cardTag = "app-card-dj",
+            screenTag = "dj-screen",
+        )
     }
 
     @Test

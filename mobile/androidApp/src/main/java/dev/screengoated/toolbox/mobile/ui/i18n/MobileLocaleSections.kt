@@ -19,6 +19,7 @@ data class MobileShellLocale(
     override val appVideoDownloaderTitle: String,
     override val appFeatureUnsupportedTitle: String,
     override val appFeatureUnsupportedMessage: String,
+    override val appDjTitle: String,
     override val appTranslationGummyTitle: String,
     override val appPhoneControlTitle: String,
     override val toolsCategoryImage: String,

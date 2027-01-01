@@ -162,6 +162,7 @@ class AppContainer private constructor(
     init {
         modelFeedRepository.start()
         dev.screengoated.toolbox.mobile.uiassets.UiAssetStores.warmInBackground(appContext, httpClient)
+        tidyFlavorStorage(appContext)
     }
 
     internal companion object {

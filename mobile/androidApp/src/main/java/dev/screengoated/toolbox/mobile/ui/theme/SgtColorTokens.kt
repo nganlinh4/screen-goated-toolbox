@@ -45,6 +45,7 @@ data class SgtExtendedColors(
 
     // ── Preset categories ───────────────────────────────────────────
     val categoryImage: Color,
+    val categoryTextSelect: Color,
     val categoryTextInput: Color,
     val categoryMic: Color,
     val categoryDevice: Color,
@@ -99,6 +100,7 @@ fun lightSgtExtendedColors() = SgtExtendedColors(
 
     // Categories
     categoryImage = Color(0xFF5B8DEF),
+    categoryTextSelect = Color(0xFFAB68E8),
     categoryTextInput = Color(0xFF42A5F5),
     categoryMic = Color(0xFFEF5350),
     categoryDevice = Color(0xFF66BB6A),
@@ -153,6 +155,7 @@ fun darkSgtExtendedColors() = SgtExtendedColors(
 
     // Categories — slightly lighter
     categoryImage = Color(0xFF7BAAFF),
+    categoryTextSelect = Color(0xFFC48AFF),
     categoryTextInput = Color(0xFF64B5F6),
     categoryMic = Color(0xFFEF7070),
     categoryDevice = Color(0xFF81C784),
