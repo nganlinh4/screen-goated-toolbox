@@ -9,8 +9,29 @@ Prompt DJ exists on Windows only since 2027-01-01.
 - Windows now makes the music itself with Magenta RealTime 2 small
   (`native/live_music_worker`). One second of music needs 25 passes through a 200 MB
   transformer, 300 passes through its sampler and a sound decoder, and 1 GB of memory.
-  Nobody has measured that on a phone. Until somebody does, and it keeps up, Android shows
-  no DJ instead of one that stutters.
+- A strong phone cannot keep that up, so Android shows no DJ instead of one that stutters.
+
+## Measured On A Phone (2027-01-01, Pixel 9)
+
+A block is 160 ms of music, so it has to be made in clearly less than 160 ms, also when the
+phone is hot. The models were the real ones with one fixed style, in a test program without an
+app around it.
+
+| Setup | One block |
+| --- | --- |
+| The Windows files as they are, on the processor | 2251 ms |
+| Original models, best split over the processor | 308 ms |
+| 8-bit composer and sampler, 16-bit sound decoder on the graphics chip | 102 ms |
+| The same, flat out, after five minutes | 157 ms |
+
+- At playing speed the best setup took 312 s for 304 s of music. Android slows the big core
+  from 3.1 to 1.4 GHz as the phone gets hot, and a reserve only delays the gaps.
+- Weaker phones are an estimate, but a clear one: a middle core alone needs 131 ms for the
+  composer and the sampler, the four small ones 267 ms.
+- NNAPI, WebGPU and XNNPACK were slower. 4-bit weights were faster, but changed the music
+  more than another style does.
+- Worth another try when composer and sampler become about 1.5 times faster, for example with
+  better 4-bit weights or a way onto the phone's own AI chip.
 
 ## Canonical Source
 
@@ -23,5 +44,7 @@ Prompt DJ exists on Windows only since 2027-01-01.
   Recordings hold the music exactly as the engine made it
   (`promptdj-midi/tests/player.spec.ts`).
 - Other sound on the device and the system volume stay untouched.
+- The page follows its window at once and keeps every drop inside. It is tested down to
+  480 × 320, so a phone held upright would need its own check.
 - Music is asked for block by block. Nobody listening means no work.
 - No account, key or internet connection is needed once the engine is there.
