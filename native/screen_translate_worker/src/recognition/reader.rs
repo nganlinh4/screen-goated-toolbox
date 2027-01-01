@@ -1,4 +1,4 @@
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use image::RgbImage;
 use sgt_screen_text_detector_protocol::{
     recognition::{Completion, Reading},
@@ -15,7 +15,8 @@ use std::{
 };
 
 use super::catalog::ReaderSpec;
-use super::decoder::{Decoder, reverse_directional};
+use super::decoder::{Decoder, Seen, reverse_directional, text};
+use super::dictionary;
 use super::lines::{self, BATCH, HEIGHT, Sizes, Tile};
 use crate::engine::{Engine, Input, Outputs, Role, Runner};
 
@@ -24,6 +25,16 @@ pub(super) struct Reader {
     sizes: Sizes,
     characters: Vec<String>,
     reverse: bool,
+}
+
+/// How a reader settled one line.
+#[derive(Clone)]
+pub(super) struct Answer {
+    pub completion: Completion,
+    /// The characters in the order of the picture.
+    pub seen: Vec<Seen>,
+    /// The text runs the other way than the picture.
+    pub reversed: bool,
 }
 
 /// The lines one reader has to settle.
@@ -36,27 +47,6 @@ pub(super) struct Work<'a> {
     pub until: Instant,
 }
 
-/// Character tokens in model output order, before the blank and space entries.
-pub(super) fn configured_dictionary(root: &Path, spec: &ReaderSpec) -> Result<Option<Vec<String>>> {
-    let Some(config) = &spec.config else {
-        return Ok(None);
-    };
-    let value: serde_yaml::Value =
-        serde_yaml::from_slice(&std::fs::read(super::catalog::file(root, config)?)?)?;
-    value["PostProcess"]["character_dict"]
-        .as_sequence()
-        .context("missing reader dictionary")?
-        .iter()
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_owned)
-                .context("invalid dictionary token")
-        })
-        .collect::<Result<Vec<_>>>()
-        .map(Some)
-}
-
 impl Reader {
     pub(super) fn characters(&self) -> &[String] {
         &self.characters
@@ -64,13 +54,9 @@ impl Reader {
 
     pub(super) fn load(engine: &Engine, root: &Path, spec: &ReaderSpec) -> Result<Self> {
         let model = super::catalog::file(root, &spec.model)?;
-        let dictionary = match configured_dictionary(root, spec)? {
+        let dictionary = match dictionary::configured(root, spec)? {
             Some(dictionary) => dictionary,
-            None => super::metadata::entry(&model, "character")?
-                .context("reader model is missing its character dictionary")?
-                .lines()
-                .map(str::to_owned)
-                .collect(),
+            None => dictionary::of_model(&model)?,
         };
         let characters = std::iter::once(String::new())
             .chain(dictionary)
@@ -110,7 +96,7 @@ impl Reader {
     pub(super) fn recognize(
         &mut self,
         work: &Work<'_>,
-        mut emit: impl FnMut(&Completion) -> Result<()>,
+        mut emit: impl FnMut(Answer) -> Result<()>,
     ) -> Result<()> {
         // Plan from geometry, retaining every admitted region. Sorting reduces padding
         // and delivers text-rich strips before isolated narrow marks; completion
@@ -131,25 +117,25 @@ impl Reader {
                         input: Vec::new(),
                     };
                     while let Some(batch) = batches.get(next.fetch_add(1, Ordering::Relaxed)) {
-                        let texts = (Instant::now() < work.until)
+                        let readings = (Instant::now() < work.until)
                             .then(|| pass.read(batch, work))
                             .transpose();
                         // Nobody listens any more after an error or a cancellation.
-                        if done.send((batch, texts)).is_err() {
+                        if done.send((batch, readings)).is_err() {
                             return;
                         }
                     }
                 });
             }
             drop(done);
-            for (batch, texts) in finished {
+            for (batch, readings) in finished {
                 check_cancel(work.cancel)?;
-                let texts = texts?.map(|texts| texts.into_iter().map(Some).collect());
-                let texts = texts.unwrap_or_else(|| vec![None; batch.len()]);
-                for (&line, text) in batch.iter().zip(texts) {
+                let readings = readings?.map(|lines| lines.into_iter().map(Some).collect());
+                let readings = readings.unwrap_or_else(|| vec![None; batch.len()]);
+                for (&line, seen) in batch.iter().zip(readings) {
                     let region = &work.regions[line];
-                    emit(&match text {
-                        Some(text) => self::completion(work.capture_id, region, text, self.reverse),
+                    emit(match seen {
+                        Some(seen) => answer(work.capture_id, region, seen, self.reverse),
                         None => unread(work.capture_id, region),
                     })?;
                 }
@@ -168,7 +154,7 @@ struct Pass<'a> {
 }
 
 impl Pass<'_> {
-    fn read(&mut self, batch: &[usize], work: &Work<'_>) -> Result<Vec<String>> {
+    fn read(&mut self, batch: &[usize], work: &Work<'_>) -> Result<Vec<Vec<Seen>>> {
         check_cancel(work.cancel)?;
         let mut tiles = Vec::new();
         for (index, &line) in batch.iter().enumerate() {
@@ -190,7 +176,7 @@ impl Pass<'_> {
                 decode(outputs, tiles, width, characters, &mut readings)
             })?;
         }
-        Ok(readings.into_iter().map(|reading| reading.text).collect())
+        Ok(readings.into_iter().map(|reading| reading.seen).collect())
     }
 
     fn fill(&mut self, tiles: &[(usize, Tile)], width: usize) {
@@ -234,47 +220,58 @@ fn decode(
         bail!("invalid compact reader indices");
     }
     for (place, row) in scores.chunks_exact(classes).enumerate() {
-        let (index, tile) = &tiles[place / steps];
-        if !tile.owns_step(place % steps, steps, width) {
+        let ((index, tile), step) = (&tiles[place / steps], place % steps);
+        if !tile.owns_step(step, steps, width) {
             continue;
         }
+        let at = tile.place(step, steps, width);
         if let Some((_, tokens)) = best {
             if row.iter().any(|score| !score.is_finite()) {
                 bail!("invalid compact reader scores");
             }
             let token = usize::try_from(tokens[place * classes])?;
-            readings[*index].token(token, characters)?;
+            readings[*index].token(token, row[0], at, characters)?;
         } else {
-            readings[*index].push(row, characters)?;
+            readings[*index].push(row, at, characters)?;
         }
     }
     Ok(())
 }
 
-fn completion(capture_id: u64, region: &Region, text: String, reverse: bool) -> Completion {
+fn answer(capture_id: u64, region: &Region, seen: Vec<Seen>, reverse: bool) -> Answer {
+    let text = text(&seen);
     let text = if reverse {
         reverse_directional(&text)
     } else {
         text
     };
     let text = text.trim();
-    Completion {
-        capture_id,
-        region_id: region.id,
-        reading: if text.is_empty() {
-            Reading::Unresolved("reader produced no text".into())
-        } else {
-            Reading::Text(text.to_owned())
+    let reading = if text.is_empty() {
+        Reading::Unresolved("reader produced no text".into())
+    } else {
+        Reading::Text(text.to_owned())
+    };
+    Answer {
+        completion: Completion {
+            capture_id,
+            region_id: region.id,
+            reading,
         },
+        seen,
+        reversed: reverse,
     }
 }
 
 /// The answer for a line that reading time ran out for. The host keeps its pixels.
-pub(super) fn unread(capture_id: u64, region: &Region) -> Completion {
-    Completion {
-        capture_id,
-        region_id: region.id,
-        reading: Reading::Unresolved("reading time ran out".into()),
+pub(super) fn unread(capture_id: u64, region: &Region) -> Answer {
+    Answer {
+        completion: Completion {
+            capture_id,
+            region_id: region.id,
+            reading: Reading::Unresolved("reading time ran out".into()),
+        },
+        seen: Vec::new(),
+        reversed: false,
     }
 }
 

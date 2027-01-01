@@ -19,6 +19,9 @@ const CORE: usize = MAX_WIDTH - 2 * CONTEXT;
 pub(super) struct Tile {
     pub image: RgbImage,
     pub owned: Range<usize>,
+    /// Where this piece starts in its line, and how wide the whole line is.
+    start: usize,
+    line: usize,
 }
 
 /// Width of a line once scaled to the reader's height.
@@ -41,6 +44,8 @@ pub(super) fn prepare(crop: &RgbImage) -> Result<Vec<Tile>> {
         return Ok(vec![Tile {
             image: line,
             owned: 0..width,
+            start: 0,
+            line: width,
         }]);
     }
     Ok(ranges(width)
@@ -55,6 +60,8 @@ pub(super) fn prepare(crop: &RgbImage) -> Result<Vec<Tile>> {
             )
             .to_image(),
             owned: owned.start - window.start..owned.end - window.start,
+            start: window.start,
+            line: width,
         })
         .collect())
 }
@@ -153,6 +160,12 @@ impl Tile {
         let center = (2 * step + 1) * padded_width;
         center >= 2 * self.owned.start * steps && center < 2 * self.owned.end * steps
     }
+
+    /// Where a timestep stands in the whole line, from 0 to 1.
+    pub fn place(&self, step: usize, steps: usize, padded_width: usize) -> f32 {
+        let center = (step as f32 + 0.5) * padded_width as f32 / steps as f32;
+        (self.start as f32 + center) / self.line as f32
+    }
 }
 
 #[cfg(test)]
@@ -227,10 +240,13 @@ mod tests {
         let tile = Tile {
             image: RgbImage::new(16, 48),
             owned: 4..12,
+            start: 84,
+            line: 100,
         };
         let owned = (0..8)
             .filter(|&step| tile.owns_step(step, 8, 32))
             .collect::<Vec<_>>();
         assert_eq!(owned, [1, 2]);
+        assert_eq!(tile.place(1, 8, 32), 0.9);
     }
 }

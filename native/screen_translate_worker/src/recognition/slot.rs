@@ -1,7 +1,4 @@
-use super::{
-    catalog::ReaderSpec,
-    reader::{Reader, configured_dictionary},
-};
+use super::{catalog::ReaderSpec, dictionary, reader::Reader};
 use crate::engine::Engine;
 use anyhow::{Context, Result};
 use std::{
@@ -23,7 +20,7 @@ impl Slot {
     /// Loads the model immediately when `eager`, or when only the model itself
     /// carries the dictionary.
     pub fn open(engine: &Engine, root: &Path, spec: ReaderSpec, eager: bool) -> Result<Self> {
-        let dictionary = configured_dictionary(root, &spec)?;
+        let dictionary = dictionary::configured(root, &spec)?;
         let mut reader = (eager || dictionary.is_none())
             .then(|| Reader::load(engine, root, &spec))
             .transpose()?;
@@ -51,6 +48,11 @@ impl Slot {
 
     pub fn name(&self) -> &str {
         &self.spec.id
+    }
+
+    /// Whether this reader also looks at lines that merely hint at its script.
+    pub fn is_hinted(&self) -> bool {
+        self.spec.hint.is_some()
     }
 
     pub fn alphabet(&self) -> HashSet<char> {

@@ -24,6 +24,9 @@ pub(super) struct ReaderSpec {
     #[serde(default)]
     pub reverse: bool,
     pub scripts: Vec<String>,
+    /// Also try this reader on a line whose script scores for it add up to this much,
+    /// even when another script wins. For readers that cost little.
+    pub hint: Option<f32>,
 }
 
 impl Catalog {

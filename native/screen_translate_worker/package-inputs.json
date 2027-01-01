@@ -131,6 +131,16 @@
       "sha256": "8b0d8ad437b0a1bab1ae9197e10aad9fedf8ac60311aa5ae3a7083b692452daa"
     },
     {
+      "path": "models/pp-ocr-screen-text/recognizers/vietnamese/dictionary.txt",
+      "url": "https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588/resolve/6bf8e49a3e20eefc3b1f719b49038d22cba57706/vi_dict.txt",
+      "sha256": "0081e7f08724242c40ca7be750260c158c2431a120db5f7e1bdff8a5afaba76d"
+    },
+    {
+      "path": "models/pp-ocr-screen-text/recognizers/vietnamese/model.onnx",
+      "url": "https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588/resolve/6bf8e49a3e20eefc3b1f719b49038d22cba57706/ppocrv5_vi_rec.onnx",
+      "sha256": "7b024adc9b764447ed81704bf845c84ceb493bdf69b2f0053af2d29c184b84a3"
+    },
+    {
       "path": "models/pp-ocr-screen-text/script.onnx",
       "url": "https://huggingface.co/ogkalu/image-script-identification/resolve/82c21077f798b80def944eec379b06569c7d48e7/osd_lstm.onnx",
       "sha256": "b18e0c1479d9eb67394993098f7e1079c9a93ef6f7b0416ee333fccb865c6e72"
@@ -156,6 +166,11 @@
       "path": "licenses/Tesseract-LICENSE.txt",
       "url": "https://raw.githubusercontent.com/tesseract-ocr/tesseract/5.5.0/LICENSE",
       "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "licenses/VietnameseReader-README.md",
+      "url": "https://huggingface.co/dekthedev/PP-OCRv5-mobile-rec-vi-synth-RK3588/resolve/6bf8e49a3e20eefc3b1f719b49038d22cba57706/README.md",
+      "sha256": "ee0126205f306102546e6a77410de9d3d288001d8e7b7e0016d76e7e80729a3e"
     }
   ]
 }

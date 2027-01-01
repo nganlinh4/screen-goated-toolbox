@@ -3,46 +3,75 @@
 use anyhow::{Context, Result, bail};
 use sgt_screen_text_detector_protocol::MAX_REGION_TEXT_BYTES;
 
+/// One character of a line, how sure the reader was, and where it stands: 0 is the left
+/// end of the line and 1 the right end.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Seen {
+    pub character: String,
+    pub score: f32,
+    pub at: f32,
+}
+
+pub(super) fn text(seen: &[Seen]) -> String {
+    seen.iter().map(|one| one.character.as_str()).collect()
+}
+
 #[derive(Clone)]
 pub(super) struct Decoder {
     previous: usize,
-    pub text: String,
+    bytes: usize,
+    pub seen: Vec<Seen>,
 }
 
 impl Default for Decoder {
     fn default() -> Self {
         Self {
             previous: usize::MAX,
-            text: String::new(),
+            bytes: 0,
+            seen: Vec::new(),
         }
     }
 }
 
 impl Decoder {
-    pub fn push(&mut self, row: &[f32], characters: &[String]) -> Result<()> {
+    pub fn push(&mut self, row: &[f32], at: f32, characters: &[String]) -> Result<()> {
         if row.len() != characters.len() || row.iter().any(|score| !score.is_finite()) {
             bail!("reader returned invalid scores");
         }
-        let index = row
+        let (index, &score) = row
             .iter()
             .enumerate()
             .max_by(|a, b| a.1.total_cmp(b.1))
-            .context("reader returned an empty timestep")?
-            .0;
-        self.token(index, characters)
+            .context("reader returned an empty timestep")?;
+        self.token(index, score, at, characters)
     }
 
-    pub fn token(&mut self, index: usize, characters: &[String]) -> Result<()> {
-        if index >= characters.len() {
-            bail!("reader token exceeds dictionary");
-        }
+    pub fn token(
+        &mut self,
+        index: usize,
+        score: f32,
+        at: f32,
+        characters: &[String],
+    ) -> Result<()> {
+        let character = characters
+            .get(index)
+            .context("reader token exceeds dictionary")?;
         if index != 0 && index != self.previous {
-            self.text.push_str(&characters[index]);
+            self.bytes += character.len();
+            if self.bytes > MAX_REGION_TEXT_BYTES || character.contains('\0') {
+                bail!("reader output exceeds the text contract");
+            }
+            self.seen.push(Seen {
+                character: character.clone(),
+                score,
+                at,
+            });
+        } else if index != 0
+            && let Some(last) = self.seen.last_mut()
+        {
+            last.score = last.score.max(score);
         }
         self.previous = index;
-        if self.text.len() > MAX_REGION_TEXT_BYTES || self.text.contains('\0') {
-            bail!("reader output exceeds the text contract");
-        }
         Ok(())
     }
 }
@@ -75,9 +104,9 @@ fn decode(scores: &[f32], characters: &[String]) -> Result<String> {
     }
     let mut decoder = Decoder::default();
     for row in scores.chunks_exact(characters.len()) {
-        decoder.push(row, characters)?;
+        decoder.push(row, 0.0, characters)?;
     }
-    Ok(decoder.text.trim().to_owned())
+    Ok(text(&decoder.seen).trim().to_owned())
 }
 
 #[cfg(test)]
@@ -107,11 +136,12 @@ mod tests {
     fn decoder_continues_across_windows_without_text_deduplication() {
         let characters = vec!["".into(), "a".into()];
         let mut decoder = Decoder::default();
-        decoder.push(&[0.0, 1.0], &characters).unwrap();
-        decoder.push(&[0.0, 1.0], &characters).unwrap();
-        assert_eq!(decoder.text, "a");
-        decoder.push(&[1.0, 0.0], &characters).unwrap();
-        decoder.push(&[0.0, 1.0], &characters).unwrap();
-        assert_eq!(decoder.text, "aa");
+        decoder.push(&[0.0, 0.6], 0.1, &characters).unwrap();
+        decoder.push(&[0.0, 0.9], 0.2, &characters).unwrap();
+        assert_eq!(text(&decoder.seen), "a");
+        assert_eq!((decoder.seen[0].score, decoder.seen[0].at), (0.9, 0.1));
+        decoder.push(&[1.0, 0.0], 0.3, &characters).unwrap();
+        decoder.push(&[0.0, 1.0], 0.4, &characters).unwrap();
+        assert_eq!(text(&decoder.seen), "aa");
     }
 }

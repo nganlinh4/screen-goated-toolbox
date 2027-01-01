@@ -1,18 +1,18 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "screen-text-detector-4.3.2-f0b376e8b9f38bcd.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.3.2-f0b376e8b9f38bcd.zip",
+    "asset": "screen-text-detector-4.4.0-1ddba3b42a9b381f.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.4.0-1ddba3b42a9b381f.zip",
     "files": [
       {
         "path": "bin/x64/sgt-screen-text-detector-worker.exe",
-        "sha256": "cd3efdc92cafc0a51e9da714aa92f82581add7a4c0795b9ad53fd1404071e594",
-        "sizeBytes": 1711616
+        "sha256": "594e832575e4118c8e4d17d48255925dfbea94c6733effb4e9d3c543be614b6d",
+        "sizeBytes": 1724416
       },
       {
         "path": "licenses/PACKAGE-INPUTS.json",
-        "sha256": "2d68eca7f88f608c38b26a87fbcb37d7aac42d3bce9257dcaadfd3083d362f54",
-        "sizeBytes": 10305
+        "sha256": "9930510a818f579342483a40339a18a0b2c866a939ae56f0fe7e28b2c401c3c6",
+        "sizeBytes": 11248
       },
       {
         "path": "licenses/PaddleOCR-LICENSE.txt",
@@ -31,13 +31,18 @@
       },
       {
         "path": "licenses/THIRD-PARTY-NOTICES.txt",
-        "sha256": "8c4b404cf7b83f0075415719b55d868d8ba3896924729210a8335fc5c069c537",
-        "sizeBytes": 1225126
+        "sha256": "807629df176bd0057d326c6f4f42467f1d38ba6388ac6cf667dab769d5d380b8",
+        "sizeBytes": 1225121
       },
       {
         "path": "licenses/Tesseract-LICENSE.txt",
         "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
         "sizeBytes": 11358
+      },
+      {
+        "path": "licenses/VietnameseReader-README.md",
+        "sha256": "ee0126205f306102546e6a77410de9d3d288001d8e7b7e0016d76e7e80729a3e",
+        "sizeBytes": 10531
       },
       {
         "path": "models/pp-ocr-screen-text/detector.onnx",
@@ -56,8 +61,8 @@
       },
       {
         "path": "models/pp-ocr-screen-text/readers.json",
-        "sha256": "57bb77b32d4de85ce682a09bc002b453df24f1be06b1a4c36ba7b0f7637a3cd7",
-        "sizeBytes": 1757
+        "sha256": "e0955dab9f21017e5601e58b9c50814e17d0f93e76b95e92cce0eb35b30439e3",
+        "sizeBytes": 1950
       },
       {
         "path": "models/pp-ocr-screen-text/recognizers/arabic/config.yml",
@@ -140,6 +145,16 @@
         "sizeBytes": 7891138
       },
       {
+        "path": "models/pp-ocr-screen-text/recognizers/vietnamese/dictionary.txt",
+        "sha256": "0081e7f08724242c40ca7be750260c158c2431a120db5f7e1bdff8a5afaba76d",
+        "sizeBytes": 2976
+      },
+      {
+        "path": "models/pp-ocr-screen-text/recognizers/vietnamese/model.onnx",
+        "sha256": "7b024adc9b764447ed81704bf845c84ceb493bdf69b2f0053af2d29c184b84a3",
+        "sizeBytes": 8068048
+      },
+      {
         "path": "models/pp-ocr-screen-text/script-labels.json",
         "sha256": "a1888156b005065039c356e13a7bbef1ec454b45bf6aaf18c11f4a59b1ee35c5",
         "sizeBytes": 1163
@@ -152,10 +167,10 @@
     ],
     "id": "screen-text-detector",
     "protocol": "sgts-v1",
-    "sha256": "f0b376e8b9f38bcd9f274f0524ba9b084c2ec5de862cce3c84e28dc0de296cd7",
-    "sizeBytes": 291001115,
-    "unpackedSizeBytes": 346557933,
-    "version": "4.3.2"
+    "sha256": "1ddba3b42a9b381fc603a2bd2bd6d87eaa998f70a2b6f9928396390f54543bb3",
+    "sizeBytes": 298509546,
+    "unpackedSizeBytes": 354653419,
+    "version": "4.4.0"
   },
   "schemaVersion": 1
 }

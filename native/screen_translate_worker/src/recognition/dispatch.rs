@@ -152,6 +152,7 @@ mod tests {
         Route {
             readers: [reader, 0],
             alternative_observed: false,
+            hinted: None,
         }
     }
 

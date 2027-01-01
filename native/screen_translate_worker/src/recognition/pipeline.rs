@@ -1,13 +1,14 @@
 use super::{
     budget::Budget,
+    choice::{Candidate, choose},
     dispatch::{Dispatched, dispatch},
-    lines, local_support, prefer_reading,
-    reader::{Work, unread},
-    router::{Route, Router},
+    lines,
+    plan::Plan,
+    reader::{Answer, Work, unread},
+    router::Router,
     slot::Slot,
-    supported_alternative,
 };
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use image::RgbImage;
 use sgt_screen_text_detector_protocol::{
     recognition::{Completion, Reading},
@@ -35,6 +36,13 @@ struct Lines<'a> {
     cancel: &'a AtomicBool,
 }
 
+/// A line that more readers will look at, with the best answer so far.
+struct Pending {
+    reader: usize,
+    answer: Answer,
+    readers_left: usize,
+}
+
 impl Lines<'_> {
     fn work(&self, indices: &[usize]) -> u64 {
         indices.iter().map(|&i| lines::work(&self.crops[i])).sum()
@@ -48,12 +56,12 @@ impl Lines<'_> {
         indices: &[usize],
         attempt: u8,
         until: Instant,
-        mut emit: impl FnMut(&Completion) -> Result<()>,
+        mut emit: impl FnMut(Answer) -> Result<()>,
     ) -> Result<()> {
         let started = Instant::now();
         if started >= until {
             for &i in indices {
-                emit(&unread(self.capture_id, &self.regions[i]))?;
+                emit(unread(self.capture_id, &self.regions[i]))?;
             }
         } else {
             let crops = indices.iter().map(|&i| &self.crops[i]).collect::<Vec<_>>();
@@ -116,56 +124,52 @@ pub(super) fn recognize(
     };
     // What to do with a reading depends on the routes of its neighbors, so early ones wait.
     let mut early = Vec::new();
-    let Dispatched {
-        mut routes,
-        waiting,
-    } = dispatch(routers, readers.len(), &crops, cancel, |reader, batch| {
-        lines.read(&mut readers[reader], batch, 0, budget.end(), |completion| {
-            early.push(completion.clone());
-            Ok(())
-        })
-    })?;
+    let Dispatched { routes, waiting } =
+        dispatch(routers, readers.len(), &crops, cancel, |reader, batch| {
+            lines.read(&mut readers[reader], batch, 0, budget.end(), |answer| {
+                early.push(answer);
+                Ok(())
+            })
+        })?;
     eprintln!(
         "[DetectorPerf] capture={capture_id} routing_ms={:.1} regions={} early={}",
         started.elapsed().as_secs_f64() * 1000.0,
         regions.len(),
         early.len()
     );
-    let primary_routes = routes.iter().map(|r| r.readers[0]).collect::<Vec<_>>();
-    for (i, route) in routes.iter_mut().enumerate() {
-        if let Some(alternative) = supported_alternative(i, &primary_routes, regions) {
-            route.readers[1] = alternative;
-        }
-    }
+    let hinted = readers.iter().map(Slot::is_hinted).collect::<Vec<_>>();
+    let plan = Plan::new(routes, &hinted, regions);
     let ids = regions
         .iter()
         .enumerate()
         .map(|(i, r)| (r.id, i))
         .collect::<std::collections::HashMap<_, _>>();
     let mut retry_groups = vec![Vec::new(); readers.len()];
-    let mut retries = vec![None; regions.len()];
-    let mut settle = |completion: &Completion| {
-        let i = ids[&completion.region_id];
-        let [primary, alternative] = routes[i].readers;
-        let unreadable = matches!(completion.reading, Reading::Unresolved(_));
-        let supported = local_support(i, alternative, &primary_routes, regions);
-        let retry = should_retry(routes[i], &completion.reading, supported);
-        if retry || unreadable {
+    let mut pending = regions.iter().map(|_| None).collect::<Vec<_>>();
+    let mut settle = |answer: Answer| {
+        let region_id = answer.completion.region_id;
+        let i = ids[&region_id];
+        let reader = plan.first(i);
+        let unreadable = matches!(answer.completion.reading, Reading::Unresolved(_));
+        let next = plan.next(i, &answer);
+        if !next.is_empty() || unreadable {
             eprintln!(
-                "[DetectorPerf] capture={capture_id} region={} primary={primary} alternative={alternative} retry={retry} unreadable={unreadable}",
-                completion.region_id
+                "[DetectorPerf] capture={capture_id} region={region_id} primary={reader} next={next:?} unreadable={unreadable}"
             );
         }
-        if retry {
-            retries[i] = Some(completion.clone());
-            retry_groups[alternative].push(i);
-            Ok(())
-        } else {
-            emit(completion)
+        if next.is_empty() {
+            return emit(&answer.completion);
         }
+        next.iter().for_each(|&reader| retry_groups[reader].push(i));
+        pending[i] = Some(Pending {
+            reader,
+            answer,
+            readers_left: next.len(),
+        });
+        Ok(())
     };
-    for completion in &early {
-        settle(completion)?;
+    for answer in early {
+        settle(answer)?;
     }
     let mut primary_groups = readers
         .iter_mut()
@@ -211,27 +215,36 @@ pub(super) fn recognize(
     let retry_groups = readers
         .iter_mut()
         .zip(retry_groups)
-        .filter(|(_, indices)| !indices.is_empty())
+        .enumerate()
+        .filter(|(_, (_, indices))| !indices.is_empty())
         .collect::<Vec<_>>();
-    let work = retry_groups.iter().map(|(_, group)| lines.work(group));
+    let work = retry_groups.iter().map(|(_, (_, group))| lines.work(group));
     let mut shares = budget.split(work.collect());
-    for (slot, indices) in retry_groups {
+    let candidate = |reader: usize, answer| Candidate {
+        reader,
+        alphabet: &alphabets[reader],
+        hinted: hinted[reader],
+        answer,
+    };
+    for (reader, (slot, indices)) in retry_groups {
         let until = shares.next(Instant::now());
-        lines.read(slot, &indices, 1, until, |completion| {
-            let i = ids[&completion.region_id];
-            let primary = retries[i]
-                .take()
-                .ok_or_else(|| anyhow::anyhow!("missing primary reading"))?;
-            if primary_routes[i] != 0
-                && matches!(&primary.reading, Reading::Text(text)
-                    if text.chars().any(|c| c.is_alphabetic() && !alphabets[0].contains(&c)))
-            {
-                // Nearby text may use another script. A readable primary
-                // alphabet is stronger evidence than its neighbors.
-                return emit(&primary);
+        lines.read(slot, &indices, 1, until, |answer| {
+            let line = &mut pending[ids[&answer.completion.region_id]];
+            let before = line.take().context("missing primary reading")?;
+            let best = choose(
+                candidate(before.reader, before.answer),
+                candidate(reader, answer),
+                &alphabets[0],
+            );
+            if before.readers_left == 1 {
+                return emit(&best.answer.completion);
             }
-            let alphabet = &alphabets[primary_routes[i]];
-            emit(&prefer_reading(primary, completion.clone(), alphabet))
+            *line = Some(Pending {
+                reader: best.reader,
+                answer: best.answer,
+                readers_left: before.readers_left - 1,
+            });
+            Ok(())
         })?;
     }
     Ok(())
@@ -242,46 +255,4 @@ pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
         bail!("capture cancelled");
     }
     Ok(())
-}
-
-fn should_retry(route: Route, reading: &Reading, neighbor_support: bool) -> bool {
-    let [primary, alternative] = route.readers;
-    primary != alternative
-        && if primary == 0 {
-            neighbor_support || route.alternative_observed
-        } else {
-            (alternative != 0 && neighbor_support) || matches!(reading, Reading::Unresolved(_))
-        }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn recovery_requires_visual_or_neighbor_evidence_even_for_mixed_script_words() {
-        let weak = Route {
-            readers: [0, 1],
-            alternative_observed: false,
-        };
-        let supported = Route {
-            alternative_observed: true,
-            ..weak
-        };
-        assert!(!should_retry(weak, &Reading::Text(".".into()), false));
-        assert!(!should_retry(
-            weak,
-            &Reading::Unresolved(String::new()),
-            false
-        ));
-        assert!(should_retry(supported, &Reading::Text(".".into()), false));
-        assert!(should_retry(
-            supported,
-            &Reading::Unresolved(String::new()),
-            false
-        ));
-        for text in ["123", "3.14", "word", "文字"] {
-            assert!(should_retry(supported, &Reading::Text(text.into()), false));
-        }
-        assert!(should_retry(weak, &Reading::Text("word".into()), true));
-    }
 }

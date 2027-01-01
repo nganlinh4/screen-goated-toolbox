@@ -8,13 +8,21 @@
       "model": "reader.onnx",
       "scripts": [
         "Latin",
-        "Vietnamese",
         "HanS",
         "HanT",
         "Japanese",
         "Common",
         "Fraktur"
       ]
+    },
+    {
+      "id": "vietnamese",
+      "model": "recognizers/vietnamese/model.onnx",
+      "config": "recognizers/vietnamese/dictionary.txt",
+      "scripts": [
+        "Vietnamese"
+      ],
+      "hint": 0.1
     },
     {
       "id": "hangul",

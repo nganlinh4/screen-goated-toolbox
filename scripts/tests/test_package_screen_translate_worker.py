@@ -128,6 +128,19 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
             own.write_text("terms", encoding="utf-8")
             self.assertEqual(SHARED.license_files(crate, upstream), [own])
 
+    def test_the_package_holds_every_file_the_reader_catalog_names(self) -> None:
+        worker = REPO / "native/screen_translate_worker"
+        inputs = json.loads((worker / "package-inputs.json").read_text(encoding="utf-8"))
+        catalog = json.loads((worker / "readers.json").read_text(encoding="utf-8"))
+        named = {catalog["router"], catalog["labels"]}
+        for reader in catalog["readers"]:
+            named |= {reader[key] for key in ("model", "config") if key in reader}
+        models = "models/pp-ocr-screen-text/"
+        packaged = {item["path"].removeprefix(models) for item in inputs["models"]}
+        # These two find the lines and areas to read and are not readers.
+        self.assertEqual(packaged - named, {"detector.onnx", "layout.onnx"})
+        self.assertEqual(named - packaged, set())
+
     def test_runtime_inventory_lists_every_tracked_package_input(self) -> None:
         inputs = json.loads(
             (REPO / "native/screen_translate_worker/package-inputs.json").read_text(

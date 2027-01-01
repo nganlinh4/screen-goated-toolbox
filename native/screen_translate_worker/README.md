@@ -11,7 +11,8 @@ to a newer capture. One engine owns localization and compact CTC recognition: ON
 Runtime with DirectML on a graphics card, or OpenVINO on the processor. Every detected region is submitted; there is no text-size or
 confidence admission gate and no generative-reader fallback. A visual script
 classifier normalizes foreground/background polarity independently of the reader
-pixels and selects a reader per line and at most one alternative. Nearby script
+pixels and selects a reader per line, at most one alternative for another script, and
+at most one reader that follows hints (see below). Nearby script
 evidence includes overlapping expanded line boxes and can corroborate an alternative
 alphabet; readable specialist alphabets are not replaced by a neighboring script.
 Parallel overlapping reading strips divide context along their centerlines,
@@ -20,7 +21,36 @@ coincident lines do not clip one another's reading strips.
 The general reading is retained unless the alternative supplies its missing
 alphabet or recovers an empty result.
 Repeated alternative script evidence can also recover missing mixed-script text;
-ordinary words and numbers do not trigger this recovery by themselves.
+ordinary words and numbers do not trigger this recovery by themselves. A script reader
+that guesses two characters in a row has met text it cannot write, so the general reader
+looks at that line too.
+
+### Choosing between two readings
+
+`choice.rs` follows one rule: each reader is right about the letters the other one cannot
+write. Scores of whole lines do not help, because a reader that lacks a letter leaves it
+out and is sure of the rest: the general reader turns "Hỗ trợ" into "H tr" at 0.998.
+Stretches only the general reader can write, such as Chinese in a Vietnamese or Korean
+line, are put into the other reader's line by their place in the picture. Letters the
+other reader is sure of and the general one cannot write always stay.
+
+### Vietnamese
+
+The general reader lacks 44 of the 67 lower-case accented letters, and the script
+classifier calls many short Vietnamese lines Latin. The Vietnamese reader therefore has a
+`hint` in `readers.json`: it also looks at a line when the classifier's probabilities for
+its script, added up over the line, reach that value, or when the lines around it are
+Vietnamese. It wins only with a letter the general reader lacks, read at 0.9 or better.
+At 0.1 the hint reaches 99 % of Vietnamese lines and 3 % of the others on crowded screens.
+The reader is small, so a look costs milliseconds after its first use.
+
+Accented letters read right, on rendered pages with small, dark, blurred and compressed
+text: 39 % before, 97 % now. Stacked marks on small capitals in Arial and Times remain
+its weak spot (about 67 to 76 % at 13 pixels); taller strips do not help. Not good enough
+in the same test: solstone-ocr-vietnamese (12 % wrong characters instead of 1.6 %),
+PP-OCRv6-small-rec-vi (10 %), merging both readers letter by letter (no gain).
+PaddleOCR's own Latin readers lack most of these letters as well.
+
 ### Two engines
 
 `engine.rs` starts the engine whose library lies in the runtime folder the host passes:
@@ -109,6 +139,7 @@ notices, and checks two deterministic archives before producing a staging
 descriptor; it does not change the production delivery contract.
 `--input-root` contains the inventory paths from `package-inputs.json`. Packaging
 uses `onnx==1.19.1` for the hash-checked top-candidate output transformation.
-`readers.json` owns script routing and dictionary paths within that inventory.
+`readers.json` owns script routing and dictionary paths within that inventory. A
+dictionary is a PaddleOCR configuration or a `.txt` file with one character per line.
 The package contains the worker and pinned detector/recognizer models. The host
 leases the engine's runtime separately; no language-model server is shipped.
