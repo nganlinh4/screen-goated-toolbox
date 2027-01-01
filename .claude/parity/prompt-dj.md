@@ -9,7 +9,8 @@ Prompt DJ exists on Windows only since 2027-01-01.
 - Windows now makes the music itself with Magenta RealTime 2 small
   (`native/live_music_worker`). One second of music needs 25 passes through a 200 MB
   transformer, 300 passes through its sampler and a sound decoder, and 1 GB of memory.
-- A strong phone cannot keep that up, so Android shows no DJ instead of one that stutters.
+- A Pixel 9 cannot keep that up, so Android shows no DJ instead of one that stutters.
+  Phones whose AI chip is open to apps probably can (see below).
 
 ## Measured On A Phone (2027-01-01, Pixel 9)
 
@@ -30,8 +31,20 @@ app around it.
   composer and the sampler, the four small ones 267 ms.
 - NNAPI, WebGPU and XNNPACK were slower. 4-bit weights were faster, but changed the music
   more than another style does.
-- Worth another try when composer and sampler become about 1.5 times faster, for example with
-  better 4-bit weights or a way onto the phone's own AI chip.
+- It needs composer and sampler about 1.5 times faster. Not tried yet: the composer on the
+  graphics chip, beside the sound decoder.
+
+## What Others Report (looked up 2027-01-01, not checked here)
+
+- `nnopt-dev/magenta-realtime-2-ONNXRuntime-QNN`: the same model in 16 bit on the AI chip of a
+  Galaxy S26+ takes 13.7 ms for 40 ms of music, in short runs. Snapdragon 8 Elite and later.
+- `mattmireles/magenta-realtime-2-iphone`: 1.03 times real time on an iPhone 15 Pro Max for ten
+  minutes, mostly on its AI chip.
+- `rjxl/magenta-realtime-2-litert`: composer and sampler as one LiteRT graph, no phone numbers.
+- Google opens the AI chip of the Tensor G5 and G6 to apps, not that of the G4 in the Pixel 9.
+- No smaller live model was found. Magenta RealTime 3 has 2.3 billion parameters instead of 230
+  million. Stable Audio 3 Small makes whole clips, not a stream: 33 s for 10 s of music on a
+  Raspberry Pi 5, and its license is stricter.
 
 ## Canonical Source
 
