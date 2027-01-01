@@ -21,6 +21,10 @@ Google shut down `lyria-realtime-exp`, which both apps played before, on 2026-12
   Other sound on the device and the system volume stay untouched.
 - Every drop stays inside the window, and below the window buttons where these cover a good part
   of its width (`promptdj-midi/tests/drops.spec.ts`).
+- A style comes out of its bottle by a tap, or by pulling it into the water, where it is a real drop
+  in the hand at once. A finger that goes sideways scrolls the shelf instead. An ink that is taken
+  out sinks, the rest of it melts from its edges, and its droplet jumps back into its bottle
+  (`promptdj-midi/tests/sink.spec.ts`). With reduced motion it is gone at once.
 - The page gives up fineness only when that makes the picture smoother
   (`promptdj-midi/tests/effort.spec.ts`).
 

@@ -37,7 +37,7 @@ export class Floats {
         float.root.style.transform = place;
         float.root.style.width = float.root.style.height = `${size}px`;
       }
-      float.root.classList.toggle('near', ink === near);
+      float.root.classList.toggle('near', ink === near && !ink.held);
       float.root.ariaLabel = this.speech.say('amount', { name: ink.name });
       float.root.ariaValueNow = String(Math.round(ink.amount * 100));
       float.remove.title = float.remove.ariaLabel = this.speech.say('remove', { name: ink.name });

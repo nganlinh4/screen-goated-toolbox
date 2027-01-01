@@ -51,16 +51,19 @@ footer {
 @keyframes turn { to { rotate: 1turn; } }
 
 .bottles {
-  flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 6px 12px;
+  position: relative; flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 6px 12px;
   mask: linear-gradient(90deg, transparent, #000 14px calc(100% - 28px), transparent);
 }
 .bottles.full { opacity: .45; }
-.bottle { flex: none; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 12px 0 9px; border-radius: 22px; white-space: nowrap; transition: background .15s; }
+.bottle { flex: none; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 12px 0 9px; border-radius: 22px; white-space: nowrap; touch-action: pan-x; transition: background .15s; }
 .bottle:hover { background: var(--soft); }
 .bottle i, .falling { width: 19px; height: 19px; background: var(--ink); border-radius: 0 52% 52% 52%; rotate: 45deg; }
-.bottle i { margin-top: 5px; transition: translate .22s cubic-bezier(.3, 1.8, .5, 1); }
+.bottle i { margin-top: 5px; transition: translate .22s cubic-bezier(.3, 1.8, .5, 1), scale .34s cubic-bezier(.3, 2.2, .5, 1); }
 .bottle:hover i { translate: 0 -6px; }
+.bottle.empty i { scale: 0; transition: none; }
 .falling { position: absolute; margin: -9px; width: 30px; height: 30px; border-radius: 50%; rotate: none; pointer-events: none; }
+.lifted { scale: 1.9; animation: swell .2s cubic-bezier(.3, 1.8, .5, 1); }
+@keyframes swell { from { scale: .6; } }
 
 .round { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background .15s; }
 .round:hover { background: var(--soft); }

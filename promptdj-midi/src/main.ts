@@ -6,22 +6,25 @@ import { BLOCK_SECONDS, Player } from './music/player';
 import { Recorder } from './music/recorder';
 import { Hand } from './pond/hand';
 import { LEAST_AMOUNT, Pond, type Ink } from './pond/pond';
+import { SINK_SECONDS } from './pond/sink';
 import { STYLES, inkFor, type Style } from './pond/styles';
 import { Stage } from './stage';
 import { Caption } from './ui/caption';
-import { el } from './ui/dom';
+import { el, still } from './ui/dom';
 import { Floats } from './ui/floats';
+import { Lift } from './ui/lift';
 import { Sleeve, clock, peel } from './ui/sheet';
 import { Shelf } from './ui/shelf';
 import { Speech, pickLang, type Word } from './ui/words';
 
 const STEER_EVERY_MS = 90;
 const FALL_MS = 420;
+/** What is left of a drop that sank jumps out of the closing water and back into its bottle. */
+const HOME = { duration: 480, delay: SINK_SECONDS * 1000 - 60 } as const;
 const NEW_AMOUNT = 0.45;
 /** A phone's keyboard covers the lower part of the page. */
 const ABOVE_KEYBOARD = 0.3;
 
-const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const kept = recall(localStorage);
 const speech = new Speech();
 const pond = new Pond(innerWidth / innerHeight, still);
@@ -53,7 +56,23 @@ sleeve.setVolume(kept.volume);
 const midi = new Midi(turnKnob, () => show());
 let midiOn = false;
 
-const shelf = new Shelf(speech, {
+const lift = new Lift(over, {
+  allowed: () => {
+    if (pond.full) say('full');
+    return !pond.full;
+  },
+  wet: event => hand.place(event).y > pond.floor,
+  dip: (style, event) => {
+    const at = hand.place(event), ink = hand.free ? pond.dip(`ink-${number++}`, style.name, style.ink, NEW_AMOUNT, at.x, at.y) : null;
+    if (!ink) return false;
+    hand.hold(ink, event);
+    stage?.wake();
+    show();
+    return true;
+  },
+  fall: (style, from) => pour(style, from, hand.place({ clientX: from.x + from.width / 2, clientY: from.y + from.height / 2 })),
+});
+const shelf = new Shelf(speech, lift, {
   play: () => wanted ? pause() : play(),
   pick: (style, from) => pour(style, from),
   add: from => write(null, pond.room(), from),
@@ -66,7 +85,7 @@ const shelf = new Shelf(speech, {
 const floats = new Floats(speech, { set: (ink, amount) => hand.set(ink, amount), out: takeOut, write: ink => write(ink, ink) });
 const hand = new Hand(canvas, pond, {
   touched: ink => { touched = ink; },
-  changed: () => { kept.knows = true; steer(); },
+  changed: () => { kept.knows = true; begin(); steer(); },
   out: takeOut,
   write: (ink, x, y) => write(ink, { x, y }),
   inWindow: () => !keeper.onPhone,
@@ -170,10 +189,12 @@ function pour(style: Style, from?: DOMRect, at = pond.room(), amount = NEW_AMOUN
   const land = () => {
     const ink = pond.drop(`ink-${number++}`, style.name, style.ink, amount, at.x, at.y);
     if (ink) touched = ink;
+    else shelf.empty(style.name, false);
     begin();
     steer();
   };
   if (!from || still) return land();
+  shelf.empty(style.name, true);
   const end = { x: at.x * innerHeight, y: (1 - at.y) * innerHeight };
   const falling = el('i', { class: 'falling', style: `--ink: ${style.ink}; left: ${end.x}px; top: ${end.y}px` });
   over.append(falling);
@@ -193,6 +214,22 @@ function takeOut(ink: Ink): void {
   for (const [knob, id] of knobs) if (id === ink.id) knobs.delete(knob);
   if (pond.inks.length === 0 && wanted) pause();
   steer();
+  show();
+  if (!still) goHome(ink);
+}
+
+/** The opposite way of `pour`: out of the water towards the eye and down into the bottle. */
+function goHome({ name, color, x, y }: Ink): void {
+  const start = { x: x * innerHeight, y: (1 - y) * innerHeight }, home = shelf.expect(name);
+  if (!home) return;
+  const jumping = el('i', { class: 'falling', style: `--ink: ${color}; left: ${start.x}px; top: ${start.y}px` });
+  over.append(jumping);
+  const [far, deep] = [home.x - start.x, home.y - start.y];
+  void jumping.animate([
+    { transform: 'scale(0)', easing: 'cubic-bezier(.1,.7,.4,1)' },
+    { transform: `translate(${far * 0.4}px, calc(${Math.min(0, deep * 0.2)}px - 9vh)) scale(2.2)`, offset: 0.5, easing: 'cubic-bezier(.6,0,.9,.7)' },
+    { transform: `translate(${far}px, ${deep}px) scale(0.5)` },
+  ], { ...HOME, fill: 'backwards' }).finished.catch(() => undefined).then(() => { jumping.remove(); shelf.empty(name, false); });
 }
 
 /** Opens a small field on the water to write a style, for a new ink or for one that is there. */

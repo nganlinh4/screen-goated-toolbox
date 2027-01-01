@@ -64,6 +64,11 @@ export class Skin {
     }
   }
 
+  /** Makes the whole drop larger or smaller at once, in the shape it has. */
+  scale(part: number): void {
+    for (let k = 0; k < RIM; k++) this.rim[k] *= part;
+  }
+
   /** The distance to the rim towards a point, seen from the middle. */
   towards(x: number, y: number): number {
     const place = ((Math.atan2(y, x) / TURN + 1) % 1) * RIM, before = Math.floor(place), part = place - before;

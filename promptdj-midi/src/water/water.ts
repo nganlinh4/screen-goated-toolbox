@@ -9,6 +9,8 @@ import { FASTEST, MOST_DROPS, MOST_SPECKS } from './shaders';
 export const CLEAR_WATER = -1;
 /** The last ink is not a style. It draws the thin lines between rings. */
 export const LINE_INK = 7;
+/** An ink that melted this far is wiped off the water. */
+export const ALL = 1;
 
 export interface Drop {
   x: number;
@@ -36,8 +38,8 @@ export interface Scene {
   drops: readonly Drop[];
   specks: readonly Speck[];
   stroke: Stroke | null;
-  /** Inks that are leaving the water, as the part of them that stays each step. */
-  fading: Float32Array;
+  /** How far the edges of each ink draw back in this step, in window heights. `ALL` wipes it off. */
+  melted: Float32Array;
   calm: number;
   currents: number;
   flash: number;
@@ -164,7 +166,7 @@ export class Water {
     this.turnInto(run.drift, on.drift, { ...flow, stirred: on.stirred.now, drift: on.drift.now, dt, home: 1.5 });
     this.turnInto(run.ink, on.ink, {
       ...flow, stirred: on.stirred.now, ink: on.ink.now, dt, sharp: 1.03, fine: 1.5 / on.ink.now.height,
-      drops: this.drops, rings: this.rings, rims: this.rimSheet, specks: this.specks, fading: scene.fading.subarray(0, 4), fading2: scene.fading.subarray(4, 8),
+      drops: this.drops, rings: this.rings, rims: this.rimSheet, specks: this.specks, melted: scene.melted.subarray(0, 4), melted2: scene.melted.subarray(4, 8), turn: this.time * 7,
     });
   }
 

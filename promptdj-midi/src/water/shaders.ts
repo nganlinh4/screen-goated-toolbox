@@ -204,7 +204,9 @@ uniform vec4 drops[${MOST_DROPS}];
 // The ink of a ring that leaves the rim now and how wide it starts, or nothing.
 uniform vec4 rings[${MOST_DROPS}];
 uniform vec4 specks[${MOST_SPECKS}];
-uniform vec4 fading, fading2;
+// How far the edges of inks that leave draw back now.
+uniform vec4 melted, melted2;
+uniform float turn;
 layout(location = 0) out vec4 first;
 layout(location = 1) out vec4 second;
 
@@ -232,6 +234,24 @@ void curve(vec2 at, out vec4 a, out vec4 b) {
   a = clamp(a / sum, 0.0, 1.0); b = clamp(b / sum, 0.0, 1.0);
 }
 
+// Ink stays only where there is ink all around it. The four directions turn from picture to
+// picture, so that no corner of a shape is favoured.
+void melt(vec2 from) {
+  vec4 near = melted * step(melted, vec4(0.99)), near2 = melted2 * step(melted2, vec4(0.99));
+  float far = max(max(max(near.x, near.y), max(near.z, near.w)), max(max(near2.x, near2.y), max(near2.z, near2.w)));
+  if (far > 0.0) {
+    vec4 a = first, b = second;
+    vec2 way = far * vec2(cos(turn), sin(turn));
+    for (int i = 0; i < 4; i++) {
+      a = min(a, texture(ink, (from + way) / size));
+      b = min(b, texture(ink2, (from + way) / size));
+      way = vec2(-way.y, way.x);
+    }
+    first = mix(first, a, near / far); second = mix(second, b, near2 / far);
+  }
+  first *= step(melted, vec4(0.99)); second *= step(melted2, vec4(0.99));
+}
+
 void pour(float channel, float amount) {
   // Channel -1 is clear water.
   vec4 a = vec4(equal(vec4(channel), vec4(0.0, 1.0, 2.0, 3.0)));
@@ -244,7 +264,7 @@ void main() {
   vec2 at = uv * size, from = origin(at, dt);
   curve(from, first, second);
   if (any(lessThan(from, vec2(0.0))) || any(greaterThan(from, size))) { first = vec4(0.0); second = vec4(0.0); }
-  first *= fading; second *= fading2;
+  melt(from);
   float water = max(0.0, 1.0 - dot(first + second, vec4(1.0)));
   vec4 a = pow(first, vec4(sharp)), b = pow(second, vec4(sharp));
   float all = dot(a + b, vec4(1.0)) + pow(water, sharp);

@@ -137,8 +137,8 @@ export class Stage {
   }
 
   private letter(heard: Heard): void {
-    const names = this.pond.inks.map((ink): Lettered => ({
-      id: ink.id, name: ink.name, x: ink.x, y: ink.y, radius: ink.radius, skin: ink.skin, color: lettersOn(rgb(ink.color)), shown: Math.min(1, ink.age / FORMING_SECONDS),
+    const names = this.pond.seen.map((ink): Lettered => ({
+      id: ink.id, name: ink.name, x: ink.x, y: ink.y, radius: ink.radius, turn: ink.turn, skin: ink.skin, color: lettersOn(rgb(ink.color)), shown: Math.min(1, ink.age / FORMING_SECONDS),
     }));
     this.lettering.write(names, heard.voices, (strip, row) => this.water.setLetters(strip, row));
     this.water.setShapes(this.lettering.shapes(names, this.time));

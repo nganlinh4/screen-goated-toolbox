@@ -1,9 +1,10 @@
 /** What floats on the water: every style is a drop that presses its ink outwards. */
 
 import type { Heard } from '../music/ear';
-import { CLEAR_WATER, LINE_INK, type Drop, type Scene, type Speck, type Stroke } from '../water/water';
+import { ALL, CLEAR_WATER, LINE_INK, type Drop, type Scene, type Speck, type Stroke } from '../water/water';
 import { MOST_SPECKS } from '../water/shaders';
 import { Rings, whoseTurn } from './rings';
+import { MELT_SECONDS, SINK_SECONDS, melting, sinking } from './sink';
 import { Skin, wallBetween, type Wall } from './skin';
 
 /** More inks than this only make mud, in the water and in the music. */
@@ -12,7 +13,8 @@ export const LEAST_AMOUNT = 0.06;
 const PLACES = 7;
 const SMALLEST = 0.085;
 const LARGEST = 0.27;
-const FADE_SECONDS = 1.1;
+/** A drop that comes out of its bottle into the hand begins this large. */
+const DROPLET = 0.03;
 /** The thin line of water between two drops that touch. */
 const SEAM = 0.014;
 /** Two drops that are pressed together still keep this part of their distance. */
@@ -32,6 +34,8 @@ export interface Ink extends Drop {
   speedY: number;
   held: boolean;
   age: number;
+  /** How far the letters are turned. Only a drop that sinks turns them. */
+  turn: number;
   /** An extra push that dies away, after a splash or a beat. */
   burst: number;
   readonly skin: Skin;
@@ -41,6 +45,9 @@ export interface Ink extends Drop {
 }
 
 interface Flying extends Speck { wait: number }
+
+/** A drop that was taken out and is not gone yet. */
+interface Sinking { ink: Ink; from: number; seconds: number }
 
 /** `scale` is 1 in a wide window and less where the water has little room. */
 export function radiusFor(amount: number, scale = 1): number {
@@ -54,10 +61,12 @@ export function amountFor(radius: number, scale = 1): number {
 
 export class Pond {
   readonly inks: Ink[] = [];
+  private going: Sinking[] = [];
   /** The colour in each of the water's ink places. */
   readonly places: (string | null)[] = Array(PLACES).fill(null);
+  /** How long the ink in a place still melts. */
   private readonly leaving = new Float32Array(PLACES);
-  private readonly fading = new Float32Array(8).fill(1);
+  private readonly melted = new Float32Array(PLACES + 1);
   private flying: Flying[] = [];
   private landed: Flying[] = [];
   private stroke: Stroke | null = null;
@@ -92,27 +101,61 @@ export class Pond {
 
   get full(): boolean { return this.inks.length >= MOST_INKS; }
 
+  /** Every drop that can be seen, and the ones that are just sinking come last. */
+  get seen(): readonly Ink[] { return this.going.length === 0 ? this.inks : [...this.inks, ...this.going.map(one => one.ink)]; }
+
   /** Puts an ink on the water. Returns nothing when there is no room for one more. */
   drop(id: string, name: string, color: string, amount: number, x: number, y: number): Ink | null {
-    const place = this.places.indexOf(null);
-    if (this.full || place < 0) return null;
-    this.places[place] = color;
-    const ink: Ink = {
-      id, name, color, amount, x, y, homeX: x, homeY: y, speedX: 0, speedY: 0, radius: 0.01, ink: place,
-      press: 0, moveX: 0, moveY: 0, ring: null, tap: this.still ? 0 : 0.16, held: false, age: 0, burst: 1.5,
-      was: { x, y, radius: 0.01 }, skin: new Skin(0.01), rings: new Rings(), get rim() { return this.skin.rim; },
-    };
-    this.inks.push(ink);
-    if (!this.still) this.splash(ink);
+    const ink = this.add(id, name, color, amount, x, y, 0.01);
+    if (ink) this.plunge(ink);
     return ink;
   }
 
-  /** Lets an ink dissolve. */
+  /** The same for an ink that the hand holds. It only swells, until `plunge` lets it fall. */
+  dip(id: string, name: string, color: string, amount: number, x: number, y: number): Ink | null {
+    return this.add(id, name, color, amount, x, y, DROPLET);
+  }
+
+  /** A new drop falls into the water. */
+  plunge(ink: Ink): void {
+    ink.burst = 1.5;
+    if (this.still) return;
+    ink.tap = 0.16;
+    this.splash(ink, 16, radiusFor(ink.amount));
+  }
+
+  private add(id: string, name: string, color: string, amount: number, x: number, y: number, radius: number): Ink | null {
+    if (this.full) return null;
+    const place = this.freePlace();
+    this.places[place] = color;
+    const ink: Ink = {
+      id, name, color, amount, x, y, homeX: x, homeY: y, speedX: 0, speedY: 0, radius, ink: place,
+      press: 0, moveX: 0, moveY: 0, ring: null, tap: 0, held: false, age: 0, turn: 0, burst: 0,
+      was: { x, y, radius }, skin: new Skin(radius), rings: new Rings(), get rim() { return this.skin.rim; },
+    };
+    this.inks.push(ink);
+    return ink;
+  }
+
+  /** There is one more place than inks. Somebody quick gets the one whose last ink is nearly gone. */
+  private freePlace(): number {
+    const free = this.places.indexOf(null);
+    if (free >= 0) return free;
+    const used = new Set(this.inks.map(ink => ink.ink));
+    const place = [...this.leaving.keys()].filter(one => !used.has(one)).reduce((best, one) => this.leaving[one] < this.leaving[best] ? one : best);
+    this.going = this.going.filter(one => one.ink.ink !== place);
+    this.leaving[place] = 0;
+    this.melted[place] = ALL;
+    return place;
+  }
+
+  /** Takes an ink out. The water swallows the drop, and what it left behind dissolves. */
   take(ink: Ink): void {
     const at = this.inks.indexOf(ink);
     if (at < 0) return;
     this.inks.splice(at, 1);
-    this.leaving[ink.ink] = FADE_SECONDS;
+    this.leaving[ink.ink] = MELT_SECONDS;
+    if (!this.still) this.going.push({ ink, from: ink.radius, seconds: 0 });
   }
 
   recolor(ink: Ink, color: string): void {
@@ -157,18 +200,20 @@ export class Pond {
     this.currents += ((playing ? 0.012 + 0.03 * heard.level : 0) - this.currents) * Math.min(1, dt * 1.5);
     for (const ink of this.inks) this.float(ink, dt, heard, playing);
     this.meet(dt);
-    for (const ink of this.inks) this.push(ink, dt, heard, playing);
+    const flow = playing ? 0.030 + 0.035 * heard.level : 0;
+    for (const ink of this.inks) this.push(ink, dt, flow);
+    for (const one of this.going) this.sink(one, dt);
     for (let place = 0; place < PLACES; place++) {
       if (this.leaving[place] <= 0) continue;
+      this.melted[place] = melting(MELT_SECONDS - this.leaving[place]) * dt;
       this.leaving[place] -= dt;
-      this.fading[place] = Math.exp(-dt * 4.5);
-      if (this.leaving[place] <= 0) { this.fading[place] = 1; this.places[place] = null; }
+      if (this.leaving[place] <= 0) { this.melted[place] = ALL; this.places[place] = null; }
     }
     this.land(dt);
     const stroke = this.stroke;
     this.stroke = null;
     return {
-      drops: this.inks, specks: this.landed, stroke, fading: this.fading, calm: playing ? 0.55 : 1.3,
+      drops: this.seen, specks: this.landed, stroke, melted: this.melted, calm: playing ? 0.55 : 1.3,
       currents: this.currents, flash: this.flash,
     };
   }
@@ -176,7 +221,9 @@ export class Pond {
   /** Clears what may be used only once. */
   after(): void {
     for (const ink of this.inks) ink.tap = 0;
+    this.going = this.going.filter(one => one.seconds < SINK_SECONDS);
     this.landed = [];
+    this.melted.fill(0);
   }
 
   private beat(dt: number, heard: Heard, playing: boolean): void {
@@ -247,16 +294,10 @@ export class Pond {
   }
 
   /** Whatever a drop did since the last step pushes the water, and its skin follows. */
-  private push(ink: Ink, dt: number, heard: Heard, playing: boolean): void {
-    const limit = (speed: number) => Math.min(2.5, Math.max(-2.5, speed)), { x, y, radius, was } = ink;
-    // The moves of a mouse arrive unevenly, and water has no use for that.
-    const soon = Math.min(1, dt * 24);
-    ink.moveX += (limit((x - was.x) / dt) - ink.moveX) * soon;
-    ink.moveY += (limit((y - was.y) / dt) - ink.moveY) * soon;
-    ink.was = { x, y, radius };
-    const flow = playing ? 0.030 + 0.035 * heard.level : 0, speed = flow + 0.17 * ink.burst;
+  private push(ink: Ink, dt: number, flow: number): void {
+    const speed = flow + 0.17 * ink.burst;
+    this.shove(ink, dt, speed);
     ink.ring = ink.rings.flow(dt, speed, ink.radius);
-    ink.press = (speed + limit((radius - was.radius) / dt)) * ink.radius;
     const walls: Wall[] = [];
     for (const other of this.inks) {
       if (other === ink || Math.hypot(other.x - ink.x, other.y - ink.y) > ink.radius + other.radius + 0.06) continue;
@@ -269,11 +310,34 @@ export class Pond {
     ink.skin.move(dt, ink.radius, walls, { x: ink.moveX, y: ink.moveY }, this.time * 0.9 + ink.ink * 2.1, !this.still);
   }
 
-  /** Small droplets jump out of the water around a new drop and fall back in. */
-  private splash(ink: Ink): void {
-    const reach = radiusFor(ink.amount);
-    for (let i = 0; i < 16; i++) {
-      const turn = (i + this.chance()) / 16 * Math.PI * 2, far = reach * (1.25 + 1.1 * this.chance() ** 1.5);
+  /** The water closes over a drop: what flows in pulls the ink around it along. */
+  private sink(one: Sinking, dt: number): void {
+    const { ink } = one, before = ink.radius, { size, turn } = sinking(one.seconds += dt);
+    ink.radius = one.from * size;
+    ink.turn = turn;
+    ink.ring = null;
+    ink.skin.scale(ink.radius / before);
+    this.shove(ink, dt, 0);
+    if (one.seconds < SINK_SECONDS) return;
+    ink.tap = 0.2;
+    this.splash(ink, 7, 0.045);
+  }
+
+  /** How a drop that moves and grows pushes the water. `speed` is what flows out of its rim. */
+  private shove(ink: Ink, dt: number, speed: number): void {
+    const limit = (speed: number) => Math.min(2.5, Math.max(-2.5, speed)), { x, y, radius, was } = ink;
+    // The moves of a mouse arrive unevenly, and water has no use for that.
+    const soon = Math.min(1, dt * 24);
+    ink.moveX += (limit((x - was.x) / dt) - ink.moveX) * soon;
+    ink.moveY += (limit((y - was.y) / dt) - ink.moveY) * soon;
+    ink.press = (speed + limit((radius - was.radius) / dt)) * radius;
+    ink.was = { x, y, radius };
+  }
+
+  /** Small droplets jump out of the water around a drop and fall back in. */
+  private splash(ink: Ink, many: number, reach: number): void {
+    for (let i = 0; i < many; i++) {
+      const turn = (i + this.chance()) / many * Math.PI * 2, far = reach * (1.25 + 1.1 * this.chance() ** 1.5);
       this.flying.push({
         x: ink.x + Math.cos(turn) * far, y: ink.y + Math.sin(turn) * far, radius: 0.008 + 0.02 * this.chance() ** 2,
         ink: this.chance() < 0.2 ? LINE_INK : ink.ink, wait: 0.10 + 0.25 * (far / reach - 1),

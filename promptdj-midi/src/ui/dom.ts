@@ -1,3 +1,6 @@
+/** Somebody asked the device for less motion. */
+export const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 type Props = Record<string, string | number | boolean | ((event: never) => void)>;
 
 /** Makes an element. Functions become listeners, `html` is one of our own icons. */

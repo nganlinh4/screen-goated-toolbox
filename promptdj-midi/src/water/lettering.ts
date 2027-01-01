@@ -6,7 +6,7 @@
 import type { Skin } from '../pond/skin';
 
 const FAMILY = "'Google Sans Flex', 'Segoe UI', system-ui, sans-serif";
-export const SHEET = { width: 1024, row: 144, rows: 18 } as const;
+export const SHEET = { width: 1024, row: 144, rows: 21 } as const;
 /** Names fill this much of their drop. */
 const FILL = 0.84;
 const PIECES = 20;
@@ -26,6 +26,8 @@ export interface Lettered {
   x: number;
   y: number;
   radius: number;
+  /** How far the name is turned, in radians. */
+  turn: number;
   /** Letters are squeezed together with their drop. */
   skin: Skin;
   color: readonly [number, number, number];
@@ -131,16 +133,16 @@ export class Lettering {
     for (const entry of wanted) {
       const name = this.names.get(`${entry.id}:${entry.name}`);
       if (!name) continue;
-      const size = entry.radius * FILL * (0.7 + 0.3 * entry.shown);
+      const size = entry.radius * FILL * (0.7 + 0.3 * entry.shown), cos = Math.cos(entry.turn), sin = Math.sin(entry.turn);
       name.lines.forEach((line, n) => {
         const edge = (piece: number) => envelope(n, name.lines.length, piece / PIECES * 2 - 1, time * 0.8 + entry.x * 5);
         const high = (line.row + 0.02) / SHEET.rows, low = (line.row + 0.98) / SHEET.rows;
         for (let piece = 0; piece < PIECES; piece++) {
           const a = edge(piece), b = edge(piece + 1), u0 = piece / PIECES, u1 = (piece + 1) / PIECES;
           const corner = (e: typeof a, top: boolean, u: number) => {
-            const y = top ? e.top : e.bottom, out = Math.hypot(e.x, y);
-            const here = size * (1 + out * (entry.skin.towards(e.x, y) / entry.radius - 1));
-            put(entry.x + e.x * here, entry.y + y * here, u, top ? high : low, entry.color, entry.shown);
+            const flat = top ? e.top : e.bottom, x = e.x * cos - flat * sin, y = e.x * sin + flat * cos;
+            const here = size * (1 + Math.hypot(x, y) * (entry.skin.towards(x, y) / entry.radius - 1));
+            put(entry.x + x * here, entry.y + y * here, u, top ? high : low, entry.color, entry.shown);
           };
           corner(a, true, u0); corner(a, false, u0); corner(b, true, u1);
           corner(b, true, u1); corner(a, false, u0); corner(b, false, u1);
