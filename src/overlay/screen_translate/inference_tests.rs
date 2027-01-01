@@ -1,10 +1,8 @@
 use super::*;
 use crate::overlay::screen_translate::contract::NormalizedBounds;
-use crate::overlay::screen_translate::contract::parse_response;
 use crate::overlay::screen_translate::request::{completion_budget, context};
-use crate::overlay::screen_translate::stream_parser::TranslationStreamParser;
 
-fn candidate(id: u16, top: u16) -> DetectedTextRegion {
+pub(super) fn candidate(id: u16, top: u16) -> DetectedTextRegion {
     DetectedTextRegion {
         id,
         bounds: crate::overlay::screen_translate::source_bounds::SourceBounds::from_normalized(
@@ -197,135 +195,6 @@ fn terminology_context_deduplicates_without_removing_requested_slots() {
 }
 
 #[test]
-fn retry_requests_only_missing_regions_and_keeps_committed_output() {
-    let candidates = vec![candidate(1, 80), candidate(2, 20)];
-    let mut accepted = vec![translated(&candidates[0])];
-    let mut covered = HashSet::from([1]);
-
-    assert_eq!(
-        pending_candidates(&candidates, &covered)
-            .iter()
-            .map(|candidate| candidate.id)
-            .collect::<Vec<_>>(),
-        vec![2]
-    );
-    assert!(completed_document(&candidates, &accepted, &covered).is_none());
-
-    assert!(accept_region(
-        &mut accepted,
-        &mut covered,
-        translated(&candidates[1]),
-        &candidates,
-    ));
-    let completed = completed_document(&candidates, &accepted, &covered).unwrap();
-    assert_eq!(
-        completed
-            .regions
-            .iter()
-            .map(|region| region.id)
-            .collect::<Vec<_>>(),
-        vec![2, 1]
-    );
-}
-
-#[test]
-fn malformed_stream_member_cannot_erase_valid_regions_before_fallback() {
-    let candidates = vec![candidate(1, 20), candidate(2, 40), candidate(3, 60)];
-    let mut accepted = Vec::new();
-    let mut covered = HashSet::new();
-    let mut first_attempt = TranslationStreamParser::new(&candidates);
-    for (_, region) in first_attempt
-        .push(r#"{"translations":[{"slot":0,"translation":"first"},{"slot":1,"translation":3}]}"#)
-    {
-        accept_region(&mut accepted, &mut covered, region, &candidates);
-    }
-
-    let pending = pending_candidates(&candidates, &covered);
-    assert_eq!(
-        pending
-            .iter()
-            .map(|candidate| candidate.id)
-            .collect::<Vec<_>>(),
-        vec![2, 3]
-    );
-    assert_eq!(accepted[0].translated_segments, ["first"]);
-
-    let mut fallback = TranslationStreamParser::new(&pending);
-    for (_, region) in fallback.push(
-        r#"{"translations":[{"slot":0,"translation":"second"},{"slot":1,"translation":"third"}]}"#,
-    ) {
-        accept_region(&mut accepted, &mut covered, region, &candidates);
-    }
-
-    let completed = completed_document(&candidates, &accepted, &covered).unwrap();
-    assert_eq!(completed.regions.len(), 3);
-    assert_eq!(completed.regions[0].translated_segments, ["first"]);
-}
-
-#[test]
-fn completion_requires_every_detected_member() {
-    let candidates = (1..=19)
-        .map(|id| candidate(id, id.saturating_mul(10)))
-        .collect::<Vec<_>>();
-    let accepted = candidates[..18].iter().map(translated).collect::<Vec<_>>();
-    let covered = (1..=18).collect::<HashSet<_>>();
-    assert!(completed_document(&candidates, &accepted, &covered).is_none());
-}
-
-#[test]
-fn incomplete_envelope_only_completes_after_every_owned_value_is_validated() {
-    let candidates = vec![candidate(1, 20), candidate(2, 40)];
-    let mut parser = TranslationStreamParser::new(&candidates);
-    let mut accepted = Vec::new();
-    let mut covered = HashSet::new();
-    for chunk in [r#"{"translations":{"0":"first","1":"sec"#, r#"ond"}"#] {
-        for (_, region) in parser.push(chunk) {
-            accept_region(&mut accepted, &mut covered, region, &candidates);
-        }
-        assert_eq!(
-            completed_document(&candidates, &accepted, &covered).is_some(),
-            covered.len() == 2
-        );
-    }
-    assert_eq!(covered.len(), 2);
-    assert_eq!(accepted[1].translated_segments, ["second"]);
-    assert!(parse_response(r#"{"translations":{"0":"first","1":"second"}"#, &candidates).is_err());
-}
-
-#[test]
-fn complete_stream_retains_the_same_copied_batch_confirmation() {
-    let candidates = vec![candidate(1, 20), candidate(2, 40)];
-    for (first, copied) in [("source-1", true), ("translated", false)] {
-        let response = format!(r#"{{"translations":{{"0":"{first}","1":"source-2"}}"#);
-        let mut parser = TranslationStreamParser::new(&candidates);
-        let regions = parser
-            .push(&response)
-            .into_iter()
-            .map(|(_, region)| region)
-            .collect::<Vec<_>>();
-        assert!(completed_response(&response, &candidates, regions[..1].to_vec()).is_err());
-        let document = completed_response(&response, &candidates, regions).unwrap();
-        assert_eq!(
-            super::super::translation_validation::is_copied_batch(&document.regions),
-            copied
-        );
-        assert_eq!(document.regions.len(), 2);
-    }
-}
-
-#[test]
-fn exhausted_chain_keeps_real_results_without_fabricating_translations() {
-    let candidates = vec![candidate(1, 20), candidate(2, 40)];
-    let accepted = vec![translated(&candidates[0])];
-    let covered = HashSet::from([1]);
-    let outcome = unresolved_outcome(&candidates, &accepted, &covered);
-    assert_eq!(outcome.unresolved, [2]);
-    assert_eq!(outcome.document.regions, accepted);
-    assert!(outcome.warning().is_some());
-    assert!(completed_document(&candidates, &accepted, &covered).is_none());
-}
-
-#[test]
 fn short_structured_answers_leave_room_for_required_reasoning() {
     let candidates = vec![candidate(1, 20)];
     assert_eq!(completion_budget(&candidates, false), 256);
@@ -333,35 +202,6 @@ fn short_structured_answers_leave_room_for_required_reasoning() {
     let mut large = candidates;
     large[0].source_text = "text".repeat(10000);
     assert_eq!(completion_budget(&large, true), 8192);
-}
-
-#[test]
-fn similarity_is_not_a_translation_failure() {
-    for (source, output) in [
-        (
-            "Example Extended Product Name and",
-            "Example Extended Product Name và",
-        ),
-        (
-            "Example Extended Product Name",
-            "Example Extended Product Name",
-        ),
-        (
-            "This text is already in the target language",
-            "This text is already in the target language",
-        ),
-        ("文字列の表示設定", "文字列の表示設定"),
-        ("version 123.456", "versión 123.456"),
-    ] {
-        let mut input = candidate(1, 0);
-        input.source_text = source.into();
-        let mut region = translated(&input);
-        region.translated_segments = vec![output.into()];
-        let mut accepted = Vec::new();
-        let mut covered = HashSet::new();
-        assert!(accept_region(&mut accepted, &mut covered, region, &[input]));
-        assert_eq!(accepted[0].translated_segments, [output]);
-    }
 }
 
 #[test]
@@ -383,54 +223,6 @@ fn echo_observation_requires_distinct_text_not_high_overlap() {
     assert!(super::super::translation_validation::is_copied_batch(&[
         first, second
     ]));
-}
-
-#[test]
-fn unavailable_confirmation_retains_valid_copies_and_partial_success() {
-    let candidates = vec![candidate(1, 0), candidate(2, 20)];
-    for partial in [false, true] {
-        let mut copied = candidates.iter().map(translated).collect::<Vec<_>>();
-        for region in &mut copied {
-            region.translated_segments = vec![region.source_text.clone()];
-        }
-        let mut accepted = Vec::new();
-        let mut covered = HashSet::new();
-        if partial {
-            accept_region(
-                &mut accepted,
-                &mut covered,
-                translated(&candidates[0]),
-                &candidates,
-            );
-        }
-        let mut events = Vec::new();
-        let result = finish_confirmation(
-            &mut copied,
-            &mut accepted,
-            &mut covered,
-            &candidates,
-            &mut |r| events.push(r),
-        );
-        assert!(result.unresolved.is_empty());
-        assert!(result.warning().is_none());
-        assert_eq!(result.document.regions.len(), 2);
-        assert_eq!(events.len(), if partial { 1 } else { 2 });
-        assert!(copied.is_empty());
-        if partial {
-            assert_eq!(
-                result.document.regions[0].translated_segments,
-                ["translated-1"]
-            );
-        }
-        // Finalization is idempotent: timeout/chain exhaustion cannot re-emit.
-        finish_confirmation(
-            &mut copied,
-            &mut accepted,
-            &mut covered,
-            &candidates,
-            &mut |_| panic!("duplicate reveal"),
-        );
-    }
 }
 
 #[test]
@@ -477,28 +269,6 @@ fn review_keeps_equivalent_draft_but_accepts_new_meaning() {
     review.id = 2;
     review.translated_segments = vec!["@account-42".into()];
     assert_eq!(retain_equivalent_draft(review.clone(), &[draft]), review);
-}
-
-#[test]
-fn failed_review_restores_copies_without_covering_missing_units() {
-    let candidates = vec![candidate(1, 0), candidate(2, 20), candidate(3, 40)];
-    let mut draft = translated(&candidates[1]);
-    draft.translated_segments = vec![draft.source_text.clone()];
-    let mut copied = vec![draft];
-    let mut accepted = vec![translated(&candidates[0])];
-    let mut covered = HashSet::from([1]);
-    let mut events = Vec::new();
-    let outcome = finish_confirmation(
-        &mut copied,
-        &mut accepted,
-        &mut covered,
-        &candidates,
-        &mut |region| events.push(region),
-    );
-    assert_eq!(outcome.unresolved, [3]);
-    assert_eq!(events.len(), 1);
-    assert_eq!(pending_candidates(&candidates, &covered), candidates[2..]);
-    assert!(copied.is_empty());
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::contract::{
@@ -26,6 +27,11 @@ pub(crate) struct TranslationStreamParser<'a> {
     escaped: bool,
     emitted: HashSet<u16>,
     rejected: usize,
+    /// Whether the answer has named slot 0. One that never does may count from one, and
+    /// then each of its texts belongs to the unit before the one it names.
+    counts_from_zero: bool,
+    /// Translations that wait for slot 0.
+    held: Vec<(u16, TranslationRegion)>,
 }
 
 impl<'a> TranslationStreamParser<'a> {
@@ -45,6 +51,8 @@ impl<'a> TranslationStreamParser<'a> {
             escaped: false,
             emitted: HashSet::new(),
             rejected: 0,
+            counts_from_zero: false,
+            held: Vec::new(),
         }
     }
 
@@ -59,7 +67,7 @@ impl<'a> TranslationStreamParser<'a> {
             return Vec::new();
         }
 
-        let mut completed = Vec::new();
+        let mut completed = std::mem::take(&mut self.held);
         while self.scan < self.buffer.len() {
             let byte = self.buffer.as_bytes()[self.scan];
             if self.element_start.is_none() {
@@ -147,6 +155,10 @@ impl<'a> TranslationStreamParser<'a> {
             }
             self.scan += 1;
         }
+        if !self.counts_from_zero {
+            self.held = completed;
+            return Vec::new();
+        }
         completed
     }
 
@@ -158,22 +170,16 @@ impl<'a> TranslationStreamParser<'a> {
         if self.collection_started {
             return true;
         }
-        let array_start = if let Some(start) = bare_slot_map(&self.buffer) {
-            Some(start)
-        } else if let Some(marker) = self.buffer.find("\"translations\"") {
-            let key_end = marker + "\"translations\"".len();
-            let tail = self.buffer[key_end..]
-                .trim_start()
-                .strip_prefix(':')
-                .map(str::trim_start);
-            tail.filter(|tail| tail.starts_with(['[', '{']))
-                .map(|tail| self.buffer.len() - tail.len())
-        } else {
-            first_top_level_array(&self.buffer)
-        };
-        let Some(array_start) = array_start else {
+        let Some(answer) = after_thoughts(&self.buffer) else {
             return false;
         };
+        let Some(start) = bare_slot_map(answer)
+            .or_else(|| wrapped_collection(answer))
+            .or_else(|| first_top_level_array(answer))
+        else {
+            return false;
+        };
+        let array_start = self.buffer.len() - answer.len() + start;
         self.scan = array_start + 1;
         self.keyed = self.buffer.as_bytes()[array_start] == b'{';
         self.collection_started = true;
@@ -184,7 +190,8 @@ impl<'a> TranslationStreamParser<'a> {
         let Some(start) = self.element_start.take() else {
             return;
         };
-        let value = self.buffer[start..end].trim();
+        let value = escape_line_breaks(self.buffer[start..end].trim());
+        let value = value.as_ref();
         if value.is_empty() {
             return;
         }
@@ -198,6 +205,11 @@ impl<'a> TranslationStreamParser<'a> {
             }
             return;
         }
+        self.counts_from_zero |= if self.keyed {
+            self.member_key == "0"
+        } else {
+            names_slot_zero(value)
+        };
         let parsed = if self.keyed {
             self.map_phase = MapPhase::Key;
             parse_keyed_translation(&self.member_key, value, self.candidates)
@@ -228,7 +240,57 @@ impl<'a> TranslationStreamParser<'a> {
         self.escaped = false;
         self.emitted.clear();
         self.rejected = 0;
+        self.counts_from_zero = false;
+        self.held.clear();
     }
+}
+
+/// The answer without the thoughts that some models write in front of it. Thoughts may hold
+/// a draft, so there is no answer before they have ended.
+fn after_thoughts(buffer: &str) -> Option<&str> {
+    match buffer.trim_start().strip_prefix("<think>") {
+        Some(thoughts) => thoughts.split_once("</think>").map(|(_, answer)| answer),
+        None => Some(buffer),
+    }
+}
+
+/// Where the slots start behind the first "translations" name that has any.
+fn wrapped_collection(buffer: &str) -> Option<usize> {
+    let name = "\"translations\"";
+    buffer.match_indices(name).find_map(|(at, _)| {
+        let value = buffer[at + name.len()..]
+            .trim_start()
+            .strip_prefix(':')?
+            .trim_start();
+        value
+            .starts_with(['[', '{'])
+            .then(|| buffer.len() - value.len())
+    })
+}
+
+fn names_slot_zero(element: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(element)
+        .is_ok_and(|element| element["slot"].as_u64() == Some(0))
+}
+
+/// Repairs real line breaks and tabs inside a JSON text, which weaker models write.
+fn escape_line_breaks(element: &str) -> Cow<'_, str> {
+    if !element.contains(['\n', '\r', '\t']) {
+        return Cow::Borrowed(element);
+    }
+    let mut repaired = String::with_capacity(element.len() + 8);
+    let (mut in_text, mut escaped) = (false, false);
+    for character in element.chars() {
+        match character {
+            '\n' if in_text => repaired.push_str("\\n"),
+            '\r' if in_text => repaired.push_str("\\r"),
+            '\t' if in_text => repaired.push_str("\\t"),
+            _ => repaired.push(character),
+        }
+        in_text ^= character == '"' && !escaped;
+        escaped = in_text && character == '\\' && !escaped;
+    }
+    Cow::Owned(repaired)
 }
 
 /// Where the slots start when a model leaves out the "translations" wrapper and opens
@@ -298,10 +360,13 @@ mod tests {
         for character in text.chars() {
             emitted.extend(parser.push(&character.to_string()));
         }
-        assert_eq!(emitted.len(), 1);
-        assert_eq!(emitted[0].0, 8);
+        assert!(emitted.is_empty(), "slot 0 decides where the count starts");
+        let emitted = parser.push(r#", "0":"first""#);
+        assert_eq!(
+            emitted.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [8, 7]
+        );
         assert_eq!(emitted[0].1.translated_segments, [r#"a\b "quoted" 名"#]);
-        assert_eq!(parser.push(r#", "0":"first"}}"#)[0].0, 7);
         assert_eq!(parser.rejected_count(), 0);
     }
 
@@ -361,10 +426,10 @@ mod tests {
         let emitted = parser.push(&format!(
             "{}{}",
             crate::api::WIPE_SIGNAL,
-            r#"{"translations":{"1":"replacement"}}"#
+            r#"{"translations":{"0":"replacement"}}"#
         ));
         assert_eq!(emitted.len(), 1);
-        assert_eq!(emitted[0].0, 8);
+        assert_eq!(emitted[0].1.translated_segments, ["replacement"]);
     }
 
     #[test]
@@ -383,9 +448,9 @@ mod tests {
         let candidates = candidates();
         let mut parser = TranslationStreamParser::new(&candidates);
         let regions = parser.push(
-            r#"{"translations":[{"slot":99,"translation":"bad"},{"slot":1,"translation":"second"}]}"#,
+            r#"{"translations":[{"slot":99,"translation":"bad"},{"slot":0},{"slot":1,"translation":"second"}]}"#,
         );
-        assert_eq!(parser.rejected_count(), 1);
+        assert_eq!(parser.rejected_count(), 2);
         assert_eq!(regions.len(), 1);
         assert_eq!(regions[0].0, 8);
         assert_eq!(regions[0].1.translated_segments, ["second"]);

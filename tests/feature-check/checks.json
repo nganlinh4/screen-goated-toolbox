@@ -22,8 +22,9 @@
           ]
         },
         "failure": {
-          "summary": "Plain-worded errors, partial-result counts, busy selection, and cancellation/stop fencing",
+          "summary": "Plain-worded errors, partial-result counts, broken and copied model answers, busy selection, and cancellation/stop fencing",
           "rust_filters": [
+            "overlay::screen_translate::inference::answers::tests::",
             "overlay::screen_translate::failure::tests::",
             "overlay::screen_translate::detector::client_slot::tests::"
           ]

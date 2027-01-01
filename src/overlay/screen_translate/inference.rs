@@ -13,8 +13,10 @@ use crate::retry_model_chain::{
 use crate::user_failure::UserFailure;
 
 use super::contract::{DetectedTextRegion, TranslationDocument, TranslationRegion};
-use super::request::{completed_response, prepare};
-use super::stream_parser::TranslationStreamParser;
+use super::request::prepare;
+use answers::{Answers, Verdict};
+
+mod answers;
 
 pub(super) struct TranslationOutcome {
     pub document: TranslationDocument,
@@ -78,11 +80,8 @@ where
         .map_err(|_| anyhow::anyhow!("app configuration is unavailable"))?;
     let mut failed = Vec::new();
     let mut blocked_providers = HashSet::new();
-    let mut accepted = Vec::new();
-    let mut covered = HashSet::new();
+    let mut answers = Answers::new(candidates);
     let mut attempt_sequence = 0_usize;
-    let mut copied_response = Vec::new();
-    let mut second_opinion = super::translation_validation::SecondOpinion::default();
     let selected_model = translation_model;
     let mut attempts = AttemptLog::new(selected_model);
     let mut current =
@@ -103,8 +102,8 @@ where
         if cancel.load(Ordering::SeqCst) {
             bail!("screen translation was cancelled");
         }
-        let pending = pending_candidates(candidates, &covered);
-        if let Some(document) = completed_document(candidates, &accepted, &covered) {
+        let pending = answers.pending();
+        if let Some(document) = answers.complete() {
             return Ok(document.into());
         }
         let mut prepared = prepare(
@@ -114,15 +113,15 @@ where
             &pending,
             if scene.is_empty() { candidates } else { scene },
             prior_translations,
-            &accepted,
+            answers.accepted(),
         )?;
         super::request::context::append_dialogue(&mut prepared.text, dialogue)?;
-        super::request::append_copy_review(&mut prepared, &pending, &copied_response)?;
-        if !copied_response.is_empty() {
+        super::request::append_copy_review(&mut prepared, &pending, answers.copied())?;
+        if !answers.copied().is_empty() {
             crate::log_info!(
                 "[ScreenTranslateReview] trace={trace_id} model={} copied_units={} requested_units={}",
                 current.id,
-                copied_response.len(),
+                answers.copied().len(),
                 pending.len()
             );
         }
@@ -182,9 +181,7 @@ where
                 &current.provider,
                 pending.len(),
             );
-            let mut parser = TranslationStreamParser::new(&pending);
-            let mut streamed_regions = Vec::with_capacity(pending.len());
-            let confirm_copied_batch = second_opinion.is_due(&copied_response, || {
+            let mut answer = answers.begin(&pending, || {
                 let mut excluded = failed.clone();
                 excluded.push(current.id.clone());
                 resolve_next_retry_model(
@@ -198,7 +195,6 @@ where
                 .is_some()
             });
             attempt_trace.request(request_text, schema, target_language);
-            let covered_before_attempt = covered.len();
             let attempt_cancel = Arc::clone(&cancel);
             let transport = translate_text_streaming(
                 TranslateTextRequest {
@@ -225,128 +221,47 @@ where
                 },
                 |chunk| {
                     attempt_trace.observe_chunk(chunk);
-                    for (_, region) in parser.push(chunk) {
-                        let region = super::translation_validation::retain_equivalent_draft(
-                            region,
-                            &copied_response,
-                        );
-                        streamed_regions.push(region.clone());
-                        // Hold copies until we know whether a recovery is needed.
-                        // Equality alone never rejects an individual translation.
-                        if confirm_copied_batch
-                            && super::translation_validation::is_unconfirmed_copy(&region)
-                        {
-                            continue;
-                        }
-                        if accept_region(&mut accepted, &mut covered, region.clone(), candidates) {
-                            attempt_trace.observe_validated_region();
-                            on_event(region);
-                        }
-                    }
+                    answers.receive(&mut answer, chunk, &mut |region| {
+                        attempt_trace.observe_validated_region();
+                        on_event(region);
+                    });
                 },
             );
             attempt_trace.transport_complete();
             attempt_trace.response(&transport);
-            let streamed_copies = if confirm_copied_batch {
-                streamed_regions
-                    .iter()
-                    .filter(|region| super::translation_validation::is_unconfirmed_copy(region))
-                    .cloned()
-                    .collect()
-            } else {
-                Vec::new()
+            let verdict = answers.finish(&mut answer, transport, &mut |region| {
+                attempt_trace.observe_validated_region();
+                on_event(region);
+            });
+            let missing = answers.pending().len();
+            let close_trace = |trace: super::inference_telemetry::AttemptTrace, outcome: &str| {
+                trace.finish(
+                    outcome,
+                    pending.len() - missing,
+                    missing,
+                    answer.rejected_count(),
+                );
             };
-            let response = transport
-                .and_then(|response| completed_response(&response, &pending, streamed_regions));
-            if confirm_copied_batch {
-                copied_response = match &response {
-                    Ok(document) => super::translation_validation::copies_for_recovery(
-                        &document.regions,
-                        pending.len(),
-                    ),
-                    Err(_) => streamed_copies,
-                };
-            }
-            let structural_recovery = response
-                .as_ref()
-                .map_or(true, |document| document.regions.len() < pending.len());
-            let error = match response {
-                Ok(document) => {
-                    for region in document.regions {
-                        if confirm_copied_batch
-                            && copied_response.iter().any(|draft| draft.id == region.id)
-                        {
-                            continue;
-                        }
-                        let region = super::translation_validation::retain_equivalent_draft(
-                            region,
-                            &copied_response,
-                        );
-                        if accept_region(&mut accepted, &mut covered, region.clone(), candidates) {
-                            attempt_trace.observe_validated_region();
-                            on_event(region);
-                        }
-                    }
-                    if let Some(document) = completed_document(candidates, &accepted, &covered) {
-                        record_model_success(&current.id);
-                        crate::log_info!(
-                            "[Screen Translate] trace={trace_id} model complete model={} regions={}",
-                            current.id,
-                            document.regions.len()
-                        );
-                        attempt_trace.finish(
-                            "complete",
-                            covered.len().saturating_sub(covered_before_attempt),
-                            pending_candidates(candidates, &covered).len(),
-                            parser.rejected_count(),
-                        );
-                        return Ok(document.into());
-                    } else {
-                        let unresolved = pending_candidates(candidates, &covered);
-                        anyhow::anyhow!(
-                            "translation response left {} region(s) unresolved {:?}; rejected {} malformed streamed region(s)",
-                            unresolved.len(),
-                            unresolved
-                                .iter()
-                                .map(|candidate| candidate.id)
-                                .collect::<Vec<_>>(),
-                            parser.rejected_count()
-                        )
-                    }
+            let (error, healthy) = match verdict {
+                Verdict::Complete(document) => {
+                    record_model_success(&current.id);
+                    crate::log_info!(
+                        "[Screen Translate] trace={trace_id} model complete model={} regions={}",
+                        current.id,
+                        document.regions.len()
+                    );
+                    close_trace(attempt_trace, "complete");
+                    return Ok(document.into());
                 }
-                Err(error) => {
-                    if let Some(document) = completed_document(candidates, &accepted, &covered) {
-                        record_model_success(&current.id);
-                        crate::log_info!(
-                            "[Screen Translate] trace={trace_id} model complete model={} regions={}",
-                            current.id,
-                            document.regions.len()
-                        );
-                        attempt_trace.finish(
-                            "complete",
-                            covered.len().saturating_sub(covered_before_attempt),
-                            pending_candidates(candidates, &covered).len(),
-                            parser.rejected_count(),
-                        );
-                        return Ok(document.into());
-                    } else {
-                        error
-                    }
-                }
+                Verdict::Incomplete { error, healthy } => (error, healthy),
             };
             if cancel.load(Ordering::SeqCst) {
-                attempt_trace.finish(
-                    "cancelled",
-                    covered.len().saturating_sub(covered_before_attempt),
-                    pending_candidates(candidates, &covered).len(),
-                    parser.rejected_count(),
-                );
+                close_trace(attempt_trace, "cancelled");
                 release_model_probe(&current.id);
                 bail!("screen translation was cancelled");
             }
             let chain_failure = ChainFailure::of_error(&error);
-            if confirm_copied_batch && !copied_response.is_empty() && !structural_recovery {
-                // A valid unchanged response is not a provider-health failure.
+            if healthy {
                 release_model_probe(&current.id);
             } else {
                 record_chain_failure(&current.id, &chain_failure);
@@ -364,23 +279,9 @@ where
                 "[Screen Translate] trace={trace_id} text model failed model={} reason={error:#}",
                 current.id
             );
-            attempt_trace.finish(
-                "failed",
-                covered.len().saturating_sub(covered_before_attempt),
-                pending_candidates(candidates, &covered).len(),
-                parser.rejected_count(),
-            );
-            if !confirm_copied_batch && !copied_response.is_empty() {
-                let outcome = finish_confirmation(
-                    &mut copied_response,
-                    &mut accepted,
-                    &mut covered,
-                    candidates,
-                    &mut on_event,
-                );
-                if outcome.unresolved.is_empty() {
-                    return Ok(outcome);
-                }
+            close_trace(attempt_trace, "failed");
+            if let Some(outcome) = answers.settle_review(&answer, &mut on_event) {
+                return Ok(outcome);
             }
         }
         let Some(next) = resolve_next_retry_model(
@@ -391,13 +292,7 @@ where
             false,
             &config,
         ) else {
-            let mut outcome = finish_confirmation(
-                &mut copied_response,
-                &mut accepted,
-                &mut covered,
-                candidates,
-                &mut on_event,
-            );
+            let mut outcome = answers.give_up(&mut on_event);
             if !outcome.unresolved.is_empty() {
                 outcome.cause = attempts.reported().cloned();
             }
@@ -405,88 +300,6 @@ where
         };
         current = next;
     }
-}
-
-fn finish_confirmation(
-    copied: &mut Vec<TranslationRegion>,
-    accepted: &mut Vec<TranslationRegion>,
-    covered: &mut HashSet<u16>,
-    candidates: &[DetectedTextRegion],
-    on_event: &mut impl FnMut(TranslationRegion),
-) -> TranslationOutcome {
-    for region in copied.drain(..) {
-        if accept_region(accepted, covered, region.clone(), candidates) {
-            on_event(region);
-        }
-    }
-    unresolved_outcome(candidates, accepted, covered)
-}
-
-fn pending_candidates(
-    candidates: &[DetectedTextRegion],
-    covered: &HashSet<u16>,
-) -> Vec<DetectedTextRegion> {
-    candidates
-        .iter()
-        .filter(|candidate| !covered.contains(&candidate.id))
-        .cloned()
-        .collect()
-}
-
-fn completed_document(
-    candidates: &[DetectedTextRegion],
-    accepted: &[TranslationRegion],
-    covered: &HashSet<u16>,
-) -> Option<TranslationDocument> {
-    if candidates
-        .iter()
-        .any(|candidate| !covered.contains(&candidate.id))
-    {
-        return None;
-    }
-    Some(assembled_document(accepted, candidates))
-}
-
-fn assembled_document(
-    accepted: &[TranslationRegion],
-    candidates: &[DetectedTextRegion],
-) -> TranslationDocument {
-    let mut regions = accepted.to_vec();
-    super::contract::sort_regions(&mut regions, candidates);
-    TranslationDocument { regions }
-}
-
-fn unresolved_outcome(
-    candidates: &[DetectedTextRegion],
-    accepted: &[TranslationRegion],
-    covered: &HashSet<u16>,
-) -> TranslationOutcome {
-    TranslationOutcome {
-        document: assembled_document(accepted, candidates),
-        unresolved: pending_candidates(candidates, covered)
-            .iter()
-            .map(|candidate| candidate.id)
-            .collect(),
-        cause: None,
-    }
-}
-
-fn accept_region(
-    accepted: &mut Vec<TranslationRegion>,
-    covered: &mut HashSet<u16>,
-    region: TranslationRegion,
-    candidates: &[DetectedTextRegion],
-) -> bool {
-    if region.member_ids.is_empty()
-        || region.member_ids.iter().any(|id| {
-            covered.contains(id) || !candidates.iter().any(|candidate| candidate.id == *id)
-        })
-    {
-        return false;
-    }
-    covered.extend(region.member_ids.iter().copied());
-    accepted.push(region);
-    true
 }
 
 #[cfg(test)]
