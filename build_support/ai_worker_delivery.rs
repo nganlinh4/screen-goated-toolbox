@@ -29,6 +29,7 @@ const WORKERS: [Worker; 2] = [
         added: &[
             "bin/x64/sgt-screen-text-detector-worker.exe",
             "models/pp-ocr-screen-text/readers.json",
+            "models/pp-ocr-screen-text/icons.onnx",
         ],
         compatible: reader_protocol::validate,
     },

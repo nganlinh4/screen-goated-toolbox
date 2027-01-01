@@ -12,6 +12,7 @@ pub(super) struct Catalog {
     pub schema: u32,
     pub router: String,
     pub labels: String,
+    pub icons: String,
     pub readers: Vec<ReaderSpec>,
 }
 

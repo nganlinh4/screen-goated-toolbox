@@ -138,13 +138,14 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
         worker = REPO / "native/screen_translate_worker"
         inputs = json.loads((worker / "package-inputs.json").read_text(encoding="utf-8"))
         catalog = json.loads((worker / "readers.json").read_text(encoding="utf-8"))
-        named = {catalog["router"], catalog["labels"]}
+        named = {catalog["router"], catalog["labels"], catalog["icons"]}
         for reader in catalog["readers"]:
             named |= {reader[key] for key in ("model", "config") if key in reader}
-        models = "models/pp-ocr-screen-text/"
-        packaged = {item["path"].removeprefix(models) for item in inputs["models"]}
-        # These two find the lines and areas to read and are not readers.
-        self.assertEqual(packaged - named, {"detector.onnx", "layout.onnx"})
+        packaged = {item["path"].removeprefix(MODULE.MODELS) for item in inputs["models"]}
+        packaged |= set(MODULE.OWN_MODEL_FILES)
+        # The first two find the lines and areas to read; the third is the catalog itself.
+        others = {"detector.onnx", "layout.onnx", "readers.json"}
+        self.assertEqual(packaged - named, others)
         self.assertEqual(named - packaged, set())
 
     def test_runtime_inventory_lists_every_tracked_package_input(self) -> None:
@@ -165,7 +166,7 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
             "licenses/THIRD-PARTY-LICENSES.json",
             "licenses/THIRD-PARTY-NOTICES.txt",
             "licenses/PACKAGE-INPUTS.json",
-            "models/pp-ocr-screen-text/readers.json",
+            *(MODULE.MODELS + name for name in MODULE.OWN_MODEL_FILES),
         }
         self.assertEqual(shipped, expected)
 

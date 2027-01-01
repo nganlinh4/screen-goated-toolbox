@@ -8,8 +8,8 @@ retired and has no host client, protocol codec or packager. The host supplies an
 One capture produces geometry, independently completed readings, then a terminal
 event. Cancellation interrupts pending recognition without assigning late output
 to a newer capture. One engine owns localization and compact CTC recognition: ONNX
-Runtime with DirectML on a graphics card, or OpenVINO on the processor. Every detected region is submitted; there is no text-size or
-confidence admission gate and no generative-reader fallback. A visual script
+Runtime with DirectML on a graphics card, or OpenVINO on the processor. Every detected region except icons (see below) is submitted; there is no
+text-size or confidence admission gate and no generative-reader fallback. A visual script
 classifier normalizes foreground/background polarity independently of the reader
 pixels and selects a reader per line, at most one alternative for another script, and
 at most one reader that follows hints (see below). Nearby script
@@ -33,6 +33,27 @@ out and is sure of the rest: the general reader turns "Hỗ trợ" into "H tr" a
 Stretches only the general reader can write, such as Chinese in a Vietnamese or Korean
 line, are put into the other reader's line by their place in the picture. Letters the
 other reader is sure of and the general one cannot write always stay.
+
+### Icons
+
+The locator reports about 43 % of the icons in menus and toolbars as text, and a reader
+always finds a character in them: a magnifying glass becomes "Q", a bell "0". A small
+classifier, `icons.onnx`, sees every box that is at most 2.2 times as long as it is wide,
+once alone and once with its surroundings. From 0.98 the box is an icon. From 0.9 it is
+one unless the general reader is certain of its characters or sees more than two.
+
+Icons leave the capture before its geometry is announced. Answering them as unresolved
+would be worse than reading them: one unread box keeps its whole unit untranslated, so
+the word beside the icon would stay as it was, in released hosts too.
+
+Measured on icon families and fonts the classifier never learned from: 92 % of the icons
+go, and 4 of 14,242 compact pieces of text, such as a lone "@". On the eleven hard screens
+invented characters fall from 40 to 9 and no other count changes. The step takes a few
+milliseconds and saves the further readers that icons used to call. What it still gets
+wrong: icons that are letters themselves, and single characters drawn like one, such as
+a lone "へ" or "@" in a heavy font.
+
+`tests/screen-translate-lab/icon-filter` builds the practice screens and trains it.
 
 ### Vietnamese
 

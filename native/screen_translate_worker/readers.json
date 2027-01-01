@@ -2,6 +2,7 @@
   "schema": 1,
   "router": "script.onnx",
   "labels": "script-labels.json",
+  "icons": "icons.onnx",
   "readers": [
     {
       "id": "general",

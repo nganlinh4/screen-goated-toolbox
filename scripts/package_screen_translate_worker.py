@@ -19,6 +19,9 @@ from worker_package import (
 COMPONENT_ID = "screen-text-detector"
 PROTOCOL = "sgts-v1"
 WORKER_PATH = "bin/x64/sgt-screen-text-detector-worker.exe"
+MODELS = "models/pp-ocr-screen-text/"
+# Our own files, kept beside the worker's source.
+OWN_MODEL_FILES = ["readers.json", "icons.onnx"]
 
 
 def compact_recognizer_model(source: Path, target: Path) -> str:
@@ -94,7 +97,7 @@ def main() -> None:
         ("licenses/THIRD-PARTY-LICENSES.json", inventory),
         ("licenses/THIRD-PARTY-NOTICES.txt", notices),
         ("licenses/PACKAGE-INPUTS.json", inputs_path),
-        ("models/pp-ocr-screen-text/readers.json", manifest.with_name("readers.json")),
+        *((MODELS + name, manifest.with_name(name)) for name in OWN_MODEL_FILES),
     ]
     print(package(output, COMPONENT_ID, worker_version(manifest), PROTOCOL, files))
 

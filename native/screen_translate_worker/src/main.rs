@@ -94,6 +94,7 @@ fn run() -> Result<()> {
             if cancelled.load(Ordering::Acquire) {
                 bail!("capture cancelled");
             }
+            let regions = recognizer.without_icons(id, &image, regions, &cancelled)?;
             eprintln!(
                 "[DetectorPerf] capture={id} geometry_ms={:.1} regions={}",
                 started.elapsed().as_secs_f64() * 1000.0,

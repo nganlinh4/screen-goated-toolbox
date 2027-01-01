@@ -1,13 +1,13 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "screen-text-detector-4.4.0-1ddba3b42a9b381f.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.4.0-1ddba3b42a9b381f.zip",
+    "asset": "screen-text-detector-4.5.0-01cf7a04ea420b7a.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.5.0-01cf7a04ea420b7a.zip",
     "files": [
       {
         "path": "bin/x64/sgt-screen-text-detector-worker.exe",
-        "sha256": "594e832575e4118c8e4d17d48255925dfbea94c6733effb4e9d3c543be614b6d",
-        "sizeBytes": 1724416
+        "sha256": "9367a24756197b143ead0fe3b90846a95c5056501126be24833a95aae6edc571",
+        "sizeBytes": 1751040
       },
       {
         "path": "licenses/PACKAGE-INPUTS.json",
@@ -50,6 +50,11 @@
         "sizeBytes": 62119454
       },
       {
+        "path": "models/pp-ocr-screen-text/icons.onnx",
+        "sha256": "1dd2dc2d729e0c9f95998396fd982326d86ccdc06da474bf6c02fd710a80ddf1",
+        "sizeBytes": 835194
+      },
+      {
         "path": "models/pp-ocr-screen-text/layout.onnx",
         "sha256": "45bf71750b00739a41fc209f132eb104a4d6b5bb29483c9078164d8b87cf28ba",
         "sizeBytes": 130502049
@@ -61,8 +66,8 @@
       },
       {
         "path": "models/pp-ocr-screen-text/readers.json",
-        "sha256": "e0955dab9f21017e5601e58b9c50814e17d0f93e76b95e92cce0eb35b30439e3",
-        "sizeBytes": 1950
+        "sha256": "7e46a355160769b427e421b8f45a5c38b91e01c2a730cae7b2a8744e7ab26ee3",
+        "sizeBytes": 1975
       },
       {
         "path": "models/pp-ocr-screen-text/recognizers/arabic/config.yml",
@@ -167,10 +172,10 @@
     ],
     "id": "screen-text-detector",
     "protocol": "sgts-v1",
-    "sha256": "1ddba3b42a9b381fc603a2bd2bd6d87eaa998f70a2b6f9928396390f54543bb3",
-    "sizeBytes": 298509546,
-    "unpackedSizeBytes": 354653419,
-    "version": "4.4.0"
+    "sha256": "01cf7a04ea420b7aa900a09dae60fcd6457db469a295c6e04f6f36b1c28afa2f",
+    "sizeBytes": 299296502,
+    "unpackedSizeBytes": 355515262,
+    "version": "4.5.0"
   },
   "schemaVersion": 1
 }
