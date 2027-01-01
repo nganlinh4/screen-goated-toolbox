@@ -10,8 +10,6 @@
     <string name="live_translate_notification_running">실시간 번역 실행 중</string>
     <string name="live_translate_notification_stopped">실시간 번역 중지됨</string>
     <string name="notification_action_stop">중지</string>
-    <string name="notification_action_play">재생</string>
-    <string name="notification_action_pause">일시중지</string>
     <string name="preset_audio_channel_name">SGT 프리셋 오디오</string>
     <string name="preset_audio_channel_description">프리셋 오디오 캡처용 포그라운드 알림</string>
     <string name="preset_audio_notification_title">SGT 오디오 프리셋</string>
@@ -29,10 +27,6 @@
     <string name="help_assistant_overlay_permission_required">도움말 어시스턴트를 사용하려면 오버레이 권한이 필요합니다.</string>
     <string name="projection_audio_consent_cancelled">기기 오디오 캡처 동의가 취소되었습니다.</string>
     <string name="projection_unavailable">이 기기에서는 MediaProjection을 사용할 수 없습니다.</string>
-    <string name="dj_playback_channel_name">DJ 재생</string>
-    <string name="dj_playback_channel_description">Be a DJ용 백그라운드 음악 재생</string>
-    <string name="dj_notification_title">Be a DJ</string>
-    <string name="dj_notification_text">음악 재생 중</string>
     <string name="accessibility_service_description">사용자가 접근성을 사용 설정하면 Screen Goated Toolbox는 휴대폰 제어를 위해 화면의 인터페이스를 읽고 조작하며 프리셋용 선택 텍스트를 읽습니다.</string>
     <string name="phone_control_title">휴대폰 제어</string>
     <string name="phone_control_accessibility_reconnecting_toast">SGT 접근성을 다시 연결하세요.</string>

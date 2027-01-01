@@ -42,14 +42,6 @@ class UiAssetStoresTest {
         )
         assertEquals(24, resultAssets.files.size)
 
-        val promptDj = VerifiedAssetPackStore.parsePackContract(
-            manifestBytes = File(repo, "component-delivery/android-web-assets-v1.json").readBytes(),
-            sectionKey = "promptDj",
-            expectedId = "android-prompt-dj-web",
-            assetPrefix = "sgt-android-prompt-dj-v1",
-        )
-        assertEquals(7, promptDj.files.size)
-
         val modelViewer = VerifiedAssetPackStore.parsePackContract(
             manifestBytes = File(repo, "component-delivery/android-web-assets-v1.json").readBytes(),
             sectionKey = "creationModelViewer",

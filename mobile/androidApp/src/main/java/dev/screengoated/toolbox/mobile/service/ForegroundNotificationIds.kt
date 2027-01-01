@@ -9,7 +9,6 @@ internal object ForegroundNotificationIds {
     const val LIVE_TRANSLATE = 1001
     const val BUBBLE = 1002
     const val PRESET_AUDIO = 1003
-    const val DJ_PLAYBACK = 1004
     const val PHONE_CONTROL_SESSION = 4081
     const val PHONE_CONTROL_SETUP = 4083
     const val PHONE_CONTROL_ORPHAN_REENTRY = 4084

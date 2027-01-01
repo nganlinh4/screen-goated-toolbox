@@ -44,9 +44,8 @@ private fun appCardTag(index: Int): String = when (index) {
     1 -> "app-card-phone-control"
     2 -> "app-card-translation-gummy"
     3 -> "app-card-video-downloader"
-    4 -> "app-card-dj"
-    5 -> "app-card-image-to-3d"
-    6 -> "app-card-image-to-svg"
+    4 -> "app-card-image-to-3d"
+    5 -> "app-card-image-to-svg"
     else -> "app-card-placeholder-$index"
 }
 
@@ -55,14 +54,13 @@ internal val appSlots = listOf(
     AppSlot { it.appSlotBlue },   // Phone Control — blue
     AppSlot { it.appSlotCoral },  // Translation Gummy — coral
     AppSlot { it.appSlotPurple }, // Video Downloader — purple
-    AppSlot { it.appSlotAmber },  // Be a DJ — amber
     AppSlot { it.appSlotTeal },   // Image to 3D — mint
     AppSlot { it.appSlotBlue },   // Image to SVG — cobalt
 )
 
 internal fun releasedAppSlotIndices(): List<Int> = appSlots.indices.filter { index ->
     when (index) {
-        6 -> creationToolReleased(CreationTool.IMAGE_TO_SVG)
+        5 -> creationToolReleased(CreationTool.IMAGE_TO_SVG)
         else -> true
     }
 }
@@ -73,7 +71,6 @@ internal fun AppsCarouselSection(
     locale: MobileLocaleText,
     onSessionToggle: () -> Unit,
     onDownloaderClick: () -> Unit = {},
-    onDjClick: () -> Unit = {},
     onTranslationGummyClick: () -> Unit = {},
     onImageTo3dClick: () -> Unit = {},
     onImageToSvgClick: () -> Unit = {},
@@ -91,7 +88,6 @@ internal fun AppsCarouselSection(
             locale,
             onSessionToggle,
             onDownloaderClick,
-            onDjClick,
             onTranslationGummyClick,
             onImageTo3dClick,
             onImageToSvgClick,
@@ -106,7 +102,6 @@ internal fun AppsCarouselSection(
             locale,
             onSessionToggle,
             onDownloaderClick,
-            onDjClick,
             onTranslationGummyClick,
             onImageTo3dClick,
             onImageToSvgClick,
@@ -123,7 +118,6 @@ private fun AppsItemContent(
     locale: MobileLocaleText,
     onSessionToggle: () -> Unit,
     onDownloaderClick: () -> Unit,
-    onDjClick: () -> Unit,
     onTranslationGummyClick: () -> Unit,
     onImageTo3dClick: () -> Unit,
     onImageToSvgClick: () -> Unit,
@@ -150,9 +144,8 @@ private fun AppsItemContent(
                         } else Modifier
                         sharedMod.then(Modifier.clickable(onClick = onDownloaderClick))
                     }
-                    4 -> Modifier.clickable(onClick = onDjClick)
-                    5 -> Modifier.clickable(onClick = onImageTo3dClick)
-                    6 -> Modifier.clickable(onClick = onImageToSvgClick)
+                    4 -> Modifier.clickable(onClick = onImageTo3dClick)
+                    5 -> Modifier.clickable(onClick = onImageToSvgClick)
                     else -> Modifier
                 },
             ),
@@ -180,9 +173,8 @@ private fun AppsItemContent(
             }
             2 -> AppTile(slot = appSlots[2], title = locale.appTranslationGummyTitle, drawableRes = dev.screengoated.toolbox.mobile.R.drawable.ms_breakfast_dining)
             3 -> AppTile(slot = appSlots[3], title = locale.appVideoDownloaderTitle, drawableRes = R.drawable.ms_movie)
-            4 -> AppTile(slot = appSlots[4], title = locale.appDjTitle, drawableRes = R.drawable.ms_album)
-            5 -> AppTile(slot = appSlots[5], title = locale.appImageTo3dTitle, drawableRes = R.drawable.ms_deployed_code)
-            6 -> AppTile(slot = appSlots[6], title = locale.appImageToSvgTitle, drawableRes = R.drawable.ms_draw_collage)
+            4 -> AppTile(slot = appSlots[4], title = locale.appImageTo3dTitle, drawableRes = R.drawable.ms_deployed_code)
+            5 -> AppTile(slot = appSlots[5], title = locale.appImageToSvgTitle, drawableRes = R.drawable.ms_draw_collage)
             else -> EmptyAppTile(slot = appSlots[index])
         }
     }
@@ -195,7 +187,6 @@ private fun AppsVerticalCarousel(
     locale: MobileLocaleText,
     onSessionToggle: () -> Unit,
     onDownloaderClick: () -> Unit,
-    onDjClick: () -> Unit,
     onTranslationGummyClick: () -> Unit,
     onImageTo3dClick: () -> Unit,
     onImageToSvgClick: () -> Unit,
@@ -230,7 +221,6 @@ private fun AppsVerticalCarousel(
                     locale,
                     onSessionToggle,
                     onDownloaderClick,
-                    onDjClick,
                     onTranslationGummyClick,
                     onImageTo3dClick,
                     onImageToSvgClick,
@@ -251,7 +241,6 @@ private fun AppsHorizontalCarousel(
     locale: MobileLocaleText,
     onSessionToggle: () -> Unit,
     onDownloaderClick: () -> Unit,
-    onDjClick: () -> Unit,
     onTranslationGummyClick: () -> Unit,
     onImageTo3dClick: () -> Unit,
     onImageToSvgClick: () -> Unit,
@@ -296,7 +285,6 @@ private fun AppsHorizontalCarousel(
                     locale,
                     onSessionToggle,
                     onDownloaderClick,
-                    onDjClick,
                     onTranslationGummyClick,
                     onImageTo3dClick,
                     onImageToSvgClick,

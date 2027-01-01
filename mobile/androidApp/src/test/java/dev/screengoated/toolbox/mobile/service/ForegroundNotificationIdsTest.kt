@@ -1,6 +1,5 @@
 package dev.screengoated.toolbox.mobile.service
 
-import dev.screengoated.toolbox.mobile.service.dj.DjPlaybackService
 import dev.screengoated.toolbox.mobile.translationgummy.TranslationGummyNotificationFactory
 import java.lang.reflect.Modifier
 import org.junit.Assert.assertEquals
@@ -22,12 +21,10 @@ class ForegroundNotificationIdsTest {
     @Test
     fun servicesTakeTheirIdsFromTheRegistry() {
         assertEquals(ForegroundNotificationIds.BUBBLE, BubbleService.NOTIFICATION_ID)
-        assertEquals(ForegroundNotificationIds.DJ_PLAYBACK, DjPlaybackService.NOTIFICATION_ID)
         assertEquals(ForegroundNotificationIds.LIVE_TRANSLATE, ServiceNotificationFactory.NOTIFICATION_ID)
         assertEquals(
             ForegroundNotificationIds.TRANSLATION_GUMMY,
             TranslationGummyNotificationFactory.NOTIFICATION_ID,
         )
-        assertTrue(BubbleService.NOTIFICATION_ID != DjPlaybackService.NOTIFICATION_ID)
     }
 }

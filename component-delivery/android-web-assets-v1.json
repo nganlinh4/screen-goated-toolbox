@@ -1,51 +1,6 @@
 {
   "schemaVersion": 1,
   "version": "1",
-  "promptDj": {
-    "id": "android-prompt-dj-web",
-    "asset": "sgt-android-prompt-dj-v1-49d9170f4a78afdc.zip",
-    "sizeBytes": 136452,
-    "sha256": "49d9170f4a78afdcc0ac36ca350f7dd4f356cb2c1ab79fd27a1a5574af3181e4",
-    "unpackedSizeBytes": 518350,
-    "files": [
-      {
-        "path": "assets/cubic.js",
-        "sizeBytes": 5121,
-        "sha256": "c7dee51aa1acf06d9e67f27506e12bea1ad9b1c49b7249a855233729e703f795"
-      },
-      {
-        "path": "assets/index.css",
-        "sizeBytes": 11760,
-        "sha256": "92b85ad327bd75a6f51582389808de8cf1dc03fc3f7f691e73912d7945ff93d8"
-      },
-      {
-        "path": "assets/index.js",
-        "sizeBytes": 479758,
-        "sha256": "65ec51e408398c433a7e424597d5c607ad2978033ce98ce3232c20ac5b1be429"
-      },
-      {
-        "path": "assets/morph-fixed.js",
-        "sizeBytes": 10033,
-        "sha256": "8e2e46921e660e05e1efeb6bc2020b69a11a03d5df747c061f32fcbb37ae94f2"
-      },
-      {
-        "path": "assets/roundedPolygon.js",
-        "sizeBytes": 7740,
-        "sha256": "21c312440310115c051a0c6fc1af65ed2bc5e218e47c54f28115317cc87da921"
-      },
-      {
-        "path": "assets/utils.js",
-        "sizeBytes": 1848,
-        "sha256": "a9c18dd5df51aa74e3951d41d7f89b25e6c3ef4c08b143349b45467a6f1d53da"
-      },
-      {
-        "path": "index.html",
-        "sizeBytes": 2090,
-        "sha256": "b7af42636c88b5e00b009491dcc515e251a2fc48684a76e1c91d2980ab46b627"
-      }
-    ],
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-android-prompt-dj-v1-49d9170f4a78afdc.zip"
-  },
   "creationModelViewer": {
     "id": "android-model-viewer-web",
     "asset": "sgt-android-model-viewer-v1-b22ffce8f08150a9.zip",

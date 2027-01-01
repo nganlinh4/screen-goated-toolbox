@@ -91,7 +91,7 @@ each frontend to its lockfile through `scripts/build-frontend-dependencies.ps1`
 
 The `fonts`, `result-assets` and `android-web-assets` components use
 `scripts/package_ui_assets.py`. Both hosts pin their UI contracts at build time.
-`scripts/verify_update_catalog_sources.py` verifies all five public UI archives
+`scripts/verify_update_catalog_sources.py` verifies all four public UI archives
 alongside the catalog assets. To compare local inputs against the tracked
 contracts, run `py -3 scripts/package_ui_assets.py --require-delivery`.
 Use the same staging and promotion flow for changed UI packs and advance the

@@ -41,7 +41,6 @@ def excluded(path: PurePosixPath) -> bool:
         or (parts[0] == ".claude" and parts[:2] != (".claude", "parity"))
         or parts[0] in {"assets", "component-notices"}
         or parts[:2] == ("tests", "catalog-benchmark")
-        or parts[:6] == ("mobile", "androidapp", "src", "main", "assets", "promptdj")
         or (parts[0] == "component-delivery" and name.startswith("help-index-"))
         or name in EXCLUDED_NAMES
         or name == "golden.json"

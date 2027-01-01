@@ -19,7 +19,6 @@ internal fun vietnameseMobileLocaleText(): MobileLocaleText {
             appVideoDownloaderTitle = "Tải video",
             appFeatureUnsupportedTitle = "Không hỗ trợ",
             appFeatureUnsupportedMessage = "Tính năng này không được hỗ trợ trong phiên bản này.",
-            appDjTitle = "Làm DJ",
             appTranslationGummyTitle = "Bánh mỳ chuyển ngữ",
             appPhoneControlTitle = "Điều khiển điện thoại",
             toolsCategoryImage = "Ảnh",
@@ -331,18 +330,6 @@ internal fun vietnameseMobileLocaleText(): MobileLocaleText {
                             text = "**Fallback thông minh** bỏ qua nhà cung cấp đang tắt hoặc " +
                                 "chưa cấu hình. Model gặp giới hạn tần suất sẽ tạm nghỉ 5 phút; " +
                                 "model hỗ trợ tìm kiếm chỉ fallback sang model cũng hỗ trợ tìm kiếm.",
-                        ),
-                    ),
-                ),
-                MobileUsageTipCategoryText(
-                    id = MobileUsageTipCategoryId.CREATIVE_TOOLS,
-                    title = "Công cụ sáng tạo",
-                    description = "Cách phát âm thanh tiếp tục bên ngoài màn hình ứng dụng.",
-                    tips = listOf(
-                        MobileUsageTipText(
-                            id = MobileUsageTipId.DJ_BACKGROUND_PLAYBACK,
-                            text = "**Làm DJ** tiếp tục phát khi bạn chuyển ứng dụng, đồng thời " +
-                                "có nút phát, tạm dừng và dừng trong bảng thông báo và màn hình khóa.",
                         ),
                     ),
                 ),

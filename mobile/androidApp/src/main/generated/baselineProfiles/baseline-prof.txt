@@ -21981,7 +21981,6 @@ Ldev/screengoated/toolbox/mobile/ui/ShellNavActions;
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;-><clinit>()V
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;-><init>(Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;)V
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;->equals(Ljava/lang/Object;)Z
-SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;->getOnDjClick()Lkotlin/jvm/functions/Function0;
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;->getOnDownloaderClick()Lkotlin/jvm/functions/Function0;
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;->getOnImageTo3dClick()Lkotlin/jvm/functions/Function0;
 SPLdev/screengoated/toolbox/mobile/ui/ShellNavActions;->getOnImageToSvgClick()Lkotlin/jvm/functions/Function0;
@@ -22659,7 +22658,6 @@ Ldev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;-><clinit>()V
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;-><init>(Ljava/lang/String;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileCreationAppsLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileHistoryLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileHelpLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileTranslationGummyLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileProviderLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobilePresetRuntimeLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileUpdateLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileCustomModelsLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileAppearanceLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileTtsSettingsLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileTtsVoiceLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileDownloadLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileDownloadOptionsLocale;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileDownloaderLocale;)V
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;->getApiKeyShow()Ljava/lang/String;
-SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;->getAppDjTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;->getAppHeaderTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;->getAppImageTo3dTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileLocaleText;->getAppImageToSvgTitle()Ljava/lang/String;
@@ -22753,7 +22751,6 @@ Ldev/screengoated/toolbox/mobile/ui/i18n/MobileProviderText;
 Ldev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;-><clinit>()V
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;-><init>(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ldev/screengoated/toolbox/mobile/ui/i18n/MobileToolsToolbarCopy;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZLdev/screengoated/toolbox/mobile/ui/i18n/MobileDonateActionsCopy;)V
-SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;->getAppDjTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;->getAppHeaderTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;->getAppPhoneControlTitle()Ljava/lang/String;
 SPLdev/screengoated/toolbox/mobile/ui/i18n/MobileShellLocale;->getAppTranslationGummyTitle()Ljava/lang/String;

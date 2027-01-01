@@ -185,12 +185,6 @@
         </service>
 
         <service
-            android:name=".service.dj.DjPlaybackService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
-
-        <service
             android:name=".service.BubbleService"
             android:enabled="true"
             android:exported="false"

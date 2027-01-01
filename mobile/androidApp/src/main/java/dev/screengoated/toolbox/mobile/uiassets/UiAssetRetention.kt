@@ -44,32 +44,57 @@ internal class UiAssetRetention(
             require(dir.name == contract.sha256.take(16) && parent.name == contract.id)
             require(regularCachePath(records) && regularCachePath(dir))
             Files.createDirectories(records.toPath())
-            val lock = File(records, "${contract.id}.lock").toPath()
-            FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).use { channel ->
-                val lease = channel.tryLock() ?: return
-                lease.use {
-                    val record = File(records, "${contract.id}.bin")
-                    val previous = if (Files.notExists(record.toPath(), NOFOLLOW_LINKS)) {
-                        emptyList()
-                    } else {
-                        read(record, contract.id)
-                    }
-                    val active = Pack(contract.sha256, contract.files)
-                    if (previous.firstOrNull() == active) return
-                    val prior = previous.filterNot { it.folder == active.folder }
-                    if (prior.size > 1 && !VerifiedAssetPackStore.verifyDirectory(dir, contract)) return
-                    val fallback = prior.firstOrNull { intact(parent, it) }
-                    // Keep a healthy rollback before trying to retire anything.
-                    if (fallback != null) {
-                        for (pack in prior) {
-                            if (pack != fallback && intact(parent, pack)) deleteOwned(parent, pack)
-                        }
-                    }
-                    write(record, contract.id, listOfNotNull(active, fallback))
+            withLease(contract.id) {
+                val record = File(records, "${contract.id}.bin")
+                val previous = if (Files.notExists(record.toPath(), NOFOLLOW_LINKS)) {
+                    emptyList()
+                } else {
+                    read(record, contract.id)
                 }
+                val active = Pack(contract.sha256, contract.files)
+                if (previous.firstOrNull() == active) return
+                val prior = previous.filterNot { it.folder == active.folder }
+                if (prior.size > 1 && !VerifiedAssetPackStore.verifyDirectory(dir, contract)) return
+                val fallback = prior.firstOrNull { intact(parent, it) }
+                // Keep a healthy rollback before trying to retire anything.
+                if (fallback != null) {
+                    for (pack in prior) {
+                        if (pack != fallback && intact(parent, pack)) deleteOwned(parent, pack)
+                    }
+                }
+                write(record, contract.id, listOfNotNull(active, fallback))
             }
         } catch (_: Exception) {
             // Try again on the next cold verification.
+        }
+    }
+
+    /** Removes every recorded version of a pack the app no longer uses. The
+     * record goes last, so a refused or interrupted removal is tried again.
+     */
+    fun removePack(parent: File) {
+        val record = File(records, "${parent.name}.bin")
+        try {
+            if (Files.notExists(record.toPath(), NOFOLLOW_LINKS)) return
+            require(regularCachePath(records) && regularCachePath(parent))
+            withLease(parent.name) {
+                for (pack in read(record, parent.name)) {
+                    if (intact(parent, pack)) deleteOwned(parent, pack)
+                }
+                Files.deleteIfExists(parent.toPath()) // Only an empty directory.
+                Files.delete(record.toPath())
+            }
+            Files.deleteIfExists(File(records, "${parent.name}.lock").toPath())
+        } catch (_: Exception) {
+            // Try again at the next app start.
+        }
+    }
+
+    private inline fun withLease(id: String, action: () -> Unit) {
+        val lock = File(records, "$id.lock").toPath()
+        FileChannel.open(lock, CREATE, WRITE, NOFOLLOW_LINKS).use { channel ->
+            val lease = channel.tryLock() ?: return
+            lease.use { action() }
         }
     }
 

@@ -149,11 +149,6 @@ def build_result_assets_pack(repo: Path, output: Path) -> dict:
 
 
 def build_android_web_assets_packs(repo: Path, output: Path) -> dict:
-    pdj = build_zip(
-        output,
-        "sgt-android-prompt-dj-v1",
-        collect_dir_entries(repo / "mobile/web-assets/promptdj"),
-    )
     viewer = build_zip(
         output,
         "sgt-android-model-viewer-v1",
@@ -162,7 +157,6 @@ def build_android_web_assets_packs(repo: Path, output: Path) -> dict:
     return {
         "schemaVersion": 1,
         "version": "1",
-        "promptDj": {"id": "android-prompt-dj-web", **pdj},
         "creationModelViewer": {"id": "android-model-viewer-web", **viewer},
     }
 

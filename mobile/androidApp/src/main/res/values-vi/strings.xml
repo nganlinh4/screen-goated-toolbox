@@ -10,8 +10,6 @@
     <string name="live_translate_notification_running">Dịch trực tiếp đang chạy</string>
     <string name="live_translate_notification_stopped">Đã dừng dịch trực tiếp</string>
     <string name="notification_action_stop">Dừng</string>
-    <string name="notification_action_play">Phát</string>
-    <string name="notification_action_pause">Tạm dừng</string>
     <string name="preset_audio_channel_name">Âm thanh Preset SGT</string>
     <string name="preset_audio_channel_description">Thông báo nền cho việc thu âm thanh preset</string>
     <string name="preset_audio_notification_title">Preset Âm thanh SGT</string>
@@ -29,10 +27,6 @@
     <string name="help_assistant_overlay_permission_required">Cần quyền lớp phủ để sử dụng Trợ lý Trợ giúp.</string>
     <string name="projection_audio_consent_cancelled">Đã hủy đồng ý thu âm thanh thiết bị.</string>
     <string name="projection_unavailable">MediaProjection không khả dụng trên thiết bị này.</string>
-    <string name="dj_playback_channel_name">Phát nhạc DJ</string>
-    <string name="dj_playback_channel_description">Phát nhạc nền cho Be a DJ</string>
-    <string name="dj_notification_title">Be a DJ</string>
-    <string name="dj_notification_text">Đang phát nhạc</string>
     <string name="accessibility_service_description">Khi bạn bật trợ năng, Screen Goated Toolbox dùng quyền này để đọc và điều khiển giao diện hiển thị cho Điều khiển điện thoại, đồng thời đọc văn bản đã chọn cho các preset.</string>
     <string name="phone_control_title">Điều khiển điện thoại</string>
     <string name="phone_control_accessibility_reconnecting_toast">Kết nối lại Trợ năng SGT.</string>

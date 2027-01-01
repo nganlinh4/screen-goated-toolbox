@@ -46,12 +46,12 @@ class UsageTipsParityTest {
         assertTrue(contract.getValue("stable_tip_ids").jsonPrimitive.boolean)
         assertEquals("omit", contract.getValue("empty_categories").jsonPrimitive.content)
 
+        val androidCategoryIds = MobileUsageTipCategoryId.values().map { it.stableId }
         val fixtureCategories = contract.getValue("categories").jsonArray.map { it.jsonObject }
+            .filter { it.getValue("id").jsonPrimitive.content in androidCategoryIds }
+        // Android omits the shared categories that have no Android tip.
         val categoryIds = fixtureCategories.map { it.getValue("id").jsonPrimitive.content }
-        assertEquals(
-            categoryIds,
-            MobileUsageTipCategoryId.values().map { it.stableId },
-        )
+        assertEquals(categoryIds, androidCategoryIds)
 
         val locales = listOf(
             MobileLocaleText.forLanguage("en"),

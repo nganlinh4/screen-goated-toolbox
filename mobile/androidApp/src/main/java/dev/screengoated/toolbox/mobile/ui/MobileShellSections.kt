@@ -244,7 +244,6 @@ internal fun SectionDetail(
                 locale = locale,
                 onSessionToggle = navActions.onSessionToggle,
                 onDownloaderClick = navActions.onDownloaderClick,
-                onDjClick = navActions.onDjClick,
                 onTranslationGummyClick = navActions.onTranslationGummyClick,
                 onImageTo3dClick = navActions.onImageTo3dClick,
                 onImageToSvgClick = navActions.onImageToSvgClick,

@@ -66,7 +66,6 @@ import dev.screengoated.toolbox.mobile.creation.CreationMiniAppActivity
 import dev.screengoated.toolbox.mobile.creation.CreationTool
 import dev.screengoated.toolbox.mobile.model.MobileEdgeTtsSettings
 import dev.screengoated.toolbox.mobile.model.MobileGlobalTtsSettings
-import dev.screengoated.toolbox.mobile.model.MobileThemeMode
 import dev.screengoated.toolbox.mobile.model.MobileTtsLanguageCondition
 import dev.screengoated.toolbox.mobile.model.MobileTtsMethod
 import dev.screengoated.toolbox.mobile.model.MobileTtsSpeedPreset
@@ -130,7 +129,6 @@ internal fun SgtMobileApp(
     var showDownloadedTools by rememberSaveable { mutableStateOf(false) }
     var showDownloader by rememberSaveable { mutableStateOf(false) }
     var showFeatureUnsupported by rememberSaveable { mutableStateOf(false) }
-    var showDj by rememberSaveable { mutableStateOf(false) }
     var showTranslationGummy by rememberSaveable { mutableStateOf(false) }
     var activePresetRowKey by rememberSaveable { mutableStateOf<String?>(null) }
     val presetRepository = appContainer.presetRepository
@@ -325,7 +323,6 @@ internal fun SgtMobileApp(
                                 showFeatureUnsupported = true
                             }
                         },
-                        onDjClick = { showDj = true },
                         onTranslationGummyClick = { showTranslationGummy = true },
                         onImageTo3dClick = {
                             appContext.startActivity(
@@ -393,41 +390,6 @@ internal fun SgtMobileApp(
                     .background(MaterialTheme.colorScheme.surface),
             ) {
                 DownloaderScreenWrapper(locale = locale, onBack = { showDownloader = false })
-            }
-        }
-
-        // DJ overlay
-        if (showDj) {
-            androidx.activity.compose.BackHandler { showDj = false }
-        }
-        androidx.compose.animation.AnimatedVisibility(
-            visible = showDj,
-            enter = fadeIn(tween(200)) + androidx.compose.animation.scaleIn(
-                initialScale = 0.8f,
-                animationSpec = tween(350, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            ),
-            exit = fadeOut(tween(150)) + androidx.compose.animation.scaleOut(
-                targetScale = 0.8f,
-                animationSpec = tween(250, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-            ),
-        ) {
-            val isDjDark = when (uiPreferences.themeMode) {
-                MobileThemeMode.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
-                MobileThemeMode.DARK -> true
-                MobileThemeMode.LIGHT -> false
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("dj-screen")
-                    .background(MaterialTheme.colorScheme.surface),
-            ) {
-                DjScreen(
-                    apiKey = providerKeys.apiKey,
-                    isDark = isDjDark,
-                    lang = uiPreferences.uiLanguage,
-                    onBack = { showDj = false },
-                )
             }
         }
 

@@ -221,7 +221,6 @@ private fun usageTipCategoryAccent(id: MobileUsageTipCategoryId): Color {
         MobileUsageTipCategoryId.PRESETS_AUTOMATION -> MaterialTheme.sgtColors.statusWarning
         MobileUsageTipCategoryId.RESULTS_RECOVERY -> MaterialTheme.sgtColors.statusSuccess
         MobileUsageTipCategoryId.MODELS_SEARCH -> MaterialTheme.sgtColors.categoryTextInput
-        MobileUsageTipCategoryId.CREATIVE_TOOLS -> MaterialTheme.sgtColors.categoryTextSelect
     }
 }
 
@@ -232,7 +231,6 @@ private fun usageTipCategoryIcon(id: MobileUsageTipCategoryId): Int {
         MobileUsageTipCategoryId.PRESETS_AUTOMATION -> R.drawable.ms_auto_awesome
         MobileUsageTipCategoryId.RESULTS_RECOVERY -> R.drawable.ms_history
         MobileUsageTipCategoryId.MODELS_SEARCH -> R.drawable.ms_search
-        MobileUsageTipCategoryId.CREATIVE_TOOLS -> R.drawable.ms_music_note
     }
 }
 
