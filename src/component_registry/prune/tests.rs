@@ -61,6 +61,9 @@ fn publish_prunes_superseded_versions_once_unused_keeping_one_for_rollback() {
     let id = "test-prune-after-publish";
     let (oldest, older, previous) = {
         let _mutation = component_registry::acquire_mutation_guard().unwrap();
+        // An earlier run in the same profile left its 4.0.0, and replacing a version
+        // takes another path that ends the lease.
+        let _ = std::fs::remove_dir_all(component_registry::components_root().join(id));
         (
             install(id, "1.0.0", &OWNED, minutes(30)),
             install(id, "2.0.0", &OWNED, minutes(20)),
