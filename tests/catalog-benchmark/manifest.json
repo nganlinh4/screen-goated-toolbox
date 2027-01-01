@@ -1485,6 +1485,203 @@
           ]
         }
       ]
+    },
+    {
+      "id": "localization-07-icon-menu",
+      "difficulty": 1,
+      "image": "images/localization/07-icon-menu.png",
+      "target_language": "Vietnamese",
+      "regions": [
+        {
+          "source_text": "G",
+          "box_px": [
+            18,
+            28,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Home",
+          "box_px": [
+            64,
+            28,
+            54,
+            27
+          ]
+        },
+        {
+          "source_text": "Q",
+          "box_px": [
+            18,
+            82,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Explore",
+          "box_px": [
+            64,
+            82,
+            65,
+            27
+          ]
+        },
+        {
+          "source_text": "0",
+          "box_px": [
+            18,
+            136,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Notifications",
+          "box_px": [
+            64,
+            136,
+            112,
+            27
+          ]
+        },
+        {
+          "source_text": "D+",
+          "box_px": [
+            18,
+            190,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Follow",
+          "box_px": [
+            64,
+            190,
+            57,
+            27
+          ]
+        },
+        {
+          "source_text": "O",
+          "box_px": [
+            18,
+            244,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Chat",
+          "box_px": [
+            64,
+            244,
+            41,
+            27
+          ]
+        },
+        {
+          "source_text": "G",
+          "box_px": [
+            18,
+            298,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Calls",
+          "box_px": [
+            64,
+            298,
+            41,
+            27
+          ]
+        },
+        {
+          "source_text": "0",
+          "box_px": [
+            18,
+            352,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Downloads",
+          "box_px": [
+            64,
+            352,
+            99,
+            27
+          ]
+        },
+        {
+          "source_text": "D",
+          "box_px": [
+            18,
+            406,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "History",
+          "box_px": [
+            64,
+            406,
+            63,
+            27
+          ]
+        },
+        {
+          "source_text": "2",
+          "box_px": [
+            18,
+            460,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Premium",
+          "box_px": [
+            64,
+            460,
+            79,
+            27
+          ]
+        },
+        {
+          "source_text": "LD",
+          "box_px": [
+            18,
+            514,
+            26,
+            26
+          ]
+        },
+        {
+          "source_text": "Profile",
+          "box_px": [
+            64,
+            514,
+            56,
+            27
+          ]
+        },
+        {
+          "source_text": "More",
+          "box_px": [
+            64,
+            568,
+            47,
+            27
+          ]
+        }
+      ]
     }
   ]
 }
