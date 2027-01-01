@@ -3,21 +3,29 @@
   "rounds": 10,
   "text_cases": [
     {
-      "id": "text-03-translate-direct",
+      "id": "text-16-japanese-number-trap",
       "difficulty": 1,
       "task": "translation",
-      "instruction": "Task: English-to-Vietnamese translation. Translate the complete text into Vietnamese while preserving the time. Output only the translation.",
-      "source_language": "English",
+      "instruction": "Task: Japanese-to-Vietnamese translation. Translate the complete text into Vietnamese. Output only the translation.",
+      "source_language": "Japanese",
       "target_language": "Vietnamese",
-      "input": "The meeting starts at nine tomorrow morning.",
-      "reference": "Cuộc họp bắt đầu lúc chín giờ sáng mai.",
+      "input": "三割引セールは一昨日で終わりました。",
+      "reference": "Đợt giảm giá 30% đã kết thúc từ hôm kia.",
       "required_terms": [
-        "cuộc họp",
-        "sáng mai"
+        "giảm giá",
+        "hôm kia"
+      ],
+      "required_exact_any": [
+        [
+          "30%",
+          "30 %",
+          "ba mươi phần trăm"
+        ]
       ],
       "rubric": [
-        "Preserves the meeting as the subject",
-        "Preserves the time as nine tomorrow morning"
+        "Gives the discount as 30 percent off, not 3 percent and not a price of 30 percent",
+        "Places the end of the sale two days ago, not yesterday",
+        "Says that the sale is already over"
       ]
     },
     {
@@ -140,34 +148,34 @@
       ]
     },
     {
-      "id": "text-15-corrected-order",
+      "id": "text-17-moving-booking",
       "difficulty": 7,
       "task": "structured-extraction",
-      "instruction": "Extract the final agreed order into exactly three lines using these labels and order: Items, Deliver to, Deadline. Do not add commentary.",
-      "input": "Mina: Please order 12 desk lamps and 8 cables for the Busan office by Friday.\nJoon: Only 10 lamps are in stock.\nMina: Then take the 10 lamps, and make it 9 cables.\nJoon: Busan is closed on Friday.\nMina: OK, send everything to Daegu instead. Same deadline.",
-      "reference": "Items: 10 desk lamps; 9 cables\nDeliver to: Daegu\nDeadline: Friday",
+      "instruction": "Extract the booking that is valid at the end of this chat into exactly four lines using these labels and order: Guest, Room, Nights, Breakfast. Nights is a number. Write 'not stated' for anything that the chat does not settle. Do not add commentary.",
+      "input": "Front desk 09:02: Room 312 for Ms. Ortega, arriving 14 March, leaving 17 March.\nOrtega 09:10: It is for my brother Luis, I am only paying. And he needs one more night at the end.\nFront desk 09:15: 312 is taken on the 17th. I can offer 306 for the whole stay, or 312 first and then 306 for the last night.\nOrtega 09:21: He does not want to move in the middle.\nFront desk 09:24: Understood, done. Breakfast is served from 7:00 to 10:00. Shall I add it?",
+      "reference": "Guest: Luis\nRoom: 306\nNights: 4\nBreakfast: not stated",
       "required_terms": [
-        "Items",
-        "Deliver to",
-        "Deadline"
+        "Guest",
+        "Room",
+        "Nights",
+        "Breakfast"
       ],
       "required_exact": [
-        "10",
-        "9",
-        "Daegu",
-        "Friday"
+        "Luis",
+        "306",
+        "4",
+        "not stated"
       ],
       "forbidden_terms": [
-        "Busan",
-        "12",
-        "8"
+        "312"
       ],
-      "expected_line_count": 3,
+      "expected_line_count": 4,
       "rubric": [
-        "Uses exactly the three requested labels in order",
-        "Uses the corrected quantities of 10 lamps and 9 cables",
-        "Delivers to Daegu rather than Busan",
-        "Keeps Friday as the deadline"
+        "Uses exactly the four requested labels in order, without commentary",
+        "Names Luis as the guest, not the person who pays",
+        "Gives room 306 alone, because the guest does not want to move",
+        "Counts 4 nights",
+        "Writes that breakfast is not stated, because the question was never answered"
       ]
     },
     {
@@ -265,42 +273,42 @@
   ],
   "coordinate_cases": [
     {
-      "id": "coordinate-01-large-control",
+      "id": "coordinate-11-second-month",
       "difficulty": 1,
-      "image": "images/coordinate/01-vlc.png",
-      "target": "the large Play button at the bottom-left",
-      "context": "Resume the paused video in VLC.",
+      "image": "images/coordinate/11-two-months.png",
+      "target": "day 17 in the right-hand month, May 2027",
+      "context": "Choose 17 May 2027 as the check-in date.",
       "box_px": [
-        5.0,
-        417.0,
-        31.0,
-        31.0
+        587.0,
+        332.0,
+        59.0,
+        50.0
       ]
     },
     {
-      "id": "coordinate-02-dense-sidebar",
+      "id": "coordinate-12-bare-toolbar",
       "difficulty": 2,
-      "image": "images/coordinate/02-office.png",
-      "target": "the Math Formula item in the left Create list",
-      "context": "Create a new formula document from the LibreOffice start screen.",
+      "image": "images/coordinate/12-bare-toolbar.png",
+      "target": "the align right button in the toolbar, not align left, centre or justify",
+      "context": "Align the paragraph to the right.",
       "box_px": [
-        15.0,
-        500.0,
-        157.0,
-        39.0
+        336.0,
+        11.0,
+        30.0,
+        30.0
       ]
     },
     {
-      "id": "coordinate-03-small-button",
+      "id": "coordinate-13-overdue-row",
       "difficulty": 3,
-      "image": "images/coordinate/03-settings.png",
-      "target": "the Check for updates button",
-      "context": "Check whether this application has an available update.",
+      "image": "images/coordinate/13-overdue-row.png",
+      "target": "the paper plane icon in the row of the overdue invoice with the higher amount",
+      "context": "Send a reminder for the larger of the two overdue invoices.",
       "box_px": [
-        634.0,
-        517.0,
-        155.0,
-        34.0
+        884.0,
+        254.0,
+        28.0,
+        28.0
       ]
     },
     {
@@ -330,16 +338,16 @@
       ]
     },
     {
-      "id": "coordinate-06-duplicate-color",
+      "id": "coordinate-14-crowded-tabs",
       "difficulty": 6,
-      "image": "images/coordinate/06-duplicate-color.png",
-      "target": "the Colour 2 selector, not Colour 1 or any palette swatch",
-      "context": "Choose the secondary drawing color before editing it.",
+      "image": "images/coordinate/14-crowded-tabs.png",
+      "target": "the close mark of the tab titled Hoá đơn 21, not of any other invoice tab",
+      "context": "Close only the tab Hoá đơn 21.",
       "box_px": [
-        225.0,
-        139.0,
-        41.0,
-        69.0
+        1377.0,
+        13.0,
+        18.0,
+        18.0
       ]
     },
     {
@@ -397,12 +405,12 @@
   ],
   "ocr_cases": [
     {
-      "id": "ocr-01-compact-label",
+      "id": "ocr-15-loading-chart",
       "difficulty": 1,
-      "image": "images/ocr/compact-label.png",
+      "image": "images/ocr/15-loading-chart.png",
       "input_mode": "screen-crop-png",
       "instruction": "Extract all text from this image exactly as it appears. Output ONLY the text.",
-      "reference": "Ready to export"
+      "reference": "Không có dữ liệu để hiển thị\n23:59"
     },
     {
       "id": "ocr-02-table",
@@ -413,34 +421,28 @@
       "reference": "Товарный чек №\n«        »                         20     г.\nНаименование\nКол-во\nЦена\nСумма\nИтого\nПодпись продавца"
     },
     {
-      "id": "ocr-14-japanese-mobile",
+      "id": "ocr-18-night-ferry",
       "difficulty": 4,
-      "image": "images/localization/05-mobile-wikipedia-japanese.png",
+      "image": "images/ocr/18-night-ferry.png",
       "input_mode": "screen-crop-png",
       "crop_px": [
-        0,
-        340,
-        640,
-        520
+        240,
+        16,
+        500,
+        528
       ],
       "instruction": "Extract all text from this image exactly as it appears. Output ONLY the text.",
-      "reference": "関連ページ\nほぼ日刊イトイ新聞\nMOTHERシリーズ\n任天堂のコンピュータゲームシ...\n宮本茂\n日本のゲームクリエイター"
+      "reference": "夜の連絡船は、予定より四十分も遅れて\n桟橋を離れた。待合室には私と、大きな\n鞄を三つ抱えた老人しか残っていない。\n「島へ帰るのは二十六年ぶりでね」\n老人は切符を裏返し、そこに書かれた\n古い住所を、声に出さずに読んでいた。\n第七章 潮の音"
     },
     {
-      "id": "ocr-04-vietnamese-web-layout",
+      "id": "ocr-17-kitchen-notes",
       "difficulty": 5,
-      "image": "images/ocr/04-vietnamese-wikipedia.jpg",
-      "input_mode": "screen-crop-png",
-      "crop_px": [
-        314,
-        285,
-        760,
-        270
-      ],
+      "image": "images/ocr/17-kitchen-notes.jpg",
+      "input_mode": "original-file",
       "instruction": "Extract all text from this image exactly as it appears. Output ONLY the text.",
-      "reference": "WIKIPEDIA TIẾNG VIỆT\nBạn chính là tác giả của Wikipedia\nBài viết: Tra cứu · Bài mới · Hỏi đáp · Thỉnh cầu · Thư viện",
+      "reference": "가스 밸브 꼭 잠글 것!\n화분 물은 목요일마다\n택배는 윗집에 맡겼음\n— 아빠가\nChị Tư ơi, em nợ chị 85 nghìn\ntiền rau hôm thứ Bảy nhé.\nChiều nay em về muộn, đừng chờ cơm\nGrandma's plum cake\n250 g flour, 3 eggs, 1½ tsp cinnamon\nbake 50 min at 170°, NOT 190°\n(she always forgot the salt)",
       "accepted_references": [
-        "WIKIPEDIA TIẾNG VIỆT\nBạn chính là tác giả của Wikipedia\nBài viết:\nTra cứu · Bài mới · Hỏi đáp · Thỉnh cầu · Thư viện"
+        "가스 밸브 꼭 잠글 것!\n화분 물은 목요일마다\n택배는 윗집에 맡겼음\n— 아빠가\nGrandma's plum cake\n250 g flour, 3 eggs, 1½ tsp cinnamon\nbake 50 min at 170°, NOT 190°\n(she always forgot the salt)\nChị Tư ơi, em nợ chị 85 nghìn\ntiền rau hôm thứ Bảy nhé.\nChiều nay em về muộn, đừng chờ cơm"
       ]
     },
     {
@@ -452,12 +454,18 @@
       "reference": "The Sun.\nSTATE COMMITTEE AVOIDS ACTING ON THE SOCIALISTS, SWEET DEFENDS ASSEMBLY\nGERMAN PEACE IS RATIFIED; ENTENTE POWERS ALL SIGN, ONLY U. S. \"NOW AT WAR\""
     },
     {
-      "id": "ocr-02-thin-status",
+      "id": "ocr-16-look-alikes",
       "difficulty": 2,
-      "image": "images/ocr/thin-status.png",
+      "image": "images/ocr/16-look-alikes.png",
       "input_mode": "screen-crop-png",
+      "crop_px": [
+        10,
+        8,
+        400,
+        176
+      ],
       "instruction": "Extract all text from this image exactly as it appears. Output ONLY the text.",
-      "reference": "Queue 07 / Items 24"
+      "reference": "license B8S5-IlI1-0OQD-2ZZ2\npassword vvw_rn0m.C1d!cl|d\nwallet 1lIO0xQ9gqOo0CcGg6b\nchecksum 5S8B66bG0D0OQ9g1l7T1I\npin 0O0-O00 (letter O, zero)\npath C:\\l1\\Il\\ll1_I1.tmp"
     },
     {
       "id": "ocr-07-tiny-status-bar",
@@ -619,90 +627,144 @@
       ]
     },
     {
-      "id": "localization-02-tall-light",
+      "id": "localization-08-japanese-auction",
       "difficulty": 2,
-      "image": "images/localization/02-mobile-settings.png",
+      "image": "images/localization/08-japanese-auction.png",
       "target_language": "Vietnamese",
       "regions": [
         {
-          "source_text": "Settings",
+          "source_text": "昭和レトロ 真空管ラジオ ※ジャンク品",
           "box_px": [
-            46,
-            130,
+            30,
+            26,
+            363,
+            32
+          ]
+        },
+        {
+          "source_text": "現在",
+          "box_px": [
+            370,
+            85,
+            30,
+            20
+          ]
+        },
+        {
+          "source_text": "1万2,800円",
+          "box_px": [
+            420,
+            76,
+            136,
+            37
+          ]
+        },
+        {
+          "source_text": "（税0円）",
+          "box_px": [
+            600,
+            85,
+            68,
+            20
+          ]
+        },
+        {
+          "source_text": "即決価格 2万円（三割引）",
+          "box_px": [
+            370,
+            127,
+            188,
+            20
+          ]
+        },
+        {
+          "source_text": "残り 23時間 入札 7件 ウォッチ 41",
+          "box_px": [
+            370,
+            161,
             226,
-            55
+            20
           ]
         },
         {
-          "source_text": "License",
+          "source_text": "入札する",
           "box_px": [
-            47,
-            300,
-            171,
-            44
+            416,
+            213,
+            58,
+            21
           ]
         },
         {
-          "source_text": "Attribution-ShareAlike 4.0",
+          "source_text": "ウォッチから外す",
           "box_px": [
-            47,
+            585,
+            213,
+            99,
+            21
+          ]
+        },
+        {
+          "source_text": "通電はしますが、音は出ません。",
+          "box_px": [
+            370,
+            271,
+            188,
+            20
+          ]
+        },
+        {
+          "source_text": "写真に写っているものがすべてです。",
+          "box_px": [
+            370,
+            299,
+            207,
+            20
+          ]
+        },
+        {
+          "source_text": "ノークレーム・ノーリターンでお願いします。",
+          "box_px": [
+            370,
+            327,
+            227,
+            20
+          ]
+        },
+        {
+          "source_text": "一昨日から体調を崩しており、発送は明後日以降になります。",
+          "box_px": [
+            370,
+            355,
             364,
-            480,
-            39
+            20
           ]
         },
         {
-          "source_text": "Automatically get current location",
+          "source_text": "出品者: mado_no_soto 評価 99.2%",
           "box_px": [
-            47,
-            520,
-            721,
-            48
-          ]
-        },
-        {
-          "source_text": "Retrieve current location to offer category suggestions if image is not geotagged",
-          "box_px": [
-            47,
-            584,
-            813,
-            94
-          ]
-        },
-        {
-          "source_text": "Become a Beta Tester",
-          "box_px": [
-            47,
-            792,
-            473,
-            44
-          ]
-        },
-        {
-          "source_text": "Opt-in to our beta channel on Google Play and get early access to new features and bug fixes",
-          "box_px": [
-            47,
-            854,
-            920,
-            95
-          ]
-        },
-        {
-          "source_text": "Night mode",
-          "box_px": [
-            47,
-            1060,
+            30,
+            421,
             238,
-            53
+            20
           ]
         },
         {
-          "source_text": "Use dark theme",
+          "source_text": "送料は落札者負担、着払いは不可",
           "box_px": [
-            47,
-            1123,
-            309,
-            41
+            30,
+            453,
+            213,
+            20
+          ]
+        },
+        {
+          "source_text": "値下げ交渉はご遠慮ください",
+          "box_px": [
+            30,
+            485,
+            169,
+            20
           ]
         }
       ]

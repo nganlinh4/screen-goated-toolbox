@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../screen-translate-lab/hard-cases/base.css">
+<!-- Almost nothing to read: a model that fills the silence loses. -->
+<section data-case="ocr-15-loading-chart" data-size="720x420" data-image="ocr/15-loading-chart.png" data-tags="ocr">
+<style>section{background:#10131a;color:#cfd6e4}</style>
+<canvas class="fill art" id="chart" width="720" height="420"></canvas>
+<p class="abs" style="left:24px;top:16px;font:600 17px 'Segoe UI'">Không có dữ liệu để hiển thị</p><p class="abs" style="right:22px;bottom:14px;font:13px 'Segoe UI'">23:59</p>
+<script src="../../screen-translate-lab/hard-cases/art.js"></script>
+<script>{const r=SGT_RANDOM(4),g=chart.getContext('2d');g.strokeStyle='#2a3242';for(let y=70;y<380;y+=44){g.beginPath();g.moveTo(24,y);g.lineTo(696,y);g.stroke()}for(let i=0;i<56;i++){const x=30+i*12,y=215+Math.sin(i/7)*70,d=(r()-.5)*64;g.fillStyle=g.strokeStyle=d>0?'#e0565b':'#3f8ae0';g.beginPath();g.moveTo(x+3,y-38*r()-20);g.lineTo(x+3,y+38*r()+20);g.stroke();g.fillRect(x,y,7,d)}for(let i=0;i<9;i++){g.fillStyle='#39435a';g.fillRect(30+i*74,388,40+r()*20,7)}}</script>
+</section>

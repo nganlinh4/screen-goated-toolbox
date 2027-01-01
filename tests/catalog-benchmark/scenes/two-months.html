@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="../../screen-translate-lab/hard-cases/base.css">
+<!-- Every day number stands in both months, and grey days of the next month repeat once more. -->
+<section data-case="coordinate-11-second-month" data-size="1000x560" data-image="coordinate/11-two-months.png" data-tags="coordinate">
+<style>section{background:#eef1f5;font-family:'Malgun Gothic'}.m{position:absolute;top:96px;width:450px;height:420px;background:#fff;border-radius:12px;padding:18px 20px}.g{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:16px;line-height:50px}.g b{font-weight:400;color:#8a93a0;font-size:13px;line-height:34px}.o{color:#b9c0c9}</style>
+<p class="abs" style="left:28px;top:26px;font:700 24px 'Malgun Gothic'">체크인 날짜 선택</p><div class="m" style="left:28px" id="a"></div><div class="m" style="left:508px" id="b"></div>
+<script>{const draw=(box,title,start,days)=>{let h='<p style="text-align:center;font:700 18px/34px Malgun Gothic">'+title+'</p><div class="g">'+[...'일월화수목금토'].map(d=>'<b>'+d+'</b>').join('');for(let i=0;i<42;i++){const d=i-start+1;h+=d<1?'<span class="o">'+(30+d)+'</span>':d>days?'<span class="o">'+(d-days)+'</span>':'<span'+(box===b&&d===17?' data-target':'')+'>'+d+'</span>'}box.innerHTML=h+'</div>'};draw(a,'2027년 4월',4,30);draw(b,'2027년 5월',6,31)}</script>
+</section>

@@ -62,7 +62,7 @@ runs the same shards on hosted runners when local hardware or keys are the limit
 | Text | 10 | Share of rubric checks met, judged directly | Every general text model |
 | OCR | 10 | Best character similarity to a reviewed reference | Every general vision model |
 | Coordinate | 10 | Point inside the reviewed box **and** accepted by the production verifier | The computer-control grounding chain, or models named with `--models` |
-| Screen Translate | 6 | Share of rubric checks met | Structured-output text models; diagnostic only |
+| Screen Translate | 7 | Share of rubric checks met | Structured-output text models; diagnostic only |
 
 All cases go round by round, so every model meets each level under similar
 conditions. Suites and rules are validated by the normal `cargo test`, which never
@@ -113,11 +113,12 @@ chains. Locator hits and verifier results stay in the attempt details.
 - its **discrimination** is negative: better models score worse, which points at a
   wrong reference or scoring rule. Fix that before trusting the suite.
 
-Keep at least half of a suite unchanged when replacing cases. Any change to cases,
+Keep at least half of a suite unchanged when replacing cases. Draw new ones with
+[`draw_cases.py`](draw_cases.py): each page in `scenes/` becomes an image with exact
+text and boxes, and its comment says what the case tries to catch. Any change to cases,
 scoring, or request shape needs a higher `benchmark_protocol_version` in
 [`history-policy.json`](history-policy.json); only runs of the current protocol,
-fixtures, and reasoning policy are compared. Regenerate the two synthetic images
-with `py -3 tests/catalog-benchmark/generate_geometry_fixtures.py` (needs Pillow).
+fixtures, and reasoning policy are compared.
 
 ## Request parity
 
