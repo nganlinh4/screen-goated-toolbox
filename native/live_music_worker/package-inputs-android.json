@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "path": "litert-2.5.0.aar",
+      "url": "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert/2.5.0/litert-2.5.0.aar",
+      "sha256": "c78466c9da615542e4cc81e785f3f89392f464bd9093e94f8e2d66f6be8a96a8"
+    },
+    {
+      "path": "litert-gpu-2.5.0.aar",
+      "url": "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert-gpu/2.5.0/litert-gpu-2.5.0.aar",
+      "sha256": "9556fb717c5b250be58ec49ddfc7f8e50b987ebc085ccaa11ee0a05b57a77cd6"
+    }
+  ],
+  "models": [
+    {
+      "path": "models/mrt2-small-phone/music.safetensors",
+      "sha256": "cf8757f8eceff9453de37019eddc7de0c3fce7e01d2fd637c65586b0e6e32e4e"
+    },
+    {
+      "path": "models/mrt2-small-phone/words.safetensors",
+      "sha256": "2ef1816dba048d0c0cb2fc243bf9b12c515b85bdc5099a95d2080d6a17324387"
+    },
+    {
+      "path": "models/mrt2-small-phone/vocabulary.json",
+      "sha256": "dc7301711c097cd5e9b9a5298b5606a7c75aa3c8f742d7ec1a901d5933379a09"
+    },
+    {
+      "path": "models/mrt2-small-phone/sound.tflite",
+      "sha256": "4bb8f2d72967dbb7768889bd6e64b8a42ed693ac1326e735011a77e644ccfdc8"
+    },
+    {
+      "path": "models/mrt2-small-phone/sound.safetensors",
+      "sha256": "d796007a70d524a101c27fe0bbe3eb07d1fabdecb0a9fbd7ad3cf9728d95b890"
+    }
+  ]
+}

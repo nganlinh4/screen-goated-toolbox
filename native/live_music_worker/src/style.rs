@@ -4,22 +4,19 @@
 //! and new words take a while to read, but the music must not wait for either.
 
 use crate::{
-    composer::{Style, TOKENS},
-    engine::{Duty, Engine, Model, Port},
+    player::{Meaning, Stage},
+    score::Style,
     words::Words,
 };
 use anyhow::{Context, Result, bail};
 use sgt_live_music_protocol::Prompt;
 use std::{
     collections::HashMap,
-    path::Path,
     sync::mpsc::{self, Receiver, Sender, TryRecvError},
 };
 
-/// The longest prompt the model reads, in word pieces.
-const LENGTH: usize = 128;
-const MEANING: usize = 768;
-const START: i32 = 1;
+/// A meaning has so many numbers.
+pub(crate) const MEANING: usize = 768;
 /// Turning a knob uses the same texts again and again.
 const REMEMBERED: usize = 256;
 
@@ -116,26 +113,15 @@ fn serve(
 /// Knows what words mean to the music model.
 pub(crate) struct Reader {
     words: Words,
-    reader: Model,
-    mapper: Model,
-    namer: Model,
+    models: Meaning,
     meanings: HashMap<String, Vec<f32>>,
 }
 
 impl Reader {
-    pub(crate) fn load(engine: &Engine, models: &Path) -> Result<Self> {
-        let open = |name: &str, inputs| engine.open(&models.join(name), inputs, Duty::Sometimes);
+    pub(crate) fn load(stage: &Stage) -> Result<Self> {
         Ok(Self {
-            words: Words::load(&models.join("vocabulary.json"))?,
-            reader: open(
-                "text.onnx",
-                vec![
-                    Port::small("ids", &[1, LENGTH]),
-                    Port::real("paddings", &[1, LENGTH]),
-                ],
-            )?,
-            mapper: open("mapper.onnx", vec![Port::real("embedding", &[1, MEANING])])?,
-            namer: open("quantizer.onnx", vec![Port::real("style", &[1, MEANING])])?,
+            words: Words::load(&stage.vocabulary())?,
+            models: stage.meaning()?,
             meanings: HashMap::new(),
         })
     }
@@ -150,19 +136,12 @@ impl Reader {
                 *sum += share * value;
             }
         }
-        self.mapper.input("embedding")?.copy_from_slice(&blend);
-        self.mapper.run()?;
-        let style = self.mapper.output::<f32, _>("style", <[f32]>::to_vec)?;
-        let length = style.iter().map(|value| value * value).sum::<f32>().sqrt();
-        for (target, value) in self.namer.input("style")?.iter_mut().zip(style) {
-            *target = value / length;
+        let mut sound = self.models.map(&blend)?;
+        let length = sound.iter().map(|value| value * value).sum::<f32>().sqrt();
+        for value in &mut sound {
+            *value /= length;
         }
-        self.namer.run()?;
-        let tokens = self
-            .namer
-            .output::<i32, _>("tokens", |tokens| <[i32; TOKENS]>::try_from(tokens))?
-            .context("the music model named the style in another way")?;
-        Ok(tokens.map(i64::from))
+        self.models.name(&sound)
     }
 
     fn meaning(&mut self, text: &str) -> Result<&[f32]> {
@@ -177,25 +156,19 @@ impl Reader {
     }
 
     fn read(&mut self, text: &str) -> Result<Vec<f32>> {
-        let mut pieces = self.words.split(text);
-        pieces.insert(0, START);
-        pieces.truncate(LENGTH);
-        let ids = self.reader.input::<i32>("ids")?;
-        ids.fill(0);
-        ids[..pieces.len()].copy_from_slice(&pieces);
-        let empty = self.reader.input::<f32>("paddings")?;
-        empty.fill(1.0);
-        empty[..pieces.len()].fill(0.0);
-        self.reader.run()?;
-        self.reader.output::<f32, _>("embedding", <[f32]>::to_vec)
+        self.models.read(&self.words.prompt(text))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::score::TOKENS;
+    use std::thread::JoinHandle;
 
-    fn stylist(blend: fn(&[Prompt]) -> Result<Style>) -> (Stylist, impl FnOnce()) {
+    fn stylist(
+        blend: fn(&[Prompt]) -> Result<Style>,
+    ) -> (Stylist, impl FnOnce() -> JoinHandle<()>) {
         let (wishes, todo) = mpsc::channel();
         let (done, answers) = mpsc::channel();
         let stylist = Stylist {
@@ -203,9 +176,7 @@ mod tests {
             answers,
             asked: 0,
         };
-        let work = move || {
-            std::thread::spawn(move || serve(&todo, &done, blend));
-        };
+        let work = move || std::thread::spawn(move || serve(&todo, &done, blend));
         (stylist, work)
     }
 
@@ -245,8 +216,8 @@ mod tests {
     #[test]
     fn a_failure_reaches_the_band() {
         let (mut stylist, work) = stylist(|_| bail!("no such word"));
-        work();
         stylist.ask(mix(1.0), true).unwrap();
+        work().join().unwrap();
         assert!(stylist.wait().is_err());
         assert!(stylist.news().is_err());
     }

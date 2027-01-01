@@ -5,70 +5,23 @@
 //! a graphics card or a small processor, they take turns instead.
 
 use crate::{
-    composer::{Composer, Step},
-    engine::Engine,
-    sound::Sound,
+    player::{Composer, Sound, Stage, WAITING},
+    score::Step,
     style::{Answer, Reader, Stylist},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use sgt_live_music_protocol::{Command, Prompt, STEPS_PER_BLOCK};
 use std::{
-    path::Path,
     sync::{
         Arc, Mutex, PoisonError,
-        mpsc::{self, Receiver, SyncSender},
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
     },
     time::Instant,
 };
 
-/// Steps of music that wait to become sound.
-const WAITING: usize = 2;
 /// The first steps are slow, because both engines still prepare.
 const WARM_UP: usize = 6;
 const REHEARSED: usize = 12;
-
-/// How the processor's cores are shared out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Seats {
-    pub composer: usize,
-    pub sound: usize,
-    pub take_turns: bool,
-}
-
-impl Seats {
-    pub(crate) fn for_this_pc(engine: &Engine) -> Self {
-        if !engine.is_processor() {
-            return Self {
-                composer: 1,
-                sound: 1,
-                take_turns: true,
-            };
-        }
-        Self::on_cores(crate::power::cores())
-    }
-
-    /// More cores than these make the music ready sooner than anybody needs it, and take
-    /// them away from everything else the listener does.
-    fn on_cores(cores: usize) -> Self {
-        match cores {
-            0..=3 => Self {
-                composer: cores.max(1),
-                sound: cores.max(1),
-                take_turns: true,
-            },
-            4 | 5 => Self {
-                composer: 2,
-                sound: 2,
-                take_turns: false,
-            },
-            _ => Self {
-                composer: 3,
-                sound: 3,
-                take_turns: false,
-            },
-        }
-    }
-}
 
 enum Job {
     /// New music. Without a take nobody hears it.
@@ -90,16 +43,14 @@ pub(crate) struct Band {
 impl Band {
     /// `hear` gets every finished block and its take, `fail` the reason why none follow.
     pub(crate) fn gather(
-        engine: &Engine,
-        models: &Path,
-        seats: Seats,
+        stage: &Stage,
         mut hear: impl FnMut(u32, Vec<u8>) -> Result<()> + Send + 'static,
         fail: impl FnOnce(anyhow::Error) + Send + 'static,
     ) -> Result<Self> {
         let (composer, reader, mut sound) = std::thread::scope(|scope| -> Result<_> {
-            let reader = scope.spawn(|| Reader::load(engine, models));
-            let sound = scope.spawn(|| Sound::load(engine, models, seats.sound));
-            let composer = Composer::load(engine, models, seats.composer)?;
+            let reader = scope.spawn(|| Reader::load(stage));
+            let sound = scope.spawn(|| stage.sound());
+            let composer = stage.composer()?;
             let crashed = |_| anyhow!("loading the music models crashed");
             Ok((
                 composer,
@@ -107,7 +58,7 @@ impl Band {
                 sound.join().map_err(crashed)??,
             ))
         })?;
-        let turn: Turn = seats.take_turns.then(Arc::default);
+        let turn: Turn = stage.takes_turns().then(Arc::default);
         let (jobs, todo) = mpsc::sync_channel(WAITING);
         let sound_turn = turn.clone();
         std::thread::Builder::new()
@@ -150,7 +101,11 @@ impl Band {
         let mut now: Option<(u32, u32)> = None;
         loop {
             let waiting = if matches!(now, Some((_, 1..))) {
-                commands.try_recv().ok()
+                match commands.try_recv() {
+                    Ok(command) => Some(command),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => return Ok(()),
+                }
             } else {
                 match commands.recv() {
                     Ok(command) => Some(command),
@@ -267,30 +222,3 @@ fn in_turn<T>(turn: &Turn, work: impl FnOnce() -> T) -> T {
         .map(|turn| turn.lock().unwrap_or_else(PoisonError::into_inner));
     work()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn small_processors_take_turns_and_large_ones_keep_cores_for_others() {
-        for (cores, composer, sound, take_turns) in [
-            (0, 1, 1, true),
-            (2, 2, 2, true),
-            (4, 2, 2, false),
-            (6, 3, 3, false),
-            (32, 3, 3, false),
-        ] {
-            let expected = Seats {
-                composer,
-                sound,
-                take_turns,
-            };
-            assert_eq!(Seats::on_cores(cores), expected, "{cores} cores");
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "band_live_tests.rs"]
-mod live_tests;

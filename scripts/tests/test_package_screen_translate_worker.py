@@ -68,18 +68,24 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
                 package("serde"),
                 package("ort"),
                 package("unreachable"),
+                package("only-for-tests"),
             ],
             "resolve": {
                 "root": "sgt-screen-translate-worker",
                 "nodes": [
                     {
                         "id": "sgt-screen-translate-worker",
-                        "deps": [{"pkg": "sgt-screen-text-detector-protocol"}, {"pkg": "ort"}],
+                        "deps": [
+                            {"pkg": "sgt-screen-text-detector-protocol"},
+                            {"pkg": "ort", "dep_kinds": [{"kind": None}, {"kind": "dev"}]},
+                            {"pkg": "only-for-tests", "dep_kinds": [{"kind": "dev"}]},
+                        ],
                     },
                     {"id": "sgt-screen-text-detector-protocol", "deps": [{"pkg": "serde"}]},
                     {"id": "serde", "deps": []},
                     {"id": "ort", "deps": []},
                     {"id": "unreachable", "deps": []},
+                    {"id": "only-for-tests", "deps": []},
                 ],
             },
         }

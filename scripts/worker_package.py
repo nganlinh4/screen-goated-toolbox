@@ -14,6 +14,7 @@ from pathlib import Path
 
 FIXED_TIMESTAMP = (1980, 1, 1, 0, 0, 0)
 MACHINE_X64 = 0x8664
+WINDOWS_TARGET = "x86_64-pc-windows-msvc"
 MAX_ASSET_BYTES = 2_000_000_000
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "copyright")
 # First-party crates carry the repository license, not a third-party notice.
@@ -29,6 +30,8 @@ FIRST_PARTY = frozenset(
 # commit the crates were published from.
 UPSTREAM_LICENSES = {
     "https://github.com/intel/openvino-rs": "openvino-rs-LICENSE",
+    "https://github.com/jni-rs/jni-rs": "jni-rs-LICENSE-MIT",
+    "https://github.com/jni-rs/jni-sys": "jni-sys-LICENSE-MIT",
 }
 UPSTREAM_LICENSE_ROOT = (
     Path(__file__).resolve().parents[1] / "native/screen_translate_worker/licenses"
@@ -86,6 +89,12 @@ def license_files(package: dict[str, object], upstream: Path) -> list[Path]:
     return files
 
 
+def is_shipped(dependency: dict) -> bool:
+    """False for what only the tests need."""
+    kinds = dependency.get("dep_kinds")
+    return not kinds or any(kind["kind"] != "dev" for kind in kinds)
+
+
 def third_party_packages(metadata: dict) -> list[dict[str, object]]:
     """Every package reachable from the resolve root, minus first-party crates."""
     packages = {package["id"]: package for package in metadata["packages"]}
@@ -97,7 +106,9 @@ def third_party_packages(metadata: dict) -> list[dict[str, object]]:
         if package_id in reachable:
             continue
         reachable.add(package_id)
-        pending.extend(dependency["pkg"] for dependency in nodes[package_id]["deps"])
+        pending.extend(
+            dependency["pkg"] for dependency in nodes[package_id]["deps"] if is_shipped(dependency)
+        )
     return [
         packages[package_id]
         for package_id in reachable
@@ -105,10 +116,12 @@ def third_party_packages(metadata: dict) -> list[dict[str, object]]:
     ]
 
 
-def dependency_packages(repo: Path, manifest: Path) -> list[dict[str, object]]:
+def dependency_packages(
+    repo: Path, manifest: Path, target: str
+) -> list[dict[str, object]]:
     result = subprocess.run(
         [
-            "cargo", "metadata", "--locked", "--filter-platform", "x86_64-pc-windows-msvc",
+            "cargo", "metadata", "--locked", "--filter-platform", target,
             "--format-version", "1", "--manifest-path", str(manifest),
         ],
         cwd=repo,
@@ -121,7 +134,7 @@ def dependency_packages(repo: Path, manifest: Path) -> list[dict[str, object]]:
 
 
 def write_rust_licenses(
-    repo: Path, manifest: Path, output: Path, component: str
+    repo: Path, manifest: Path, output: Path, component: str, target: str = WINDOWS_TARGET
 ) -> tuple[Path, Path]:
     records = []
     notices = [
@@ -129,7 +142,8 @@ def write_rust_licenses(
         "Full upstream license files follow for every resolved Rust dependency.",
     ]
     packages = sorted(
-        dependency_packages(repo, manifest), key=lambda item: (item["name"], item["version"])
+        dependency_packages(repo, manifest, target),
+        key=lambda item: (item["name"], item["version"]),
     )
     for package in packages:
         files = license_files(package, UPSTREAM_LICENSE_ROOT)

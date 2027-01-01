@@ -5,8 +5,12 @@
 //! keeps the music.
 
 use super::*;
-use sgt_live_music_protocol::{BLOCK_MS, CHANNELS, SAMPLE_RATE};
-use std::{path::PathBuf, time::Duration};
+use crate::band::Band;
+use sgt_live_music_protocol::{BLOCK_MS, CHANNELS, Command, Prompt, SAMPLE_RATE};
+use std::{
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use windows::Win32::{
     Foundation::FILETIME,
     System::Threading::{GetCurrentProcess, GetProcessTimes},
@@ -18,16 +22,18 @@ fn folder(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")))
 }
 
-fn seats(engine: &Engine) -> Seats {
-    let Ok(text) = std::env::var("SGT_MUSIC_SEATS") else {
-        return Seats::for_this_pc(engine);
-    };
-    let numbers: Vec<usize> = text.split(',').map(|part| part.parse().unwrap()).collect();
-    Seats {
-        composer: numbers[0],
-        sound: numbers[1],
-        take_turns: numbers[2] != 0,
+fn stage() -> Stage {
+    let runtime = folder("SGT_MUSIC_RUNTIME");
+    let mut stage = Stage::set(&runtime, &folder("SGT_MUSIC_MODELS")).unwrap();
+    if let Ok(text) = std::env::var("SGT_MUSIC_SEATS") {
+        let numbers: Vec<usize> = text.split(',').map(|part| part.parse().unwrap()).collect();
+        stage.seats = Seats {
+            composer: numbers[0],
+            sound: numbers[1],
+            take_turns: numbers[2] != 0,
+        };
     }
+    stage
 }
 
 fn processor_time() -> Duration {
@@ -50,15 +56,11 @@ fn prompts(text: &str) -> Vec<Prompt> {
 #[test]
 #[ignore = "needs the packaged models"]
 fn music_is_ready_before_it_plays() {
-    crate::power::stay_fast();
     let started = Instant::now();
-    let engine = Engine::start(&folder("SGT_MUSIC_RUNTIME")).unwrap();
-    let seats = seats(&engine);
+    let stage = stage();
     let (blocks, heard) = mpsc::channel();
     let mut band = Band::gather(
-        &engine,
-        &folder("SGT_MUSIC_MODELS"),
-        seats,
+        &stage,
         move |take, block| Ok(blocks.send((Instant::now(), take, block))?),
         |error| panic!("{error:#}"),
     )
@@ -126,9 +128,10 @@ fn music_is_ready_before_it_plays() {
     let loud = loudness(&sound);
     let plays = (BLOCKS * BLOCK_MS) as f32;
     println!(
-        "{seats:?} loaded {:.1}s ready {:.1}s | block p50 {:.1} p95 {:.1} worst {:.1} of \
+        "{} loaded {:.1}s ready {:.1}s | block p50 {:.1} p95 {:.1} worst {:.1} of \
          {BLOCK_MS} ms, rehearsal said {rehearsed:.1} | {:.0} % of the time, {:.1} cores while \
          playing live | a block takes {calm:.1}, while dragging {dragging:.1} | loudness {loud:.3}",
+        stage.describe(),
         loaded.as_secs_f32(),
         ready.as_secs_f32(),
         waits[waits.len() / 2],

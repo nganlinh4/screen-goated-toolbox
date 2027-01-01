@@ -1,8 +1,9 @@
 //! Turns sound tokens into sound.
 
+use super::engine::{Duty, Engine, Model, Port};
 use crate::{
-    composer::{Step, TOKENS},
-    engine::{Duty, Engine, Model, Port},
+    samples,
+    score::{Step, TOKENS},
 };
 use anyhow::{Result, bail};
 use sgt_live_music_protocol::{BLOCK_BYTES, CHANNELS, STEP_SAMPLES};
@@ -73,18 +74,13 @@ impl Sound {
     }
 }
 
-/// Adds sound that has all left samples first, as left and right samples in turns.
+/// Adds sound that has all left samples first.
 fn append(block: &mut Vec<u8>, audio: &[f32]) -> Result<()> {
     if audio.len() != STEP_SAMPLES * CHANNELS {
         bail!("the sound decoder returned sound of another length");
     }
     let (left, right) = audio.split_at(STEP_SAMPLES);
-    for (left, right) in left.iter().zip(right) {
-        for sample in [left, right] {
-            let sample = (sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-            block.extend(sample.to_le_bytes());
-        }
-    }
+    samples::append(block, left, right);
     Ok(())
 }
 
@@ -93,15 +89,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn samples_take_turns_and_stay_in_range() {
-        let mut audio = vec![0.0; STEP_SAMPLES * CHANNELS];
-        audio[0] = 1.5;
-        audio[STEP_SAMPLES] = -0.5;
+    fn only_a_whole_step_of_sound_is_taken() {
+        let audio = vec![0.0; STEP_SAMPLES * CHANNELS];
         let mut block = Vec::new();
         append(&mut block, &audio).unwrap();
         assert_eq!(block.len() * 4, BLOCK_BYTES);
-        assert_eq!(block[..2], i16::MAX.to_le_bytes());
-        assert_eq!(block[2..4], (-16_383_i16).to_le_bytes());
         assert!(append(&mut block, &audio[1..]).is_err());
     }
 }

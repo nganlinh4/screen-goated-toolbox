@@ -9,6 +9,10 @@ use serde::Deserialize;
 use std::{collections::HashMap, path::Path};
 use unicode_normalization::UnicodeNormalization as _;
 
+/// The longest prompt the model reads, in word pieces.
+pub(crate) const LENGTH: usize = 128;
+/// The piece that starts every prompt.
+const START: i32 = 1;
 /// Stands for a space, and starts every text.
 const SPACE: char = '\u{2581}';
 /// How much worse an unknown letter is than the worst piece.
@@ -60,7 +64,15 @@ impl Words {
         })
     }
 
-    pub(crate) fn split(&self, text: &str) -> Vec<i32> {
+    /// The pieces of a text as the model reads them.
+    pub(crate) fn prompt(&self, text: &str) -> Vec<i32> {
+        let mut pieces = self.split(text);
+        pieces.insert(0, START);
+        pieces.truncate(LENGTH);
+        pieces
+    }
+
+    fn split(&self, text: &str) -> Vec<i32> {
         let text = tidy(text);
         let starts: Vec<usize> = text
             .char_indices()

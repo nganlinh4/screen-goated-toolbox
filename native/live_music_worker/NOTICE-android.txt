@@ -1,0 +1,13 @@
+Live music for Screen Goated Toolbox on Android
+
+NOTICE.txt credits the makers of the models and of the code that this engine follows. This
+file adds what is different on a phone.
+
+Further changes made to the models for this app: the weights are laid out for the phone's
+processor, some with a second table of 8 bits that makes them more exact, and the sound
+decoder was restated for LiteRT. Nothing was trained again.
+
+The sound decoder runs with LiteRT 2.5.0, (c) Google LLC, licensed under the Apache License
+2.0. The library and its graphics chip accelerator are included unchanged.
+LiteRT-LICENSE.txt and LiteRT-THIRD-PARTY-NOTICES.txt are its own files.
+https://github.com/google-ai-edge/LiteRT
