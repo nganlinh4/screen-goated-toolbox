@@ -201,7 +201,8 @@ function write(ink: Ink | null, at: { x: number; y: number }, from?: DOMRect): v
   over.querySelector('.write')?.remove();
   const field = el('input', { class: 'write', maxlength: LONGEST_NAME, placeholder: speech.say('name_style'), 'aria-label': speech.say('name_style') });
   field.value = ink?.name ?? '';
-  field.style.left = `${Math.min(innerWidth - 190, Math.max(190, at.x * innerHeight))}px`;
+  const half = Math.min(190, innerWidth / 2);
+  field.style.left = `${Math.min(innerWidth - half, Math.max(half, at.x * innerHeight))}px`;
   field.style.top = `${Math.min(1 - at.y, keeper.onPhone ? ABOVE_KEYBOARD : 1) * innerHeight}px`;
   let open = true;
   const finish = (take: boolean) => {

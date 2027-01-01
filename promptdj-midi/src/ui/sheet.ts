@@ -18,6 +18,9 @@ export async function peel(over: HTMLElement, picture: Blob, still: boolean): Pr
   URL.revokeObjectURL(url);
 }
 
+/** No line may end here, so that no name is torn apart at its hyphen. */
+const TOGETHER = '\u2060';
+
 /** What comes out of a recording: the music in a sleeve with its own picture. */
 export class Sleeve {
   readonly root = el('dialog', { class: 'sleeve' });
@@ -49,7 +52,7 @@ export class Sleeve {
     close.onclick = () => this.root.close();
     this.root.replaceChildren(
       el('img', { src: url(picture), alt: '' }),
-      el('div', {}, el('h2', {}, names), el('p', {}, clock((music.size - 44) / 4 / SAMPLE_RATE)), this.sound,
+      el('div', {}, el('h2', {}, names.replaceAll('-', `${TOGETHER}-${TOGETHER}`)), el('p', {}, clock((music.size - 44) / 4 / SAMPLE_RATE)), this.sound,
         el('div', { class: 'row' }, button(ICONS.download, speech.say('save_music'), music, `${file}.wav`), button(ICONS.image, speech.say('save_picture'), picture, `${file}.png`))),
       close,
     );
