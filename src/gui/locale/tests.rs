@@ -141,7 +141,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         ("tts_advanced", include_str!("tts_advanced.rs"), 8),
         ("realtime", include_str!("realtime.rs"), 40),
         ("live_translate", include_str!("live_translate.rs"), 11),
-        ("screen_translate", include_str!("screen_translate.rs"), 41),
+        ("screen_translate", include_str!("screen_translate.rs"), 42),
         ("shell", include_str!("shell.rs"), 69),
         (
             "translation_gummy",
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 680);
+    assert_eq!(owners.len(), 681);
     assert_eq!(owners["transcript_load_failed"], "translation_gummy");
     assert_eq!(owners["transcript_write_failed"], "translation_gummy");
     assert_eq!(owners["history_write_failed"], "workspace");

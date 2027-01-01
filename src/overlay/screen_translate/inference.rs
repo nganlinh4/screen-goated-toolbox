@@ -82,6 +82,7 @@ where
     let mut covered = HashSet::new();
     let mut attempt_sequence = 0_usize;
     let mut copied_response = Vec::new();
+    let mut second_opinion = super::translation_validation::SecondOpinion::default();
     let selected_model = translation_model;
     let mut attempts = AttemptLog::new(selected_model);
     let mut current =
@@ -183,7 +184,7 @@ where
             );
             let mut parser = TranslationStreamParser::new(&pending);
             let mut streamed_regions = Vec::with_capacity(pending.len());
-            let confirm_copied_batch = attempt_sequence == 1 && {
+            let confirm_copied_batch = second_opinion.is_due(&copied_response, || {
                 let mut excluded = failed.clone();
                 excluded.push(current.id.clone());
                 resolve_next_retry_model(
@@ -195,7 +196,7 @@ where
                     &config,
                 )
                 .is_some()
-            };
+            });
             attempt_trace.request(request_text, schema, target_language);
             let covered_before_attempt = covered.len();
             let attempt_cancel = Arc::clone(&cancel);

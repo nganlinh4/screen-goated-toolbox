@@ -24,6 +24,26 @@ pub(super) fn is_copied_batch(regions: &[TranslationRegion]) -> bool {
     distinct.len() >= 2
 }
 
+/// Gives unchanged answers one second opinion. The model to check is the first one that
+/// answers, however many were too slow or refused before it.
+#[derive(Default)]
+pub(super) struct SecondOpinion {
+    taken: bool,
+}
+
+impl SecondOpinion {
+    /// Whether copies in the coming answer have to wait for another model. `drafts` are
+    /// the copies this request already asks a model to review.
+    pub(super) fn is_due(
+        &mut self,
+        drafts: &[TranslationRegion],
+        another_model: impl FnOnce() -> bool,
+    ) -> bool {
+        self.taken |= !drafts.is_empty();
+        !self.taken && another_model()
+    }
+}
+
 /// Reuse a needed structural retry to review copies, without making every
 /// correctly preserved name trigger another request.
 pub(super) fn copies_for_recovery(

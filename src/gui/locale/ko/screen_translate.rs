@@ -32,6 +32,7 @@ pub(super) const fn get() -> ScreenTranslateLocaleText {
         screen_translate_locating: "선택 영역을 읽고 번역하는 중…",
         screen_translate_preparing: "첫 실행 준비 중...",
         screen_translate_no_text: "번역할 텍스트를 찾지 못했습니다",
+        screen_translate_unchanged: "번역 결과가 화면의 글자와 같습니다",
         screen_translate_error: "번역 실패",
         screen_translate_capture_failed: ("화면을 캡처할 수 없습니다", "다시 시도해 주세요."),
         screen_translate_reader_failed: (

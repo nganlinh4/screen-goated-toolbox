@@ -32,6 +32,7 @@ pub(super) const fn get() -> ScreenTranslateLocaleText {
         screen_translate_locating: "Đang đọc và dịch vùng đã chọn…",
         screen_translate_preparing: "Đang chuẩn bị cho lần đầu chạy...",
         screen_translate_no_text: "Không tìm thấy chữ cần dịch",
+        screen_translate_unchanged: "Bản dịch giống hệt chữ trên màn hình",
         screen_translate_error: "Dịch thất bại",
         screen_translate_capture_failed: ("Không chụp được màn hình", "Hãy thử lại."),
         screen_translate_reader_failed: (

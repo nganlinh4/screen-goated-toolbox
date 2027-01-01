@@ -29,6 +29,7 @@ pub struct ScreenTranslateLocaleText {
     pub screen_translate_locating: &'static str,
     pub screen_translate_preparing: &'static str,
     pub screen_translate_no_text: &'static str,
+    pub screen_translate_unchanged: &'static str,
     /// Title for a failure with no more specific wording; the hint says
     /// what to do.
     pub screen_translate_error: &'static str,

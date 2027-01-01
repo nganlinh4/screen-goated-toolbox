@@ -444,6 +444,21 @@ fn mixed_complete_batch_does_not_add_a_review_request() {
 }
 
 #[test]
+fn the_first_model_that_answers_gets_the_second_opinion_not_the_first_one_asked() {
+    use super::super::translation_validation::SecondOpinion;
+    let copies = [translated(&candidate(1, 0))];
+    let mut opinion = SecondOpinion::default();
+    // One model was too slow and the next refused: neither left an answer to check.
+    assert!(opinion.is_due(&[], || true));
+    assert!(opinion.is_due(&[], || true));
+    assert!(opinion.is_due(&[], || true));
+    // The third one copied, so the next request is its review, and there is only one.
+    assert!(!opinion.is_due(&copies, || true));
+    assert!(!opinion.is_due(&[], || true));
+    assert!(!SecondOpinion::default().is_due(&[], || false));
+}
+
+#[test]
 fn review_keeps_equivalent_draft_but_accepts_new_meaning() {
     use super::super::translation_validation::retain_equivalent_draft;
     let mut draft = translated(&candidate(1, 0));

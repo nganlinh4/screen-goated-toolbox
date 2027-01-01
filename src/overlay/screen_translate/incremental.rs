@@ -69,9 +69,7 @@ pub(super) fn translate_region(
         &model,
         &settings.translation_prompt,
     ));
-    let no_text = crate::gui::locale::LocaleText::get(&config.ui_language)
-        .screen_translate
-        .screen_translate_no_text;
+    let notices = crate::gui::locale::LocaleText::get(&config.ui_language).screen_translate;
     crate::overlay::result::latency::mark(&trace_id, "ocr_dispatched");
     std::thread::scope(|scope| -> Result<()> {
         let work_cancel = Arc::new(AtomicBool::new(false));
@@ -292,6 +290,7 @@ pub(super) fn translate_region(
                     .map_or(0, |id| u64::from(id) + 1)
             });
             let recorded = document.clone();
+            let translated = !document.regions.is_empty();
             let rendered = if let Some(overlay) = overlay.take() {
                 overlay.complete(document).context(Stage::Display)?
             } else {
@@ -329,8 +328,15 @@ pub(super) fn translate_region(
                     .unwrap()
                     .finish_with_warning(recorded, rendered, warning);
             }
-            if candidates.is_empty() {
-                crate::overlay::auto_copy_badge::show_notification(no_text);
+            // A screen that stays as it was needs a word, or it looks like a failure.
+            let notice = if candidates.is_empty() {
+                Some(notices.screen_translate_no_text)
+            } else {
+                (translated && rendered == 0 && untranslated.is_empty())
+                    .then_some(notices.screen_translate_unchanged)
+            };
+            if let Some(notice) = notice {
+                crate::overlay::auto_copy_badge::show_notification(notice);
             }
             crate::log_info!("[Screen Translate] ready regions={rendered}");
             Ok(())
