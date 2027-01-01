@@ -23,6 +23,16 @@ Read the inventory at entry and on resume. Inspect `list <flow>` for the actual 
 - **Audit**. Report only. No product, skill, benchmark policy or checkpoint changes. Keep permitted measurements isolated. Respect stricter read-only requests.
 - **Maintenance**. Review past outcomes and simplify the skill without starting a performance campaign.
 
+## Optimize for the weakest devices first
+
+SGT must run well on the weakest devices people use and across their variety, well ahead of complaints. Always push for the largest gain there, even when the result on this PC or phone already looks good.
+
+- Rank leads by what they change on the slowest device class that can run the feature: integrated Intel and AMD graphics, no usable GPU, few or slow cores, 8 GB of RAM, hard disks, slow or metered networks, and older phones with little RAM. A gain that only strong hardware shows comes last.
+- Measure on the weakest suitable hardware available. Limit cores or memory for the tested process only when that hardware is missing. A limited strong device is an estimate and never proves another GPU vendor or driver.
+- State for every change which device classes it helps, hurts or leaves alone, and which were not tested. Look for a separate improvement for the classes left out.
+- Choose a path by measured capability, not by vendor or model name alone. Keep a fallback that works everywhere and compare its output.
+- Never buy speed on strong devices with processor time, memory, battery, disk or download size on weak ones.
+
 ## Upgrade first in a full hunt
 
 Capture a short baseline, then make [dependency upgrades](references/measurement.md#dependency-upgrades) the first code change. Upgrade every SGT-managed dependency to its **latest stable release**, including breaking majors and core toolchains. Complete the necessary migrations even when they span subsystems. Fix regressions at their source and measure the result before tuning application code.
