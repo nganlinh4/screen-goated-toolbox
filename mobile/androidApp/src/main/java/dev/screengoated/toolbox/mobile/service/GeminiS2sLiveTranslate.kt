@@ -509,8 +509,7 @@ private fun updateLiveTextPair(
 
     val overlap = largestSuffixPrefixOverlap(trimmedDraft.trimEnd(), incoming)
     if (overlap > 0) {
-        val suffix = incoming.substring(overlap).trimStart()
-        draft = if (suffix.isBlank()) draft.trimEnd() else "${draft.trimEnd()} $suffix"
+        draft = draft.trimEnd() + incoming.substring(overlap)
         return maybeCommitLiveDraft(committed, draft)
     }
 
@@ -542,8 +541,7 @@ private fun commitLiveDraft(
     if (trimmed.isEmpty()) {
         return committed to ""
     }
-    val nextCommitted = if (committed.isEmpty()) trimmed else "$committed $trimmed"
-    return nextCommitted to ""
+    return committed + wordGap(committed, trimmed) + trimmed to ""
 }
 
 private fun largestSuffixPrefixOverlap(

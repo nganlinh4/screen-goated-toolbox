@@ -413,7 +413,7 @@ class GeminiLiveSocketClient(
             GeminiLiveSetupSpec(
                 apiModel = model,
                 responseModalities = if (isLiveTranscribe) listOf("TEXT") else listOf("AUDIO"),
-                mediaResolution = if (isLiveTranscribe) null else GeminiLiveMediaResolution.LOW,
+                mediaResolution = GeminiLiveMediaResolution.LOW,
                 transcriptionMode = GeminiLiveTranscriptionMode.INPUT,
                 inputAudioTranscriptionConfig = if (isLiveTranscribe) {
                     buildJsonObject {

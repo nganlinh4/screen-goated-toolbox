@@ -9,7 +9,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -18,13 +17,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.toPath
 import dev.screengoated.toolbox.mobile.ui.theme.SgtExtendedColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-internal data class AppSlot(val shape: RoundedPolygon, val colorToken: (SgtExtendedColors) -> Color)
+internal data class AppSlot(val colorToken: (SgtExtendedColors) -> Color)
 
 private data class ShapeInstance(
     val shape: RoundedPolygon,
@@ -33,33 +40,81 @@ private data class ShapeInstance(
     val rotation: Float,
 )
 
-private val allDecoShapes by lazy { listOf(
-    MaterialShapes.Arch, MaterialShapes.Arrow, MaterialShapes.Boom, MaterialShapes.Bun,
-    MaterialShapes.Burst, MaterialShapes.Circle, MaterialShapes.ClamShell,
-    MaterialShapes.Clover4Leaf, MaterialShapes.Clover8Leaf,
-    MaterialShapes.Cookie12Sided, MaterialShapes.Cookie4Sided, MaterialShapes.Cookie6Sided,
-    MaterialShapes.Cookie7Sided, MaterialShapes.Cookie9Sided,
-    MaterialShapes.Diamond, MaterialShapes.Fan, MaterialShapes.Flower, MaterialShapes.Gem,
-    MaterialShapes.Ghostish, MaterialShapes.Heart, MaterialShapes.Oval, MaterialShapes.Pentagon,
-    MaterialShapes.Pill, MaterialShapes.PixelCircle, MaterialShapes.PixelTriangle,
-    MaterialShapes.Puffy, MaterialShapes.PuffyDiamond, MaterialShapes.SemiCircle,
-    MaterialShapes.Slanted, MaterialShapes.SoftBoom, MaterialShapes.SoftBurst,
-    MaterialShapes.Square, MaterialShapes.Sunny, MaterialShapes.Triangle, MaterialShapes.VerySunny,
-) }
+/** Getters, because building a polygon is slow and one screen uses only some of them. */
+private val decoShapes = listOf<() -> RoundedPolygon>(
+    { MaterialShapes.Arch }, { MaterialShapes.Arrow }, { MaterialShapes.Boom },
+    { MaterialShapes.Bun }, { MaterialShapes.Burst }, { MaterialShapes.Circle },
+    { MaterialShapes.ClamShell }, { MaterialShapes.Clover4Leaf }, { MaterialShapes.Clover8Leaf },
+    { MaterialShapes.Cookie12Sided }, { MaterialShapes.Cookie4Sided },
+    { MaterialShapes.Cookie6Sided }, { MaterialShapes.Cookie7Sided },
+    { MaterialShapes.Cookie9Sided }, { MaterialShapes.Diamond }, { MaterialShapes.Fan },
+    { MaterialShapes.Flower }, { MaterialShapes.Gem }, { MaterialShapes.Ghostish },
+    { MaterialShapes.Heart }, { MaterialShapes.Oval }, { MaterialShapes.Pentagon },
+    { MaterialShapes.Pill }, { MaterialShapes.PixelCircle }, { MaterialShapes.PixelTriangle },
+    { MaterialShapes.Puffy }, { MaterialShapes.PuffyDiamond }, { MaterialShapes.SemiCircle },
+    { MaterialShapes.Slanted }, { MaterialShapes.SoftBoom }, { MaterialShapes.SoftBurst },
+    { MaterialShapes.Square }, { MaterialShapes.Sunny }, { MaterialShapes.Triangle },
+    { MaterialShapes.VerySunny },
+)
+
+/** What one shape currently is: [to] at rest, or on its way there through [morph]. */
+private class Morphing(
+    val to: RoundedPolygon,
+    val morph: Morph?,
+    val generation: Int,
+    val spinDelta: Float,
+) {
+    /** The animation runs 0 to 1 for odd generations and back to 0 for even ones. */
+    val target: Float get() = (generation % 2).toFloat()
+
+    fun progress(animated: Float): Float = if (generation % 2 == 0) 1f - animated else animated
+}
 
 /**
- * Animation values stay as [State] and are read only in the draw scope, so a
- * running spring redraws the canvas without recomposing the tile every frame.
+ * Keeps a shape's path between frames, so only a shape that is morphing is rebuilt. Animation
+ * values are read here, in the draw scope: a running spring redraws without recomposing the tile.
  */
-private class AnimatedShape(
-    val morph: Morph,
-    private val progress: State<Float>,
-    private val reversed: Boolean,
-    private val spin: State<Float>,
-) {
-    fun morphProgress(): Float = if (reversed) 1f - progress.value else progress.value
+private class ShapeOutline {
+    private val path = Path()
+    private var source: Morphing? = null
+    private var progress = Float.NaN
+    private var center = Offset.Zero
+    private var extent = 1f
 
-    fun rotation(): Float = spin.value
+    fun DrawScope.drawShape(
+        instance: ShapeInstance,
+        morphing: Morphing,
+        animated: State<Float>,
+        spin: State<Float>,
+        color: Color,
+    ) {
+        val target = size.minDimension * instance.sizeFrac
+        if (target < 1f) return
+        update(morphing, if (morphing.morph == null) 0f else morphing.progress(animated.value))
+        val zoom = target / extent
+        withTransform({
+            translate(size.width * instance.xFrac, size.height * instance.yFrac)
+            rotate(spin.value, Offset.Zero)
+            scale(zoom, zoom, Offset.Zero)
+            translate(-center.x, -center.y)
+        }) {
+            drawPath(path, color.copy(alpha = instance.alpha))
+        }
+    }
+
+    private fun update(morphing: Morphing, newProgress: Float) {
+        if (source === morphing && progress == newProgress) return
+        source = morphing
+        progress = newProgress
+        if (morphing.morph == null) {
+            morphing.to.toPath(path.asAndroidPath())
+        } else {
+            morphing.morph.toPath(newProgress, path.asAndroidPath())
+        }
+        val bounds = path.getBounds()
+        center = bounds.center
+        extent = maxOf(bounds.width, bounds.height).takeIf { it > 0f } ?: 1f
+    }
 }
 
 /** Place shapes with collision detection — no overlapping. */
@@ -80,7 +135,7 @@ private fun generateNonOverlappingShapes(seed: Long): List<ShapeInstance> {
         }
         if (!collides) {
             placed.add(ShapeInstance(
-                shape = allDecoShapes[rng.nextInt(allDecoShapes.size)],
+                shape = decoShapes[rng.nextInt(decoShapes.size)](),
                 xFrac = xFrac, yFrac = yFrac,
                 sizeFrac = sizeFrac,
                 alpha = 0.10f + rng.nextFloat() * 0.16f,
@@ -93,8 +148,7 @@ private fun generateNonOverlappingShapes(seed: Long): List<ShapeInstance> {
 
 /**
  * Non-overlapping shapes with smooth morphing + slight spin + spring bounce.
- * Each shape periodically morphs to another MaterialShape via Morph(A,B).toPath(progress).
- * During the morph, a slight rotation is applied (spring bounce).
+ * Each shape periodically morphs to another MaterialShape and turns slightly on the way.
  * Idle: morph every 3-6s. Scrolling/active: morph every 0.8-1.6s.
  */
 @Composable
@@ -105,79 +159,56 @@ internal fun AnimatedShapesCanvas(
     isScrolling: Boolean = false,
 ) {
     val placements = remember(seed) { generateNonOverlappingShapes(seed) }
+    val drawings = placements.mapIndexed { i, instance -> rememberShapeDrawing(i, instance, seed, isScrolling) }
+    Canvas(modifier = modifier.fillMaxSize()) {
+        drawings.forEach { draw -> draw(color) }
+    }
+}
+
+@Composable
+private fun rememberShapeDrawing(
+    index: Int,
+    instance: ShapeInstance,
+    seed: Long,
+    isScrolling: Boolean,
+): DrawScope.(Color) -> Unit {
     // A warm but off-screen shell page keeps its last shape and schedules no morphs.
     val pageActive = LocalShellPageActive.current
-
-    // Per-shape morph state: tracks the current from→to morph pair + generation counter
-    // The generation counter drives the animateFloatAsState target flip (0f↔1f)
-    data class MorphPair(
-        val from: RoundedPolygon,
-        val to: RoundedPolygon,
-        val gen: Int,
-        val spinDelta: Float,
-    )
-
-    @Composable
-    fun rememberAnimatedShape(i: Int, inst: ShapeInstance): AnimatedShape {
-        var pair by remember { mutableStateOf(MorphPair(inst.shape, inst.shape, 0, 0f)) }
-
-        val intervalMs = if (isScrolling) (800L + i * 200L) else (3000L + i * 1500L)
-        LaunchedEffect(isScrolling, i, pageActive) {
-            if (!pageActive) return@LaunchedEffect
-            val rng = java.util.Random(seed + i * 17L)
-            while (true) {
-                kotlinx.coroutines.delay(intervalMs)
-                val nextShape = allDecoShapes[rng.nextInt(allDecoShapes.size)]
-                val spinDelta = (rng.nextFloat() - 0.5f) * 30f // ±15° spin during morph
-                pair = MorphPair(pair.to, nextShape, pair.gen + 1, spinDelta)
+    var morphing by remember { mutableStateOf(Morphing(instance.shape, null, 0, 0f)) }
+    val intervalMs = if (isScrolling) (800L + index * 200L) else (3000L + index * 1500L)
+    LaunchedEffect(isScrolling, index, pageActive) {
+        if (!pageActive) return@LaunchedEffect
+        val rng = java.util.Random(seed + index * 17L)
+        while (true) {
+            delay(intervalMs)
+            val from = morphing
+            val next = decoShapes[rng.nextInt(decoShapes.size)]
+            val spinDelta = (rng.nextFloat() - 0.5f) * 30f // ±15° spin during morph
+            // Matching two shapes is slow enough to drop a frame on the main thread.
+            morphing = withContext(Dispatchers.Default) {
+                val to = next()
+                Morphing(to, Morph(from.to, to), from.generation + 1, spinDelta)
             }
         }
-
-        // Morph progress: animate 0→1 each time gen changes (odd→1, even→0)
-        val morphTarget = if (pair.gen % 2 == 0) 0f else 1f
-        val morphProgress = animateFloatAsState(
-            targetValue = morphTarget,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessVeryLow,
-            ),
-            label = "morph-$i",
-        )
-        // Spin: slight rotation during morph (spring bounce)
-        val spinTarget = inst.rotation + pair.spinDelta * pair.gen
-        val spin = animateFloatAsState(
-            targetValue = spinTarget,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow,
-            ),
-            label = "spin-$i",
-        )
-
-        val morph = remember(pair.from, pair.to) { Morph(pair.from, pair.to) }
-        // Actual progress within the current pair runs from -> to; even generations run backwards.
-        return AnimatedShape(morph, morphProgress, reversed = pair.gen % 2 == 0, spin = spin)
     }
 
-    val animated = placements.mapIndexed { i, inst -> inst to rememberAnimatedShape(i, inst) }
-
-    Canvas(modifier = modifier.fillMaxSize()) {
-        animated.forEach { (inst, anim) ->
-            val path = anim.morph.toPath(progress = anim.morphProgress())
-            val s = size.minDimension * inst.sizeFrac
-            if (s < 1f) return@forEach
-            val bounds = path.getBounds()
-            val pathSize = maxOf(bounds.width, bounds.height).takeIf { it > 0f } ?: 1f
-            val cx = bounds.left + bounds.width / 2f
-            val cy = bounds.top + bounds.height / 2f
-            val scale = s / pathSize
-            val matrix = Matrix()
-            matrix.translate(size.width * inst.xFrac, size.height * inst.yFrac)
-            matrix.rotateZ(anim.rotation())
-            matrix.scale(scale, scale)
-            matrix.translate(-cx, -cy)
-            path.transform(matrix)
-            drawPath(path, color = color.copy(alpha = inst.alpha))
-        }
-    }
+    val progress = animateFloatAsState(
+        targetValue = morphing.target,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessVeryLow,
+        ),
+        label = "morph-$index",
+    )
+    val spin = animateFloatAsState(
+        targetValue = instance.rotation + morphing.spinDelta * morphing.generation,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow,
+        ),
+        label = "spin-$index",
+    )
+    val outline = remember { ShapeOutline() }
+    val current = morphing
+    return { color -> with(outline) { drawShape(instance, current, progress, spin, color) } }
 }

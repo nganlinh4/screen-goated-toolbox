@@ -94,8 +94,8 @@ def verify(paths: list[Path], contract_path: Path, diagnostic_only: bool) -> Non
     overrun_p95 = metric_value(
         baseline, "frameOverrunMs", "P95", required=False
     )
-    rss_anon = metric_value(baseline, "memoryRssAnonKb", "maximum")
-    heap_size = metric_value(baseline, "memoryHeapSizeKb", "maximum")
+    rss_anon = metric_value(baseline, "memoryRssAnonMaxKb", "maximum")
+    heap_size = metric_value(baseline, "memoryHeapSizeMaxKb", "maximum")
 
     summary = (
         f"startup={baseline_startup:.1f}ms vs {uncompiled_startup:.1f}ms "

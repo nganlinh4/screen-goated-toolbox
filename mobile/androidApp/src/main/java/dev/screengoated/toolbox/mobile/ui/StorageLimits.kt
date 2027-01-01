@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -96,7 +95,7 @@ private fun RetentionSlider(
             Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
             Text(shown.roundToInt().toString(), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         }
-        Slider(
+        ValueSlider(
             interactionSource = interactions,
             thumb = {
                 // Material sizes the interactive slider from its thumb slot.

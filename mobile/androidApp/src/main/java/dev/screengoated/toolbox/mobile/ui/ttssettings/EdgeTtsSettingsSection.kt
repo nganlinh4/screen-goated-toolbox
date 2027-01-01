@@ -26,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,6 +44,7 @@ import dev.screengoated.toolbox.mobile.model.MobileTtsCatalog
 import dev.screengoated.toolbox.mobile.ui.ExpressiveDialogSectionCard
 import dev.screengoated.toolbox.mobile.ui.UtilityActionButton
 import dev.screengoated.toolbox.mobile.ui.UtilityHeaderRow
+import dev.screengoated.toolbox.mobile.ui.ValueSlider
 import dev.screengoated.toolbox.mobile.ui.i18n.MobileLocaleText
 
 @Composable
@@ -428,6 +428,6 @@ private fun SliderField(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Slider(value = value, onValueChange = onValueChange, valueRange = valueRange)
+        ValueSlider(value = value, onValueChange = onValueChange, valueRange = valueRange)
     }
 }

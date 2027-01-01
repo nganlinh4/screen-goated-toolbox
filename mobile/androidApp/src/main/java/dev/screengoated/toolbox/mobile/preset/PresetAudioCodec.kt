@@ -5,7 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal object PresetAudioCodec {
-    private const val SAMPLE_RATE_HZ = 16_000
+    const val SAMPLE_RATE_HZ = 16_000
     private const val CHANNEL_COUNT = 1
     private const val BITS_PER_SAMPLE = 16
 

@@ -13,9 +13,11 @@ class AppsCarouselDecorationDrawPhaseTest {
         val source = File(repoRoot(), DECORATION_PATH).readText()
         // A delegated `by animateFloatAsState` read recomposes the tile on every spring frame.
         assertFalse(source.contains("by animateFloatAsState("))
-        val canvas = source.substringAfter("Canvas(modifier = modifier.fillMaxSize()) {")
-        assertTrue(canvas.contains("anim.morphProgress()"))
-        assertTrue(canvas.contains("anim.rotation()"))
+        val drawing = source.substringAfter("fun DrawScope.drawShape(")
+        assertEquals(1, Regex("""animated\.value""").findAll(source).count())
+        assertEquals(1, Regex("""spin\.value""").findAll(source).count())
+        assertTrue(drawing.contains("animated.value"))
+        assertTrue(drawing.contains("spin.value"))
     }
 
     @Test
@@ -23,7 +25,7 @@ class AppsCarouselDecorationDrawPhaseTest {
         assertTrue(shellPageActive(page = 1, settledPage = 1))
         assertFalse(shellPageActive(page = 0, settledPage = 1))
         val source = File(repoRoot(), DECORATION_PATH).readText()
-        val loop = source.substringAfter("LaunchedEffect(isScrolling, i, pageActive) {").substringBefore("while (true)")
+        val loop = source.substringAfter("LaunchedEffect(isScrolling, index, pageActive) {").substringBefore("while (true)")
         assertTrue(loop.contains("if (!pageActive) return@LaunchedEffect"))
         assertTrue(source.contains("val pageActive = LocalShellPageActive.current"))
         val surface = File(repoRoot(), "$UI_DIR/MobileShellSurface.kt").readText()

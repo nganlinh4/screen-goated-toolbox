@@ -1,0 +1,13 @@
+{
+  "description": "How one more transcript fragment joins the text of a speech-to-speech segment. Fragments arrive trimmed. Chinese and Japanese are written without spaces; a fragment that repeats the end of the text (three characters or more) continues it.",
+  "cases": [
+    { "text": "", "fragment": "The old", "joined": "The old" },
+    { "text": "The old", "fragment": "lighthouse", "joined": "The old lighthouse" },
+    { "text": "on the stove", "fragment": ", he said", "joined": "on the stove, he said" },
+    { "text": "그 오래된", "fragment": "등대는", "joined": "그 오래된 등대는" },
+    { "text": "古い灯台は", "fragment": "湾の端の", "joined": "古い灯台は湾の端の" },
+    { "text": "その光は", "fragment": "12マイル先", "joined": "その光は12マイル先" },
+    { "text": "爬97", "fragment": "级台阶", "joined": "爬97级台阶" },
+    { "text": "cái thú vui đó phát tri", "fragment": "triển thành một", "joined": "cái thú vui đó phát triển thành một" }
+  ]
+}

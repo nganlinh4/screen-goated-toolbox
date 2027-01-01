@@ -5,7 +5,9 @@ plugins {
 
 android {
     namespace = "dev.screengoated.toolbox.mobile.baselineprofile"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     targetProjectPath = ":androidApp"
 
     defaultConfig {
@@ -23,6 +25,16 @@ android {
 
 baselineProfile {
     useConnectedDevices = true
+}
+
+androidComponents {
+    onVariants { variant ->
+        val artifacts = variant.artifacts.getBuiltArtifactsLoader()
+        variant.instrumentationRunnerArguments.put(
+            "targetAppId",
+            variant.testedApks.map { requireNotNull(artifacts.load(it)).applicationId },
+        )
+    }
 }
 
 dependencies {

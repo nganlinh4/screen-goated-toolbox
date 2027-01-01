@@ -1,10 +1,14 @@
 package dev.screengoated.toolbox.mobile.baselineprofile
 
 import androidx.benchmark.macro.MacrobenchmarkScope
+import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 
-internal const val TARGET_PACKAGE = "dev.screengoated.toolbox.mobile"
+/** Set by the build to the app under test, which is never the released app. */
+internal val TARGET_PACKAGE: String = requireNotNull(
+    InstrumentationRegistry.getArguments().getString("targetAppId"),
+) { "The benchmark build did not name its target app" }
 private const val READY_TIMEOUT_MS = 10_000L
 
 internal fun MacrobenchmarkScope.launchAndAwaitReady() {

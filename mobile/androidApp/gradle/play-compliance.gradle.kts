@@ -27,7 +27,7 @@ val kotlinRuntimeVersion = rootProject.extensions
     .requiredVersion
 
 val bundletoolRuntime = configurations.detachedConfiguration(
-    dependencies.create("com.android.tools.build:bundletool:1.18.0"),
+    dependencies.create("com.android.tools.build:bundletool:1.18.3"),
     dependencies.create("org.jetbrains.kotlin:kotlin-stdlib:$kotlinRuntimeVersion"),
 )
 val playDebugBundle = layout.buildDirectory.file(
@@ -68,9 +68,9 @@ fun resolveAndroidAapt2(): File {
         "aapt2"
     }
     return sdkRoots.asSequence()
-        .map { root -> root.resolve("build-tools/36.1.0/$executable") }
+        .map { root -> root.resolve("build-tools/37.0.0/$executable") }
         .firstOrNull(File::isFile)
-        ?: error("Android build-tools 36.1.0 aapt2 was not found")
+        ?: error("Android build-tools 37.0.0 aapt2 was not found")
 }
 
 val capturePlayDebugDeviceSpec = tasks.register<JavaExec>(

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class GeminiLiveSetupTest {
     @Test
@@ -46,6 +47,17 @@ class GeminiLiveSetupTest {
         assertNotNull(setup["inputAudioTranscription"])
         assertNotNull(setup["outputAudioTranscription"])
         assertNotNull(setup["contextWindowCompression"])
+    }
+
+    @Test
+    fun mediaResolutionIsLeftOutWhereTheEndpointRefusesIt() {
+        val refusing = listOf("gemini-4-live-translate", "gemini-3.5-live-translate-preview", "gemini-3.5-transcribe-live")
+        refusing.forEach { model ->
+            val generation = buildGeminiLiveSetup(
+                GeminiLiveSetupSpec(apiModel = model, mediaResolution = GeminiLiveMediaResolution.LOW),
+            ).getValue("setup").jsonObject.getValue("generationConfig").jsonObject
+            assertNull(generation["mediaResolution"], model)
+        }
     }
 
     @Test

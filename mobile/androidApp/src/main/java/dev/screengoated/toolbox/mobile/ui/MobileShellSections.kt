@@ -203,7 +203,7 @@ internal fun SectionSegmentedRow(
                             text = section.label(locale),
                             maxLines = 1,
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontFamily = condensedFontSteps[if (isActive) 1 else 2].second,
+                                fontFamily = flexFontFamily(if (isActive) 90 else 80),
                             ),
                             fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                             softWrap = false,

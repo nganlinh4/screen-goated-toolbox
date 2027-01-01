@@ -42,12 +42,9 @@ internal fun parseRfc3339(text: String): Instant? {
     return Instant.ofEpochSecond(epochSecond, nanos.toLong())
 }
 
-/** The publication instant, when `generatedAt` is a valid RFC 3339 time. */
-internal fun AvailabilityFeed.publishedAt(): Instant? = parseRfc3339(generatedAt)
-
 /** Whether the feed was published recently enough to act on at [now]. */
 internal fun AvailabilityFeed.isCurrentAt(now: Instant): Boolean =
-    publishedAt()?.let { published -> Duration.between(published, now) <= MAX_FEED_AGE } ?: false
+    publishedAt?.let { published -> Duration.between(published, now) <= MAX_FEED_AGE } ?: false
 
 /**
  * Refuses a verified download that would not make routing more current. A
@@ -58,8 +55,8 @@ internal fun acceptFeedRefresh(candidate: AvailabilityFeed, cached: Availability
     require(candidate.isCurrentAt(now)) {
         "Availability feed generated ${candidate.generatedAt} is past its freshness limit"
     }
-    val cachedAt = cached?.publishedAt() ?: return
-    val candidateAt = candidate.publishedAt()
+    val cachedAt = cached?.publishedAt ?: return
+    val candidateAt = candidate.publishedAt
     require(candidateAt != null && !cachedAt.isAfter(candidateAt)) {
         "Availability feed generated ${candidate.generatedAt} is older than the cached feed generated ${cached.generatedAt}"
     }

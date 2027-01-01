@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -110,6 +111,21 @@ class GeminiS2sProtocolTest {
             "alpha beta",
             mergeGeminiS2sSegmentText("alpha", "beta"),
         )
+    }
+
+    @Test
+    fun `transcript fragments join like the shared cases`() {
+        val fixture = generateSequence(File(requireNotNull(System.getProperty("user.dir"))).absoluteFile) { it.parentFile }
+            .map { File(it, "parity-fixtures/live-translate/fragment-joining.json") }
+            .first { it.isFile }
+        val cases = JSONObject(fixture.readText()).getJSONArray("cases")
+        for (index in 0 until cases.length()) {
+            val case = cases.getJSONObject(index)
+            assertEquals(
+                case.getString("joined"),
+                mergeGeminiS2sSegmentText(case.getString("text"), case.getString("fragment")),
+            )
+        }
     }
 
     @Test

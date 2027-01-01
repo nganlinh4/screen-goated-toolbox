@@ -148,7 +148,8 @@ val generatedFullCreationRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullCreationRuntimeDeliveryAssets")
 val generatedFullDownloaderRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullDownloaderRuntimeDeliveryAssets")
-val generatedFullDownloaderLauncherJniLibs: Provider<Directory> by project.extra
+@Suppress("UNCHECKED_CAST")
+val generatedFullDownloaderLauncherJniLibs = project.extra["generatedFullDownloaderLauncherJniLibs"] as Provider<Directory>
 val sharedCreationModelViewerAssets = rootProject.projectDir.parentFile
     .resolve("3d-generator-ui/viewer-dist")
 val componentUpdatePublicKey = rootProject.projectDir.parentFile
@@ -210,7 +211,7 @@ val downloaderRuntimeUsesStaging = downloaderRuntimeDeliveryManifest.readText()
 
 val androidAssetVerifier = rootProject.projectDir.resolve("scripts/verify_android_build_assets.py")
 
-val verifyComponentUpdateTrust by tasks.registering(Exec::class) {
+val verifyComponentUpdateTrust = tasks.register<Exec>("verifyComponentUpdateTrust") {
     inputs.file(componentUpdatePublicKey)
     inputs.file(androidAssetVerifier)
     commandLine(
@@ -219,13 +220,13 @@ val verifyComponentUpdateTrust by tasks.registering(Exec::class) {
     )
 }
 
-val stageComponentUpdateTrust by tasks.registering(Sync::class) {
+val stageComponentUpdateTrust = tasks.register<Sync>("stageComponentUpdateTrust") {
     dependsOn(verifyComponentUpdateTrust)
     from(componentUpdatePublicKey) { rename { "public-key.hex" } }
     into(generatedComponentUpdateTrustAssets.map { it.dir("component-update") })
 }
 
-val verifyCreationModelViewerAssets by tasks.registering(Exec::class) {
+val verifyCreationModelViewerAssets = tasks.register<Exec>("verifyCreationModelViewerAssets") {
     inputs.dir(sharedCreationModelViewerAssets)
     inputs.file(androidAssetVerifier)
     commandLine(
@@ -234,7 +235,7 @@ val verifyCreationModelViewerAssets by tasks.registering(Exec::class) {
     )
 }
 
-val stageFullCreationRuntimeDelivery by tasks.registering(Sync::class) {
+val stageFullCreationRuntimeDelivery = tasks.register<Sync>("stageFullCreationRuntimeDelivery") {
     inputs.file(creationRuntimeDeliveryManifest)
     inputs.property("creationRuntimeDeliveryChannel", creationRuntimeDeliverySelection.channel.name)
     from(creationRuntimeDeliveryManifest) { rename { "delivery.json" } }
@@ -244,7 +245,7 @@ val stageFullCreationRuntimeDelivery by tasks.registering(Sync::class) {
 val debugCreationRuntimeStagingTestLocalAppData =
     layout.buildDirectory.dir("creationRuntimeDeliverySelectionTest/localAppData")
 
-val prepareDebugCreationRuntimeStagingSelectionFixture by tasks.registering {
+val prepareDebugCreationRuntimeStagingSelectionFixture = tasks.register("prepareDebugCreationRuntimeStagingSelectionFixture") {
     group = "verification"
     description = "Prepares a remote-only staging contract fixture for a focused Gradle rerun."
     inputs.file(trackedCreationRuntimeDeliveryManifest)
@@ -264,7 +265,7 @@ val prepareDebugCreationRuntimeStagingSelectionFixture by tasks.registering {
     }
 }
 
-val testDebugCreationRuntimeDeliverySelection by tasks.registering {
+val testDebugCreationRuntimeDeliverySelection = tasks.register("testDebugCreationRuntimeDeliverySelection") {
     group = "verification"
     description = "Tests production, staging, fallback, channel, and build-type selection."
     inputs.file(trackedCreationRuntimeDeliveryManifest)
@@ -423,7 +424,8 @@ abstract class BuildDownloaderLaunchersTask : DefaultTask() {
 }
 
 // Android Components supplies the NDK path lazily from the app plugin.
-val downloaderLauncherNdkPath: Provider<String> by project.extra
+@Suppress("UNCHECKED_CAST")
+val downloaderLauncherNdkPath = project.extra["downloaderLauncherNdkPath"] as Provider<String>
 val downloaderLaunchers = linkedMapOf(
     "python_launcher.c" to "libpython.so",
     "qjs_launcher.c" to "libqjs_runner.so",
@@ -431,14 +433,14 @@ val downloaderLaunchers = linkedMapOf(
     "ffprobe_wrapper.c" to "libffprobe.so",
 )
 
-val stageFullDownloaderLaunchers by tasks.registering(BuildDownloaderLaunchersTask::class) {
+val stageFullDownloaderLaunchers = tasks.register<BuildDownloaderLaunchersTask>("stageFullDownloaderLaunchers") {
     cSources.from(fileTree(projectDir.resolve("native/downloader_launchers")) { include("*.c") })
     ndkDirPath.set(downloaderLauncherNdkPath)
     targets.set(downloaderLaunchers)
     outputDir.set(generatedFullDownloaderLauncherJniLibs)
 }
 
-val verifyFullDownloaderLaunchers by tasks.registering(Exec::class) {
+val verifyFullDownloaderLaunchers = tasks.register<Exec>("verifyFullDownloaderLaunchers") {
     dependsOn(stageFullDownloaderLaunchers)
     val builtDir = generatedFullDownloaderLauncherJniLibs.map { it.dir("arm64-v8a") }
     inputs.dir(builtDir)
@@ -449,7 +451,7 @@ val verifyFullDownloaderLaunchers by tasks.registering(Exec::class) {
     }
 }
 
-val verifyFullDownloaderRuntimeDelivery by tasks.registering(Exec::class) {
+val verifyFullDownloaderRuntimeDelivery = tasks.register<Exec>("verifyFullDownloaderRuntimeDelivery") {
     inputs.file(downloaderRuntimeDeliveryManifest)
     inputs.file(androidAssetVerifier)
     commandLine(
@@ -459,7 +461,7 @@ val verifyFullDownloaderRuntimeDelivery by tasks.registering(Exec::class) {
     )
 }
 
-val stageFullDownloaderRuntimeDelivery by tasks.registering(Sync::class) {
+val stageFullDownloaderRuntimeDelivery = tasks.register<Sync>("stageFullDownloaderRuntimeDelivery") {
     dependsOn(verifyFullDownloaderRuntimeDelivery)
     from(downloaderRuntimeDeliveryManifest) { rename { "delivery.json" } }
     into(generatedFullDownloaderRuntimeDeliveryAssets.map { it.dir("downloader-runtime") })

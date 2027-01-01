@@ -20,7 +20,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -141,7 +140,7 @@ internal fun OverlayOpacityCard(
                     maxLines = 2,
                     modifier = Modifier.width(112.dp),
                 )
-                Slider(
+                ValueSlider(
                     value = opacityPercent.toFloat(),
                     onValueChange = { onOpacityChanged(it.toInt()) },
                     valueRange = 10f..100f,
@@ -172,7 +171,7 @@ internal fun OverlayOpacityCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Slider(
+                ValueSlider(
                     value = opacityPercent.toFloat(),
                     onValueChange = { onOpacityChanged(it.toInt()) },
                     valueRange = 10f..100f,

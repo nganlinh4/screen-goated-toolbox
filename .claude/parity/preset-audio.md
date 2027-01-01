@@ -13,8 +13,11 @@
 - Android ownership reducer and platform shim: [ProvisionalPasteSession.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/preset/ProvisionalPasteSession.kt), [AccessibilityProvisionalPasteTarget.kt](../../mobile/androidApp/src/main/java/dev/screengoated/toolbox/mobile/service/preset/AccessibilityProvisionalPasteTarget.kt)
 
 ## Behavior Contract
-- Send an already encoded WAV directly as the multipart `audio.wav` field.
-  Requests must retain the original bytes and language routing without
+- Upload a finished recording as lossless FLAC (`audio.flac`, `audio/flac`), to Groq
+  as the multipart file and to Gemini inline. Both platforms write the same bytes,
+  fixed by [flac-encoding.json](../../parity-fixtures/preset-system/flac-encoding.json).
+  Sound that FLAC cannot make smaller is sent as its WAV.
+  Requests must keep every sample and the language routing without
   creating an extra disk copy. The Android capture spool belongs to the
   session and is deleted on close, including on process exit.
 - Gemini REST completion accepts both ordinary `parts[].text` and structured
@@ -39,9 +42,22 @@
   recording, independent of upload speed. Continuous capture keeps its existing
   automatic/hybrid VAD. Dedicated transcription and translation protocols retain
   their own session rules.
-- Recorded Live audio finalization allows up to 15 seconds for delayed
-  first transcription, with a two-second idle tail once text is available.
-  Windows and Android retain the bounded deadline even when response audio arrives.
+- A finished recording is sent to a Live model as fast as the connection takes
+  it; Android keeps at most 1 MiB waiting, because OkHttp closes a socket that
+  has 16 MiB queued. The endpoint's protocol decides when the reply is complete:
+  a `native-audio` endpoint hears everything first, so its first answer marks
+  the end; a `live-translate` endpoint, also when it only transcribes, answers
+  while it listens and is done two seconds after its last transcript or usage
+  report. Both stop at 15 seconds plus one and a half times the recording.
+  Models stay quiet through pauses, so silence never marks the end. Shared
+  cases: [live-recording-end.json](../../parity-fixtures/preset-system/live-recording-end.json).
+- A `live-translate` endpoint trails a few seconds behind the sound. Five
+  seconds of silence follow the last sound of a finished recording and of a
+  stopped dictation; without them the last words never arrive.
+- `gemini-3.5-transcribe-live` listens to live speech only. A finished recording
+  goes to its batch sibling `gemini-3.5-transcribe` without the prompt.
+- `live-translate` and `live-transcribe` endpoints refuse the whole setup over
+  `mediaResolution`; both setup builders leave it out for them.
 - Dedicated SMART transcription follows the provider's document model (`gemini-3.5-transcribe-live`, verified against captured frames in `parity-fixtures/gemini-transcribe-stream/document.json`): every final is the complete, possibly edited text of the provider session so far (self-corrections, disfluency cleanup and voice edits such as "change park to beach" are applied by the provider), and interims preview only the phrase being spoken. Delivery keeps that session document plus the current phrase as one revisable draft; destinations replace it as a whole until stop commits it once. No client overlap, carryover or replay heuristics and no revision budget remain: the provider owns corrections. A reconnect or rotation starts an empty provider document (no resumable handle is issued for this model); the text so far becomes an immutable base and is committed to the destination, and only an exact carried-over prefix is treated as a resumed document. Destination routing confines provider edits to text still owned by the current destination; text already left in an earlier destination or frozen by the user's own input is never rewritten.
 - Dedicated live transcription uses `SMART` across presets and Live Translate on Windows and Android. It requests readable cleanup and formatting; interim hypotheses can still change. File transcription remains unchanged.
 - The device-audio preset with stable ID `preset_transcribe_english_offline` is named `Chép liên tục` / `Continuous transcription` / `연속 받아쓰기`. It uses the catalog-owned continuous audio model, automatic paste, automatic input language, and manual stop. The stable ID preserves existing shortcuts and favorites; saved custom model choices remain overrides.

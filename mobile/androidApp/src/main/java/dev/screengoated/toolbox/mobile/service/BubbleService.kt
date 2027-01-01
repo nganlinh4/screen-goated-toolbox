@@ -247,6 +247,7 @@ class BubbleService : Service() {
                     initialTouchY = event.rawY
                     isDragging = false
                     recordBubbleInteraction(immediate = true)
+                    presetOverlayController?.preparePanel()
                     return true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -254,6 +255,7 @@ class BubbleService : Service() {
                     val dy = event.rawY - initialTouchY
                     if (!isDragging && (abs(dx) > DRAG_THRESHOLD || abs(dy) > DRAG_THRESHOLD)) {
                         isDragging = true
+                        presetOverlayController?.discardPreparedPanel()
                     }
                     if (isDragging) {
                         recordBubbleInteraction()
@@ -294,6 +296,7 @@ class BubbleService : Service() {
                     return true
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    presetOverlayController?.discardPreparedPanel()
                     dismissBubble.hide()
                     return true
                 }

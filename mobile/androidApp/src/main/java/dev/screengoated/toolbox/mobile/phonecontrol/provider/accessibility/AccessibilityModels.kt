@@ -179,7 +179,12 @@ internal data class AccessibilityGestureOutcome(
     val message: String? = null,
 )
 
-private fun String.compact(): String = replace(Regex("\\s+"), " ").trim().take(MAX_MODEL_TEXT)
+private val WHITESPACE = Regex("\\s+")
+
+/** Runs once for every text on the screen. */
+internal fun String.singleSpaced(): String = replace(WHITESPACE, " ").trim()
+
+private fun String.compact(): String = singleSpaced().take(MAX_MODEL_TEXT)
 
 private fun String?.nonBlankOrNull(): String? = this?.takeIf(String::isNotBlank)
 

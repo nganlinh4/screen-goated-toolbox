@@ -13,7 +13,6 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,8 +25,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -130,7 +130,7 @@ internal fun VerticalUncontainedCarousel(
         val clipShape = remember {
             object : Shape {
                 override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density) =
-                    androidx.compose.ui.graphics.Outline.Rectangle(itemDrawInfo.maskRect)
+                    Outline.Rectangle(itemDrawInfo.maskRect)
             }
         }
         Box(
@@ -156,9 +156,6 @@ internal fun VerticalUncontainedCarousel(
 internal sealed interface VerticalCarouselItemScope {
     @Composable
     fun Modifier.maskClip(shape: Shape): Modifier
-
-    @Composable
-    fun rememberMaskShape(shape: Shape): GenericShape
 }
 
 // ---------------------------------------------------------------------------
@@ -168,29 +165,43 @@ internal sealed interface VerticalCarouselItemScope {
 private val VcAnchorSize = 10.dp
 
 /** Mutable draw info updated each frame in [vcCarouselItem]. */
-private class VcItemDrawInfo {
+internal class VcItemDrawInfo {
     var maskRectState by mutableStateOf(Rect.Zero)
     val maskRect: Rect get() = maskRectState
 }
 
-private class VcItemScopeImpl(private val info: VcItemDrawInfo) : VerticalCarouselItemScope {
-    @Composable
-    override fun rememberMaskShape(shape: Shape): GenericShape {
-        val density = LocalDensity.current
-        return remember(info.maskRect, density) {
-            GenericShape { size, direction ->
-                val rect = info.maskRect.intersect(size.toRect())
-                if (rect.width > 0f && rect.height > 0f) {
-                    addOutline(shape.createOutline(rect.size, direction, density))
-                    translate(Offset(rect.left, rect.top))
-                }
-            }
+/**
+ * Follows the visible part of an item. The mask is read only while the layer builds its outline,
+ * so scrolling neither recomposes nor redraws the item. A rounded shape stays a rounded
+ * rectangle, which Android clips far more cheaply than a path.
+ */
+internal class VcMaskShape(private val info: VcItemDrawInfo, private val shape: Shape) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val visible = info.maskRect.intersect(size.toRect())
+        if (visible.width <= 0f || visible.height <= 0f) return Outline.Rectangle(Rect.Zero)
+        return when (val outline = shape.createOutline(visible.size, layoutDirection, density)) {
+            is Outline.Rectangle -> Outline.Rectangle(outline.rect.translate(visible.topLeft))
+            is Outline.Rounded -> Outline.Rounded(
+                with(outline.roundRect) {
+                    copy(
+                        left = left + visible.left,
+                        top = top + visible.top,
+                        right = right + visible.left,
+                        bottom = bottom + visible.top,
+                    )
+                },
+            )
+            is Outline.Generic -> Outline.Generic(
+                Path().apply { addPath(outline.path, visible.topLeft) },
+            )
         }
     }
+}
 
+private class VcItemScopeImpl(private val info: VcItemDrawInfo) : VerticalCarouselItemScope {
     @Composable
     override fun Modifier.maskClip(shape: Shape): Modifier =
-        clip(rememberMaskShape(shape))
+        clip(remember(info, shape) { VcMaskShape(info, shape) })
 }
 
 /** Custom [PagerState] with a mutable item-count lambda, mirroring [CarouselPagerState]. */

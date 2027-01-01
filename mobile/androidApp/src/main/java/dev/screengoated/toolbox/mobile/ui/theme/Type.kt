@@ -8,7 +8,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import dev.screengoated.toolbox.mobile.uiassets.ProductFonts
 
 fun buildSgtTypography(fontFamily: FontFamily): Typography = Typography(
     displayLarge = TextStyle(
@@ -148,6 +147,3 @@ fun buildSgtTypography(fontFamily: FontFamily): Typography = Typography(
         letterSpacing = 0.2.sp,
     ),
 )
-
-val SgtTypography: Typography
-    get() = buildSgtTypography(ProductFonts.roundedFamily())

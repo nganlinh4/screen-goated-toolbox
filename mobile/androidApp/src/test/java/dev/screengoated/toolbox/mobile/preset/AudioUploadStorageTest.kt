@@ -17,9 +17,10 @@ class AudioUploadStorageTest {
         val expected = JSONObject(fixture.readText()).getJSONObject("attachment_storage")
         assertEquals(false, expected.getBoolean("temporary_upload_copy"))
         assertEquals("delete_on_close", expected.getString("capture_spool"))
-        val bytes = ByteArray(8193) { (it % 256).toByte() }
+        val recording = ShortArray(8193) { (it % 256).toShort() }
+        val upload = AudioUpload.fromWav(PresetAudioCodec.encodePcm16MonoWav(recording))
         for (language in listOf(null, "en")) {
-            val request = transcriptionMultipart("selected", bytes, language)
+            val request = transcriptionMultipart("selected", upload, language)
             assertEquals(if (language == null) 2 else 3, request.size)
             val field = request.part(1)
             assertTrue(requireNotNull(field.headers)["Content-Disposition"].orEmpty()
@@ -28,7 +29,7 @@ class AudioUploadStorageTest {
             repeat(2) {
                 val buffer = Buffer()
                 field.body.writeTo(buffer)
-                assertArrayEquals(bytes, buffer.readByteArray())
+                assertArrayEquals(upload.bytes, buffer.readByteArray())
             }
             if (language != null) {
                 val buffer = Buffer()

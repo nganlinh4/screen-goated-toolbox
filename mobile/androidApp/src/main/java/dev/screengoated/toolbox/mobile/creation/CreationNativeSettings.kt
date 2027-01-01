@@ -17,7 +17,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
@@ -37,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import dev.screengoated.toolbox.mobile.R
 import dev.screengoated.toolbox.mobile.ui.UtilityExpressiveCard
 import dev.screengoated.toolbox.mobile.ui.UtilityHeaderRow
+import dev.screengoated.toolbox.mobile.ui.ValueSlider
 import dev.screengoated.toolbox.mobile.ui.i18n.Creation3dLocale
 import dev.screengoated.toolbox.mobile.ui.i18n.CreationCommonLocale
 import dev.screengoated.toolbox.mobile.ui.i18n.CreationSvgLocale
@@ -79,7 +79,7 @@ internal fun Creation3dSettings(
                     selected = mode == CreationGenerationMode.QUALITY,
                     label = strings.quality,
                     enabled = enabled && availableModes?.contains("quality") != false,
-                    shapes = ToggleButtonDefaults.shapes(),
+                    shapes = ToggleButtonDefaults.shapesFor(ToggleButtonDefaults.MinHeight),
                     accent = accent,
                     onClick = { onGenerationMode(CreationGenerationMode.QUALITY.wireName) },
                     modifier = Modifier
@@ -122,7 +122,7 @@ internal fun Creation3dSettings(
                     )
                 },
             )
-            Slider(
+            ValueSlider(
                 value = route.polycount.toFloat(),
                 onValueChange = { onPolycount((it / 100f).toInt() * 100) },
                 valueRange = when (mode) {
@@ -346,9 +346,9 @@ internal fun CreationSvgSettings(
 
 @Composable
 private fun modelToggleColors(selected: Boolean, accent: Color): ToggleButtonColors {
-    if (!selected) return ToggleButtonDefaults.toggleButtonColors()
+    if (!selected) return ToggleButtonDefaults.colors()
     val content = modelToggleTextColor(true, accent)
-    return ToggleButtonDefaults.toggleButtonColors(
+    return ToggleButtonDefaults.colors(
         disabledContainerColor = accent,
         disabledContentColor = content,
         checkedContainerColor = accent,

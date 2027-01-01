@@ -4,7 +4,6 @@ import android.content.Context
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import org.json.JSONArray
 
 internal object ComponentUpdateNetwork {
@@ -13,38 +12,39 @@ internal object ComponentUpdateNetwork {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /** Null when the completed listing holds nothing newer; throws when a download failed instead. */
     fun fetchHighest(context: Context, minimumSequence: Long, hostVersion: String): ComponentCatalogCandidate? {
         val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(2)
-        val release = JSONObject(download(RELEASE_API, MAXIMUM_RELEASE_BYTES, null, deadline).toString(Charsets.UTF_8))
-        val releaseId = release.getLong("id")
-        require(releaseId > 0)
         val assets = collectReleaseAssets { page ->
-            val url = "$RELEASE_ASSETS_API/$releaseId/assets?per_page=100&page=$page"
-            JSONArray(download(url, MAXIMUM_RELEASE_BYTES, null, deadline).toString(Charsets.UTF_8))
+            val url = "$RELEASE_ASSETS_API?per_page=100&page=$page"
+            JSONArray(download(url, MAXIMUM_PAGE_BYTES, null, deadline).toString(Charsets.UTF_8))
         }
         val signatures = assets.associateBy(RemoteAsset::name)
-        return assets.mapNotNull { asset ->
+        val candidates = assets.mapNotNull { asset ->
             val match = CATALOG_NAME.matchEntire(asset.name) ?: return@mapNotNull null
             val sequence = match.groupValues[1].toLong()
             if (sequence < minimumSequence) return@mapNotNull null
             Triple(sequence, match.groupValues[2].lowercase(), asset)
-        }.sortedByDescending { it.first }.firstNotNullOfOrNull { (sequence, digestPrefix, asset) ->
-            runCatching {
-                val signatureAsset = signatures[asset.name.removeSuffix(".json") + ".sig"]
-                    ?.takeIf { it.size == 64L } ?: error("Catalog signature is missing")
-                val catalog = downloadExact(asset, MAXIMUM_CATALOG_BYTES.toLong(), deadline)
-                require(sha256(catalog).startsWith(digestPrefix))
-                val signature = downloadExact(signatureAsset, 64L, deadline)
-                val verified = verifyComponentCatalog(
-                    context,
-                    catalog,
-                    signature,
-                    hostVersion,
-                )
-                require(verified.sequence == sequence)
-                ComponentCatalogCandidate(asset.name, catalog, signature, verified)
-            }.getOrNull()
+        }.sortedByDescending { it.first }
+        var downloadFailure: Throwable? = null
+        for ((sequence, digestPrefix, asset) in candidates) {
+            val signatureAsset = signatures[asset.name.removeSuffix(".json") + ".sig"]
+                ?.takeIf { it.size == 64L } ?: continue
+            val (catalog, signature) = runCatching {
+                downloadExact(asset, MAXIMUM_CATALOG_BYTES.toLong(), deadline) to
+                    downloadExact(signatureAsset, 64L, deadline)
+            }.getOrElse { failure ->
+                downloadFailure = downloadFailure ?: failure
+                null
+            } ?: continue
+            if (!sha256(catalog).startsWith(digestPrefix)) continue
+            // A catalog for other app versions fails here, and the next one may fit.
+            val verified = runCatching { verifyComponentCatalog(context, catalog, signature, hostVersion) }
+                .getOrNull()?.takeIf { it.sequence == sequence } ?: continue
+            return ComponentCatalogCandidate(asset.name, catalog, signature, verified)
         }
+        downloadFailure?.let { throw it }
+        return null
     }
 
     private fun downloadExact(asset: RemoteAsset, maximum: Long, deadline: Long): ByteArray {
@@ -104,9 +104,11 @@ internal fun collectReleaseAssets(fetchPage: (Int) -> JSONArray): List<RemoteAss
 private val CATALOG_NAME =
     Regex("^sgt-component-catalog-v(\\d{6})-([0-9a-fA-F]{16})\\.json$")
 private val SIGNATURE_NAME = Regex("^sgt-component-catalog-v\\d{6}-[0-9a-fA-F]{16}\\.sig$")
-private const val MAXIMUM_RELEASE_BYTES = 8L * 1024L * 1024L
+private const val MAXIMUM_PAGE_BYTES = 2L * 1024L * 1024L
+
+/**
+ * Stable identity of the append-only sgt-runtime-bundles release, as on Windows. Looking it up by
+ * tag would download the growing list of every asset only to read this number.
+ */
 private const val RELEASE_ASSETS_API =
-    "https://api.github.com/repos/nganlinh4/screen-goated-toolbox/releases"
-private const val RELEASE_API =
-    "https://api.github.com/repos/nganlinh4/screen-goated-toolbox/releases/" +
-        "tags/sgt-runtime-bundles"
+    "https://api.github.com/repos/nganlinh4/screen-goated-toolbox/releases/322595086/assets"

@@ -154,9 +154,9 @@ val generatedFullCreationRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullCreationRuntimeDeliveryAssets")
 val generatedFullDownloaderRuntimeDeliveryAssets =
     layout.buildDirectory.dir("generated/fullDownloaderRuntimeDeliveryAssets")
-val generatedFullDownloaderLauncherJniLibs by extra(
-    layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs"),
-)
+val generatedFullDownloaderLauncherJniLibs =
+    layout.buildDirectory.dir("generated/fullDownloaderLauncherJniLibs")
+extra["generatedFullDownloaderLauncherJniLibs"] = generatedFullDownloaderLauncherJniLibs
 val generatedControlCoreJniLibs =
     layout.buildDirectory.dir("generated/controlCoreJniLibs")
 val controlCoreCargoTargetDir =
@@ -164,7 +164,7 @@ val controlCoreCargoTargetDir =
 apply(from = file("gradle/host-delivery.gradle.kts"))
 val generateHostDeliveryAssets = tasks.named<Sync>("generateHostDeliveryAssets")
 
-val generatePresetOverlayAssets by tasks.registering(Exec::class) {
+val generatePresetOverlayAssets = tasks.register<Exec>("generatePresetOverlayAssets") {
     val repoRoot = rootProject.projectDir.parentFile
     val generator = rootProject.projectDir.resolve("scripts/generate_preset_overlay_assets.py")
     val fitSource = repoRoot.resolve("src/overlay/result/markdown_view/fit.rs")
@@ -223,7 +223,7 @@ val generatePresetOverlayAssets by tasks.registering(Exec::class) {
     )
 }
 
-val generatePresetModelCatalog by tasks.registering(Exec::class) {
+val generatePresetModelCatalog = tasks.register<Exec>("generatePresetModelCatalog") {
     val repoRoot = rootProject.projectDir.parentFile
     val manifestSource = repoRoot.resolve("catalog/model_catalog.json")
     val generator = repoRoot.resolve("scripts/generate_android_preset_model_catalog.py")
@@ -250,7 +250,7 @@ val generatePresetModelCatalog by tasks.registering(Exec::class) {
     )
 }
 
-val generateModelFeedTrustAssets by tasks.registering(Sync::class) {
+val generateModelFeedTrustAssets = tasks.register<Sync>("generateModelFeedTrustAssets") {
     val publicKey = rootProject.projectDir.parentFile
         .resolve("monitoring/monitoring-p256-public-key.hex")
     inputs.file(publicKey)
@@ -261,7 +261,7 @@ val generateModelFeedTrustAssets by tasks.registering(Sync::class) {
     into(generatedModelFeedTrustAssets)
 }
 
-val generatePhoneControlContract by tasks.registering(Exec::class) {
+val generatePhoneControlContract = tasks.register<Exec>("generatePhoneControlContract") {
     val repoRoot = rootProject.projectDir.parentFile
     val catalogSource = repoRoot.resolve("parity-fixtures/phone-control/tool-catalog.json")
     val promptSource = repoRoot.resolve("parity-fixtures/phone-control/prompt-core.txt")
@@ -293,17 +293,19 @@ val generatePhoneControlContract by tasks.registering(Exec::class) {
 android {
     namespace = "dev.screengoated.toolbox.mobile"
     dynamicFeatures += setOf(":feature_creation_runtime")
-    compileSdk = 36
-    ndkVersion = "28.2.13676358"
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    ndkVersion = "30.0.16248370"
     externalNativeBuild {
         cmake {
             path = file("native/file_namespace/CMakeLists.txt")
-            version = "3.22.1"
+            version = "4.4.5"
         }
     }
-    // Build Tools 36 escapes Windows paths in generated AIDL comments; older output can
+    // Build Tools 36 and later escape Windows paths in generated AIDL comments; older output can
     // contain path fragments that javac interprets as malformed Unicode escapes.
-    buildToolsVersion = "36.1.0"
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "dev.screengoated.toolbox.mobile"
@@ -376,10 +378,16 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
         }
+        // Benchmark builds use the debug key, so they need their own ID to
+        // install beside the released app instead of replacing it.
         create("benchmarkRelease") {
+            // Without this the benchmark measures code that was never shrunk.
+            initWith(getByName("release"))
+            applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
         }
         create("nonMinifiedRelease") {
+            applicationIdSuffix = ".benchmark"
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -456,6 +464,13 @@ android {
     sourceSets.maybeCreate("testPlayDebug").kotlin.directories.add(file("src/testDebug/java").absolutePath)
 }
 
+kotlin {
+    compilerOptions {
+        // Best-effort calls ignore their runCatching result on purpose.
+        freeCompilerArgs.add("-Xreturn-value-checker=disable")
+    }
+}
+
 tasks.withType<Test>().configureEach {
     dependsOn(generatePresetOverlayAssets)
     inputs.dir(generatedPresetOverlayAssets).withPathSensitivity(PathSensitivity.RELATIVE)
@@ -490,7 +505,7 @@ tasks.matching {
     dependsOn(generatePhoneControlContract)
 }
 
-val buildControlCoreNativeLibs by tasks.registering(BuildControlCoreNativeLibsTask::class) {
+val buildControlCoreNativeLibs = tasks.register<BuildControlCoreNativeLibsTask>("buildControlCoreNativeLibs") {
     val crateRoot = rootProject.projectDir.parentFile.resolve("native/control_core")
     cargoManifest.set(crateRoot.resolve("Cargo.toml"))
     cargoLock.set(crateRoot.resolve("Cargo.lock"))
@@ -579,7 +594,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     // Real org.json for JVM unit tests (the android.jar stub throws "not mocked"),
     // so parity tests can exercise the org.json-based S2S setup-payload builder.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20261213")
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)

@@ -61,6 +61,8 @@ internal class GeminiLiveDictationStream(
     firstLink: DictationLink,
     private val open: DictationOpener,
     private val nowMs: () -> Long,
+    /** Sent after the last captured sound, see [liveClosingSilence]. */
+    private val closingSilence: ShortArray = ShortArray(0),
     /** Captured audio no session has taken yet, oldest first. */
     private val pending: PendingLiveAudio = PendingLiveAudio(),
 ) {
@@ -139,7 +141,7 @@ internal class GeminiLiveDictationStream(
     suspend fun finish(): String {
         link?.let { live ->
             link = null
-            val rest = pending.take(Int.MAX_VALUE)
+            val rest = pending.take(Int.MAX_VALUE) + closingSilence
             var offset = 0
             while (offset < rest.size && live.sendAudio(rest.copyOfRange(offset, minOf(offset + CHUNK_SIZE, rest.size)))) {
                 offset += CHUNK_SIZE

@@ -16,7 +16,8 @@ internal object ComponentUpdateCache {
             .filter { CACHED_CATALOG.matches(it.name) }
             .take(MAXIMUM_CACHED_CATALOGS + 1)
         require(candidates.size <= MAXIMUM_CACHED_CATALOGS)
-        return candidates.mapNotNull { catalogFile ->
+        // Names embed the zero-padded sequence that was verified when they were stored.
+        return candidates.sortedByDescending(File::getName).firstNotNullOfOrNull { catalogFile ->
             runCatching {
                 val catalog = readRegular(catalogFile, MAXIMUM_CATALOG_BYTES.toLong())
                 val signature = readRegular(
@@ -25,7 +26,18 @@ internal object ComponentUpdateCache {
                 )
                 verifyComponentCatalog(context, catalog, signature, BuildConfig.VERSION_NAME)
             }.getOrNull()
-        }.maxByOrNull(VerifiedComponentCatalog::sequence)
+        }
+    }
+
+    /** Whether a completed check is recent enough that this launch need not repeat it. */
+    fun checkedRecently(context: Context): Boolean =
+        isRecentCheck(checkMarker(context).lastModified(), System.currentTimeMillis())
+
+    fun markChecked(context: Context) {
+        val marker = checkMarker(context)
+        marker.parentFile?.mkdirs()
+        marker.writeBytes(byteArrayOf())
+        marker.setLastModified(System.currentTimeMillis())
     }
 
     @Synchronized
@@ -77,7 +89,13 @@ internal object ComponentUpdateCache {
     }
 
     private fun root(context: Context) = File(context.noBackupFilesDir, "component-update-catalog")
+
+    private fun checkMarker(context: Context) = File(root(context), "last-check")
 }
+
+/** A missing marker reads as time 0, and one from the future means the clock was changed. */
+internal fun isRecentCheck(checkedAt: Long, now: Long): Boolean =
+    checkedAt > 0 && now - checkedAt in 0 until LAUNCH_CHECK_INTERVAL_MS
 
 /** Keeps the just-stored catalog plus the newest few by name; names embed a zero-padded sequence. */
 internal fun cachedCatalogsToPrune(
@@ -101,4 +119,5 @@ private fun requireRegularDirectory(directory: File) {
 private val CACHED_CATALOG =
     Regex("^sgt-component-catalog-v\\d{6}-[0-9a-fA-F]{16}\\.json$")
 private const val MAXIMUM_CACHED_CATALOGS = 64
+internal const val LAUNCH_CHECK_INTERVAL_MS = 6L * 60 * 60 * 1000
 private const val RETAINED_CACHED_CATALOGS = 4

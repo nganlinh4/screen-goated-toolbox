@@ -27,8 +27,7 @@ internal fun inheritedAccessibilityActionLabel(
     if (unsafeDescendant || !traversalComplete) return null
     val unique = LinkedHashSet<String>()
     labels.forEach { label ->
-        label.replace(Regex("\\s+"), " ")
-            .trim()
+        label.singleSpaced()
             .takeIf(String::isNotEmpty)
             ?.let(unique::add)
     }

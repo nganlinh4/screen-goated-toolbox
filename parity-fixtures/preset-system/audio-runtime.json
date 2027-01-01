@@ -1,7 +1,7 @@
 {
   "attachment_storage": {
-    "multipart_name": "audio.wav",
-    "media_type": "audio/wav",
+    "multipart_name": "audio.flac",
+    "media_type": "audio/flac",
     "temporary_upload_copy": false,
     "capture_spool": "delete_on_close"
   },

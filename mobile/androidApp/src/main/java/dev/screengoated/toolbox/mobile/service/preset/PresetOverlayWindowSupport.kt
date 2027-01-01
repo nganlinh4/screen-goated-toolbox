@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
@@ -96,7 +97,7 @@ internal class OverlayInputFocusCoordinator(
                     null,
                 )
                 val inputMethodManager = appContext.getSystemService(InputMethodManager::class.java)
-                inputMethodManager?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+                inputMethodManager?.showSoftInput(webView, 0)
             }
         }
     }
@@ -327,6 +328,17 @@ internal fun buildOverlayWindowFlags(
         flags = flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
     }
     return flags
+}
+
+/** Moves the window without letting it leave the screen. */
+internal fun PresetOverlayWindow.moveBy(dx: Int, dy: Int, screenBounds: Rect) {
+    val current = currentBounds()
+    updateBounds(
+        current.copy(
+            x = (current.x + dx).coerceIn(0, (screenBounds.width() - current.width).coerceAtLeast(0)),
+            y = (current.y + dy).coerceIn(0, (screenBounds.height() - current.height).coerceAtLeast(0)),
+        ),
+    )
 }
 
 @SuppressLint("SetJavaScriptEnabled")

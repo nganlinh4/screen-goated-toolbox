@@ -70,13 +70,15 @@ class DeviceLanguageDetector(
     }
 
     private companion object {
-        private val ISO1_TO_ISO3: Map<String, String> = buildMap {
-            Locale.getISOLanguages().forEach { iso1 ->
-                runCatching {
-                    put(
-                        iso1.lowercase(Locale.US),
-                        Locale.forLanguageTag(iso1).isO3Language.lowercase(Locale.US),
-                    )
+        private val ISO1_TO_ISO3: Map<String, String> by lazy {
+            buildMap {
+                Locale.getISOLanguages().forEach { iso1 ->
+                    runCatching {
+                        put(
+                            iso1.lowercase(Locale.US),
+                            Locale.forLanguageTag(iso1).isO3Language.lowercase(Locale.US),
+                        )
+                    }
                 }
             }
         }

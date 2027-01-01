@@ -97,7 +97,10 @@ internal object ProductFonts {
     private val _roundedFamilyFlow = MutableStateFlow<FontFamily>(FontFamily.SansSerif)
     val roundedFamilyFlow: StateFlow<FontFamily> = _roundedFamilyFlow.asStateFlow()
 
-    private val familyCache = ConcurrentHashMap<String, FontFamily>()
+    private data class FamilyKey(val file: File, val wdth: Float?, val weight: Int, val rond: Float?)
+
+    /** A cached family has its typeface loaded, so only a missing one needs the file. */
+    private val familyCache = ConcurrentHashMap<FamilyKey, FontFamily>()
 
     private fun contract(context: Context): UiAssetPackContract {
         contractCache?.let { return it }
@@ -124,12 +127,15 @@ internal object ProductFonts {
         familyCache.clear()
         cachedTypeface = runCatching { Typeface.createFromFile(ttf) }.getOrNull()
         _fontFileFlow.value = ttf
-        _roundedFamilyFlow.value = buildRoundedFamily(ttf)
+        _roundedFamilyFlow.value = roundedFamily(ttf)
     }
 
     fun roundedFamily(file: File? = _fontFileFlow.value): FontFamily {
-        if (file == null || !file.isFile) return FontFamily.SansSerif
-        return familyCache.computeIfAbsent("rounded:${file.path}") { buildRoundedFamily(file) }
+        if (file == null) return FontFamily.SansSerif
+        val key = FamilyKey(file, wdth = null, weight = 0, rond = null)
+        familyCache[key]?.let { return it }
+        if (!file.isFile) return FontFamily.SansSerif
+        return familyCache.computeIfAbsent(key) { buildRoundedFamily(file) }
     }
 
     fun variableFamily(
@@ -138,8 +144,10 @@ internal object ProductFonts {
         rond: Float? = null,
         file: File? = _fontFileFlow.value,
     ): FontFamily {
-        if (file == null || !file.isFile) return FontFamily.SansSerif
-        val key = "${file.path}:$wdth:${weight.weight}:${rond ?: "none"}"
+        if (file == null) return FontFamily.SansSerif
+        val key = FamilyKey(file, wdth, weight.weight, rond)
+        familyCache[key]?.let { return it }
+        if (!file.isFile) return FontFamily.SansSerif
         return familyCache.computeIfAbsent(key) {
             val settings = buildList {
                 if (weight != FontWeight.Normal || rond != null) {

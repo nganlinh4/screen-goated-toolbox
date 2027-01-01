@@ -117,7 +117,10 @@ private fun buildGenerationConfig(spec: GeminiLiveSetupSpec): JsonObject = build
             null -> Unit
         }
     }
-    spec.mediaResolution?.let { put("mediaResolution", it.apiValue) }
+    // Endpoints that only listen refuse the whole setup over this field.
+    if (endpoint?.protocol != "live-translate" && endpoint?.protocol != "live-transcribe") {
+        spec.mediaResolution?.let { put("mediaResolution", it.apiValue) }
+    }
     spec.voiceName?.let { voiceName ->
         put(
             "speechConfig",

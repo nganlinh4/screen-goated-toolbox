@@ -326,6 +326,10 @@ internal class PresetOverlayController(
         panelModule.toggle()
     }
 
+    fun preparePanel() = panelModule.prepare()
+
+    fun discardPreparedPanel() = panelModule.discardPrepared()
+
     fun dismissPanel() {
         panelModule.dismiss()
     }

@@ -16,7 +16,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
@@ -52,13 +51,13 @@ private fun appCardTag(index: Int): String = when (index) {
 }
 
 internal val appSlots = listOf(
-    AppSlot(MaterialShapes.Sunny,        { it.appSlotTeal }),   // Live Translate — teal
-    AppSlot(MaterialShapes.Clover4Leaf,  { it.appSlotBlue }),   // Phone Control — blue
-    AppSlot(MaterialShapes.SemiCircle,   { it.appSlotCoral }),  // Translation Gummy — coral
-    AppSlot(MaterialShapes.Heart,        { it.appSlotPurple }), // Video Downloader — purple
-    AppSlot(MaterialShapes.Cookie4Sided, { it.appSlotAmber }),  // Be a DJ — amber
-    AppSlot(MaterialShapes.Cookie4Sided, { it.appSlotTeal }),   // Image to 3D — mint
-    AppSlot(MaterialShapes.Clover4Leaf,  { it.appSlotBlue }),   // Image to SVG — cobalt
+    AppSlot { it.appSlotTeal },   // Live Translate — teal
+    AppSlot { it.appSlotBlue },   // Phone Control — blue
+    AppSlot { it.appSlotCoral },  // Translation Gummy — coral
+    AppSlot { it.appSlotPurple }, // Video Downloader — purple
+    AppSlot { it.appSlotAmber },  // Be a DJ — amber
+    AppSlot { it.appSlotTeal },   // Image to 3D — mint
+    AppSlot { it.appSlotBlue },   // Image to SVG — cobalt
 )
 
 internal fun releasedAppSlotIndices(): List<Int> = appSlots.indices.filter { index ->

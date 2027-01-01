@@ -33,7 +33,10 @@ internal data class AvailabilityFeed(
     val provider: String,
     val generatedAt: String,
     val models: List<FeedModel>,
-)
+) {
+    /** The publication instant, when [generatedAt] is a valid RFC 3339 time. */
+    val publishedAt: Instant? = parseRfc3339(generatedAt)
+}
 
 internal data class ModelFeedSnapshot(
     val feed: AvailabilityFeed? = null,
@@ -70,8 +73,8 @@ internal object PresetModelFeed {
             ?.control
     }
 
-    fun discoveredModels(): List<PresetModelDescriptor> {
-        val feed = current() ?: return emptyList()
+    fun discoveredModels(feed: AvailabilityFeed?): List<PresetModelDescriptor> {
+        if (feed == null) return emptyList()
         return rankedFeedModels(feed).mapNotNull { model ->
             val type = feedModelType(model) ?: return@mapNotNull null
             if (knownEndpoint(feed.provider, model.endpoint, type)) return@mapNotNull null
@@ -138,7 +141,7 @@ internal fun validateAvailabilityFeed(feed: AvailabilityFeed) {
     require(feed.schemaVersion in SUPPORTED_SCHEMAS)
     require(feed.controlVersion == CONTROL_VERSION)
     require(feed.provider == "nvidia")
-    require(feed.publishedAt() != null) {
+    require(feed.publishedAt != null) {
         "Availability feed publication time is not RFC 3339: ${feed.generatedAt}"
     }
     if (feed.schemaVersion == 1) {
@@ -183,7 +186,7 @@ internal fun discoveredModelId(provider: String, endpoint: String): String {
 internal fun compactEndpointName(provider: String, endpoint: String): String {
     val mark = provider.firstOrNull(Char::isLetterOrDigit)?.uppercaseChar() ?: '?'
     val initials = endpoint.substringAfterLast('/')
-        .split(Regex("[^\\p{L}\\p{N}]+"))
+        .split(NAME_SEPARATORS)
         .filter(String::isNotEmpty)
         .take(8)
         .mapNotNull(String::firstOrNull)
@@ -216,8 +219,8 @@ private fun parseFeedControl(value: String): FeedReasoningControl = when (value)
 
 private fun isDedicatedTranslationEndpoint(endpoint: String): Boolean = endpoint
     .lowercase()
-    .split(Regex("[^a-z0-9]+"))
-    .any { it in setOf("translate", "translation", "translator") }
+    .split(ENDPOINT_SEPARATORS)
+    .any { it in TRANSLATION_WORDS }
 
 internal fun decodeFeedPublicKey(value: String): ByteArray {
     require(value.length % 2 == 0 && value.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' })
@@ -229,5 +232,8 @@ internal fun decodeFeedPublicKey(value: String): ByteArray {
 internal const val MAXIMUM_FEED_BYTES = 256 * 1024
 internal const val SIGNATURE_BYTES = 64
 private val SUPPORTED_SCHEMAS = setOf(1, 3)
+private val NAME_SEPARATORS = Regex("[^\\p{L}\\p{N}]+")
+private val ENDPOINT_SEPARATORS = Regex("[^a-z0-9]+")
+private val TRANSLATION_WORDS = setOf("translate", "translation", "translator")
 private const val CONTROL_VERSION = 1
 private const val AVAILABILITY_GATE_VERSION = 1

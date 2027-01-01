@@ -1,0 +1,8 @@
+{
+  "sound": "xorshift32 noise from 0x12345678 (13, 17, 5): (abs(i % 160 - 80) - 40) * (abs(i % 24000 - 12000) / 100) + noise % 41 - 20",
+  "cases": [
+    { "samples": 1, "bytes": 55, "sha256": "5c5f0ecee644042343f1bbf21cf807f3c7e4fab786a8836b9b69383108eedfd8" },
+    { "samples": 4096, "bytes": 3723, "sha256": "cd94859528cb281140a3441ef0679810c7511d87efa80190374b49f8d89f7874" },
+    { "samples": 700001, "bytes": 619602, "sha256": "6c6cae2da5f248a22a3a9577b1a4a9bc27bf72d7aa0e8e6d89b7ec16e92a80f7" }
+  ]
+}

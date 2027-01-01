@@ -158,7 +158,9 @@ object PresetCustomModelRegistry {
 
     fun definitions(): List<CustomPresetModelDefinition> = customModels
 
-    fun descriptors(): List<PresetModelDescriptor> = customModels.mapNotNull { model ->
+    internal fun descriptors(
+        models: List<CustomPresetModelDefinition>,
+    ): List<PresetModelDescriptor> = models.mapNotNull { model ->
         if (model.id.isBlank() || model.fullName.isBlank() || !model.enabled) {
             null
         } else {
@@ -182,29 +184,46 @@ object PresetCustomModelRegistry {
 
 object PresetModelCatalog {
     private val builtInModels: List<PresetModelDescriptor> = GeneratedPresetModelCatalogData.models
-    private val rawModels: List<PresetModelDescriptor>
-        get() = builtInModels +
-            PresetCustomModelRegistry.descriptors() +
-            PresetModelFeed.discoveredModels()
-    private val allModels: List<PresetModelDescriptor>
-        get() {
-            val merged = rawModels
-            val feed = PresetModelFeed.current() ?: return merged
-            val offered = rankedFeedModels(feed).mapNotNull { model ->
+
+    /** Everything derived from one feed and one set of user models. */
+    private class Snapshot(
+        val feed: AvailabilityFeed?,
+        val customModels: List<CustomPresetModelDefinition>,
+    ) {
+        private val merged = builtInModels +
+            PresetCustomModelRegistry.descriptors(customModels) +
+            PresetModelFeed.discoveredModels(feed)
+        val byId: Map<String, PresetModelDescriptor> = merged.associateBy { it.id }
+        val offered: List<PresetModelDescriptor> by lazy {
+            if (feed == null) return@lazy merged
+            val endpoints = feed.models.mapNotNull { model ->
                 feedModelType(model)?.let { model.endpoint to it }
             }.toSet()
-            return merged.filter {
+            merged.filter {
                 it.provider != PresetModelProvider.NVIDIA ||
-                    (it.fullName to it.modelType) in offered
+                    (it.fullName to it.modelType) in endpoints
             }
         }
+        val displayed: List<PresetModelDescriptor> by lazy { offered.sortedWith(displayComparator) }
+    }
+
+    @Volatile
+    private var latest: Snapshot? = null
+
+    /** Rebuilt only when the feed or the user's models are replaced, or the feed ages out. */
+    private fun snapshot(): Snapshot {
+        val feed = PresetModelFeed.current()
+        val customModels = PresetCustomModelRegistry.definitions()
+        return latest?.takeIf { it.feed === feed && it.customModels === customModels }
+            ?: Snapshot(feed, customModels).also { latest = it }
+    }
+
+    private val allModels: List<PresetModelDescriptor>
+        get() = snapshot().offered
     val models: List<PresetModelDescriptor>
-        get() = allModels.sortedWith(displayComparator)
+        get() = snapshot().displayed
 
-    private val byId: Map<String, PresetModelDescriptor>
-        get() = rawModels.associateBy { it.id }
-
-    fun getById(id: String): PresetModelDescriptor? = byId[id]
+    fun getById(id: String): PresetModelDescriptor? = snapshot().byId[id]
 
     internal fun builtInForEndpoint(
         provider: PresetModelProvider,

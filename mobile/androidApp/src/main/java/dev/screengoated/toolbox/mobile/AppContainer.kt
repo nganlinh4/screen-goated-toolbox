@@ -15,6 +15,7 @@ import dev.screengoated.toolbox.mobile.preset.ApiKeys
 import dev.screengoated.toolbox.mobile.preset.PresetPersistence
 import dev.screengoated.toolbox.mobile.preset.PresetRepository
 import dev.screengoated.toolbox.mobile.preset.PresetRuntimeSettings
+import dev.screengoated.toolbox.mobile.preset.ProviderConnection
 import dev.screengoated.toolbox.mobile.preset.ModelFeedRepository
 import dev.screengoated.toolbox.mobile.preset.TextApiClient
 import dev.screengoated.toolbox.mobile.preset.VisionApiClient
@@ -30,6 +31,7 @@ import dev.screengoated.toolbox.mobile.service.tts.EdgeVoiceCatalogService
 import dev.screengoated.toolbox.mobile.storage.ProjectionConsentStore
 import dev.screengoated.toolbox.mobile.storage.SecureSettingsStore
 import dev.screengoated.toolbox.mobile.shared.live.LiveSessionStore
+import dev.screengoated.toolbox.mobile.shared.preset.Preset
 import dev.screengoated.toolbox.mobile.updater.AppUpdateController
 import dev.screengoated.toolbox.mobile.updater.createAppUpdateController
 import kotlinx.serialization.json.Json
@@ -104,6 +106,11 @@ class AppContainer private constructor(
 
     internal fun currentPresetRuntimeSettings(): PresetRuntimeSettings =
         settingsStore.loadPresetRuntimeSettings()
+
+    private val providerConnection = ProviderConnection(httpClient)
+
+    internal fun prepareProvider(preset: Preset) =
+        providerConnection.prepare(preset, currentPresetApiKeys(), currentPresetRuntimeSettings())
 
     val geminiLiveSocketClient = GeminiLiveSocketClient(httpClient)
     val geminiS2sClient = GeminiS2sClient(appContext, httpClient)

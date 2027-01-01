@@ -174,7 +174,7 @@ internal fun MobileShellSurface(
             run {
                 val sections = MobileShellSection.entries
                 val initialPage = sections.indexOf(selectedSection).coerceAtLeast(0)
-                val warmTabCount = (sections.size - 1).coerceAtLeast(0)
+                val warmTabCount = rememberWarmPageCount(sections.lastIndex)
                 val pagerState = rememberPagerState(initialPage = initialPage) { sections.size }
                 val scope = rememberCoroutineScope()
                 var pagerSwipeLocked by remember { mutableStateOf(false) }
@@ -302,8 +302,8 @@ internal fun MobileShellSurface(
                             .fillMaxSize()
                             .weight(1f),
                         userScrollEnabled = !pagerSwipeLocked,
-                        // Keep every shell page composed once startup completes so tab switches
-                        // and swipes do not pay the full first-render cost on demand.
+                        // Every page ends up composed, so tab switches and swipes do not pay
+                        // the full first-render cost on demand.
                         beyondViewportPageCount = warmTabCount,
                         pageSpacing = 16.dp,
                         key = { sections[it].name },

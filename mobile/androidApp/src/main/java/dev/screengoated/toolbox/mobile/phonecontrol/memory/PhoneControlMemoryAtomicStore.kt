@@ -35,11 +35,12 @@ internal class PhoneControlMemoryAtomicStore(
     )
 
     init {
-        paths.root.mkdirs()
-        paths.sessions.mkdirs()
-        paths.corrupt.mkdirs()
-        syncDirectory(paths.root.parentFile)
-        syncDirectory(paths.root)
+        // Runs on every launch, so sync only what this launch created.
+        val created = listOf(paths.root, paths.sessions, paths.corrupt).map(File::mkdirs)
+        if (true in created) {
+            syncDirectory(paths.root.parentFile)
+            syncDirectory(paths.root)
+        }
     }
 
     fun recoverInterruptedWrites() {

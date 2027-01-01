@@ -1,0 +1,42 @@
+{
+  "description": "When a finished recording sent to a Live model counts as answered. A 'turn' endpoint (native audio, manual activity) hears everything before it answers; a 'continuous' endpoint (live translation, also when it only transcribes) answers while it listens. Times are milliseconds after the last audio was sent. A 'progress' event is a transcript or a usage report; an 'answer' event is model audio, text, output transcription or a completion signal.",
+  "closingSilenceMs": { "turn": 0, "continuous": 5000 },
+  "cases": [
+    {
+      "name": "a turn ends when the model starts to answer",
+      "endpoint": "turn", "audioMs": 25900,
+      "events": [[11390, "progress"], [11890, "answer"]],
+      "expectedEndMs": 11890
+    },
+    {
+      "name": "a pause in the speech does not end a turn",
+      "endpoint": "turn", "audioMs": 33870,
+      "events": [[2100, "progress"], [11300, "progress"], [19100, "progress"], [29980, "progress"], [30930, "answer"]],
+      "expectedEndMs": 30930
+    },
+    {
+      "name": "a recording without speech ends with the answer",
+      "endpoint": "turn", "audioMs": 4000,
+      "events": [[1800, "answer"]],
+      "expectedEndMs": 1800
+    },
+    {
+      "name": "a turn nobody answers stops at the limit",
+      "endpoint": "turn", "audioMs": 10000,
+      "events": [[2000, "progress"]],
+      "expectedEndMs": 30000
+    },
+    {
+      "name": "a continuous reply ends two seconds after the last progress",
+      "endpoint": "continuous", "audioMs": 25900,
+      "events": [[720, "progress"], [1000, "answer"], [2500, "progress"], [4200, "progress"], [6100, "progress"], [8000, "progress"], [9900, "progress"], [11800, "progress"], [12970, "progress"], [13200, "answer"], [14900, "answer"]],
+      "expectedEndMs": 14970
+    },
+    {
+      "name": "a continuous reply without any progress stops at the limit",
+      "endpoint": "continuous", "audioMs": 2000,
+      "events": [[500, "answer"], [9000, "answer"]],
+      "expectedEndMs": 18000
+    }
+  ]
+}

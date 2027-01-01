@@ -39,7 +39,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -47,77 +46,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.screengoated.toolbox.mobile.ui.theme.sgtColors
 import kotlinx.coroutines.launch
-
-/** Google Sans Flex family at a specific width-axis value. */
-private fun flexFontFamily(wdth: Int): FontFamily =
-    dev.screengoated.toolbox.mobile.uiassets.ProductFonts.variableFamily(
-        wdth = wdth.toFloat(),
-        weight = FontWeight.Medium,
-        rond = 100f,
-    )
-
-/** Condense steps: 100 → 90 → 80 → 70 → 62. */
-internal val condensedFontSteps: List<Pair<Int, FontFamily>>
-    get() = listOf(100, 90, 80, 70, 62).map { wdth -> wdth to flexFontFamily(wdth) }
-
-/** Stretch steps: 100 → 110 → 120 → 125. */
-private val stretchedFontSteps: List<Pair<Int, FontFamily>>
-    get() = listOf(100, 110, 120, 125).map { wdth -> wdth to flexFontFamily(wdth) }
-
-private fun fontFamilyForIndex(idx: Int): FontFamily = when {
-    idx > 0 -> stretchedFontSteps.getOrElse(idx) { stretchedFontSteps.last() }.second
-    idx < 0 -> condensedFontSteps.getOrElse(-idx) { condensedFontSteps.last() }.second
-    else -> condensedFontSteps[0].second
-}
-
-// Cache settled font width index per text string across recompositions/page revisits
-private val flexWidthCache = HashMap<String, Int>(64)
-
-/** Single-line text that independently auto-adjusts wdth: stretches short text, condenses long. */
-@Composable
-private fun AutoFlexLine(
-    text: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val style = MaterialTheme.typography.labelLarge
-    val cached = flexWidthCache[text]
-    var stretchIdx by remember(text) { mutableIntStateOf(cached ?: 0) }
-    var tryStretch by remember(text) { mutableIntStateOf(if (cached != null) 0 else 1) }
-    val fontFamily = remember(stretchIdx) { fontFamilyForIndex(stretchIdx) }
-
-    Text(
-        text = text,
-        style = style,
-        fontFamily = fontFamily,
-        fontWeight = FontWeight.Medium,
-        color = color,
-        maxLines = 1,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Start,
-        modifier = modifier,
-        onTextLayout = { result ->
-            if (result.hasVisualOverflow) {
-                if (tryStretch > 0) {
-                    tryStretch = 0
-                    stretchIdx = 1
-                }
-                if (-stretchIdx < condensedFontSteps.lastIndex) {
-                    stretchIdx -= 1
-                }
-            } else if (tryStretch > 0 && tryStretch <= stretchedFontSteps.lastIndex) {
-                stretchIdx = tryStretch
-                tryStretch++
-            } else {
-                flexWidthCache[text] = stretchIdx
-            }
-        },
-    )
-}
 
 /** Two independently flex-width lines from a balanced name split. */
 @Composable

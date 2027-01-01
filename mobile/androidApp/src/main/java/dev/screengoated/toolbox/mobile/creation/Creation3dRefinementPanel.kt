@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import dev.screengoated.toolbox.mobile.R
 import dev.screengoated.toolbox.mobile.ui.UtilityExpressiveCard
 import dev.screengoated.toolbox.mobile.ui.UtilityHeaderRow
+import dev.screengoated.toolbox.mobile.ui.ValueSlider
 import dev.screengoated.toolbox.mobile.ui.i18n.Creation3dRefinementLocale
 
 @Composable
@@ -58,7 +58,7 @@ internal fun Creation3dRefinementPanel(
             UtilityExpressiveCard(accent = accent) {
                 UtilityHeaderRow(R.drawable.ms_tune, strings.optimize, accent)
                 Text("${strings.targetFaces}: $targetFaces", style = MaterialTheme.typography.bodyMedium)
-                Slider(
+                ValueSlider(
                     value = targetFaces.toFloat(),
                     onValueChange = { targetFaces = (it / 100f).toInt() * 100 },
                     valueRange = 100f..20_000f,

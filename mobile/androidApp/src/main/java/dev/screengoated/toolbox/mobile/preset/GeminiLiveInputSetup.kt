@@ -16,6 +16,16 @@ internal fun isDedicatedLiveTranscribe(modelName: String): Boolean =
     GeneratedLiveModelCatalog.endpointProfile(modelName)?.protocol == "live-transcribe"
 
 /**
+ * 16 kHz samples of silence that must follow the last sound. A translation
+ * endpoint writes and speaks a few seconds behind what it hears, and only
+ * further sound brings out its last words.
+ */
+internal fun liveClosingSilence(modelName: String): ShortArray {
+    val trails = GeneratedLiveModelCatalog.endpointProfile(modelName)?.protocol == "live-translate"
+    return ShortArray(if (trails) 5 * 16_000 else 0)
+}
+
+/**
  * The setup message of a preset Gemini Live input session. A dedicated
  * transcription session asks for resumption and, when reopening, carries
  * [resumptionHandle] so the provider can continue its document.
@@ -54,7 +64,7 @@ internal fun geminiLiveInputSetup(
         GeminiLiveSetupSpec(
             apiModel = modelName,
             responseModalities = if (dedicated) listOf("TEXT") else listOf("AUDIO"),
-            mediaResolution = if (dedicated) null else GeminiLiveMediaResolution.LOW,
+            mediaResolution = GeminiLiveMediaResolution.LOW,
             transcriptionMode = GeminiLiveTranscriptionMode.INPUT,
             inputAudioTranscriptionConfig = if (dedicated) {
                 buildJsonObject {

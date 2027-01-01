@@ -121,6 +121,7 @@ internal class PresetOverlayWindow(
 
     private var webView = createManagedWebView()
     private var inputFocusCoordinator = createInputFocusCoordinator()
+
     init {
         rootView.addView(
             webView,
@@ -131,6 +132,16 @@ internal class PresetOverlayWindow(
             spec.assetPage != null -> loadAssetPage(spec.assetPage)
         }
     }
+
+    /** Gives a page that loads before [show] the size it will have on screen. */
+    fun layoutBeforeShow() {
+        rootView.measure(
+            View.MeasureSpec.makeMeasureSpec(layoutParams.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(layoutParams.height, View.MeasureSpec.EXACTLY),
+        )
+        rootView.layout(0, 0, layoutParams.width, layoutParams.height)
+    }
+
     fun show() {
         if (attached) {
             if (currentFocusable) {
@@ -187,20 +198,6 @@ internal class PresetOverlayWindow(
         } else {
             onBoundsChanged(currentBounds())
         }
-    }
-
-    fun moveBy(
-        dx: Int,
-        dy: Int,
-        screenBounds: Rect,
-    ) {
-        val current = currentBounds()
-        updateBounds(
-            current.copy(
-                x = (current.x + dx).coerceIn(0, (screenBounds.width() - current.width).coerceAtLeast(0)),
-                y = (current.y + dy).coerceIn(0, (screenBounds.height() - current.height).coerceAtLeast(0)),
-            ),
-        )
     }
 
     fun currentBounds(): OverlayBounds = OverlayBounds(
@@ -309,12 +306,12 @@ internal class PresetOverlayWindow(
                 webView.requestFocusFromTouch()
                 webView.requestFocus()
                 val imm = webView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                imm?.showSoftInput(webView, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                imm?.showSoftInput(webView, 0)
             }
             webView.postDelayed({
                 webView.requestFocusFromTouch()
                 val imm = webView.context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-                imm?.showSoftInput(webView, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                imm?.showSoftInput(webView, 0)
             }, 200L)
         } else {
             webView.clearFocus()

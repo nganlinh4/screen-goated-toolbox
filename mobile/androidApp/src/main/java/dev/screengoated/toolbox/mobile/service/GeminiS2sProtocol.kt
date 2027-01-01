@@ -380,12 +380,28 @@ internal fun mergeGeminiS2sSegmentText(
     val maxOverlap = minOf(left.length, right.length, 80)
     for (size in maxOverlap downTo 3) {
         if (lowerLeft.takeLast(size) == lowerRight.take(size)) {
-            val suffix = right.substring(size).trimStart()
-            return if (suffix.isBlank()) left else "$left $suffix"
+            return left + right.substring(size)
         }
     }
-    return "$left $right"
+    return left + wordGap(left, right) + right
 }
+
+/**
+ * What stands between two pieces of running text: nothing at the beginning,
+ * before punctuation or beside a script without spaces, else one space. Port of Windows
+ * `word_gap` (src/api/realtime_audio/s2s/utils.rs).
+ */
+internal fun wordGap(left: String, right: String): String {
+    val before = left.lastOrNull() ?: return ""
+    val after = right.firstOrNull() ?: return ""
+    val attached = before.isWhitespace() || after in ".,?!;:"
+    return if (attached || isUnspacedScript(before) || isUnspacedScript(after)) "" else " "
+}
+
+/** Chinese and Japanese text, and their full-width punctuation. Hangul uses spaces. */
+private fun isUnspacedScript(char: Char): Boolean =
+    char in '\u3000'..'\u30FF' || char in '\u3400'..'\u4DBF' || char in '\u4E00'..'\u9FFF' ||
+        char in '\uF900'..'\uFAFF' || char in '\uFF00'..'\uFF60'
 
 private fun MobileTtsSpeedPreset.toGeminiS2sSpeedLabel(): String {
     return when (this) {

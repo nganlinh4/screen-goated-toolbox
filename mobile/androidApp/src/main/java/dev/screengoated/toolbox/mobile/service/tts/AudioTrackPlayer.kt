@@ -46,7 +46,10 @@ internal class AudioTrackPlayer(
         .setOnAudioFocusChangeListener(focusListener)
         .build()
 
-    private val audioTrack = createAudioTrack()
+    // Opened by the first playback: players live as long as the app, and each open track
+    // takes a system audio slot.
+    private val openedTrack = lazy(::createAudioTrack)
+    private val audioTrack by openedTrack
     private val stretcher = WsolaStretcher(24_000)
 
     // Snapshots are read per audio frame; the AudioManager binder reads behind
@@ -363,7 +366,7 @@ internal class AudioTrackPlayer(
     @Synchronized
     fun release() {
         stopInternal()
-        audioTrack.release()
+        if (openedTrack.isInitialized()) audioTrack.release()
     }
 
     private fun ensureStarted() {

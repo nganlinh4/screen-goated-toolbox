@@ -70,9 +70,10 @@
   trailing transcript updates, extending with
   `min(max(current, now + 700 ms), start + 5,000 ms)` on each applied update
   until the deadline expires or the session ends (`tailWait` in
-  `dictation-reconnect.json`). Android's recorded-WAV upload path
-  (`transcribeWithGeminiLiveInput`) keeps its longer response wait because
-  audio is sent faster than real time. Windows names the Audio Understanding preset type in
+  `dictation-reconnect.json`). A `live-translate` endpoint first receives five
+  seconds of silence, which bring out its last words within that wait. Finished
+  recordings follow their own end rule, see [preset-audio.md](preset-audio.md).
+  Windows names the Audio Understanding preset type in
   that notice; Android names the preset, as its other preset notices do. The
   cases are in
   [dictation-reconnect.json](../../parity-fixtures/gemini-live-session/dictation-reconnect.json),

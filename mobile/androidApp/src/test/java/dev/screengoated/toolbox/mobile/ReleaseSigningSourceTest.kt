@@ -30,6 +30,17 @@ class ReleaseSigningSourceTest {
     }
 
     @Test
+    fun debugSignedBenchmarkBuildsCannotReplaceTheReleasedApp() {
+        val gradle = repoFile("mobile/androidApp/build.gradle.kts").readText()
+        listOf("benchmarkRelease", "nonMinifiedRelease").forEach { type ->
+            val block = gradle.substringAfter("create(\"$type\") {").substringBefore("}")
+            assertTrue(type, block.contains("applicationIdSuffix = \".benchmark\""))
+        }
+        val benchmark = gradle.substringAfter("create(\"benchmarkRelease\") {").substringBefore("}")
+        assertTrue("measures shrunk code", benchmark.contains("initWith(getByName(\"release\"))"))
+    }
+
+    @Test
     fun releaseScriptNeverPrintsPasswords() {
         val script = repoFile("mobile/build-release.ps1").readText()
         assertFalse(script.contains("-storepass"))

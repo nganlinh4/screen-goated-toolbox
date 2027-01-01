@@ -154,11 +154,11 @@ internal class OverlayPaneWindow(
                 webView.requestFocusFromTouch()
                 webView.requestFocus()
                 webView.evaluateJavascript("window.focusCustomVocabularyInput?.();", null)
-                inputMethods?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+                inputMethods?.showSoftInput(webView, 0)
             }
             webView.postDelayed({
                 webView.evaluateJavascript("window.focusCustomVocabularyInput?.();", null)
-                inputMethods?.showSoftInput(webView, InputMethodManager.SHOW_IMPLICIT)
+                inputMethods?.showSoftInput(webView, 0)
             }, 160L)
         } else {
             inputMethods?.hideSoftInputFromWindow(webView.windowToken, 0)

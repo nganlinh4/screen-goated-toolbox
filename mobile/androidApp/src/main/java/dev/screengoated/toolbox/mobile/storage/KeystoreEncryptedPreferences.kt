@@ -4,16 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
-import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Direct Android Keystore AES-256-GCM backed [SharedPreferences].
@@ -27,12 +26,16 @@ internal class KeystoreEncryptedPreferences internal constructor(
     private val delegate: SharedPreferences,
     private val masterKey: SecretKey,
 ) : SharedPreferences {
+    private val entryCipher = SecureEntryCipher(prefName, delegate, masterKey)
+
+    /** Keeps moving an entry to the data key from overwriting a newer value. */
+    private val writeLock = Any()
+
     companion object {
+        private const val TAG = "SGTSecureStore"
         internal const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
         internal const val FORMAT_MARKER_KEY = "__sgt_keystore_prefs_v1__"
         internal const val FORMAT_MARKER_VALUE = "1"
-        private const val GCM_IV_LEN = 12
-        private const val GCM_TAG_BITS = 128
 
         private const val TYPE_STRING: Byte = 1
         private const val TYPE_INT: Byte = 2
@@ -92,6 +95,7 @@ internal class KeystoreEncryptedPreferences internal constructor(
         }
         // Decrypt EVERY legacy Tink entry completely before mutating anything.
         val decrypted = LegacyTinkPrefsMigrator.decryptLegacyEntries(prefName, raw, masterKey)
+        // One commit replaces the whole file, so these cannot depend on a data key saved before it.
         val editor = delegate.edit()
         editor.clear()
         editor.putString(FORMAT_MARKER_KEY, FORMAT_MARKER_VALUE)
@@ -99,22 +103,22 @@ internal class KeystoreEncryptedPreferences internal constructor(
             when (value) {
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.Str -> {
                     if (value.value != null) {
-                        editor.putString(hashKey(key), encryptEntry(key, encodeString(value.value)))
+                        editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeString(value.value)))
                     }
                 }
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.StrSet -> {
                     if (value.value != null) {
-                        editor.putString(hashKey(key), encryptEntry(key, encodeStringSet(value.value)))
+                        editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeStringSet(value.value)))
                     }
                 }
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.IntVal ->
-                    editor.putString(hashKey(key), encryptEntry(key, encodeInt(value.value)))
+                    editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeInt(value.value)))
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.LongVal ->
-                    editor.putString(hashKey(key), encryptEntry(key, encodeLong(value.value)))
+                    editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeLong(value.value)))
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.FloatVal ->
-                    editor.putString(hashKey(key), encryptEntry(key, encodeFloat(value.value)))
+                    editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeFloat(value.value)))
                 is LegacyTinkPrefsMigrator.LegacyPrefValue.BoolVal ->
-                    editor.putString(hashKey(key), encryptEntry(key, encodeBoolean(value.value)))
+                    editor.putString(hashKey(key), entryCipher.encryptWithMasterKey(key, encodeBoolean(value.value)))
             }
         }
         check(editor.commit()) { "Failed to commit migrated secure store" }
@@ -129,34 +133,28 @@ internal class KeystoreEncryptedPreferences internal constructor(
         return Base64.getUrlEncoder().withoutPadding().encodeToString(digest)
     }
 
-    private fun aadFor(key: String): ByteArray =
-        "$prefName\u0000$key".toByteArray(StandardCharsets.UTF_8)
-
-    private fun encryptEntry(key: String, payload: ByteArray): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, masterKey)
-        cipher.updateAAD(aadFor(key))
-        val iv = cipher.iv
-        require(iv.size == GCM_IV_LEN) { "Unexpected AES-GCM IV length ${iv.size}" }
-        val ciphertext = cipher.doFinal(payload)
-        val combined = ByteArray(iv.size + ciphertext.size)
-        System.arraycopy(iv, 0, combined, 0, iv.size)
-        System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
-        return Base64.getEncoder().encodeToString(combined)
-    }
+    private fun encryptEntry(key: String, payload: ByteArray): String = entryCipher.encrypt(key, payload)
 
     private fun decryptEntry(key: String): ByteArray? {
-        val encoded = delegate.getString(hashKey(key), null) ?: return null
-        val combined = Base64.getDecoder().decode(encoded)
-        if (combined.size < GCM_IV_LEN + 16) {
-            throw GeneralSecurityException("Truncated encrypted preference entry")
+        val name = hashKey(key)
+        val stored = delegate.getString(name, null) ?: return null
+        val payload = entryCipher.decrypt(key, stored)
+        if (!entryCipher.usesDataKey(stored)) moveToDataKey(key, name, stored, payload)
+        return payload
+    }
+
+    /** An entry that cannot be moved now stays readable and is tried again on its next read. */
+    private fun moveToDataKey(key: String, name: String, stored: String, payload: ByteArray) {
+        runCatching {
+            val moved = entryCipher.encrypt(key, payload)
+            synchronized(writeLock) {
+                if (delegate.getString(name, null) == stored) {
+                    delegate.edit().putString(name, moved).apply()
+                }
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Secure entry kept its earlier encryption: ${error.javaClass.simpleName}")
         }
-        val iv = combined.copyOfRange(0, GCM_IV_LEN)
-        val ciphertext = combined.copyOfRange(GCM_IV_LEN, combined.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, masterKey, GCMParameterSpec(GCM_TAG_BITS, iv))
-        cipher.updateAAD(aadFor(key))
-        return cipher.doFinal(ciphertext)
     }
 
     private fun encodeString(value: String): ByteArray {
@@ -299,16 +297,18 @@ internal class KeystoreEncryptedPreferences internal constructor(
         override fun clear(): SharedPreferences.Editor = apply {
             inner.clear()
             inner.putString(FORMAT_MARKER_KEY, FORMAT_MARKER_VALUE)
+            delegate.getString(SecureEntryCipher.DATA_KEY_ENTRY, null)
+                ?.let { inner.putString(SecureEntryCipher.DATA_KEY_ENTRY, it) }
         }
 
         override fun commit(): Boolean {
             inner.putString(FORMAT_MARKER_KEY, FORMAT_MARKER_VALUE)
-            return inner.commit()
+            return synchronized(writeLock) { inner.commit() }
         }
 
         override fun apply() {
             inner.putString(FORMAT_MARKER_KEY, FORMAT_MARKER_VALUE)
-            inner.apply()
+            synchronized(writeLock) { inner.apply() }
         }
     }
 }

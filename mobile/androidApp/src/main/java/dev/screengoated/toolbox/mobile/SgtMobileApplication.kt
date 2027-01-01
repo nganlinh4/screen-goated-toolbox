@@ -36,7 +36,7 @@ class SgtMobileApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.FLAVOR == "full") {
-            ComponentUpdateCatalog.loadCached(this)
+            ComponentUpdateCatalog.attach(this)
         }
         if (CreationWorkerProcess.isWorkerProcess() ||
             !isPrimaryApplicationProcess(packageName, Application.getProcessName())

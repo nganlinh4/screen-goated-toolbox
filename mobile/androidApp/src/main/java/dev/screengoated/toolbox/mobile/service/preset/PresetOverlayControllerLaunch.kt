@@ -70,6 +70,7 @@ internal fun PresetOverlayController.launchPreset(
     pendingTextSelectInput = null
     imageContinuousRearmPending = false
     activePreset = resolved
+    appContainer.prepareProvider(resolved.preset)
 
     if (resolved.preset.presetType == dev.screengoated.toolbox.mobile.shared.preset.PresetType.TEXT_SELECT) {
         // Gate: require accessibility service enabled. Show the prominent

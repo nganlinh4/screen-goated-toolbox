@@ -68,6 +68,30 @@ class GeminiLiveDictationStreamTest {
         assertEquals(GeminiLiveDictationStream.FINAL_INITIAL_MS, testScheduler.currentTime)
     }
 
+    @Test
+    fun theStopSendsClosingSilenceAfterTheLastCapturedSound() = runTest {
+        val sent = ArrayList<ShortArray>()
+        var ended = false
+        val link = object : DictationLink {
+            override val events = LinkedBlockingDeque<LiveSocketEvent>()
+            override fun sendAudio(samples: ShortArray) = sent.add(samples)
+            override fun sendAudioStreamEnd() = true.also { ended = true }
+            override fun retire() = Unit
+        }
+        val stream = GeminiLiveDictationStream(
+            dedicated = false,
+            transcript = GeminiLiveInputTranscript(false, null, StringBuilder(), StringBuilder(), {}, {}),
+            firstLink = link,
+            open = { _, _ -> error("finish must not reopen") },
+            nowMs = { testScheduler.currentTime },
+            closingSilence = ShortArray(16_000),
+        )
+        stream.append(ShortArray(100) { 7 })
+        stream.finish()
+        assertEquals(List(100) { 7.toShort() } + List(16_000) { 0.toShort() }, sent.flatMap { it.toList() })
+        assertTrue(ended)
+    }
+
     private fun replay(case: JsonObject) = runTest {
         val name = case.string("name")
         val expect = case.getValue("expect").jsonObject

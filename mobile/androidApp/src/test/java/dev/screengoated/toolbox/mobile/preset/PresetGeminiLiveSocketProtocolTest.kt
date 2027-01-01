@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.preset
 
 import dev.screengoated.toolbox.mobile.shared.live.GeminiLiveReport
 import dev.screengoated.toolbox.mobile.shared.live.GeneratedLiveModelCatalog
+import dev.screengoated.toolbox.mobile.shared.live.parseGeminiLiveServerFrame
 import java.io.File
 import java.util.concurrent.LinkedBlockingDeque
 import kotlinx.coroutines.CompletableDeferred
@@ -12,6 +13,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -44,25 +46,6 @@ class PresetGeminiLiveSocketProtocolTest {
             message = errorCase.getValue("expected").jsonObject.getValue("error").jsonPrimitive.content,
         ).text
         assertEquals(expectedError, (presetEvents.removeFirst() as GeminiLivePresetEvent.Error).message)
-
-        val inputReady = CompletableDeferred<Unit>()
-        val inputEvents = LinkedBlockingDeque<GeminiLiveInputEvent>()
-        handleGeminiLiveMessage(
-            setupCase.getValue("payload").toString(),
-            inputReady,
-            inputEvents,
-            StringBuilder(),
-            StringBuilder(),
-        ) {}
-        handleGeminiLiveMessage(
-            errorCase.getValue("payload").toString(),
-            inputReady,
-            inputEvents,
-            StringBuilder(),
-            StringBuilder(),
-        ) {}
-        assertTrue(inputReady.isCompleted)
-        assertEquals(expectedError, (inputEvents.removeFirst() as GeminiLiveInputEvent.Error).message)
     }
 
     @Test
@@ -77,23 +60,15 @@ class PresetGeminiLiveSocketProtocolTest {
         val transcript = StringBuilder()
         val finalTranscript = StringBuilder()
         val chunks = mutableListOf<String>()
-        val events = LinkedBlockingDeque<GeminiLiveInputEvent>()
-        handleGeminiLiveMessage(
-            transcriptCase.getValue("payload").toString(),
-            CompletableDeferred(),
-            events,
-            transcript,
-            finalTranscript,
-            onChunk = chunks::add,
-        )
+        val finalArrived = GeminiLiveInputTranscript(false, null, transcript, finalTranscript, {}, chunks::add)
+            .applyMessage(transcriptCase.getValue("payload").toString())
 
         val expected = transcriptCase.getValue("expected").jsonObject
             .getValue("transcript").jsonPrimitive.content
         assertEquals(expected, transcript.toString())
         assertEquals(expected, finalTranscript.toString())
         assertEquals(listOf(expected), chunks)
-        assertEquals(GeminiLiveInputEvent.FinalTranscript, events.removeFirst())
-        assertTrue(events.isEmpty())
+        assertTrue(finalArrived)
     }
 
     @Test
@@ -102,31 +77,14 @@ class PresetGeminiLiveSocketProtocolTest {
         val finalTranscript = StringBuilder()
         val chunks = mutableListOf<String>()
         val interims = mutableListOf<String>()
-        val events = LinkedBlockingDeque<GeminiLiveInputEvent>()
+        val input = GeminiLiveInputTranscript(false, null, transcript, finalTranscript, interims::add, chunks::add)
 
-        handleGeminiLiveMessage(
-            """{"serverContent":{"interimInputTranscription":{"text":"meet Tuesday"}}}""",
-            CompletableDeferred(),
-            events,
-            transcript,
-            finalTranscript,
-            onInterim = interims::add,
-            onChunk = chunks::add,
-        )
-        handleGeminiLiveMessage(
-            """{"serverContent":{"inputTranscription":{"text":"Meet Wednesday at 2:00 PM."}}}""",
-            CompletableDeferred(),
-            events,
-            transcript,
-            finalTranscript,
-            onInterim = interims::add,
-            onChunk = chunks::add,
-        )
+        assertFalse(input.applyMessage("""{"serverContent":{"interimInputTranscription":{"text":"meet Tuesday"}}}"""))
+        assertTrue(input.applyMessage("""{"serverContent":{"inputTranscription":{"text":"Meet Wednesday at 2:00 PM."}}}"""))
 
         assertEquals("Meet Wednesday at 2:00 PM.", finalTranscript.toString())
         assertEquals(listOf("meet Tuesday"), interims)
         assertEquals(listOf("Meet Wednesday at 2:00 PM."), chunks)
-        assertEquals(GeminiLiveInputEvent.FinalTranscript, events.removeFirst())
     }
 
     @Test
@@ -150,11 +108,8 @@ class PresetGeminiLiveSocketProtocolTest {
         val finalTranscript = StringBuilder()
         val drafts = mutableListOf<String>()
         repeat(2) {
-            handleGeminiLiveMessage(
-                """{"serverContent":{"inputTranscription":{"text":"I love this technology."}}}""",
-                CompletableDeferred(), LinkedBlockingDeque(), transcript, finalTranscript,
-                dedicatedTranscribe = true, delivery = delivery, onInterim = drafts::add, onChunk = {},
-            )
+            GeminiLiveInputTranscript(true, delivery, transcript, finalTranscript, drafts::add) {}
+                .applyMessage("""{"serverContent":{"inputTranscription":{"text":"I love this technology."}}}""")
         }
         assertEquals("I love this technology.", finalTranscript.toString())
         assertEquals(listOf("I love this technology.", "I love this technology."), drafts)
@@ -176,14 +131,8 @@ class PresetGeminiLiveSocketProtocolTest {
             event["final"]?.jsonPrimitive?.content?.let {
                 content.put("inputTranscription", org.json.JSONObject().put("text", it))
             }
-            handleGeminiLiveMessage(
-                org.json.JSONObject().put("serverContent", content).toString(),
-                CompletableDeferred(), LinkedBlockingDeque(), StringBuilder(), StringBuilder(),
-                dedicatedTranscribe = true,
-                delivery = delivery,
-                onInterim = { draft = it },
-                onChunk = { chunks.add(it) },
-            )
+            GeminiLiveInputTranscript(true, delivery, StringBuilder(), StringBuilder(), { draft = it }, chunks::add)
+                .applyMessage(org.json.JSONObject().put("serverContent", content).toString())
             assertEquals(event.getValue("draft").jsonPrimitive.content, draft)
         }
         assertTrue("finals are drafts until stop", chunks.isEmpty())
@@ -205,6 +154,11 @@ class PresetGeminiLiveSocketProtocolTest {
                 GeneratedLiveModelCatalog.normalizeTtsGeminiModel(option.apiModel),
             )
         }
+    }
+
+    private fun GeminiLiveInputTranscript.applyMessage(message: String): Boolean {
+        val frame = requireNotNull(parseGeminiLiveServerFrame(message))
+        return apply(frame.inputTranscript, frame.interimInputTranscript)
     }
 
     private fun loadFixture() =

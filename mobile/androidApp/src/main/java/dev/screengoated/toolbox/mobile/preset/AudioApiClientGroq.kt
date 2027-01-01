@@ -15,7 +15,7 @@ internal fun AudioApiClient.transcribeWithGroq(
     if (apiKey.isBlank()) throw IOException("NO_API_KEY:groq")
 
     val language = if (model.inputLanguageSet == "whisper") whisperLanguageCode(inputLanguage) else null
-    val multipartBody = transcriptionMultipart(model.fullName, wavBytes, language)
+    val multipartBody = transcriptionMultipart(model.fullName, AudioUpload.fromWav(wavBytes), language)
     val request = Request.Builder()
         .url("https://api.groq.com/openai/v1/audio/transcriptions")
         .header("Authorization", "Bearer $apiKey")
@@ -35,10 +35,10 @@ internal fun AudioApiClient.transcribeWithGroq(
     }
 }
 
-internal fun transcriptionMultipart(modelName: String, wavBytes: ByteArray, language: String?): MultipartBody =
+internal fun transcriptionMultipart(modelName: String, audio: AudioUpload, language: String?): MultipartBody =
     MultipartBody.Builder()
         .setType(MultipartBody.FORM)
         .addFormDataPart("model", modelName)
-        .addFormDataPart("file", "audio.wav", wavBytes.toRequestBody("audio/wav".toMediaType()))
+        .addFormDataPart("file", audio.fileName, audio.bytes.toRequestBody(audio.mediaType.toMediaType()))
         .apply { language?.let { addFormDataPart("language", it) } }
         .build()

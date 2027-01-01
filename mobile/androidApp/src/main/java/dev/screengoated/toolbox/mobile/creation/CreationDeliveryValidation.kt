@@ -1,6 +1,7 @@
 package dev.screengoated.toolbox.mobile.creation
 
 import java.io.File
+import kotlin.io.path.name
 
 internal const val CREATION_DELIVERY_INDEX_MAX_BYTES = 4L * 1024 * 1024
 internal const val CREATION_DELIVERY_MAXIMUM_RECORDS = 384
@@ -32,9 +33,9 @@ internal fun validCreationDeliveryRecord(
                 record.intent.destination == null &&
                     record.intent.pendingName == null &&
                     target?.parent == library &&
-                    target.fileName.toString() == record.intent.finalName &&
+                    target?.name == record.intent.finalName &&
                     pending?.parent == library &&
-                    pending.fileName.toString() == ".sgt-$token.delivery"
+                    pending?.name == ".sgt-$token.delivery"
             }
             "downloads" -> record.intent.destination == CREATION_DOWNLOADS_DESTINATION &&
                 record.intent.targetPath == null &&
@@ -111,9 +112,9 @@ internal fun validCreationDeliveryRecord(
                         ?.toAbsolutePath()?.normalize()
                     companion.intent.pendingName == null &&
                         target?.parent == library &&
-                        target.fileName.toString() == companion.outputName &&
+                        target?.name == companion.outputName &&
                         pending?.parent == library &&
-                        pending.fileName.toString() == ".sgt-$companionToken.delivery"
+                        pending?.name == ".sgt-$companionToken.delivery"
                 }
                 "downloads" -> companion.intent.destination == CREATION_DOWNLOADS_DESTINATION &&
                     companion.intent.targetPath == null &&

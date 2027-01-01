@@ -15,7 +15,7 @@ val catalogGeneratorModules =
     listOf("model_catalog_validation.py", "model_catalog_realtime.py", "preset_catalog.py")
     .map { rootProject.projectDir.parentFile.resolve("scripts/$it") }
 
-val generateLiveModelCatalog by tasks.registering(Exec::class) {
+val generateLiveModelCatalog = tasks.register<Exec>("generateLiveModelCatalog") {
     val repoRoot = rootProject.projectDir.parentFile
     val manifestSource = repoRoot.resolve("catalog/model_catalog.json")
     val generator = repoRoot.resolve("scripts/generate_android_preset_model_catalog.py")
@@ -37,7 +37,7 @@ val generateLiveModelCatalog by tasks.registering(Exec::class) {
     )
 }
 
-val generatePresetDefaultModels by tasks.registering(Exec::class) {
+val generatePresetDefaultModels = tasks.register<Exec>("generatePresetDefaultModels") {
     val repoRoot = rootProject.projectDir.parentFile
     val manifestSource = repoRoot.resolve("catalog/model_catalog.json")
     val generator = repoRoot.resolve("scripts/generate_android_preset_model_catalog.py")
@@ -64,7 +64,9 @@ val generatePresetDefaultModels by tasks.registering(Exec::class) {
 kotlin {
     android {
         namespace = "dev.screengoated.toolbox.mobile.shared"
-        compileSdk = 36
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 29
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -86,7 +88,7 @@ kotlin {
     jvmToolchain(17)
 
     sourceSets {
-        val commonMain by getting {
+        named("commonMain") {
             kotlin.srcDir(generatedLiveModelCatalogSources)
             kotlin.srcDir(generatedPresetDefaultModelsSources)
             dependencies {
@@ -94,13 +96,13 @@ kotlin {
                 implementation(libs.kotlinx.serialization.json)
             }
         }
-        val commonTest by getting {
+        named("commonTest") {
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.test)
             }
         }
-        val androidHostTest by getting {
+        named("androidHostTest") {
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libs.junit4)

@@ -84,7 +84,7 @@ val generatedRuntime =
     layout.buildDirectory.file("generated/runtime/${runtimeContract.asset}")
 val generatedDeliveryAssets = layout.buildDirectory.dir("generated/runtimeDeliveryAssets")
 
-val prepareCreationRuntime by tasks.registering(Exec::class) {
+val prepareCreationRuntime = tasks.register<Exec>("prepareCreationRuntime") {
     val installer = rootProject.projectDir.resolve("scripts/prepare_creation_runtime.py")
     val output = generatedRuntime.get().asFile
     inputs.file(manifestFile)
@@ -107,14 +107,14 @@ val prepareCreationRuntime by tasks.registering(Exec::class) {
     )
 }
 
-val stageCreationRuntimeDelivery by tasks.registering(Sync::class) {
+val stageCreationRuntimeDelivery = tasks.register<Sync>("stageCreationRuntimeDelivery") {
     inputs.file(manifestFile)
     inputs.property("creationRuntimeDeliveryChannel", runtimeDeliveryChannel)
     from(manifestFile) { rename { "delivery.json" } }
     into(generatedDeliveryAssets.map { it.dir("creation-runtime") })
 }
 
-val testDebugCreationRuntimeDeliverySelectionParity by tasks.registering {
+val testDebugCreationRuntimeDeliverySelectionParity = tasks.register("testDebugCreationRuntimeDeliverySelectionParity") {
     group = "verification"
     description = "Verifies Full and Play consume the same selected creation contract."
     dependsOn(":androidApp:testDebugCreationRuntimeDeliverySelection")
@@ -142,7 +142,9 @@ val testDebugCreationRuntimeDeliverySelectionParity by tasks.registering {
 android {
     enableKotlin = false
     namespace = "dev.screengoated.toolbox.mobile.feature.creation.runtime"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig { minSdk = 29 }
     flavorDimensions += "distribution"
     productFlavors {

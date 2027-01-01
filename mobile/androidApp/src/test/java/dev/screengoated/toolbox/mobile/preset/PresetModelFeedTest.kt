@@ -6,6 +6,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +15,30 @@ class PresetModelFeedTest {
     @After
     fun clearFeed() {
         PresetModelFeed.publish(null)
+        PresetCustomModelRegistry.set(emptyList())
+    }
+
+    @Test
+    fun catalogIsBuiltOnceUntilTheFeedOrTheUserModelsChange() {
+        val endpoint = "nvidia/new-fast-9b-instruct"
+        val discovered = discoveredModelId("nvidia", endpoint)
+        val withoutFeed = PresetModelCatalog.models
+        assertSame(withoutFeed, PresetModelCatalog.models)
+        assertNull(PresetModelCatalog.getById(discovered))
+
+        PresetModelFeed.publish(schemaThreeFeed(model(endpoint, 100, 1.0, 3)))
+        val withFeed = PresetModelCatalog.models
+        assertSame(withFeed, PresetModelCatalog.models)
+        assertEquals(endpoint, PresetModelCatalog.getById(discovered)?.fullName)
+
+        val own = CustomPresetModelDefinition(id = "own", displayName = "Own", fullName = "vendor/own")
+        PresetCustomModelRegistry.set(listOf(own))
+        assertEquals("vendor/own", PresetModelCatalog.getById("own")?.fullName)
+        assertEquals(endpoint, PresetModelCatalog.getById(discovered)?.fullName)
+
+        PresetModelFeed.publish(null)
+        assertNull(PresetModelCatalog.getById(discovered))
+        assertEquals("vendor/own", PresetModelCatalog.getById("own")?.fullName)
     }
 
     @Test

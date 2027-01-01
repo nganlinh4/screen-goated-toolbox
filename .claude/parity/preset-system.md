@@ -140,6 +140,9 @@
 
 - Presets execute from the floating bubble service. Zero favorites shows a localized empty state.
 - The panel preserves Windows keep-open, size, multi-column, overlap, animation, drag/reposition, and refresh semantics through a thin Android bridge.
+- Android loads the panel when a finger touches the bubble, so it is ready when the tap
+  ends, and discards it when the touch becomes a drag. The first panel after the service
+  starts also starts the WebView engine, so that one waits for the tap.
 - Input uses the Windows text-input DOM/CSS/message contract, including submit, cancel, history, close, and working microphone input.
 - Text-input documents bind messages and edits to their owning invocation. Submit
   carries the rendered revision;continuous-input cleanup clears only that submitted
@@ -149,6 +152,11 @@
   Windows markup,styles,and typed edit scripts through the overlay asset generator;
   touch dragging,IME focus,and native window lifetime remain platform adapters.
 - Permission-gated image/audio paths fail before capture, explain the required Android permission, and preserve retry state.
+- Starting a preset opens a connection to its first model's provider in the
+  background, so the request sent after selecting, typing or speaking does not
+  wait for one. Only a provider that is switched on and has a key is contacted,
+  with an empty `HEAD` request that carries no key, at most once every 20 seconds.
+  Screen Translate on Windows does the same for its translation model.
 - Finite audio recordings stop and submit at the ten-minute capture limit with a visible notice, retaining all accepted audio. Continuous transcription may continue beyond that limit, but omits the entire audio attachment rather than presenting a partial recording. Android uses temporary storage while capturing and releases it when the session ends.
 - Once streaming dictation is running, a dropped session reconnects within the shared budget, replaying queued audio and keeping committed text; a failure it cannot recover shows the classified notice and finishes with the committed text, never a finite fallback (see "Preset streaming dictation" in `gemini-live-session.md`). Android deviation: Android starts capture while the first session is still opening (Windows opens the session first and reports a failed open without recording). If that first open fails while a complete recording remains available, Android falls back to a finite recording; if the recording has already been omitted, capture fails promptly instead of continuing without a recoverable result. A live setup backlog may not silently discard input.
 - Android audio input previews read the current result's owned audio through a per-window capability, with seeking and native download; replacement, navigation, and closure revoke access. The result document does not contain an encoded copy of the recording.

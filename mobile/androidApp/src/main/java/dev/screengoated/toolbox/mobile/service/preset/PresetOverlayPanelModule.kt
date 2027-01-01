@@ -2,6 +2,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
 import android.graphics.Rect
+import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
 import dev.screengoated.toolbox.mobile.preset.ResolvedPreset
@@ -31,6 +32,8 @@ internal class PresetOverlayPanelModule(
     private var panelWindow: PresetOverlayWindow? = null
     private var panelPresetIds: List<String> = emptyList()
     private var panelClosing = false
+    private var preparedWindow: PresetOverlayWindow? = null
+    private var openedBefore = false
 
     fun hasWindow(): Boolean = panelWindow != null
 
@@ -74,7 +77,26 @@ internal class PresetOverlayPanelModule(
         close(animate = false)
     }
 
+    /**
+     * Loads the panel while the finger is still down, so it is ready when the tap ends. The first
+     * panel starts the WebView engine, which would freeze a drag, so that one waits for the tap.
+     */
+    fun prepare() {
+        if (!openedBefore || panelWindow != null || preparedWindow != null) return
+        val favorites = favoritePanelPresets()
+        if (favorites.isEmpty()) return
+        runCatching { createWindow(favorites).also(PresetOverlayWindow::layoutBeforeShow) }
+            .onSuccess { preparedWindow = it }
+            .onFailure { Log.w("SGTBubblePanel", "Panel was not prepared", it) }
+    }
+
+    fun discardPrepared() {
+        preparedWindow?.destroy()
+        preparedWindow = null
+    }
+
     fun destroy() {
+        discardPrepared()
         onPanelExpandedChanged(false)
         panelWindow?.destroy()
         panelWindow = null
@@ -97,7 +119,7 @@ internal class PresetOverlayPanelModule(
             message == "dismiss" || message == "close_now" -> close(animate = false)
             message == "focus_bubble" || message == "panel_ready" -> {}
             message.startsWith("resize:") -> {
-                val window = panelWindow ?: return
+                val window = panelWindow ?: preparedWindow ?: return
                 val measuredHeight = message.substringAfter("resize:", "").toIntOrNull() ?: return
                 val clampedHeight = measuredHeight
                     .coerceAtLeast(minPanelHeight())
@@ -153,28 +175,32 @@ internal class PresetOverlayPanelModule(
     private fun open() {
         val favorites = favoritePanelPresets()
         if (favorites.isEmpty()) {
+            discardPrepared()
             Toast.makeText(context, emptyFavoritesMessage(uiLanguage()), Toast.LENGTH_SHORT).show()
             return
         }
         panelClosing = false
-        val spec = panelWindowSpec()
-        panelWindow = PresetOverlayWindow(
-            context = context,
-            windowManager = windowManager,
-            spec = spec.copy(
-                htmlContent = buildPanelHtml(favorites),
-                baseUrl = FAVORITE_PANEL_BASE_URL,
-                clipToOutline = false,
-            ),
-            onMessage = ::handleMessage,
-        ).also { window ->
-            window.show()
-            onPanelExpandedChanged(true)
-            syncPanelWindowState(window)
-            window.runScript(openPanelScriptSupport(window.currentBounds(), bubbleBoundsProvider(), density))
-            onRequestBubbleFront()
-        }
+        openedBefore = true
+        val window = preparedWindow ?: createWindow(favorites)
+        preparedWindow = null
+        panelWindow = window
+        window.show()
+        onPanelExpandedChanged(true)
+        syncPanelWindowState(window)
+        window.runScript(openPanelScriptSupport(window.currentBounds(), bubbleBoundsProvider(), density))
+        onRequestBubbleFront()
     }
+
+    private fun createWindow(favorites: List<ResolvedPreset>) = PresetOverlayWindow(
+        context = context,
+        windowManager = windowManager,
+        spec = panelWindowSpec().copy(
+            htmlContent = buildPanelHtml(favorites),
+            baseUrl = FAVORITE_PANEL_BASE_URL,
+            clipToOutline = false,
+        ),
+        onMessage = ::handleMessage,
+    )
 
     private fun render(animate: Boolean) {
         val window = panelWindow ?: return
