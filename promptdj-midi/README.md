@@ -14,7 +14,7 @@ Windows opens it from a downloaded pack (`prompt-dj-web`), and the music engine
 | Folder | What is in it |
 | --- | --- |
 | `src/host.ts` | Every message between the page and the app (`src/overlay/prompt_dj/`) |
-| `src/music/` | Playing with a reserve, lossless recording, MIDI, hearing beats |
+| `src/music/` | Playing with a reserve that grows before a busy PC makes a gap, lossless recording, MIDI, hearing beats |
 | `src/pond/` | The inks: where they are, how they push each other, hands and mouse |
 | `src/water/` | The drawing in WebGL 2: flow, ripples, ink and the letters that float in it |
 | `src/ui/` | Buttons, notes, the sleeve of a recording and all texts in three languages |

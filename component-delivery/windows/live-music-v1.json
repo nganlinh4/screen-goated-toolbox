@@ -1,13 +1,13 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "live-music-1.0.0-a620dcdbcb926037.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/live-music-1.0.0-a620dcdbcb926037.zip",
+    "asset": "live-music-1.0.1-32d1f9602e548f1b.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/live-music-1.0.1-32d1f9602e548f1b.zip",
     "files": [
       {
         "path": "bin/x64/sgt-live-music-worker.exe",
-        "sha256": "c7712da993fdb93891b71366ca3de06d5d3cb42f394297e5159a480e4cf31062",
-        "sizeBytes": 856576
+        "sha256": "9a0fc6df4f3095a08c9cb7451c8b20c619f728dfa683e710841e7682d66f9dab",
+        "sizeBytes": 894464
       },
       {
         "path": "licenses/CC-BY-4.0.txt",
@@ -87,10 +87,10 @@
     ],
     "id": "live-music",
     "protocol": "sgtm-v1",
-    "sha256": "a620dcdbcb9260370f904ee0f03cb9bcd1d5c1c719a84df736fb53458ce8316c",
-    "sizeBytes": 498875665,
-    "unpackedSizeBytes": 544437300,
-    "version": "1.0.0"
+    "sha256": "32d1f9602e548f1bf49fb1979f1bf9e197044519b05ec9bffa8e10c55e439d5d",
+    "sizeBytes": 498891263,
+    "unpackedSizeBytes": 544475188,
+    "version": "1.0.1"
   },
   "schemaVersion": 1
 }

@@ -1,6 +1,9 @@
 /**
- * Plays the blocks of music as the engine makes them. Whenever one has been heard it asks for
- * another, so the engine is always the same few blocks ahead and rests when nobody listens.
+ * Plays the blocks of music as the engine makes them. It keeps a reserve of blocks that are made
+ * or ordered, so the engine is always the same few ahead and rests when nobody listens.
+ *
+ * A short reserve follows the hand quickly, a long one survives a busy PC. So it grows as soon as
+ * the music comes late, before anybody hears a gap, and shrinks again after a calm while.
  */
 
 import type { Order } from '../host';
@@ -8,10 +11,18 @@ import type { Recorder } from './recorder';
 
 export const SAMPLE_RATE = 48_000;
 export const BLOCK_SECONDS = 0.16;
-/** Reserves in blocks: what a quick PC needs, what a slow one needs, and the most. */
+/** Blocks to have before the music starts, unless the PC is slow. */
+const START = 8;
+/** Reserves in blocks: the least on a quick PC, the least on a slow one, and the most. */
 const QUICK = 5;
 const SLOW = 13;
 const MOST = 38;
+/** With this share of the reserve left, the music comes late. */
+const LATE = 0.4;
+/** Punctual blocks after which the reserve may be one shorter: about 16 seconds. */
+const CALM = 100;
+/** Gaps in one piece of music that prove the engine cannot keep up. */
+const TOO_MANY_GAPS = 3;
 const FADE_SECONDS = 0.14;
 
 export type Playing = 'silent' | 'filling' | 'playing';
@@ -24,7 +35,13 @@ export class Player {
   private sources = new Set<AudioBufferSourceNode>();
   private waiting: Int16Array<ArrayBuffer>[] = [];
   private take = 0;
-  private reserve = QUICK;
+  private shortest = QUICK;
+  private reserve = START;
+  /** Blocks that are ordered and not here yet. */
+  private due = 0;
+  private late = false;
+  private punctual = 0;
+  private gaps = 0;
   private end = 0;
   private loudness = 1;
   state: Playing = 'silent';
@@ -44,7 +61,8 @@ export class Player {
 
   /** The engine says how long one block takes it. */
   measure(blockMs: number): void {
-    this.reserve = Math.max(this.reserve, blockMs < BLOCK_SECONDS * 1000 * 0.75 ? QUICK : SLOW);
+    this.shortest = blockMs < BLOCK_SECONDS * 1000 * 0.75 ? QUICK : SLOW;
+    this.reserve = this.start;
   }
 
   setVolume(volume: number): void {
@@ -60,6 +78,10 @@ export class Player {
     this.tap.gain.setValueAtTime(1, this.context.currentTime);
     this.take += 1;
     this.turn('filling');
+    this.due = this.reserve;
+    this.late = false;
+    this.punctual = 0;
+    this.gaps = 0;
     this.order({ do: 'play', take: this.take, prompts, blocks: this.reserve, drums });
     return this.take;
   }
@@ -88,9 +110,10 @@ export class Player {
 
   hear(take: number, sound: Int16Array<ArrayBuffer>): void {
     if (take !== this.take || this.state === 'silent') return;
+    this.due -= 1;
     if (this.state === 'playing') return this.schedule(sound);
     this.waiting.push(sound);
-    if (this.waiting.length < this.reserve) return;
+    if (this.waiting.length < this.start) return;
     this.end = this.context.currentTime + 0.05;
     const ready = this.waiting;
     this.waiting = [];
@@ -115,16 +138,48 @@ export class Player {
     source.onended = () => {
       this.sources.delete(source);
       if (this.state !== 'playing') return;
-      if (this.sources.size > 0) this.order({ do: 'more', take: this.take, blocks: 1 });
-      else this.refill();
+      if (this.sources.size > 0) this.watch();
+      else this.gap();
+      this.orderMore();
     };
   }
 
-  /** The reserve ran out, so the next one is larger. */
-  private refill(): void {
-    this.reserve = Math.min(MOST, Math.ceil(this.reserve * 1.5));
+  /** Changes the reserve by how much of it is left. */
+  private watch(): void {
+    const left = this.sources.size;
+    if (left <= Math.ceil(this.reserve * LATE)) {
+      this.punctual = 0;
+      if (!this.late) this.grow();
+      this.late = true;
+      return;
+    }
+    this.late = false;
+    this.punctual = left >= this.reserve - 2 ? this.punctual + 1 : 0;
+    if (this.punctual < CALM || this.reserve === this.shortest) return;
+    this.reserve -= 1;
+    this.punctual = 0;
+  }
+
+  /** The music ran out. It goes on as soon as it could start, and the longer reserve fills up meanwhile. */
+  private gap(): void {
+    this.grow();
+    this.late = false;
     this.turn('filling');
-    this.order({ do: 'more', take: this.take, blocks: this.reserve });
+    this.gaps += 1;
+    if (this.gaps === TOO_MANY_GAPS) this.order({ do: 'hurry' });
+  }
+
+  private get start(): number { return Math.max(START, this.shortest); }
+
+  private grow(): void {
+    this.reserve = Math.min(MOST, Math.ceil(this.reserve * 1.5));
+  }
+
+  private orderMore(): void {
+    const blocks = this.reserve - this.due - this.sources.size;
+    if (blocks <= 0) return;
+    this.due += blocks;
+    this.order({ do: 'more', take: this.take, blocks });
   }
 
   private silence(): void {

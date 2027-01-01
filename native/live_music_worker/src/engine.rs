@@ -67,7 +67,8 @@ impl Number for i32 {
 pub(crate) enum Duty {
     /// For every step of the music, with this many processor threads.
     Always(usize),
-    /// Only when the listener changes a prompt. A graphics card leaves it to the processor.
+    /// Only when the listener changes the mix, and beside the music. So one processor thread
+    /// does it, and a graphics card is left alone.
     Sometimes,
 }
 

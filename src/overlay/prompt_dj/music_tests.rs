@@ -11,6 +11,10 @@ fn every_order_of_the_page_is_understood() {
         order(json!({ "do": "get" })),
         Order::Page(PageOrder::Get)
     ));
+    assert!(matches!(
+        order(json!({ "do": "hurry" })),
+        Order::Page(PageOrder::Hurry)
+    ));
     for worker_order in [
         json!({ "do": "play", "take": 1, "prompts": prompts, "blocks": 5, "drums": true }),
         json!({ "do": "steer", "take": 1, "prompts": prompts, "drums": false }),

@@ -79,18 +79,30 @@ fn music_is_ready_before_it_plays() {
         blocks,
     };
     commands.send(play).unwrap();
-    let steer = Command::Steer {
-        take,
-        prompts: prompts(second),
-        drums,
-    };
+    let (first, second) = (first.to_owned(), second.to_owned());
     let (began, work) = (Instant::now(), processor_time());
     let conductor = std::thread::spawn(move || {
         let half: Vec<_> = (0..blocks).map(|_| heard.recv().unwrap()).collect();
         commands.send(Command::More { take: 9, blocks: 9 }).unwrap();
-        commands.send(steer).unwrap();
         commands.send(Command::More { take, blocks }).unwrap();
-        let rest = (0..blocks).map(|_| heard.recv().unwrap());
+        // A hand that drags through all of the second half, and a new word now and then.
+        let rest = (0..blocks).map(|block| {
+            for turn in 1..=2 {
+                let mut prompts = prompts(&second);
+                prompts.push(Prompt {
+                    text: format!("{first} {}", block / 10),
+                    weight: (block * 2 + turn) as f32 / 200.0,
+                });
+                commands
+                    .send(Command::Steer {
+                        take,
+                        prompts,
+                        drums,
+                    })
+                    .unwrap();
+            }
+            heard.recv().unwrap()
+        });
         let all: Vec<_> = half.into_iter().chain(rest).collect();
         commands.send(Command::Stop).unwrap();
         drop(commands);
@@ -106,6 +118,9 @@ fn music_is_ready_before_it_plays() {
         .windows(2)
         .map(|pair| (pair[1].0 - pair[0].0).as_secs_f32() * 1_000.0)
         .collect();
+    let mean = |waits: &[f32]| waits.iter().sum::<f32>() / waits.len() as f32;
+    let (calm, dragging) = waits.split_at(waits.len() / 2);
+    let (calm, dragging) = (mean(calm), mean(dragging));
     waits.sort_by(f32::total_cmp);
     let sound: Vec<u8> = music.into_iter().flat_map(|(_, _, block)| block).collect();
     let loud = loudness(&sound);
@@ -113,7 +128,7 @@ fn music_is_ready_before_it_plays() {
     println!(
         "{seats:?} loaded {:.1}s ready {:.1}s | block p50 {:.1} p95 {:.1} worst {:.1} of \
          {BLOCK_MS} ms, rehearsal said {rehearsed:.1} | {:.0} % of the time, {:.1} cores while \
-         playing live | loudness {loud:.3}",
+         playing live | a block takes {calm:.1}, while dragging {dragging:.1} | loudness {loud:.3}",
         loaded.as_secs_f32(),
         ready.as_secs_f32(),
         waits[waits.len() / 2],
@@ -123,6 +138,7 @@ fn music_is_ready_before_it_plays() {
         work.as_secs_f32() * 1_000.0 / plays,
     );
     assert!(loud > 0.005, "the music is silent");
+    assert!(dragging < calm * 1.5, "changing the mix holds the music up");
     if let Some(path) = std::env::var_os("SGT_MUSIC_WAV") {
         std::fs::write(path, wav(&sound)).unwrap();
     }

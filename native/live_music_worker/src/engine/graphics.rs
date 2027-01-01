@@ -47,6 +47,7 @@ impl Runtime {
                 text(builder.with_execution_providers([provider]))?
             }
             Duty::Sometimes => {
+                let builder = text(builder.with_intra_threads(1))?;
                 let provider = ort::ep::CPU::default().build().error_on_failure();
                 text(builder.with_execution_providers([provider]))?
             }

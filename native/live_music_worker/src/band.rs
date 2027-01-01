@@ -8,7 +8,7 @@ use crate::{
     composer::{Composer, Step},
     engine::Engine,
     sound::Sound,
-    style::Stylist,
+    style::{Answer, Reader, Stylist},
 };
 use anyhow::{Context, Result, anyhow, bail};
 use sgt_live_music_protocol::{Command, Prompt, STEPS_PER_BLOCK};
@@ -96,14 +96,14 @@ impl Band {
         mut hear: impl FnMut(u32, Vec<u8>) -> Result<()> + Send + 'static,
         fail: impl FnOnce(anyhow::Error) + Send + 'static,
     ) -> Result<Self> {
-        let (composer, stylist, mut sound) = std::thread::scope(|scope| -> Result<_> {
-            let stylist = scope.spawn(|| Stylist::load(engine, models));
+        let (composer, reader, mut sound) = std::thread::scope(|scope| -> Result<_> {
+            let reader = scope.spawn(|| Reader::load(engine, models));
             let sound = scope.spawn(|| Sound::load(engine, models, seats.sound));
             let composer = Composer::load(engine, models, seats.composer)?;
             let crashed = |_| anyhow!("loading the music models crashed");
             Ok((
                 composer,
-                stylist.join().map_err(crashed)??,
+                reader.join().map_err(crashed)??,
                 sound.join().map_err(crashed)??,
             ))
         })?;
@@ -119,7 +119,7 @@ impl Band {
             })?;
         Ok(Self {
             composer,
-            stylist,
+            stylist: Stylist::hire(reader)?,
             sound: jobs,
             turn,
         })
@@ -131,7 +131,7 @@ impl Band {
             text: "music".into(),
             weight: 1.0,
         };
-        self.start(None, &[prompt], true)?;
+        self.start(None, vec![prompt], true)?;
         for _ in 0..WARM_UP {
             self.step()?;
         }
@@ -179,7 +179,7 @@ impl Band {
                 drums,
                 blocks,
             } => {
-                self.start(Some(take), &prompts, drums)?;
+                self.start(Some(take), prompts, drums)?;
                 Some((take, blocks))
             }
             Command::Steer {
@@ -188,7 +188,7 @@ impl Band {
                 drums,
             } => {
                 if now.is_some_and(|(playing, _)| playing == take) {
-                    self.steer(&prompts, drums)?;
+                    self.stylist.ask(prompts, drums)?;
                 }
                 now
             }
@@ -200,18 +200,22 @@ impl Band {
         })
     }
 
-    fn start(&mut self, take: Option<u32>, prompts: &[Prompt], drums: bool) -> Result<()> {
-        self.steer(prompts, drums)?;
+    fn start(&mut self, take: Option<u32>, prompts: Vec<Prompt>, drums: bool) -> Result<()> {
+        self.stylist.ask(prompts, drums)?;
+        let answer = self.stylist.wait()?;
+        self.follow(&answer)?;
         self.composer.start_over()?;
         self.send(Job::Start(take))
     }
 
-    fn steer(&mut self, prompts: &[Prompt], drums: bool) -> Result<()> {
-        let style = self.stylist.blend(prompts)?;
-        self.composer.follow(&style, drums)
+    fn follow(&mut self, answer: &Answer) -> Result<()> {
+        self.composer.follow(&answer.style, answer.drums)
     }
 
     fn step(&mut self) -> Result<()> {
+        if let Some(answer) = self.stylist.news()? {
+            self.follow(&answer)?;
+        }
         let tokens = in_turn(&self.turn, || self.composer.step())?;
         self.send(Job::Step(tokens))
     }

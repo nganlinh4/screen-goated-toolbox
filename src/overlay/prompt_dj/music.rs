@@ -50,6 +50,8 @@ enum Order {
 enum PageOrder {
     /// Have the engine ready.
     Get,
+    /// The music keeps running out.
+    Hurry,
 }
 
 enum Note {
@@ -179,6 +181,12 @@ impl Host {
                         None => self.start(),
                         Some(Progress::Starting(_)) => self.tell_starting(),
                         Some(Progress::Ready(block_ms)) => self.tell_ready(*block_ms),
+                    }
+                }
+                Note::Order(Order::Page(PageOrder::Hurry)) => {
+                    // Something else, such as a game, may keep the graphics card busy.
+                    if self.change_to_processor() {
+                        self.start();
                     }
                 }
                 Note::Order(Order::Worker(command)) => {

@@ -18,6 +18,11 @@ Four steps make one block of 160 ms. The host asks for blocks and the worker res
 nobody asks, so it never runs ahead of the listener and a pause costs nothing. Every press
 of Play is a new *take*; blocks carry its number, so late sound of an older one is ignored.
 
+Styles are worked out beside the music, on one processor thread of their own, and only the
+newest wish counts. A hand that drags changes the mix about 11 times a second and new words
+take 0.1 to 0.3 seconds to read; done in between, both made the music stop on a graphics
+card (294 ms a block while dragging, 73 ms now).
+
 ## Two engines
 
 The library in the `--runtime` folder decides: `openvino_c.dll` means the processor,

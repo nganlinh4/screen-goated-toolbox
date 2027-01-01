@@ -23,10 +23,10 @@ impl Runtime {
     pub(super) fn open(&self, path: &Path, inputs: Vec<Port>, duty: Duty) -> Result<Model> {
         let path = path.to_str().context("model path is not Unicode")?;
         let threads = match duty {
-            Duty::Always(threads) => threads.to_string(),
-            // All of them, for a moment.
-            Duty::Sometimes => "0".to_owned(),
-        };
+            Duty::Always(threads) => threads,
+            Duty::Sometimes => 1,
+        }
+        .to_string();
         let compiled = {
             let mut core = self.0.lock().unwrap_or_else(PoisonError::into_inner);
             core.set_properties(

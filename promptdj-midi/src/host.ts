@@ -7,6 +7,8 @@ export type Order =
   | { do: 'play'; take: number; prompts: Prompt[]; blocks: number; drums: boolean }
   | { do: 'steer'; take: number; prompts: Prompt[]; drums: boolean }
   | { do: 'more'; take: number; blocks: number }
+  /** The music keeps running out, so a quicker way to make it is welcome. */
+  | { do: 'hurry' }
   | { do: 'stop' };
 
 export type Engine =
