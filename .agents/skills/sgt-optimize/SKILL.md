@@ -33,6 +33,16 @@ SGT must run well on the weakest devices people use and across their variety, we
 - Choose a path by measured capability, not by vendor or model name alone. Keep a fallback that works everywhere and compare its output.
 - Never buy speed on strong devices with processor time, memory, battery, disk or download size on weak ones.
 
+## Reach for the strongest idea
+
+Bring in the best-performing approach that holds up in practice, however ambitious. Choose by measured gain, not by how small the change is.
+
+- Before tuning a slow path, ask what would make it several times faster: another engine, a native API, hardware the device already has, work prepared or avoided, or a different algorithm. Measure the boldest credible candidates early with a cheap probe.
+- Prefer native code and platform facilities over layers that only wrap them.
+- Size is no reason to drop a strong idea. Deliver a new engine, model or helper as its own downloadable tool under [component delivery](../../../docs/COMPONENT_DELIVERY.md): fetched automatically, only on devices that gain from it, listed and removable in Downloaded Tools, and replaceable on its own.
+- The feature must keep working while that tool is missing, downloading, removed or unsupported. The user never sets anything up.
+- Finish what wins: integrate, test, package and document it. Remove the approach it replaces, and record why rejected candidates lost.
+
 ## Upgrade first in a full hunt
 
 Capture a short baseline, then make [dependency upgrades](references/measurement.md#dependency-upgrades) the first code change. Upgrade every SGT-managed dependency to its **latest stable release**, including breaking majors and core toolchains. Complete the necessary migrations even when they span subsystems. Fix regressions at their source and measure the result before tuning application code.
