@@ -25,6 +25,7 @@ import org.junit.Test
 /**
  * Replays the Windows-generated `parity-fixtures/preset-system/default-presets.json`
  * (see `src/config/preset/defaults/parity_tests.rs`) against the Android built-ins.
+ * A built-in that lists its `platforms` without `android` must be absent here.
  */
 class DefaultPresetsParityTest {
     private val fixture: List<JsonObject> = Json.parseToJsonElement(
@@ -32,7 +33,7 @@ class DefaultPresetsParityTest {
             .map { File(it, "parity-fixtures/preset-system/default-presets.json") }
             .first(File::isFile)
             .readText(),
-    ).jsonObject.getValue("presets").jsonArray.map { it.jsonObject }
+    ).jsonObject.getValue("presets").jsonArray.map { it.jsonObject }.filter(::worksOnAndroid)
 
     @Test
     fun everyBuiltInMatchesTheWindowsDefaults() {
@@ -67,6 +68,9 @@ class DefaultPresetsParityTest {
         }
         else -> mapOf(path to value.toString())
     }
+
+    private fun worksOnAndroid(value: JsonObject) =
+        value["platforms"]?.jsonArray?.any { it.jsonPrimitive.content == "android" } ?: true
 
     private fun id(value: JsonObject) = value.getValue("id").jsonPrimitive.content
 

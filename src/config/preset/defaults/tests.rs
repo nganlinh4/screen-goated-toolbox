@@ -14,6 +14,7 @@ fn every_built_in_is_named_once_and_in_every_ui_language() {
         let languages: Vec<_> = built_in.names.keys().collect();
         assert_eq!(languages, ["en", "ko", "vi"], "{}", built_in.id);
         assert!(built_in.names.values().all(|name| !name.trim().is_empty()));
+        assert!(!built_in.platforms.is_empty(), "{}", built_in.id);
     }
 }
 

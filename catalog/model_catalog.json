@@ -305,6 +305,7 @@
     "google-gemini-3-5-transcribe-audio",
     "google-gtx-translate-text",
     "qrserver-qr-scanner-vision",
+    "local-screen-reader-vision",
     "groq-whisper-large-v3-audio",
     "groq-whisper-large-v3-turbo-audio",
     "google-gemini-3-8-live-transcribe-audio",
@@ -493,6 +494,18 @@
       "quota_ko": "무제한",
       "quota_en": "Unlimited",
       "intelligence_tier": 5,
+      "supports_search": false,
+      "search_tool_enabled_by_default": false,
+      "reasoning_policy": "not-applicable"
+    },
+    "local:screen-text-reader": {
+      "name_vi": "L Đọc màn hình",
+      "name_ko": "L 화면 읽기",
+      "name_en": "L Screen reader",
+      "quota_vi": "Không giới hạn",
+      "quota_ko": "무제한",
+      "quota_en": "Unlimited",
+      "intelligence_tier": 2,
       "supports_search": false,
       "search_tool_enabled_by_default": false,
       "reasoning_policy": "not-applicable"
@@ -939,6 +952,15 @@
       "enabled": true,
       "typical_latency_ms": 280,
       "performance_source": "benchmark-2026-08-19-protocol10:text"
+    },
+    {
+      "id": "local-screen-reader-vision",
+      "provider": "local",
+      "full_name": "screen-text-reader",
+      "model_type": "Vision",
+      "enabled": true,
+      "typical_latency_ms": 500,
+      "performance_source": "curated-2027-01-01:utility"
     },
     {
       "id": "qrserver-qr-scanner-vision",

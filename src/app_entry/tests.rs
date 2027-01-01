@@ -99,7 +99,7 @@ fn desktop_startup_warms_hotkey_renderers_and_leaves_the_rest_on_demand() {
     assert!(!gui_startup.contains("screen_translate::prepare"));
     assert!(
         screen_translate.contains("        prepare,\n")
-            && screen_translate.contains("detector::prepare(")
+            && screen_translate.contains("    prepare_reader();\n")
     );
     assert!(footer.contains("screen_translate::prepare"));
 }

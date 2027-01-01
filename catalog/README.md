@@ -97,7 +97,7 @@ base-name triplet across all modalities.
 | Groq | `G` |
 | OpenRouter | `O` |
 | Taalas | `T` |
-| Local runtimes (none ship; see `docs/OFFLINE-ENGINES.md`) | `L` |
+| Runs on this PC (`local`; Windows only, see `docs/OFFLINE-ENGINES.md`) | `L` |
 | QRServer | `QR` |
 
 Prefer the shortest useful description, for example `GG Chuẩn`, `G Gọn`, or
@@ -392,6 +392,7 @@ them as they are here, and so does "restore defaults".
 | Field of a preset | Meaning |
 | --- | --- |
 | `kind` | What starts it: `image`, `text_select`, `text_input`, `mic`, `device_audio` |
+| `platforms` | Left out: `windows` and `android`. Android leaves out a preset without it, and its build stops at a model it does not have |
 | `paste` | Types the result into the app that was in front |
 | `stop_on_silence` | Recording ends by itself |
 | `stay_open` | The text input stays for the next text |

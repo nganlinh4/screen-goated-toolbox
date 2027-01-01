@@ -175,6 +175,13 @@
       ]
     },
     {
+      "id": "preset_ocr_offline", "kind": "image", "platforms": ["windows"],
+      "names": {"en": "Extract text (offline)", "vi": "Lấy text từ ảnh (offline)", "ko": "텍스트 추출 (오프라인)"},
+      "steps": [
+        {"type": "image", "model": "local-screen-reader-vision", "show": false, "copy": true}
+      ]
+    },
+    {
       "id": "preset_ocr_read", "kind": "image",
       "names": {"en": "Read this region", "vi": "Đọc vùng này", "ko": "영역 읽기"},
       "steps": [

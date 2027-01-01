@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::get_default_presets;
+use super::{CATALOG, Platform, get_default_presets};
 use crate::config::preset::{Preset, ProcessingBlock};
 use crate::gui::locale::get_localized_preset_name;
 
@@ -67,7 +67,7 @@ fn block(block: &ProcessingBlock) -> Value {
 }
 
 fn preset(preset: &Preset) -> Value {
-    json!({
+    let mut shared = json!({
         "id": preset.id,
         "kind": kind(preset),
         "names": {
@@ -88,7 +88,12 @@ fn preset(preset: &Preset) -> Value {
         "graphExplicit": preset.graph_explicit,
         "blockConnections": preset.block_connections,
         "blocks": preset.blocks.iter().map(block).collect::<Vec<_>>(),
-    })
+    });
+    let built_in = CATALOG.presets.iter().find(|it| it.id == preset.id);
+    if built_in.is_some_and(|it| !it.platforms.contains(&Platform::Android)) {
+        shared["platforms"] = json!(["windows"]);
+    }
+    shared
 }
 
 fn vector() -> Value {

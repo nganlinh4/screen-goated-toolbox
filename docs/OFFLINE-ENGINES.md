@@ -7,6 +7,11 @@ without rebuilding the framework. The removed implementations remain in git
 history: check out commit `23471bf6` (the last commit that contains them) or run
 `git log --diff-filter=D -- <path>` on any path listed below.
 
+One offline model ships on Windows: `local-screen-reader-vision`, an image model
+of the presets. It hands the picture to the reader that Screen Translate
+downloads and starts (`src/overlay/screen_translate/plain_text.rs`), ignores
+prompts, is never a fallback, and never passes a picture on to an online model.
+
 ## Where a new engine plugs in
 
 1. **Catalog entry** (`catalog/model_catalog.json`, rules in `catalog/README.md`)

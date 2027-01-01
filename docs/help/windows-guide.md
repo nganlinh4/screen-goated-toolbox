@@ -8,6 +8,8 @@ The Windows app is a portable executable. The main window provides the visual pr
 
 Windows supports screen, window, region, microphone, system-audio, and supported per-app capture workflows. Result overlays can stream text, render Markdown, remain above other windows, and expose copy or save actions appropriate to the result.
 
+The Extract text (offline) preset reads a captured picture on your PC without an internet connection or a key. The first use downloads the reader, which Screen Translate also uses, and shows the progress. It copies the text like Extract text does. It reads English, Vietnamese, Korean, Chinese, Japanese and several other scripts.
+
 ## Computer Control
 
 Computer Control uses your Gemini API key and can see and operate the desktop. In any mode, click the orb, type a command and press Enter. Press Escape to dismiss the input box.

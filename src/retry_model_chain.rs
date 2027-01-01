@@ -359,7 +359,7 @@ pub(crate) fn provider_preflight_skip_reason(provider: &str, config: &Config) ->
         "ollama" => {
             return (!config.use_ollama).then(|| "PROVIDER_DISABLED:ollama".to_string());
         }
-        "google-gtx" | "qrserver" | "taalas" => return None,
+        "google-gtx" | "qrserver" | "taalas" | "local" => return None,
         _ => return Some(format!("Provider {provider} is disabled.")),
     };
     if !enabled {

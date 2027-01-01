@@ -10,6 +10,8 @@ import json
 from pathlib import Path
 from typing import Callable
 
+from model_catalog_realtime import PLATFORMS
+
 KINDS = {
     "image": "IMAGE",
     "text_select": "TEXT_SELECT",
@@ -27,6 +29,23 @@ STEP_KINDS = {
 
 def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def android_presets(catalog: dict, android_models: set[str]) -> list[dict]:
+    """The built-ins that work on Android; `platforms` names where the others do."""
+    presets = []
+    for preset in catalog["presets"]:
+        platforms = preset.get("platforms", sorted(PLATFORMS))
+        if not platforms or not set(platforms) <= PLATFORMS:
+            raise ValueError(f"{preset['id']}: platforms must be a non-empty subset of {sorted(PLATFORMS)}")
+        if "android" not in platforms:
+            continue
+        for model in (step.get("model", "") for step in preset.get("steps", [])):
+            # Constants are checked where the model catalog writes them.
+            if model and not model.isupper() and model not in android_models:
+                raise ValueError(f"{preset['id']}: Android has no model {model}")
+        presets.append(preset)
+    return presets
 
 
 def _prompt(catalog: dict, step: dict) -> str:
@@ -91,8 +110,9 @@ def _call(name: str, fields: dict, indent: str) -> list[str]:
     return [f"{indent}{name}(", *arguments, f"{indent}),"]
 
 
-def kotlin(catalog: dict, quoted: Callable[[str], str]) -> str:
-    presets = [line for preset in catalog["presets"] for line in _preset(catalog, preset, quoted)]
+def kotlin(catalog: dict, android_models: set[str], quoted: Callable[[str], str]) -> str:
+    shown = android_presets(catalog, android_models)
+    presets = [line for preset in shown for line in _preset(catalog, preset, quoted)]
     return "\n".join(
         [
             "package dev.screengoated.toolbox.mobile.shared.preset",

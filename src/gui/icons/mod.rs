@@ -284,6 +284,7 @@ pub fn provider_icon(provider: &str) -> Icon {
         "nvidia" => Icon::Rocket,
         "ollama" => Icon::Terminal,
         "qrserver" => Icon::QrCode,
+        "local" => Icon::Device,
         "taalas" => Icon::Rocket,
         _ => Icon::Settings,
     }

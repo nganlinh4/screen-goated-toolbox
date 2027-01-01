@@ -231,6 +231,7 @@ pub fn provider_full_name(provider: &str) -> &str {
         "nvidia" => "NVIDIA",
         "ollama" => "Ollama",
         "qrserver" => "QR",
+        "local" => "Screen reader",
         "taalas" => "Taalas",
         "openai" => "OpenAI",
         "anthropic" => "Anthropic",

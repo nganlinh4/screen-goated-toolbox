@@ -72,6 +72,17 @@ impl Prompt {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Platform {
+    Windows,
+    Android,
+}
+
+fn all_platforms() -> Vec<Platform> {
+    vec![Platform::Windows, Platform::Android]
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
@@ -89,6 +100,9 @@ struct BuiltIn {
     kind: Kind,
     /// By the code of each UI language.
     names: BTreeMap<String, String>,
+    /// Where it works; everywhere when left out.
+    #[serde(default = "all_platforms")]
+    platforms: Vec<Platform>,
     #[serde(default)]
     hotkeys: Vec<Hotkey>,
     /// Opens the wheel to choose a preset and has no steps of its own.
@@ -257,6 +271,7 @@ pub fn get_default_presets() -> Vec<Preset> {
     CATALOG
         .presets
         .iter()
+        .filter(|built_in| built_in.platforms.contains(&Platform::Windows))
         .map(|built_in| CATALOG.preset(built_in))
         .collect()
 }

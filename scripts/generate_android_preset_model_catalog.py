@@ -88,6 +88,14 @@ def load_manifest(manifest_path: Path) -> dict:
     return manifest
 
 
+def android_model_ids(manifest: dict) -> set[str]:
+    return {
+        model["id"]
+        for model in manifest["models"]
+        if model["enabled"] and model["provider"] in PROVIDER_MAP
+    }
+
+
 def generate_preset_kotlin(manifest: dict, output_path: Path) -> None:
     constants = manifest["constants"]
     provider_defaults = manifest["provider_defaults"]
@@ -108,7 +116,7 @@ def generate_preset_kotlin(manifest: dict, output_path: Path) -> None:
         provider = model["provider"]
         model_type = model["model_type"]
         if provider not in PROVIDER_MAP:
-            continue  # Skip models with providers not supported on Android (e.g. qwen3)
+            continue  # Android has no such provider (e.g. a reader that runs on Windows)
         if model_type not in MODEL_TYPE_MAP:
             raise SystemExit(f"Unknown model type mapping for {model_type!r}")
         if not model["enabled"]:
@@ -556,7 +564,8 @@ def main() -> None:
         generate_preset_defaults_kotlin(manifest, Path(args.preset_defaults_output))
         presets = preset_catalog.load(Path(args.manifest_source).with_name("presets.json"))
         Path(args.preset_defaults_output).with_name("GeneratedDefaultPresets.kt").write_text(
-            preset_catalog.kotlin(presets, kotlin_string), encoding="utf-8"
+            preset_catalog.kotlin(presets, android_model_ids(manifest), kotlin_string),
+            encoding="utf-8",
         )
     if args.live_output:
         generate_live_kotlin(manifest, Path(args.live_output))

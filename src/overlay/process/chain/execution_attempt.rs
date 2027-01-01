@@ -156,9 +156,9 @@ fn execute_image_block(request: ExecuteImageBlockRequest<'_>) -> anyhow::Result<
     if let RefineContext::Image(img_data) = context {
         let img = decode_image(img_data)?;
 
-        // Bridge: chain token → API-level AtomicBool
+        // Bridge: chain token → API-level AtomicBool, also while nothing arrives
         let api_cancel = Arc::new(AtomicBool::new(false));
-        let api_cancel_cb = api_cancel.clone();
+        cancel_token.register_cancel_flag(&api_cancel);
         let chain_token_cb = cancel_token.clone();
 
         translate_image_streaming(
@@ -177,7 +177,6 @@ fn execute_image_block(request: ExecuteImageBlockRequest<'_>) -> anyhow::Result<
             },
             move |chunk| {
                 if chain_token_cb.is_cancelled() {
-                    api_cancel_cb.store(true, Ordering::SeqCst);
                     return;
                 }
                 handle_streaming_chunk(

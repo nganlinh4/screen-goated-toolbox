@@ -1,4 +1,4 @@
-use super::{failure_message, retry_message};
+use super::{failure_message, outcome_message, retry_message};
 use crate::retry_model_chain::ChainFailure;
 
 fn should_advance_retry_chain(error: &str) -> bool {
@@ -155,4 +155,35 @@ fn ui_languages_without_a_locale_table_read_english() {
             failure_message(&failure, "en", None)
         );
     }
+}
+
+#[test]
+fn the_reader_on_this_pc_speaks_of_itself_and_not_of_a_provider() {
+    use crate::gui::locale::LocaleText;
+    use crate::overlay::screen_translate::{NoTextFound, failure::Stage};
+    use anyhow::{Context as _, anyhow};
+
+    for lang in ["en", "vi", "ko"] {
+        let text = LocaleText::get(lang);
+        let said = |error: anyhow::Error| outcome_message(&error, lang).unwrap();
+        assert_eq!(said(NoTextFound.into()), text.overlay.text_not_found);
+        let failed = |stage| Err::<(), _>(anyhow!("worker pipe closed")).context(stage);
+        for (stage, (title, _)) in [
+            (
+                Stage::Reading,
+                text.screen_translate.screen_translate_reading_failed,
+            ),
+            (
+                Stage::ReaderStart,
+                text.screen_translate.screen_translate_reader_failed,
+            ),
+        ] {
+            let message = said(failed(stage).unwrap_err());
+            assert!(
+                message.starts_with(title) && !message.contains("pipe"),
+                "{message}"
+            );
+        }
+    }
+    assert_eq!(outcome_message(&anyhow!("HTTP 500"), "en"), None);
 }

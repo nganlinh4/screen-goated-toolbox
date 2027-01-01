@@ -138,6 +138,15 @@ fn translate_image_streaming_inner(
         request_timeout,
     } = request;
 
+    if Provider::from_wire(&provider) == Some(Provider::Local) {
+        // The reader takes the whole picture: nothing is made smaller to be sent.
+        trace.mark_provider_started();
+        let cancelled = cancel_token.unwrap_or_default();
+        let text = crate::overlay::screen_translate::read_text(&image, &cancelled)?;
+        on_chunk(&text);
+        return Ok(text);
+    }
+
     let saved_openrouter_key = crate::APP
         .lock()
         .ok()

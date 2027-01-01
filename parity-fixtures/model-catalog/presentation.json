@@ -1,5 +1,5 @@
 {
-  "version": 22,
+  "version": 23,
   "id_rule": {
     "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*-(?:text|vision|audio|search)$",
     "forbidden_lifecycle_segments": [
@@ -18,7 +18,8 @@
       "openrouter": "openrouter-",
       "nvidia": "nvidia-",
       "taalas": "taalas-",
-      "qrserver": "qrserver-"
+      "qrserver": "qrserver-",
+      "local": "local-"
     }
   },
   "localized_name_prefixes": {
@@ -29,7 +30,8 @@
     "openrouter": "O ",
     "nvidia": "N ",
     "taalas": "T ",
-    "qrserver": "QR "
+    "qrserver": "QR ",
+    "local": "L "
   },
   "localized_name_cases": [
     {

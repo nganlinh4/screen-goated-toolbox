@@ -14,6 +14,7 @@ PROVIDER_NAME_PREFIXES = {
     "nvidia": "N",
     "taalas": "T",
     "qrserver": "QR",
+    "local": "L",
 }
 
 PROVIDER_ID_PREFIXES = {
@@ -25,6 +26,7 @@ PROVIDER_ID_PREFIXES = {
     "nvidia": "nvidia-",
     "taalas": "taalas-",
     "qrserver": "qrserver-",
+    "local": "local-",
 }
 
 FORBIDDEN_NAME_TERMS = {

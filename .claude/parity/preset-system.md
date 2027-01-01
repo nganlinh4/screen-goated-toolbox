@@ -20,6 +20,9 @@
   both platforms. Windows reads it in `src/config/preset/defaults/mod.rs`;
   `scripts/preset_catalog.py` writes the Kotlin for Android at build time.
   Never define a built-in or a copy of its prompt anywhere else.
+- A built-in that needs something one platform lacks names the others in
+  `platforms`. Android then has neither the preset nor its model; the shared
+  vector keeps the preset with its `platforms`, and the Android replay skips it.
 - Saved settings hold full copies of prompts: every built-in on Windows, and
   the steps of an edited built-in on Android. A saved prompt that is word for
   word a released one follows the current prompt on load; anything the user

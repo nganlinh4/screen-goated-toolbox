@@ -70,3 +70,25 @@ fn auto_retry_weighs_quality_against_latency_like_the_adaptive_merge() {
     let picked = preferred_candidate(models.iter(), &models[0].provider, &[]).unwrap();
     assert_eq!(picked.id, "strong-slightly-slower");
 }
+
+#[test]
+fn the_reader_on_this_pc_is_used_only_when_chosen() {
+    const READER: &str = "local-screen-reader-vision";
+    let config = Config {
+        api_key: "test-groq-key".to_string(),
+        ..Default::default()
+    };
+    assert!(super::provider_is_available("local", &config));
+    // Its own failure ends the step: a picture read here is never sent elsewhere.
+    assert!(crate::model_config::model_is_non_llm(READER));
+    let next = |failed: &[String]| {
+        let kind = RetryChainKind::ImageToText;
+        resolve_next_retry_model("", failed, &HashSet::new(), kind, false, &config)
+    };
+    let mut failed = Vec::new();
+    while let Some(model) = next(&failed) {
+        assert_ne!(model.id, READER);
+        failed.push(model.id);
+    }
+    assert!(!failed.is_empty());
+}

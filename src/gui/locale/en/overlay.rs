@@ -36,6 +36,7 @@ pub(super) const fn get() -> OverlayLocaleText {
         chain_image_search_unsupported: "Search is not supported for image requests.",
         chain_search_required: "This model requires search to be enabled.",
         qr_not_found: "No QR code was found in the image.",
+        text_not_found: "No text was found in the image.",
         no_speech_heard: "No speech was heard in the recording.",
         recording_time_limit: "Recording stopped at the 10-minute limit.",
         audio_no_processing_block: "This audio preset has no step that processes the recording.",

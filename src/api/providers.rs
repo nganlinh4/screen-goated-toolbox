@@ -22,6 +22,8 @@ pub enum Provider {
     Ollama,
     /// Free QR-code rendering service used by the vision image payload path.
     Qrserver,
+    /// Runs on this PC: the downloaded screen reader, for pictures.
+    Local,
 }
 
 impl Provider {
@@ -38,6 +40,7 @@ impl Provider {
             "taalas" => Self::Taalas,
             "ollama" => Self::Ollama,
             "qrserver" => Self::Qrserver,
+            "local" => Self::Local,
             _ => return None,
         })
     }

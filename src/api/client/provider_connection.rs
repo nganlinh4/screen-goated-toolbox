@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use super::first_token::{self, FirstTokenGuard};
 use super::{RequestTimeouts, UREQ_RESPONSE_AGENT, with_request_timeout};
+use crate::api::providers::Provider;
 use crate::task_runtime::{TaskClass, spawn_detached};
 
 const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -28,9 +29,14 @@ fn origin(provider: &str) -> Option<&'static str> {
     })
 }
 
-/// Opens a connection to `model_id`'s provider in the background, for a request
-/// that follows once the user has selected, typed or spoken its input.
+/// Gets `model_id` ready in the background, for a request that follows once the
+/// user has selected, typed or spoken its input: opens a connection to its
+/// provider, or starts the reader on this PC.
 pub(crate) fn prepare_for_model(model_id: &str) {
+    if is_on_this_pc(model_id) {
+        crate::overlay::screen_translate::prepare_reader();
+        return;
+    }
     let Some(origin) = usable_origin(model_id) else {
         return;
     };
@@ -42,6 +48,11 @@ pub(crate) fn prepare_for_model(model_id: &str) {
             crate::log_info!("[Provider] {origin} was not prepared: {error}");
         }
     });
+}
+
+fn is_on_this_pc(model_id: &str) -> bool {
+    crate::model_config::get_model_by_id(model_id)
+        .is_some_and(|model| Provider::from_wire(&model.provider) == Some(Provider::Local))
 }
 
 /// The provider's address when its first request can go out: switched on, with a key.
@@ -177,7 +188,7 @@ mod tests {
         for provider in ["google", "groq", "openrouter", "nvidia"] {
             assert!(origin(provider).is_some_and(|origin| origin.starts_with("https://")));
         }
-        for provider in ["ollama", "gemini-live", "google-gtx", "qrserver"] {
+        for provider in ["ollama", "gemini-live", "google-gtx", "qrserver", "local"] {
             assert_eq!(origin(provider), None);
         }
     }

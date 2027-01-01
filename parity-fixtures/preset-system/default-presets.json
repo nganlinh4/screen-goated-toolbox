@@ -207,6 +207,46 @@
       "blockConnections": [],
       "blocks": [
         {
+          "autoCopy": true,
+          "autoSpeak": false,
+          "languageVars": {
+            "language1": "Vietnamese"
+          },
+          "model": "local-screen-reader-vision",
+          "prompt": "",
+          "renderMode": "markdown_stream",
+          "searchEnabled": false,
+          "showOverlay": false,
+          "streamingEnabled": false,
+          "type": "image"
+        }
+      ],
+      "continuousInput": false,
+      "graphExplicit": false,
+      "hideRecordingUi": false,
+      "id": "preset_ocr_offline",
+      "isFavorite": false,
+      "isMaster": false,
+      "isUpcoming": false,
+      "kind": "image",
+      "names": {
+        "en": "Extract text (offline)",
+        "ko": "텍스트 추출 (오프라인)",
+        "vi": "Lấy text từ ảnh (offline)"
+      },
+      "platforms": [
+        "windows"
+      ],
+      "promptMode": "fixed",
+      "showControllerUi": false
+    },
+    {
+      "autoPaste": false,
+      "autoPasteNewline": false,
+      "autoStopRecording": false,
+      "blockConnections": [],
+      "blocks": [
+        {
           "autoCopy": false,
           "autoSpeak": true,
           "languageVars": {

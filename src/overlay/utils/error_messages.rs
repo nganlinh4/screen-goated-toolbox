@@ -15,15 +15,22 @@ pub(crate) fn failure_message(failure: &UserFailure, lang: &str, feature: Option
     }
 }
 
-/// An outcome that is not a provider failure but still ends the step, in
-/// its own words: a QR scan that found no code, or a recording without speech.
+/// An outcome that is not a provider failure but still ends the step, in its
+/// own words: a QR scan that found no code, a picture without text, a recording
+/// without speech, or the reader on this PC that could not do its part.
 pub(crate) fn outcome_message(error: &anyhow::Error, lang: &str) -> Option<String> {
-    use crate::user_failure::typed_cause;
+    use crate::overlay::screen_translate::{NoTextFound, failure};
+    use crate::user_failure::{join_sentence, typed_cause};
     let overlay = LocaleText::get(lang).overlay;
     if typed_cause::<crate::api::QrNotFound>(error).is_some() {
         Some(overlay.qr_not_found.to_string())
     } else if typed_cause::<crate::api::audio::NoSpeech>(error).is_some() {
         Some(overlay.no_speech_heard.to_string())
+    } else if typed_cause::<NoTextFound>(error).is_some() {
+        Some(overlay.text_not_found.to_string())
+    } else if typed_cause::<failure::Stage>(error).is_some() {
+        let notice = failure::notice(error, lang);
+        Some(join_sentence(&notice.title, &notice.hint))
     } else {
         None
     }

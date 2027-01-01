@@ -405,6 +405,7 @@ fn provider_prefix(provider: &str) -> &str {
         "nvidia" => "N",
         "taalas" => "T",
         "qrserver" => "QR",
+        "local" => "L",
         _ => panic!("provider {provider:?} has no localized-name prefix"),
     }
 }
@@ -417,6 +418,7 @@ fn provider_id_prefix(provider: &str) -> &str {
         "nvidia" => "nvidia-",
         "taalas" => "taalas-",
         "qrserver" => "qrserver-",
+        "local" => "local-",
         _ => panic!("provider {provider:?} has no internal-ID prefix"),
     }
 }

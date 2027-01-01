@@ -45,7 +45,7 @@ pub const WIPE_SIGNAL: &str = "\x00WIPE\x00";
 /// shared progress-idle watchdog. This is a transport capability, independent
 /// of whether the caller presents partial output.
 pub fn endpoint_supports_progress_streaming(provider: &str, api_model: &str) -> bool {
-    !(matches!(provider, "google-gtx" | "taalas")
+    !(matches!(provider, "google-gtx" | "taalas" | "local")
         || provider == "groq" && api_model.starts_with("groq/compound"))
 }
 

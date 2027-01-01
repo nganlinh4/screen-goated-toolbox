@@ -21,6 +21,7 @@ mod lab_output;
 #[cfg(debug_assertions)]
 mod lab_queue;
 mod order;
+mod plain_text;
 mod processing;
 mod render;
 mod render_mailbox;
@@ -33,9 +34,12 @@ mod schema;
 pub(crate) mod source_bounds;
 pub(crate) mod stream_parser;
 pub(crate) mod subtitles;
+mod text_layout;
 mod text_metrics;
 mod translation_validation;
 mod units;
+
+pub(crate) use plain_text::{NoTextFound, prepare_reader, read_text};
 
 static CAPTURE_HANDLER: crate::overlay::image_capture_target::ImageCaptureHandler =
     crate::overlay::image_capture_target::ImageCaptureHandler {
@@ -50,9 +54,7 @@ pub(crate) fn capture_target() -> crate::overlay::image_capture_target::ImageCap
 
 /// Gets the text detector and the translation provider ready while the user selects.
 pub(crate) fn prepare() {
-    detector::prepare(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
-        false,
-    )));
+    prepare_reader();
     let model = crate::APP
         .lock()
         .map(|app| app.config.screen_translate.translation_model.clone());

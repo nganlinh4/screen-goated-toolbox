@@ -149,7 +149,7 @@ fn locale_leaf_fields_have_one_section_owner() {
             32,
         ),
         ("tool_runtime", include_str!("tool_runtime.rs"), 2),
-        ("overlay", include_str!("overlay.rs"), 50),
+        ("overlay", include_str!("overlay.rs"), 51),
         ("auxiliary", include_str!("auxiliary.rs"), 12),
         ("failure", include_str!("failure.rs"), 33),
         ("computer_control", include_str!("computer_control.rs"), 20),
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 677);
+    assert_eq!(owners.len(), 678);
     assert_eq!(owners["transcript_load_failed"], "translation_gummy");
     assert_eq!(owners["transcript_write_failed"], "translation_gummy");
     assert_eq!(owners["history_write_failed"], "workspace");
