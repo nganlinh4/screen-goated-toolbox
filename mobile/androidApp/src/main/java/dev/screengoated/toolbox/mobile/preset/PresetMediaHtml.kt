@@ -1,6 +1,6 @@
 package dev.screengoated.toolbox.mobile.preset
 
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 import java.util.Base64
@@ -34,7 +34,7 @@ private fun generateImageDisplayHtml(imageBytes: ByteArray): String {
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <style>
-            ${overlayFontCss()}
+            ${overlayBaseCss()}
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body {
                 width: 100%;
@@ -101,7 +101,7 @@ private fun generateAudioPlayerHtml(audioBytes: ByteArray, uiLanguage: String): 
             <meta charset="UTF-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <style>
-            ${overlayFontCss()}
+            ${overlayBaseCss()}
             * { margin: 0; padding: 0; box-sizing: border-box; }
             html, body {
                 width: 100%;

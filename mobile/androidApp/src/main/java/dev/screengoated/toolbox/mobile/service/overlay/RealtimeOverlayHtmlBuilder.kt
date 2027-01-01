@@ -33,7 +33,7 @@ internal class RealtimeOverlayHtmlBuilder(
         return htmlCache.getOrPut(settings) {
             val locale = MobileLocaleText.forLanguage(DEFAULT_TEMPLATE_LANGUAGE)
             val replacements = linkedMapOf(
-                "FONT_CSS" to overlayFontCss(),
+                "FONT_CSS" to overlayBaseCss(),
                 "CSS_CONTENT" to overlayCss(
                     baseCss = baseCss,
                     glowColor = if (settings.isTranslation) "#ff9633" else "#00c8ff",

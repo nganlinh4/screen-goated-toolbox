@@ -1,7 +1,7 @@
 package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import org.json.JSONObject
 
 internal data class PresetTextInputHtmlSettings(
@@ -26,7 +26,7 @@ internal class PresetTextInputHtmlBuilder(private val asset: (String) -> String)
         val copy = copy(settings.lang)
         val values = mapOf(
             "THEME_ATTR" to "data-theme=\"${if (settings.isDark) "dark" else "light"}\"",
-            "FONT_CSS" to overlayFontCss(),
+            "FONT_CSS" to overlayBaseCss(),
             "CSS" to css(settings.isDark),
             "TITLE_TEXT" to htmlEscape(settings.title),
             "PLACEHOLDER" to htmlEscape(settings.placeholder),

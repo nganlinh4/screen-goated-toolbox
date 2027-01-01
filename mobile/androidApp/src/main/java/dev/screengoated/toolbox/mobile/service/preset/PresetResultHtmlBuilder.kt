@@ -2,7 +2,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 
 import android.content.Context
 import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 
 internal data class PresetResultHtmlSettings(
     val isDark: Boolean,
@@ -63,7 +63,7 @@ internal class PresetResultHtmlBuilder(private val asset: (String) -> String) {
 
     fun build(settings: PresetResultHtmlSettings): String {
         val replacements = linkedMapOf(
-            "FONT_CSS" to overlayFontCss(),
+            "FONT_CSS" to overlayBaseCss(),
             "THEME_CSS" to if (settings.isDark) themeCssDark else themeCssLight,
             "WINDOW_CHROME_CSS" to presetResultCss(settings.isDark),
             "MARKDOWN_CSS" to markdownCss,

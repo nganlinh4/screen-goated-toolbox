@@ -1,7 +1,12 @@
 package dev.screengoated.toolbox.mobile.service.overlay
 
-internal fun overlayFontCss(): String {
+/** A WebView lays a blue rectangle over whatever a finger presses. Our pages answer a press themselves. */
+internal const val NO_TAP_TINT_CSS = "html { -webkit-tap-highlight-color: transparent; }"
+
+/** What every overlay page starts with. */
+internal fun overlayBaseCss(): String {
     return """
+        $NO_TAP_TINT_CSS
         @font-face {
             font-family: 'Google Sans Flex';
             font-style: normal;

@@ -3,7 +3,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 import android.content.Context
 import android.view.WindowManager
 import dev.screengoated.toolbox.mobile.preset.ResolvedPreset
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import org.json.JSONObject
 
 /** Windows selection badge with explicit touch capture and stop controls. */
@@ -46,7 +46,7 @@ internal class PresetContinuousSelection(
             document.querySelector('.badges-wrapper').appendChild(stop);
             </script>
         """.trimIndent()
-        val html = template.replace("{{FONT_CSS}}", overlayFontCss())
+        val html = template.replace("{{FONT_CSS}}", overlayBaseCss())
             .replace("{{TEXT}}", escapeHtml(label)).replace("</body>", "$shim</body>")
         val density = context.resources.displayMetrics.density
         val width = (300 * density).toInt().coerceAtMost(context.resources.displayMetrics.widthPixels)

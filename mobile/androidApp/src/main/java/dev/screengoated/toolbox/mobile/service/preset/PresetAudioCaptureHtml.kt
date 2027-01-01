@@ -3,7 +3,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 import android.content.Context
 import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
 import dev.screengoated.toolbox.mobile.service.overlay.overlayBridgePrelude
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import kotlin.math.roundToInt
 
 internal data class PresetAudioCaptureHtmlSettings(
@@ -42,7 +42,7 @@ internal class PresetAudioCaptureHtmlBuilder(
         }
         val copy = audioLocale(settings.uiLanguage)
         val replacements = linkedMapOf(
-            "FONT_CSS" to overlayFontCss(),
+            "FONT_CSS" to overlayBaseCss(),
             "TEXT_RECORDING" to copy.recording,
             "TEXT_PROCESSING" to copy.processing,
             "TEXT_WARMUP" to copy.warmup,

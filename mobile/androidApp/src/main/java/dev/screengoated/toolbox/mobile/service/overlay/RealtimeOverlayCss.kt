@@ -83,14 +83,6 @@ internal fun overlayCss(
             .language-btn {
                 flex-shrink: 0;
             }
-            .ctrl-btn,
-            .vis-btn,
-            .audio-icon,
-            .model-icon,
-            .trans-model-icon,
-            .language-btn {
-                -webkit-tap-highlight-color: transparent;
-            }
             .language-btn {
                 font-family: 'Google Sans Flex', sans-serif;
                 font-variation-settings: 'wght' 650, 'ROND' 100;

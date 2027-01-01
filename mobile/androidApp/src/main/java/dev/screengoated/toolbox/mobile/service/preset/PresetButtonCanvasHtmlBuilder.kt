@@ -3,7 +3,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 import android.content.Context
 import dev.screengoated.toolbox.mobile.preset.triLang
 import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 
 internal data class PresetButtonCanvasHtmlSettings(
@@ -22,7 +22,7 @@ internal class PresetButtonCanvasHtmlBuilder(
 
     fun build(settings: PresetButtonCanvasHtmlSettings): String {
         val replacements = linkedMapOf(
-            "FONT_CSS" to overlayFontCss(),
+            "FONT_CSS" to overlayBaseCss(),
             "THEME_CSS" to if (settings.isDark) darkThemeCss else lightThemeCss,
             "BASE_CSS" to canvasCss,
             "CANVAS_JS" to canvasJs

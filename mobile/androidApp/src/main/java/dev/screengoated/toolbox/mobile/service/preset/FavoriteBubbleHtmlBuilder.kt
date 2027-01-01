@@ -3,7 +3,7 @@ package dev.screengoated.toolbox.mobile.service.preset
 import dev.screengoated.toolbox.mobile.preset.ResolvedPreset
 import dev.screengoated.toolbox.mobile.preset.triLang
 import dev.screengoated.toolbox.mobile.service.overlay.fillOverlayTemplate
-import dev.screengoated.toolbox.mobile.service.overlay.overlayFontCss
+import dev.screengoated.toolbox.mobile.service.overlay.overlayBaseCss
 import dev.screengoated.toolbox.mobile.shared.preset.PresetType
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 
@@ -25,7 +25,7 @@ internal class FavoriteBubbleHtmlBuilder(
 ) {
     fun build(settings: FavoriteBubblePanelSettings): String {
         val replacements = linkedMapOf(
-            "FONT_CSS" to overlayFontCss(),
+            "FONT_CSS" to overlayBaseCss(),
             "PANEL_CSS" to favoriteBubblePanelCss(settings.isDark),
             "KEEP_OPEN_LABEL" to htmlEscape(
                 localize(settings.lang, "Keep open", "Giữ mở", "계속 열기"),

@@ -7,6 +7,7 @@ import dev.screengoated.toolbox.mobile.preset.PresetResultWindowId
 import dev.screengoated.toolbox.mobile.preset.PresetResultWindowState
 import dev.screengoated.toolbox.mobile.preset.surfaceStreamingEnabled
 import dev.screengoated.toolbox.mobile.preset.transportStreamingEnabled
+import dev.screengoated.toolbox.mobile.service.overlay.NO_TAP_TINT_CSS
 import dev.screengoated.toolbox.mobile.shared.preset.DefaultPresets
 import dev.screengoated.toolbox.mobile.shared.preset.PresetInput
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
@@ -46,6 +47,7 @@ class PresetOverlayHtmlTest {
             ),
         )
 
+        assertTrue(html.contains(NO_TAP_TINT_CSS))
         assertTrue(html.contains("keep-open-row visible"))
         assertTrue(html.contains("toggleKeepOpen()"))
         assertTrue(html.contains("resizeBubble('desc')"))
@@ -98,6 +100,7 @@ class PresetOverlayHtmlTest {
                 owner = "1",
             ),
         )
+        assertTrue(html.contains(NO_TAP_TINT_CSS))
 
         canonicalWindowsFiles.forEach { relativePath ->
             assertTrue("missing canonical Windows text-input source $relativePath", File(repoRoot(), relativePath).exists())

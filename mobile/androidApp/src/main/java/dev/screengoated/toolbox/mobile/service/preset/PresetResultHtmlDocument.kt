@@ -54,7 +54,6 @@ internal fun presetResultCss(isDark: Boolean): String {
             overflow-y: hidden;
             overflow-x: hidden;
             touch-action: manipulation;
-            -webkit-tap-highlight-color: transparent;
             -webkit-touch-callout: default;
             scrollbar-width: none;
         }

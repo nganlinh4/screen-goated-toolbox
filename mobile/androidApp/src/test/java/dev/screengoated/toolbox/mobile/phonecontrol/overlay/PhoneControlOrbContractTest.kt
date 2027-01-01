@@ -1,5 +1,6 @@
 package dev.screengoated.toolbox.mobile.phonecontrol.overlay
 
+import dev.screengoated.toolbox.mobile.service.overlay.NO_TAP_TINT_CSS
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
@@ -60,6 +61,7 @@ class PhoneControlOrbContractTest {
         assertTrue(invariants.getValue("captionFontReadyBeforeVisible").jsonPrimitive.boolean)
         assertEquals("shared_product_font", invariants.string("captionFontPayloadOwner"))
         assertTrue(PHONE_CONTROL_ORB_RENDERER_CSS.contains("@font-face"))
+        assertTrue(PHONE_CONTROL_ORB_RENDERER_CSS.contains(NO_TAP_TINT_CSS))
         assertTrue(PHONE_CONTROL_ORB_RENDERER_CSS.contains(PHONE_CONTROL_ORB_FONT_URL))
         assertTrue(isPhoneControlOrbFontRequest(PHONE_CONTROL_ORB_FONT_URL, "GET"))
         assertTrue(!isPhoneControlOrbFontRequest("$PHONE_CONTROL_ORB_FONT_URL?stale=1", "GET"))

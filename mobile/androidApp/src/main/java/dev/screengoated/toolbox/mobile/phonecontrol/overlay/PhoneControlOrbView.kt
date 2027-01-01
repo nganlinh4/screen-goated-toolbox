@@ -10,6 +10,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import dev.screengoated.toolbox.mobile.phonecontrol.GeneratedPhoneControlContract
 import dev.screengoated.toolbox.mobile.phonecontrol.PhoneControlLog
+import dev.screengoated.toolbox.mobile.service.overlay.NO_TAP_TINT_CSS
 import dev.screengoated.toolbox.mobile.service.overlay.configureOverlayWebViewRendering
 import dev.screengoated.toolbox.mobile.ui.icons.MaterialSymbolSvgs
 import java.net.URI
@@ -30,6 +31,7 @@ internal const val PHONE_CONTROL_ORB_RENDERER_CSS = """
       font-display:swap;
       src:url('$PHONE_CONTROL_ORB_FONT_URL') format('woff');
     }
+    $NO_TAP_TINT_CSS
     #c{pointer-events:none!important}
     #cmd{display:none!important}
 """
