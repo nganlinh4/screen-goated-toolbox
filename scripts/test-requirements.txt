@@ -1,2 +1,4 @@
 ecdsa==0.19.2
+numpy==2.3.5
+onnx==1.20.1
 zlib-ng==1.0.0

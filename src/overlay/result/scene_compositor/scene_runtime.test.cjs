@@ -72,6 +72,7 @@ function harness() {
   };
   const context = vm.createContext({
     window, console,
+    CSSStyleSheet: class { text = ''; replaceSync(text) { this.text = text; } },
     document: {
       getElementById: id => (id === 'scene' ? scene : id === 'sgt-theme-css' ? themeStyle : null),
       createElement: element,
@@ -146,7 +147,7 @@ test('late result assets upgrade live and future shadow roots without replacing 
   h.commands.upsertCard(h.model(2, { document: '<p>raw</p>' }));
   const body = h.entry(1).bodyElement;
   const original = body.innerHTML;
-  const style = id => h.entry(id).directHost.shadowRoot.querySelector('style').textContent;
+  const style = id => h.entry(id).directHost.shadowRoot.adoptedStyleSheets.map(sheet => sheet.text).join('');
   assert.equal(style(1), '');
   h.window.__SGT_INSTALL_RESULT_CSS__('.math { color: red; }');
   assert.deepEqual(rendered, [body]);

@@ -29,6 +29,18 @@ class DevCacheTests(unittest.TestCase):
             shutil.copyfile(SCRIPT.with_name(name), self.script.with_name(name))
         shutil.copytree(SCRIPT.with_name("cache_maintenance"), self.script.with_name("cache_maintenance"))
 
+    def prune_from_command_line(self, root, *extra):
+        result = subprocess.run(
+            [
+                "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(self.script), "-Action", "Prune", "-CacheRoot", str(root),
+                "-MaxGiB", "5", "-InactiveDays", "1", *extra, "-Apply",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_cache_root_inside_checkout_is_rejected_before_creation(self):
         for root in [self.checkout, self.checkout / "cache"]:
             with self.subTest(root=root):
@@ -53,30 +65,7 @@ class DevCacheTests(unittest.TestCase):
             checkpoint.parent.mkdir(parents=True)
             checkpoint.write_text("{}", encoding="utf-8")
 
-            subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(self.script),
-                    "-Action",
-                    "Prune",
-                    "-CacheRoot",
-                    str(root),
-                    "-MaxGiB",
-                    "5",
-                    "-InactiveDays",
-                    "1",
-                    "-ProtectLane",
-                    "package",
-                    "-Apply",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            self.prune_from_command_line(root, "-ProtectLane", "package")
 
             self.assertTrue(checkpoint.is_file())
 
@@ -93,28 +82,7 @@ class DevCacheTests(unittest.TestCase):
                 record.write_text("{}", encoding="utf-8")
                 os.utime(record, (old_time, old_time))
 
-            subprocess.run(
-                [
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(self.script),
-                    "-Action",
-                    "Prune",
-                    "-CacheRoot",
-                    str(root),
-                    "-MaxGiB",
-                    "5",
-                    "-InactiveDays",
-                    "1",
-                    "-Apply",
-                ],
-                check=True,
-                capture_output=True,
-                text=True,
-            )
+            self.prune_from_command_line(root)
 
             for record in records:
                 self.assertTrue(record.is_file())

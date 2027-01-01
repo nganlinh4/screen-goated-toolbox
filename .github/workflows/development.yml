@@ -90,7 +90,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           components: rustfmt, clippy
-          targets: aarch64-linux-android
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
@@ -102,6 +101,8 @@ jobs:
             ~/AppData/Local/SGT-Development/cache/cargo/dev
           key: windows-native-rust-${{ hashFiles('native/**/Cargo.lock', '.cargo/**', 'scripts/*egui*') }}
       - run: python -m scripts.check_native
+      # rust-toolchain.toml picks the version, so the target has to go to that one and not to stable.
+      - run: rustup target add aarch64-linux-android
       - name: Control core Android target check
         run: cargo check --manifest-path native/control_core/Cargo.toml --features jni --target aarch64-linux-android --locked
 
@@ -143,6 +144,8 @@ jobs:
       - run: npm --prefix screen-record ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
         working-directory: screen-record
+      # One contract opens the built page, and built pages are not in the repository.
+      - run: npm --prefix translation-gummy-ui ci --no-audit --no-fund && npm --prefix translation-gummy-ui run build
       - run: node scripts/test-javascript.mjs --suite browser
 
   python:

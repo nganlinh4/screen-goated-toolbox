@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from dev_cache_paths import package_job_parent
 from live_music_phone_models import Model, Tables, load_file
 
 os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
@@ -197,7 +198,7 @@ def convert(weights: Weights) -> bytes:
     shapes = {name: tf.TensorSpec((1, *shape), name=name) for name, shape in CARRIED.items()}
     run = tf.function(decoder.run, autograph=False)
     signature = run.get_concrete_function(x=tf.TensorSpec((1, STEPS, 1, CODE), name="x"), **shapes)
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory(dir=package_job_parent(), prefix="sgt-phone-sound-") as folder:
         tf.saved_model.save(decoder, folder, signatures={"serving_default": signature})
         converter = tf.lite.TFLiteConverter.from_saved_model(folder)
         converter.optimizations = [tf.lite.Optimize.DEFAULT]
