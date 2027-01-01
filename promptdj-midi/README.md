@@ -25,14 +25,16 @@ Windows opens it from a downloaded pack (`prompt-dj-web`), and the music engine
   changes on integrated graphics, not only on a fast card.
 - Without music the water rests, but only 15 seconds after the last touch, slowly, and any
   move of the mouse wakes it. Water that stops under the hand looks like a crash.
-- Few rings: the drops take turns, and a ring leaves only when the last one is far away. Many
-  narrow rings at every beat made people dizzy. Bending and ripples stay as bold as they are.
+- Few rings, but broad ones: the drops take turns, and a ring leaves only when calm ink lies
+  behind the last one. Many narrow rings at every beat made people dizzy. Bending, ripples and
+  outlines stay bold.
 - Nothing stamps its shape onto its neighbour. A drop has a soft skin (`pond/skin.ts`), two
   drops that meet share one border, and the water flows around both (`PUSH` in the shaders).
 - Every window from 480 × 320 up works, also while it is pulled. Lengths are window heights.
 - Names stay readable: every ink keeps a contrast of at least 3:1 to its letters.
 - With reduced motion nothing splashes or taps.
-- The font and the icons are the app's own (`ui-shared/`).
+- The font and the icons are the app's own (`ui-shared/`), in their rounded variant. A canvas
+  that draws text has to be part of the page, or its letters get sharp corners.
 
 ## Commands
 

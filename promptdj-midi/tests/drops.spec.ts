@@ -3,10 +3,10 @@ import { test } from 'node:test';
 
 import { SILENCE } from '../src/music/ear';
 import { LEAST_AMOUNT, MOST_INKS, Pond } from '../src/pond/pond';
-import { RING_SPACE } from '../src/pond/rings';
+import { RING_SPACE, Rings } from '../src/pond/rings';
 import { RIM, Skin, wallBetween } from '../src/pond/skin';
 import { pace } from '../src/stage';
-import { CLEAR_WATER } from '../src/water/water';
+import { CLEAR_WATER, LINE_INK } from '../src/water/water';
 
 const RADIUS = 0.25;
 const BEAT = { ...SILENCE, level: 0.6, hit: 0.8 };
@@ -68,7 +68,21 @@ test('only one drop at a time lets go of a ring, and its rings stay far apart', 
   }
   // Sixty beats used to make sixty rings and more around every drop.
   for (const [id, count] of starts) assert.ok(count >= 6 && count <= 24, `${id} let go of ${count} rings`);
-  assert.ok(RING_SPACE > 0.1);
+});
+
+test('a ring is broad, its outline is bold, and calm ink follows', () => {
+  for (const radius of [0.08, 0.25]) {
+    const rings = new Rings(), speed = 0.1, dt = 1 / 240, left = new Map<number | null, number>();
+    assert.ok(rings.ready);
+    rings.start(0.8, radius);
+    for (let i = 0; i < 4000 && !rings.ready; i++) {
+      const ink = rings.flow(dt, speed, radius);
+      left.set(ink, (left.get(ink) ?? 0) + speed * dt);
+    }
+    assert.ok(left.get(CLEAR_WATER)! > 0.18 * radius && left.get(CLEAR_WATER)! < 0.3 * radius, `ring ${left.get(CLEAR_WATER)}`);
+    assert.ok(left.get(LINE_INK)! > 0.045 * radius && left.get(LINE_INK)! < 0.08 * radius, `outline ${left.get(LINE_INK)}`);
+    assert.ok(rings.ready && rings.away >= RING_SPACE, `calm ${rings.away}`);
+  }
 });
 
 test('a drop that is thrown pushes the next one away, and the hand is stronger than any drop', () => {

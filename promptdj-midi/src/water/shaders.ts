@@ -359,11 +359,12 @@ void main() {
   float shine = dot(rise, vec2(-0.7, 0.7));
   color += shine * mix(0.13, 0.20, night);
 
-  // A line just inside the rim shows what the hand would take.
+  // A line just inside the rim shows what the hand would take. Ripples do not bend it, because
+  // a strong one would squeeze it to a hair.
   if (lit.w > 0.0) {
-    vec2 away = bent * size - lit.xy;
-    float off = abs(length(away) - rim(int(lit.z), away) + 0.013) * float(textureSize(letters, 0).y);
-    color = mix(color, colors[8].rgb, 0.8 * clamp(2.0 - off, 0.0, 1.0));
+    vec2 away = uv * size - lit.xy;
+    float off = abs(length(away) - rim(int(lit.z), away) + 0.016) - 0.0036;
+    color = mix(color, colors[8].rgb, 0.9 * clamp(0.5 - off * float(textureSize(letters, 0).y), 0.0, 1.0));
   }
 
   // Letters bend less than the ink, so a beat never makes them hard to read.

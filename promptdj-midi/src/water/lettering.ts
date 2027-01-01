@@ -86,6 +86,9 @@ export class Lettering {
     this.strip = document.createElement('canvas');
     this.strip.width = SHEET.width;
     this.strip.height = SHEET.row;
+    // A canvas cannot ask for rounded letters itself. Inside the page it takes them from there.
+    this.strip.style.display = 'none';
+    document.body.append(this.strip);
     this.pen = this.strip.getContext('2d')!;
   }
 
@@ -197,5 +200,5 @@ export class Lettering {
 
 /** Few steps, so a letter is drawn again only when it looks different. */
 function weight(voice: number): number {
-  return 520 + Math.round(Math.min(1, Math.max(0, voice)) * 8) * 60;
+  return 600 + Math.round(Math.min(1, Math.max(0, voice)) * 8) * 50;
 }

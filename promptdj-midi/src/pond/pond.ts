@@ -185,7 +185,10 @@ export class Pond {
     if (heard.spark > 0 && !this.still) this.flick(heard.spark);
     if (heard.hit === 0) return;
     this.strongest = Math.max(heard.hit, this.strongest * 0.93);
-    if (heard.hit > this.strongest * 0.62) whoseTurn(this.inks)?.rings.start(heard.hit);
+    if (heard.hit > this.strongest * 0.62) {
+      const next = whoseTurn(this.inks);
+      next?.rings.start(heard.hit, next.radius);
+    }
     this.flash = Math.max(this.flash, heard.hit);
     for (const ink of this.inks) {
       ink.burst = Math.max(ink.burst, (this.still ? 0.2 : 0.55) + heard.hit);
@@ -272,7 +275,7 @@ export class Pond {
     for (let i = 0; i < 16; i++) {
       const turn = (i + this.chance()) / 16 * Math.PI * 2, far = reach * (1.25 + 1.1 * this.chance() ** 1.5);
       this.flying.push({
-        x: ink.x + Math.cos(turn) * far, y: ink.y + Math.sin(turn) * far, radius: 0.005 + 0.016 * this.chance() ** 2,
+        x: ink.x + Math.cos(turn) * far, y: ink.y + Math.sin(turn) * far, radius: 0.008 + 0.02 * this.chance() ** 2,
         ink: this.chance() < 0.2 ? LINE_INK : ink.ink, wait: 0.10 + 0.25 * (far / reach - 1),
       });
     }
@@ -286,7 +289,7 @@ export class Pond {
     for (let i = 0; i < 1 + Math.round(3 * force); i++) {
       this.flying.push({
         x: x + (this.chance() - 0.5) * 0.16, y: y + (this.chance() - 0.5) * 0.16,
-        radius: 0.003 + 0.007 * this.chance() ** 2, ink, wait: 0.02 * i,
+        radius: 0.006 + 0.011 * this.chance() ** 2, ink, wait: 0.02 * i,
       });
     }
   }
