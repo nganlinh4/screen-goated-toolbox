@@ -1,0 +1,48 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu&family=Aref+Ruqaa&family=Scheherazade+New&family=Charm&family=Kanit&family=Sarabun&family=Mali&family=Tiro+Devanagari+Hindi&family=Kalam&family=Poppins:wght@600&family=Catamaran:wght@300&family=Meera+Inimai&family=Suranna&family=Ramabhadra&family=GFS+Didot&family=Comfortaa&family=Noto+Serif+Hebrew&family=Noto+Serif+Bengali&family=Noto+Serif+Khmer&family=Noto+Serif+Georgian&family=Noto+Serif+Armenian&family=Noto+Serif+Ethiopic&family=Noto+Serif+Tibetan&family=Noto+Sans+Lao&family=Noto+Sans+Cherokee&family=Noto+Sans+Tifinagh&family=Old+Standard+TT&family=Tiro+Gurmukhi&family=LXGW+WenKai+TC&family=ZCOOL+XiaoWei&family=Noto+Serif+SC&family=Shippori+Mincho&family=Yuji+Syuku&family=Kiwi+Maru&family=Noto+Serif+TC:wght@700&family=Gowun+Batang&family=Noto+Serif+Sinhala&family=Noto+Serif+Gujarati&family=Noto+Serif+Malayalam&family=Noto+Serif+Kannada&display=block">
+<!-- One phone-store page translated into 40 languages, several fonts for each script. -->
+<section data-case="forty-languages" data-size="1920x1000" data-tags="world,scripts,fonts,right-to-left">
+<style>
+section{background:#eceff3;padding:14px;columns:4;column-gap:12px;column-fill:auto}
+.card{break-inside:avoid;background:#fff;border-radius:10px;margin-bottom:10px;padding:9px 13px;overflow:hidden}.card.night{background:#1d222b;color:#e6eaf0}.card.warm{background:linear-gradient(100deg,#7a2f4a,#c8643a);color:#fff}
+.card p{margin-bottom:2px}
+</style>
+<script>
+const card = (fonts, hard, lines, look = '', size = 17) => document.write(`<div class="card ${look}" ${hard ? `data-hard="${hard}"` : ''} ${/right/.test(hard) ? 'dir="rtl"' : ''}>${lines.map((line, i) => `<p style="font:${size - 2}px/${/Nastaliq/.test(fonts[i % fonts.length]) ? 2.5 : 1.55} '${fonts[i % fonts.length]}'">${line}</p>`).join('')}</div>`);
+const none = 'no-reader';
+card(['Noto Nastaliq Urdu', 'Scheherazade New'], 'right-to-left,nastaliq', ['ایپ کو اپ ڈیٹ کرنا ضروری ہے', 'انسٹال کرنے سے پہلے ڈیٹا محفوظ کر لیں (۲٫۴ جی بی)']);
+card(['Aref Ruqaa', 'Segoe UI', 'Dubai'], 'right-to-left', ['يُولَد جميعُ الناسِ أحرارًا متساوين', 'التقييم ٤٫٨ من ٥ · أكثر من ١٠ ملايين تنزيل', 'متوافق مع Android 14 أو أحدث'], 'warm');
+card(['Tahoma', 'Scheherazade New'], 'right-to-left', ['برای ادامه، رمز یک‌بارمصرف را وارد کنید', 'پشتیبانی: ۰۲۱-۸۸۷۷۶۶۵۵ (شنبه تا چهارشنبه)'], 'night');
+card(['Segoe UI'], 'right-to-left', ['بەکارهێنانی ئەم بەرنامەیە بەخۆڕاییە', 'بارلاق ئادەملەر زانىدىنلا ئەركىن']);
+card(['Noto Serif Hebrew', 'Segoe UI'], none + ',right-to-left', ['כל בני האדם נולדו בני חורין', 'התקנה חינם · דירוג 4.8 מתוך 5']);
+card(['Charm', 'Sarabun', 'Kanit', 'Mali'], 'thai-fonts', ['มนุษย์ทั้งหลายเกิดมามีอิสระ', 'ดาวน์โหลดฟรี ไม่มีโฆษณาคั่นระหว่างใช้งาน', 'เหลือพื้นที่ไม่พอ กรุณาลบรูปภาพเก่า', 'กู้คืนรหัสผ่านที่นี่ → ตั้งค่า']);
+card(['Leelawadee UI'], 'thai-fonts', ['ผู้ใช้ ๑๒,๔๐๐ คนให้คะแนนเต็ม ๕ ดาว'], 'night', 15);
+card(['Tiro Devanagari Hindi', 'Kalam', 'Poppins'], 'indic-fonts', ['सभी मनुष्य जन्म से स्वतन्त्र हैं', 'कृपया इंटरनेट कनेक्शन जाँचें और पुनः प्रयास करें', 'निःशुल्क डाउनलोड · ४.८ ★']);
+card(['Nirmala UI'], 'indic-fonts', ['सर्व मानवी व्यक्ती जन्मतःच स्वतंत्र आहेत', 'तुमची सदस्यता ३१ जानेवारीला संपेल', 'सबै व्यक्तिहरू जन्मजात स्वतन्त्र हुन्']);
+card(['Catamaran', 'Meera Inimai', 'Nirmala UI'], 'indic-fonts', ['மனிதப் பிறிவியினர் சகலரும் சுதந்திரமாகவே', 'புதிய பதிப்பு தயார் – இப்போது நிறுவவும்', 'சேமிப்பிடம் போதவில்லை (1.9 GB தேவை)'], 'warm');
+card(['Suranna', 'Ramabhadra', 'Nirmala UI'], 'indic-fonts', ['ప్రతిపత్తిస్వత్వముల విషయమున మానవులెల్లరును', 'ఉచితంగా డౌన్‌లోడ్ చేసుకోండి', 'దయచేసి మీ పాస్‌వర్డ్ మార్చండి']);
+card(['Noto Serif Bengali', 'Nirmala UI'], none, ['সমস্ত মানুষ স্বাধীনভাবে জন্মগ্রহণ করে', 'বিনামূল্যে ডাউনলোড করুন']);
+card(['Noto Serif Gujarati', 'Noto Serif Kannada', 'Noto Serif Malayalam', 'Noto Serif Sinhala'], none, ['બધા માનવો જન્મથી સ્વતંત્ર છે', 'ಎಲ್ಲಾ ಮಾನವರೂ ಸ್ವತಂತ್ರರಾಗಿಯೇ ಜನಿಸಿದ್ದಾರೆ', 'മനുഷ്യരെല്ലാവരും തുല്യാവകാശങ്ങളോടെ', 'සියලු මනුෂ්‍යයෝ නිදහස්ව උපත ලබා ඇත'], 'night');
+card(['Tiro Gurmukhi', 'Noto Serif Tibetan'], none, ['ਸਾਰਾ ਮਨੁੱਖੀ ਪਰਿਵਾਰ ਆਜ਼ਾਦ ਹੈ', 'འགྲོ་བ་མིའི་རིགས་རྒྱུད་ཡོངས་ལ']);
+card(['Noto Serif Khmer', 'Leelawadee UI'], none, ['មនុស្សទាំងអស់កើតមកមានសេរីភាព', 'ទាញយកដោយឥតគិតថ្លៃ']);
+card(['Noto Sans Lao', 'Myanmar Text'], none, ['ມະນຸດທຸກຄົນເກີດມາມີກຽດສັກສີ', 'လူတိုင်းသည် တူညီ လွတ်လပ်သော'], 'warm');
+card(['Noto Serif Georgian', 'Noto Serif Armenian', 'Sylfaen'], none, ['ყველა ადამიანი იბადება თავისუფალი', 'Բոլոր մարդիկ ծնվում են ազատ', 'უფასო ჩამოტვირთვა']);
+card(['Noto Serif Ethiopic', 'Noto Sans Cherokee', 'Noto Sans Tifinagh'], none, ['የሰው ልጅ ሁሉ ሲወለድ ነጻ ነው', 'ᏂᎦᏓ ᎠᏂᏴᏫ ᏂᎨᎫᏓᎸᎾ', 'ⵉⵎⴷⴰⵏⴻⵏ ⴰⴽⴽⴻⵏ ⵎⴰ ⵍⵍⴰⵏ'], 'night');
+card(['GFS Didot', 'Comfortaa', 'Segoe UI'], 'greek', ['Ὅλοι οἱ ἄνθρωποι γεννιοῦνται ἐλεύθεροι', 'Δωρεάν λήψη – χωρίς διαφημίσεις', 'Ελέγξτε τη σύνδεσή σας και δοκιμάστε ξανά']);
+card(['Old Standard TT', 'Comfortaa', 'Segoe UI'], 'cyrillic-letters', ['Всѣ люди рождаются свободными', 'Усі люди народжуються вільними й рівними', 'Барлық адамдар тумысынан азат, қадір-қасиеті тең', 'Хүн бүр төрж мэндлэхдээ эрх чөлөөтэй']);
+card(['Segoe UI'], 'cyrillic-letters', ['Сва људска бића рађају се слободна (ђ, ћ, џ, њ)', 'Ҳамаи одамон озод ба дунё меоянд', 'Сите човечки суштества се раѓаат слободни', 'Бөтә кешеләр ҙә азат булып тыуалар'], 'warm', 15);
+card(['Segoe UI', 'Georgia', 'Calibri'], 'latin-accents', ['Öll börn eru jöfn – þetta er ókeypis', 'Visi žmonės gimsta laisvi ir lygūs, ąžuolų', 'Bütün insanlar özgür, onur ve haklar bakımından eşit', 'Wszyscy ludzie rodzą się wolni · źdźbło żółć', 'Minden emberi lény szabadon születik, őrült tükörfúró']);
+card(['Georgia', 'Segoe UI', 'Cambria'], 'latin-accents', ['Všichni lidé rodí se svobodní · příliš žluťoučký kůň', 'Toate ființele umane se nasc libere și egale', 'Saolaítear gach duine den chine daonna saor', 'Il-bnedmin kollha jitwieldu ħielsa u ugwali', 'Bütün insanlar ləyaqət baxımından azad doğulurlar'], 'night', 15);
+card(['Cambria', 'Segoe UI', 'Times New Roman'], 'latin-accents', ['Tất cả mọi người sinh ra đều được tự do', 'Dung lượng trống không đủ, hãy xoá bớt ảnh cũ', 'Ứng dụng đã được cập nhật · Thưởng thức ngay!']);
+card(['Ebrima', 'Segoe UI'], 'latin-accents', ['Ɗan-adam ana haifuwarsu ƴantattu', 'Gbogbo ènìyàn ni a bí ní òmìnira', 'Amekuka amegbetɔwo katã wodzi wo ablɔɖeviwoe', "Binadamu wote huzaliwa huru na sawa, ng'ombe"]);
+card(['Microsoft JhengHei', 'Noto Serif TC', 'LXGW WenKai TC'], '', ['人人生而自由，在尊嚴和權利上一律平等', '儲存空間不足，請刪除舊相片後再試一次', '響應式介面・體驗升級・鑰匙圈']);
+card(['Noto Serif SC', 'ZCOOL XiaoWei', 'Microsoft YaHei'], '', ['人人生而自由，在尊严和权利上一律平等', '需要更新应用才能继续使用', '支持离线下载，约２．４ＧＢ'], 'warm');
+card(['Yuji Syuku', 'Shippori Mincho', 'Kiwi Maru'], '', ['すべての人間は、生れながらにして自由', 'ストレージの空き容量が不足しています', 'ﾀﾞｳﾝﾛｰﾄﾞ中… あと３分']);
+card(['Gowun Batang', 'Gungsuh', 'Malgun Gothic'], '', ['모든 인간은 태어날 때부터 자유로우며', '저장 공간이 부족합니다. 뷁쀍흻', '숣꿰뚫어 읽는 앱 — 옛날 짜장면값 3,500원'], 'night');
+card(['Segoe UI', 'Malgun Gothic', 'Yu Gothic UI'], 'mixed-in-one-line', ['Cập nhật アプリ ngay để nhận 쿠폰 50%', 'Встреча в 会議室B в 15:30, не 오후 5시', '이번 주 sale: กระเป๋า & кеды от 29.900₫', 'Ο κωδικός είναι «Ж7Ñ-ß4ø»'], 'warm');
+card(['Segoe UI', 'Yu Gothic UI', 'Segoe UI Symbol'], 'symbols', ['₫150.000 · ₩3,500 · €9,99 · ₹499 · ฿120 · ₽350 · ₺75', '① ② ③ Ⅳ Ⅷ ㈱ ㎡ ㎏ ℃ ‰ ± × ÷ ≠ ≈ ∞', '↑ ↓ ⇒ ✓ ✗ ☐ ♪ § ¶ † ‡ © ™']);
+card(['Consolas', 'Segoe UI', 'Arial'], 'look-alikes', ['il1I|! O0oQ 8B 5S 2Z rn/m cl/d vv/w', 'A7kQ-0O1l-Il1I-B8S5', 'https://example.com/a?b=1&amp;c=%20#top', 'IIlllIIl.illIlI@example.org'], 'night');
+card(['Yu Gothic UI', 'Microsoft YaHei', 'Malgun Gothic'], 'look-alikes', ['未末 土士 日曰 己已巳 干千于 人入八', 'ーｰ一—― ロ口 カ力 エ工 ニ二 ハ八 タ夕', '를 롤 률 를 홍흥 뵙뵐 왜외 웬왠']);
+card(['Segoe UI'], 'faint', ['<span style="color:#d9dde2">Gray on white, almost gone</span>', '<span style="color:#dfe3e8">흰 바탕에 아주 옅은 회색 글씨</span>', '<span style="color:#e2e5ea">白地にとても薄い灰色の文字</span>', '<span style="color:#dcdfe5">Chữ xám rất nhạt trên nền trắng</span>']);
+</script>
+</section>

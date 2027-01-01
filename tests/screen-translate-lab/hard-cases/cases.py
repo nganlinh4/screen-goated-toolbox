@@ -12,6 +12,17 @@ from lab_paths import artifact_root, inputs_root  # noqa: E402
 
 KEYS = artifact_root() / "ground-truth" / "hard"
 FIRST_NUMBER = 16
+# Real pictures, kept because each shows something that no constructed screen does.
+REAL_PICTURES = {
+    "case-03": "korean-comic",
+    "case-04": "vertical-chinese-comic",
+    "case-06": "korean-english-search",
+    "case-08": "soviet-book-cover",
+    "case-11": "old-chinese-poster",
+    "case-12": "embroidered-banner",
+    "case-13": "japanese-advert",
+    "case-14": "dim-comment",
+}
 
 
 def number_for(name: str) -> int:
@@ -25,6 +36,20 @@ def number_for(name: str) -> int:
         KEYS.mkdir(parents=True, exist_ok=True)
         index.write_text(json.dumps(known, indent=1), encoding="utf-8")
     return known[name]
+
+
+def real_picture(path: Path, name: str) -> dict:
+    """A key reviewed by eye, with boxes of whole lines. Doubtful lines are ignored areas."""
+    key = json.loads(path.read_text(encoding="utf-8"))
+    doubtful = [region for region in key["regions"] if region.get("status") == "review"]
+    regions = [region | {"hard": ["real-picture"] + ["right-to-left-sign"] * (region.get("direction") == "horizontal-rl")} for region in key["regions"] if region not in doubtful]
+    ignore = key["ignore"] + [{"box": region["box"], "reason": region["note"]} for region in doubtful]
+    return key | {"name": name, "truth": "reviewed", "regions": regions, "ignore": ignore}
+
+
+def load_keys() -> list[dict]:
+    real = [real_picture(KEYS.parent / f"{case}.json", name) for case, name in REAL_PICTURES.items()]
+    return real + [json.loads(path.read_text(encoding="utf-8")) for path in sorted(KEYS.glob("case-*.json"))]
 
 
 def write_case(name: str, image: Image.Image, key: dict) -> str:

@@ -5,6 +5,10 @@
 missed    characters that no region covers, or whose region was never read
 wrong     characters read incorrectly, among those that were read
 invented  characters reported where the screen shows no text
+guessed   characters reported for a script that no reader knows
+
+Lines carry labels for what makes them hard, and the last table counts by label. A screen
+with more lines than one capture may return is left out of the totals.
 """
 from __future__ import annotations
 
@@ -13,21 +17,25 @@ import json
 import statistics
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
+from typing import NamedTuple
 
-from cases import KEYS
+from cases import KEYS, load_keys
 from lab_paths import inputs_root
 from worker import Capture, Worker
 
 SAME = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'", "′": "'", "″": '"', "—": "-", "–": "-", "−": "-", "―": "-", "·": "・", "•": "・", "～": "~", "〜": "~"})
-SCRIPTS = ("LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL", "CYRILLIC", "ARABIC", "THAI", "DEVANAGARI", "TAMIL", "TELUGU")
-WITHOUT_READER = ("HEBREW", "BENGALI", "GEORGIAN", "KHMER")
+# One letter to a reader of Arabic, Persian or Urdu, several to Unicode.
+SAME |= str.maketrans({"ی": "ي", "ى": "ي", "ک": "ك", "ہ": "ه", "ە": "ه"})
+SCRIPTS = ("LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL", "CYRILLIC", "ARABIC", "THAI", "DEVANAGARI", "TAMIL", "TELUGU", "GREEK")
+WITHOUT_READER = ("HEBREW", "BENGALI", "GEORGIAN", "KHMER", "GUJARATI", "KANNADA", "MALAYALAM", "ETHIOPIC", "GURMUKHI", "SINHALA", "TIBETAN", "LAO", "MYANMAR", "ARMENIAN", "CHEROKEE", "TIFINAGH")
 
 
 def plain(text: str) -> str:
-    """Drop differences a translator never sees: width, quote style, spacing."""
+    """Drop differences a translator never sees: width, quote style, spacing, kind of digits."""
     text = unicodedata.normalize("NFC", unicodedata.normalize("NFKC", text.translate(SAME)).translate(SAME))
-    return "".join(c for c in text if not c.isspace() and unicodedata.category(c) != "Cf")
+    return "".join(str(unicodedata.decimal(c, c)) for c in text if not c.isspace() and unicodedata.category(c) != "Cf")
 
 
 def group(character: str) -> str:
@@ -76,61 +84,115 @@ def distance(quad: list, x: float, y: float) -> float:
     return abs((q[0] - p[0]) * (p[1] - y) - (p[0] - x) * (q[1] - p[1])) / length
 
 
+class Letter(NamedTuple):
+    character: str
+    script: str
+    hard: tuple[str, ...]
+
+
+class Tally:
+    """Characters shown, missed and read wrongly, by script and by what makes their line hard."""
+
+    def __init__(self) -> None:
+        self.by_script: dict[str, list[int]] = {}
+        self.by_hard: dict[str, list[int]] = {}
+
+    def add(self, letter: Letter, column: int) -> None:
+        for table, names in ((self.by_script, [letter.script]), (self.by_hard, letter.hard)):
+            for name in names:
+                table.setdefault(name, [0, 0, 0])[column] += 1
+
+    def total(self, column: int) -> int:
+        return sum(counts[column] for counts in self.by_script.values())
+
+
+def letters(region: dict, graphemes: Iterable[str]) -> list[Letter]:
+    return [Letter(c, group(grapheme), tuple(region.get("hard", ()))) for grapheme in graphemes for c in plain(grapheme)]
+
+
+def in_reading_order(direction: str, quads: dict[int, list]) -> list[int]:
+    """Rows from the top, each from the left; or columns from the right, each from the top."""
+    def place(region_id: int) -> tuple[float, float, float]:
+        xs, ys = zip(*quads[region_id])
+        x, y, wide, high = sum(xs) / 4, sum(ys) / 4, max(xs) - min(xs), max(ys) - min(ys)
+        return (-x, y, wide) if direction.startswith("vertical") else (y, x, high)
+
+    rows: list[list[int]] = []
+    for region_id in sorted(quads, key=lambda i: place(i)[0]):
+        across, _, size = place(region_id)
+        if rows and across - place(rows[-1][0])[0] < size / 2:
+            rows[-1].append(region_id)
+        else:
+            rows.append([region_id])
+    return [region_id for row in rows for region_id in sorted(row, key=lambda i: place(i)[1])]
+
+
 def score(key: dict, result: Capture) -> dict:
     quads = {region["id"]: [tuple(p) for p in region["quad"]] for region in result.regions}
-    owned: dict[int, list] = {region_id: [] for region_id in quads}
+    readings = {region_id: plain(text) for region_id, text in result.readings.items() if text}
+    owned: dict[int, list[Letter]] = {region_id: [] for region_id in quads}
+    tally, lines, used = Tally(), [], set()
 
     def owner(x: float, y: float) -> int | None:
         hits = [region_id for region_id, quad in quads.items() if inside(quad, x, y)]
         return min(hits, key=lambda region_id: distance(quads[region_id], x, y), default=None)
 
-    total, missed, wrong, unsupported = Counter(), Counter(), Counter(), Counter()
-    for order, region in enumerate(key["regions"]):
+    for region in key["regions"]:
+        if "glyphs" not in region:
+            # A reviewed photo has boxes of whole lines only.
+            left, top, right, bottom = region["box"]
+            mine = [i for i, q in quads.items() if left - 4 <= sum(p[0] for p in q) / 4 <= right + 4 and top - 4 <= sum(p[1] for p in q) / 4 <= bottom + 4]
+            mine = in_reading_order(region.get("direction", "horizontal-lr"), {i: quads[i] for i in mine})
+            used.update(mine)
+            lines.append((letters(region, region["text"]), "".join(readings.get(i, "") for i in mine), 0))
+            continue
         for character, left, top, right, bottom in region["glyphs"]:
-            text = plain(character)
-            if not text:
-                continue
-            script = group(character)
-            if script in WITHOUT_READER:
-                unsupported["shown"] += len(text)
-            else:
-                total[script] += len(text)
             region_id = owner((left + right) / 2, (top + bottom) / 2)
-            if region_id is None or not result.readings.get(region_id):
-                (unsupported if script in WITHOUT_READER else missed)[script] += len(text)
-            else:
-                owned[region_id].append((order, text, script))
+            for letter in letters(region, [character]):
+                if region_id is None:
+                    lines.append(([letter], "", 0))
+                else:
+                    owned[region_id].append(letter)
     spare = Counter()
     for zone in key["ignore"]:
         left, top, right, bottom = zone["box"]
         region_id = owner((left + right) / 2, (top + bottom) / 2)
         if region_id is not None:
             spare[region_id] += 1
-    surplus = invented = 0
-    mistakes = []
+    surplus = invented = guessed = 0
     zones = [zone["box"] for zone in key["ignore"]]
     for region_id, quad in quads.items():
-        read = plain(result.readings.get(region_id, ""))
-        parts = owned[region_id]
-        if not parts:
+        read = readings.get(region_id, "")
+        if owned[region_id]:
+            lines.append((owned[region_id], read, spare[region_id]))
+        elif region_id not in used:
             x, y = sum(p[0] for p in quad) / 4, sum(p[1] for p in quad) / 4
             if key["truth"] == "constructed" and not any(z[0] <= x <= z[2] and z[1] <= y <= z[3] for z in zones):
                 invented += len(read)
+    mistakes = []
+    for shown, read, spares in lines:
+        known = [letter for letter in shown if letter.script not in WITHOUT_READER]
+        for letter in known:
+            tally.add(letter, 0)
+        if not read:
+            for letter in known:
+                tally.add(letter, 1)
             continue
-        truth = "".join(text for _, text, _ in parts)
-        scripts = [script for _, text, script in parts for _ in text]
-        if any(script in WITHOUT_READER for script in scripts):
+        if not known:
+            # Leaving a script alone that nobody here can read is right; a guess is not.
+            guessed += len(read)
+        if len(known) < len(shown):
             continue
-        positions, extra = wrong_at(truth, read, spare[region_id])
+        positions, extra = wrong_at("".join(letter.character for letter in shown), read, spares)
         surplus += extra
         for position in positions:
-            wrong[scripts[position]] += 1
+            tally.add(shown[position], 2)
         if positions:
-            mistakes.append([truth, read])
+            mistakes.append(["".join(letter.character for letter in shown), read])
     return {
-        "characters": sum(total.values()), "missed": sum(missed.values()), "wrong": sum(wrong.values()),
-        "surplus": surplus, "invented": invented, "regions": len(quads),
-        "by_script": {s: [total[s], missed[s], wrong[s]] for s in sorted(total)}, "mistakes": mistakes,
+        "characters": tally.total(0), "missed": tally.total(1), "wrong": tally.total(2),
+        "surplus": surplus, "invented": invented, "guessed": guessed, "regions": len(quads),
+        "by_script": tally.by_script, "by_hard": tally.by_hard, "mistakes": mistakes,
     }
 
 
@@ -142,6 +204,15 @@ def line(name: str, record: dict) -> str:
     )
 
 
+def table(records: list[dict], field: str) -> None:
+    rows: dict[str, list[int]] = {}
+    for record in records:
+        for name, counts in record[field].items():
+            rows[name] = [a + b for a, b in zip(rows.get(name, [0, 0, 0]), counts)]
+    for name, (count, missed, wrong) in sorted(rows.items(), key=lambda item: -item[1][0]):
+        print(f"  {name:20} {count:6}  missed {missed / count:6.1%}  wrong {wrong / max(1, count - missed):6.1%}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("cases", nargs="*")
@@ -151,32 +222,28 @@ def main() -> None:
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--save")
     options = parser.parse_args()
-    keys = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(KEYS.glob("case-*.json"))]
-    keys = [key for key in keys if not options.cases or key["name"] in options.cases]
+    keys = [key for key in load_keys() if not options.cases or key["name"] in options.cases]
     records = {}
     with Worker(options.worker, options.models, options.runtime) as worker:
         print(f"ready in {worker.ready_ms:.0f} ms")
         for key in keys:
             image = (inputs_root() / key["case"] / "source.jpg").read_bytes()
             results = [worker.capture(image) for _ in range(options.repeat)]
-            record = score(key, results[-1]) if not results[-1].error else {
-                "characters": sum(len(plain(g[0])) for r in key["regions"] for g in r["glyphs"]),
-                "wrong": 0, "surplus": 0, "invented": 0, "regions": 0, "by_script": {}, "mistakes": [],
-            }
-            if results[-1].error:
-                record |= {"missed": record["characters"], "error": results[-1].error}
+            error = results[-1].error
+            record = score(key, Capture() if error else results[-1]) | ({"error": error} if error else {})
             record["total_ms"] = statistics.median(result.total_ms for result in results)
             record["first_ms"] = statistics.median(result.first_ms or 0 for result in results)
             records[key["name"]] = record
-            print(line(key["name"], record), record.get("error", ""), flush=True)
-    whole = {field: sum(r[field] for r in records.values()) for field in ("characters", "missed", "wrong", "invented", "total_ms")}
-    print(line("all", whole))
-    scripts: dict[str, list] = {}
-    for record in records.values():
-        for script, counts in record["by_script"].items():
-            scripts[script] = [a + b for a, b in zip(scripts.get(script, [0, 0, 0]), counts)]
-    for script, (count, missed, wrong) in sorted(scripts.items(), key=lambda item: -item[1][0]):
-        print(f"  {script:16} {count:6}  missed {missed / count:6.1%}  wrong {wrong / max(1, count - missed):6.1%}")
+            print(line(key["name"], record), error or "", flush=True)
+            if "limit" in key:
+                shown, missed, wrong = record["by_hard"].get("sentence", [1, 1, 0])
+                fine = not error and record["regions"] <= key["limit"] and missed == 0 and wrong <= shown * 0.02
+                print(f"  returned {record['regions']} of at most {key['limit']} lines, sentences kept: {'PASS' if fine else 'FAIL'}")
+    counted = [records[key["name"]] for key in keys if "limit" not in key]
+    print(line("all", {field: sum(r[field] for r in counted) for field in ("characters", "missed", "wrong", "invented", "total_ms")}))
+    table(counted, "by_script")
+    print("What makes a line hard:")
+    table(counted, "by_hard")
     if options.save:
         folder = KEYS / "results"
         folder.mkdir(exist_ok=True)

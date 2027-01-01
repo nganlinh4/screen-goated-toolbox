@@ -37,7 +37,7 @@ Tracked here:
 | `locator-lab.py` | Runs the detector locator and recognizer at chosen thresholds |
 | `production-preview.py` | Drives the built application through its lab queue |
 | `run-production-previews.py` | Runs the production preview for every case and summarizes it |
-| `hard-cases/` | Eleven full-screen scenes with exact answer keys, and the reader score |
+| `hard-cases/` | Full-screen scenes with exact answer keys, a maker of random screens, and the reader score |
 | `icon-filter/` | Practice screens and training of the classifier that removes icons |
 
 Artifacts, under `%LOCALAPPDATA%\SGT-Development\manual-tests\screen-translate`
@@ -52,8 +52,9 @@ inputs/case-NN/
   locator-probability.npz      cached locator probability map
   comments.json                review notes written from the viewer
   production-preview/          rendered previews
-ground-truth/case-*.json       reviewed reference for the original cases
+ground-truth/case-*.json       reviewed reference for the real pictures
 ground-truth/hard/             answer keys, checksums and scores of the hard screens
+ground-truth/hard/random/      the last random screens with their keys
 viewer-data.js                 written by the retired detector runner
 archived-runs/, *-result.json  historical sweeps
 ```
@@ -82,16 +83,23 @@ error verbatim for each one.
 
 ## Hard screens
 
-`hard-cases/` measures the reader alone, without translation or provider calls. Each
-scene is a crowded full screen: overlapping windows, a vertical newspaper, a
-14-language dashboard, a game, a manga reader, a map, a shopping page, a live stream,
-a 4K trading wall, one real price-comparison page, and menus and toolbars full of icons
-beside single characters.
+`hard-cases/` measures the reader alone, without translation or provider calls. The set
+is small on purpose: each screen must show mistakes that no other screen shows.
+
+| Kind | Screens |
+| --- | --- |
+| Crowded screens | overlapping windows, a vertical newspaper, a 14-language dashboard, a game, a manga reader, a map, a shopping page, a live stream, a real price-comparison page, menus and toolbars full of icons |
+| Extreme screens | a tilted photo with glare, a slow remote desktop, 40 languages in 60 fonts, handwriting with pixel and drawn letters, 7 to 330 pixel text at every angle and on curves, and a screen with almost no text |
+| Real pictures | eight comics, signs, covers and photos (cases 03 to 14) |
+| Random screens | made by `explore.py`, kept because they showed something new |
+| Line limit | more lines than one capture may return; not part of the totals |
 
 ```
 python tests/screen-translate-lab/hard-cases/build.py
 python tests/screen-translate-lab/hard-cases/score.py --repeat 2 --save my-change
 python tests/screen-translate-lab/hard-cases/score.py --worker path\to\worker.exe online-game
+python tests/screen-translate-lab/hard-cases/value.py my-change
+python tests/screen-translate-lab/hard-cases/explore.py --count 12
 ```
 
 `build.py` renders the scenes and records the box of every visible character, so keys
@@ -103,7 +111,10 @@ workers only on the same frozen images.
 
 `score.py` uses the newest installed worker, models and ONNX Runtime unless `--worker`,
 `--models` or `--runtime` names another. It reports
-characters missed, read wrongly and invented, in total and per script. Only one worker
+characters missed, read wrongly and invented, in total, per script, and per label: every
+line can carry `data-hard` labels that name what makes it hard, such as `curved` or `faint`.
+Letters of a script without a reader do not count as mistakes, but guesses at them are
+reported. Only one worker
 may be loaded at a time, because two can reset the graphics driver; the script refuses
 to start a second. To compare speed, run two workers in turn, several times: other work
 on the PC moves the timings more than most changes do.
@@ -111,7 +122,16 @@ on the PC moves the timings more than most changes do.
 To score the processor engine, pass the `bin/x64` folder of the OpenVINO component as
 `--runtime`. It answers the same every time, so `--repeat 1` is enough to compare text.
 
-The scenes are cases 16 to 26, so a full preview run includes them and spends provider
+`value.py` ranks the screens by the mistakes that only they show. Use it before adding a
+screen, and to find one that can go. Move a retired picture to `archived-runs/`.
+
+`explore.py` draws screens that nobody designed: random words of 40 languages, rare
+letters, fonts, sizes, colors, angles, and damage from a camera, a video or a slow line.
+Its seeds change every day. When a screen shows a mistake that is new, `--keep SEED` lists
+it in `random-seeds.json`, and `build.py` makes it a permanent case. Text that no person
+could read after the damage is not drawn, or is ignored.
+
+The scenes are cases 16 and up, so a full preview run includes them and spends provider
 requests on them. Name the cases to leave them out.
 
 ## Icon filter

@@ -1,0 +1,45 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<script src="art.js"></script>
+<!-- A remote desktop on a slow line: mail, console, sheet and a video call, all sent small and squeezed. -->
+<section data-case="slow-remote-desktop" data-size="1920x1080" data-damage="remote:5" data-tags="desktop,remote,compression,blur,mixed-script">
+<style>
+section{background:#24506e}.win{border-radius:0;background:#fff}.bar{background:#e8ecf0;color:#223}
+.mail p{white-space:nowrap;overflow:hidden;border-bottom:1px solid #e2e2e2;padding:7px 12px;font:14px/20px "Segoe UI","Microsoft JhengHei"}.mail b{display:block;font-weight:600}.mail span{color:#667}
+.sheet{display:grid;grid-template-columns:190px 92px 92px 92px 120px;font:13px/23px Calibri,"Segoe UI"}.sheet p{border:solid #d0d7de;border-width:0 1px 1px 0;padding:0 7px;white-space:nowrap;overflow:hidden}.sheet p:not(:nth-child(5n+1)){text-align:right}
+</style>
+<div class="win" data-hard="squeezed" style="left:24px;top:40px;width:640px;height:520px"><p class="bar">收件匣 - 採購部 - 47 封未讀取</p>
+<div class="mail"><p style="background:#dbeafe"><b>林佩蓉　RE: 第三季度報價單（更新版）</b><span>您好，附件為修正後的報價，運費已改為到岸價，請於週五前回覆是否接受。</span></p><p><b>系統通知　密碼將於 3 天後到期</b><span>請登入內部網站變更密碼。逾期帳號將自動鎖定，需由資訊組解除。</span></p><p><b>Håkon Sæther　Forsinket levering – ordre 88-1204</b><span>Hei! Containeren står fortsatt i Ålesund på grunn av været. Ny dato er tirsdag.</span></p><p><b>Zoë Müller-Groß　Kündigung zum Jahresende</b><span>Sehr geehrte Damen und Herren, hiermit kündige ich den Wartungsvertrag fristgerecht.</span></p><p><b>陳柏翰　會議室冷氣又壞了</b><span>廠商說零件要等兩週，這段期間請改用七樓的小會議室。</span></p><p><b>Gönül Şahin　Fatura düzeltmesi hakkında</b><span>Merhaba, vergi numarası yanlış yazılmış. Lütfen yeni faturayı öğleden önce gönderin.</span></p><p><b>劉怡君　年終聚餐投票</b><span>目前「鼎泰火鍋」十四票領先，截止時間是今天下午五點半。</span></p></div></div>
+<div class="win" data-hard="squeezed,low-contrast" style="left:690px;top:70px;width:690px;height:420px;background:#0c0c0c;color:#9a9a9a;font:14px/19px Consolas;padding:12px 14px;white-space:pre">C:\Windows\system32&gt; robocopy D:\raw \\nas04\backup /MIR /R:2
+
+   Total    Copied   Skipped  Mismatch    FAILED
+ Dirs :      1843        12      1831         0         0
+Files :    219604      3307    216297         0         <span style="color:#a33">3</span>
+Bytes :   1.204 t   18.71 g   1.185 t         0   41.30 m
+
+<span style="color:#7d6a1e">WARNING: 3 files are locked by another process (PID 7716).</span>
+<span style="color:#a33">ERROR 32 (0x00000020) Copying File D:\raw\l1_O0\I|l.dat</span>
+The process cannot access the file because it is being used.
+
+Waiting 30 seconds... Retrying...
+
+PS D:\raw&gt; Get-FileHash .\l1_O0\*.dat | Select -First 2
+4F0B8D6E1C77A2O0  rn_m.dat
+B81I5S2Z0Q9G6CC1  vv_w.dat</div>
+<div class="win" data-hard="squeezed" style="left:60px;top:600px;width:600px;height:430px"><p class="bar">Presupuesto_2027_v7_FINAL(2).xlsx - 共用</p><div class="sheet" id="sheet"></div></div>
+<div class="win" data-hard="squeezed" style="left:700px;top:530px;width:700px;height:500px;background:#1f1f24;color:#fff"><canvas class="fill art" data-art="bokeh" data-seed="12"></canvas>
+<p class="abs" data-hard="blurred" style="left:28px;top:30px;width:420px;background:#fffffff0;color:#222;padding:14px 18px;font:20px/29px 'Yu Gothic UI';filter:blur(1.1px)">議題２：倉庫の温度管理<br>・夜間は十八度以下を維持する<br>・記録用紙は毎朝九時に回収<br>・異常時は内線 4471 へ連絡</p>
+<p class="abs" style="left:28px;bottom:86px;background:#000b;font:13px/24px 'Segoe UI';padding:0 10px">佐々木 結衣（発表者）</p><p class="abs" style="left:520px;top:30px;background:#000b;font:13px/24px 'Segoe UI';padding:0 10px">Oluwaseun A. – muted</p>
+<p class="abs" data-hard="subtitle" style="left:0;right:0;bottom:28px;text-align:center;font:600 24px/32px 'Segoe UI';text-shadow:0 0 4px #000,0 0 4px #000">[Live captions] so if it goes above eighteen, someone has to call, right?</p></div>
+<div class="win" data-hard="squeezed" style="left:1420px;top:60px;width:470px;height:600px;background:#fafafa"><p class="bar">Установка обновлений</p><p style="padding:18px 22px 6px;font:22px/30px 'Segoe UI Light'">Подготовка к настройке Windows</p><p style="padding:0 22px;font:14px/21px 'Segoe UI'">Не выключайте компьютер. Это может занять некоторое время, и он перезагрузится несколько раз.</p><p style="padding:18px 22px;font:14px/24px 'Segoe UI'">☑ Сохранить личные файлы и приложения<br>☐ Отправлять отчёты об ошибках<br>☐ Напомнить через 4 часа</p><p style="margin:0 22px;font:12px/18px 'Segoe UI';color:#777">Осталось примерно 37 минут · загружено 1,9 из 4,2 ГБ<br>Код: 0x80070643 — повторная попытка в 03:15</p><p style="margin:26px 22px;text-align:right;font:14px/34px 'Segoe UI'"><span style="border:1px solid #999;padding:6px 20px">Отложить</span>　<span style="background:#0067c0;color:#fff;padding:7px 20px">Перезагрузить</span></p>
+<p style="padding:20px 22px;background:#fff3cd;color:#664d03;font:14px/22px 'Malgun Gothic'">관리자에 의해 일부 설정이 숨겨지거나 잠겨 있습니다.<br>자세한 내용은 정보보안팀(내선 2280)에 문의하세요.</p></div>
+<div class="win" data-hard="squeezed,tiny" style="left:1420px;top:690px;width:470px;height:340px;background:#1e1e1e;color:#d4d4d4;font:11px/16px Consolas,'MS Gothic';padding:10px 14px;white-space:pre">2026-12-28 04:12:09.331 [WARN ] cache miss ratio 0.71
+2026-12-28 04:12:09.402 [ERROR] 接続がタイムアウトしました
+2026-12-28 04:12:11.007 [INFO ] retry 1/5 in 2000 ms
+2026-12-28 04:12:13.018 [INFO ] retry 2/5 in 4000 ms
+2026-12-28 04:12:17.044 [INFO ] 接続を再開しました (ss-07)
+2026-12-28 04:13:00.000 [INFO ] cron: rotate logs
+2026-12-28 04:13:00.215 [DEBUG] kept=14 removed=3
+2026-12-28 04:15:26.870 [WARN ] ディスク使用率 91%</div>
+<p class="abs" style="left:0;right:0;bottom:0;height:34px;background:#101820;color:#cfd8dc;font:13px/34px 'Segoe UI';padding-left:16px">SRV-KHO-03 — 10.24.7.118　Kết nối chậm: độ trễ 412 ms　Nhấn Ctrl+Alt+Break để thoát toàn màn hình</p>
+<script>{const names=['Concepto','Nóminas','Alquiler Nuñoa','Energía','Viáticos','Publicidad','Reparación','Seguro médico','Papelería','Imprevistos','Año anterior','Total'],r=SGT_RANDOM(9);sheet.innerHTML=names.map((n,i)=>[n,...['oct.','nov.','dic.'].map(m=>i?(r()*9e4).toFixed(2).replace('.',','):m),i?(r()>.5?'':'-')+(r()*30).toFixed(1).replace('.',',')+' %':'Variación'].map(t=>`<p${i?'':' style="background:#e7f0e4;font-weight:700"'}>${t}</p>`).join('')).join('')}</script>
+</section>

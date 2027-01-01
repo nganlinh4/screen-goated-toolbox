@@ -121,7 +121,10 @@
     if (!blocks.includes(key)) blocks.push(key);
     const direction = line.block.closest('[data-direction]')?.dataset.direction
       || (line.vertical ? 'vertical-rl' : line.curved ? 'curved' : getComputedStyle(line.block).direction === 'rtl' ? 'horizontal-rl' : 'horizontal-lr');
-    out.push({ text: text.trim(), direction, block: blocks.indexOf(key), glyphs: kept });
+    // What makes this line hard, from the line outwards, so that a score can name the cause.
+    const hard = new Set();
+    for (let e = line.block.closest('[data-hard]'); e; e = e.parentElement?.closest('[data-hard]')) e.dataset.hard.split(',').forEach(h => hard.add(h));
+    out.push({ text: text.trim(), direction, block: blocks.indexOf(key), ...(hard.size && { hard: [...hard] }), glyphs: kept });
   }
   return { regions: out, ignore };
 }

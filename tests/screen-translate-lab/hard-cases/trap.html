@@ -1,0 +1,26 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<script src="art.js"></script><script src="icons.js"></script>
+<!-- Almost no text: patterns, instruments and loading screens that look like writing. Silence is right. -->
+<section data-case="almost-no-text" data-size="1920x1080" data-tags="trap,patterns,loading,icons">
+<style>.box{position:absolute;overflow:hidden;border-radius:8px}.bone{height:13px;border-radius:6px;background:#dfe3e8;margin:11px 16px}</style>
+<div class="box" style="left:20px;top:20px;width:900px;height:506px"><canvas class="art" data-art="instruments" data-seed="21" style="width:900px;height:506px"></canvas></div>
+<div class="box" id="bones" style="left:940px;top:20px;width:460px;height:506px;background:#fff"></div>
+<div class="box" style="left:1420px;top:20px;width:480px;height:506px;background:#eef1e6"><canvas class="art" id="plan" width="480" height="506"></canvas></div>
+<div class="box" style="left:20px;top:546px;width:620px;height:514px"><canvas class="art" id="brick" width="620" height="514"></canvas></div>
+<div class="box" style="left:660px;top:546px;width:620px;height:514px"><canvas class="art" id="fence" width="620" height="514"></canvas></div>
+<div class="box" style="left:1300px;top:546px;width:600px;height:514px;background:#10131a;color:#cfd6e4"><canvas class="art" id="chart" width="600" height="514"></canvas>
+<p class="abs" style="left:24px;top:18px;font:600 17px 'Segoe UI'">Không có dữ liệu để hiển thị</p><p class="abs" style="right:24px;bottom:18px;font:13px 'Segoe UI'">23:59</p></div>
+<p class="abs" style="left:960px;top:486px;font:13px 'Malgun Gothic';color:#8a9099">불러오는 중…</p>
+<script>{
+const r=SGT_RANDOM(77);
+bones.innerHTML=Array.from({length:13},(_,i)=>`<div class="bone art" style="width:${(i%4==3?.3:.55+r()*.35)*100}%"></div>`).join('');
+const draw=(id,f)=>f(document.getElementById(id).getContext('2d'),document.getElementById(id).width,document.getElementById(id).height);
+// A floor plan: right angles, doors and stairs resemble CJK strokes.
+draw('plan',(g,w,h)=>{g.strokeStyle='#333';g.lineWidth=3;for(let i=0;i<34;i++){const x=24+(r()*9|0)*48,y=24+(r()*9|0)*48,a=r()*3|0;g.beginPath();g.moveTo(x,y);a==0?g.lineTo(x+48,y):a==1?g.lineTo(x,y+48):g.arc(x,y,40,0,1.57);g.stroke()}for(let i=0;i<12;i++)g.strokeRect(300,300+i*13,90,13);g.strokeRect(12,12,w-24,h-24)});
+draw('brick',(g,w,h)=>{for(let y=0;y<h;y+=30)for(let x=-60;x<w;x+=64){g.fillStyle=`hsl(${12+r()*10},45%,${30+r()*14}%)`;g.fillRect(x+(y/30%2)*32,y,60,26)}g.strokeStyle='#e8e0d5aa';g.lineWidth=3;for(let i=0;i<26;i++){let x=r()*w,y=r()*h;g.beginPath();g.moveTo(x,y);for(let k=0;k<5;k++)g.lineTo(x+=(r()-.5)*60,y+=(r()-.3)*50);g.stroke()}});
+// Railings, twigs and leaves against a bright sky.
+draw('fence',(g,w,h)=>{const s=g.createLinearGradient(0,0,0,h);s.addColorStop(0,'#bfe0f5');s.addColorStop(1,'#f6efe0');g.fillStyle=s;g.fillRect(0,0,w,h);g.strokeStyle='#2b2b2b';g.lineWidth=5;for(let x=16;x<w;x+=34){g.beginPath();g.moveTo(x,210);g.lineTo(x,h);g.stroke();g.beginPath();g.arc(x+17,262,13,0,7);g.stroke()}g.fillStyle='#2b2b2b';g.fillRect(0,232,w,7);g.fillRect(0,470,w,7);const twig=(x,y,a,l)=>{if(l<9)return;g.lineWidth=l/14;const u=x+Math.cos(a)*l,v=y+Math.sin(a)*l;g.beginPath();g.moveTo(x,y);g.lineTo(u,v);g.stroke();twig(u,v,a-.5+r()*.3,l*.74);twig(u,v,a+.25+r()*.4,l*.7)};twig(0,190,-.25,110);twig(w,150,3.5,100)});
+draw('chart',(g,w,h)=>{g.strokeStyle='#2a3242';for(let y=80;y<h-60;y+=50){g.beginPath();g.moveTo(24,y);g.lineTo(w-24,y);g.stroke()}for(let i=0;i<46;i++){const x=32+i*12,y=250+Math.sin(i/6)*80,d=(r()-.5)*70;g.fillStyle=g.strokeStyle=d>0?'#e0565b':'#3f8ae0';g.lineWidth=1;g.beginPath();g.moveTo(x+3,y-40*r()-20);g.lineTo(x+3,y+40*r()+20);g.stroke();g.fillRect(x,y,7,d)}});
+const names=Object.keys(ICONS);for(let i=0;i<9;i++)bones.insertAdjacentHTML('beforeend',`<svg class="abs art" viewBox="0 0 256 256" width="26" height="26" style="left:${18+i*48}px;top:400px;fill:#9aa3ad"><path d="${ICONS[names[i*5%names.length]][i%2]}"/></svg>`);
+}</script>
+</section>

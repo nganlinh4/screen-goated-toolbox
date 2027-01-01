@@ -3,6 +3,7 @@
     python build.py [case-name ...]                 render the constructed screens
     python build.py --page NAME URL WIDTHxHEIGHT    capture a public web page once
 
+Screens that the random maker found, listed in random-seeds.json, are built as well.
 Needs Windows, Playwright with Chromium, and a network connection for web fonts.
 A captured page changes with time, so its first capture stays the reference.
 """
@@ -20,6 +21,7 @@ from PIL import Image
 from playwright.async_api import async_playwright
 
 from cases import number_for, write_case
+from damage import jpeg, spoil
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from dev_cache_paths import unit_test_parent
@@ -33,12 +35,6 @@ SHOW_ONLY = """async ({name, natives}) => {
   await document.fonts.ready;
   await Promise.all([...document.images].map(i => i.decode()));
 }"""
-
-
-def compress(image: Image.Image, quality: int) -> Image.Image:
-    buffer = io.BytesIO()
-    image.save(buffer, "JPEG", quality=quality)
-    return Image.open(buffer).convert("RGB")
 
 
 def draw_native_dialogs(folder: Path) -> dict[str, tuple[str, dict]]:
@@ -55,11 +51,11 @@ def report(case: str, name: str, image: Image.Image, key: dict) -> str:
     return f"{case} {name}: {image.width}x{image.height}, {len(key['regions'])} lines, {characters} characters"
 
 
-async def render(browser, path: Path, name: str, options: dict, natives: dict) -> str:
+async def render(browser, address: str, name: str, options: dict, natives: dict) -> tuple[Image.Image, dict]:
     width, height = map(int, options["size"].split("x"))
     page = await browser.new_page(viewport={"width": width, "height": height})
     try:
-        await page.goto(path.as_uri(), wait_until="networkidle", timeout=60_000)
+        await page.goto(address, wait_until="networkidle", timeout=60_000)
         images = {key: uri for key, (uri, _) in natives.items()}
         await page.evaluate(SHOW_ONLY, {"name": name, "natives": images})
         await page.wait_for_timeout(500)
@@ -70,8 +66,27 @@ async def render(browser, path: Path, name: str, options: dict, natives: dict) -
         await page.close()
     key |= {"truth": "constructed", "tags": options["tags"].split(",")}
     if "jpeg" in options:
-        image = compress(image, int(options["jpeg"]))
+        image = jpeg(image, int(options["jpeg"]))
+    if "damage" in options:
+        kind, seed = options["damage"].split(":")
+        image, key = spoil(kind, image, key, int(seed))
+    if "limit" in options:
+        key["limit"] = int(options["limit"])
+    return image, key
+
+
+async def build(browser, address: str, name: str, options: dict, natives: dict) -> str:
+    image, key = await render(browser, address, name, options, natives)
     return report(write_case(name, image, key), name, image, key)
+
+
+async def options_of(page, address: str) -> dict:
+    await page.goto(address, wait_until="domcontentloaded")
+    return await page.locator("section").evaluate("s => ({...s.dataset})")
+
+
+def random_address(seed: int) -> str:
+    return f"{(HERE / 'random.html').as_uri()}?{seed}"
 
 
 async def capture_page(browser, name: str, url: str, size: str) -> str:
@@ -102,10 +117,11 @@ async def main(arguments: list[str]) -> None:
             return
         probe = await browser.new_page()
         jobs = []
-        for path in sorted(HERE.glob("*.html")):
-            await probe.goto(path.as_uri(), wait_until="domcontentloaded")
-            options = await probe.locator("section").evaluate("s => ({...s.dataset})")
-            jobs.append((path, options.pop("case"), options))
+        seeds = json.loads((HERE / "random-seeds.json").read_text(encoding="utf-8"))
+        addresses = [path.as_uri() for path in sorted(HERE.glob("*.html")) if path.name != "random.html"]
+        for address in addresses + [random_address(seed) for seed in seeds]:
+            options = await options_of(probe, address)
+            jobs.append((address, options.pop("case"), options))
         unknown = set(arguments) - {name for _, name, _ in jobs}
         if unknown:
             raise SystemExit(f"Unknown cases: {', '.join(sorted(unknown))}")
@@ -114,7 +130,7 @@ async def main(arguments: list[str]) -> None:
             number_for(name)
         with tempfile.TemporaryDirectory(dir=unit_test_parent()) as folder:
             natives = draw_native_dialogs(Path(folder))
-            for line in await asyncio.gather(*(render(browser, *job, natives) for job in jobs)):
+            for line in await asyncio.gather(*(build(browser, *job, natives) for job in jobs)):
                 print(line)
 
 
