@@ -35,8 +35,8 @@ export class Shelf {
   private readonly addButton = el('button', { class: 'round', html: ICONS.add });
   private readonly drumsButton = el('button', { class: 'pill' });
   private readonly recordButton = el('button', { class: 'pill record' });
-  private readonly pictureButton = el('button', { class: 'round', html: ICONS.image });
-  private readonly midiButton = el('button', { class: 'round', html: ICONS.piano });
+  private readonly pictureButton = el('button', { class: 'round picture', html: ICONS.image });
+  private readonly midiButton = el('button', { class: 'round midi', html: ICONS.piano });
   private readonly volumeIcon = el('span', { class: 'speaker' });
   private readonly volumeSlider = el('input', { type: 'range', min: 0, max: 1, step: 0.01 });
   private shown = '';

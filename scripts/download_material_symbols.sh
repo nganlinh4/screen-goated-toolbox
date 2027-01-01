@@ -176,6 +176,8 @@ declare -A ICONS=(
   ["terminal"]="terminal"
   ["comment"]="comment"
   ["check_small"]="check_small"
+  ["maximize"]="crop_square_outline"
+  ["restore"]="filter_none_outline"
 )
 
 count=0

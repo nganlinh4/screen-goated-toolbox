@@ -1,6 +1,15 @@
 //! Shared Win32 frame, chrome, resize, presentation, and message-loop helpers
 //! for standalone borderless `WS_EX_APPWINDOW` WebView2 mini-app windows.
 
+mod frame;
+#[cfg(test)]
+mod frame_tests;
+mod grips;
+mod saved_frame;
+mod taskbar;
+
+pub(crate) use frame::{Frame, Standing};
+
 use std::sync::Once;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};

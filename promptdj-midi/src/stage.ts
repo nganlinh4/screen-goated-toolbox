@@ -1,7 +1,7 @@
-/** Draws the pond again and again, as well as this PC can, and rests when nothing moves. */
+/** Draws the pond again and again, as well as this PC can, and falls asleep when nobody plays with it. */
 
 import { Ear, SILENCE, type Heard } from './music/ear';
-import type { Pond } from './pond/pond';
+import type { Ink, Pond } from './pond/pond';
 import { lettersOn, rgb } from './pond/styles';
 import { Lettering, type Lettered } from './water/lettering';
 import { LINE_INK, QUALITIES, Water } from './water/water';
@@ -18,11 +18,35 @@ const LONGEST_STEP = 1 / 24;
 /** Slower than this is not smooth, so the next picture may be simpler. */
 const SLOW_STEP = 1 / 40;
 const PATIENCE = 1.2;
-const REST_AFTER = 6;
+/** Without music or a hand, the water stays awake this long and then slowly comes to rest. */
+const AWAKE = 15;
+const DOZING = 4;
 const FORMING_SECONDS = 0.8;
+/** While the window is pulled to another size, the water is fitted this often. */
+const FIT_EVERY_MS = 90;
+/** How long the graphics driver may take to come back before the page starts over. */
+const DRIVER_MS = 4000;
+
+/** How fast time passes on the water: 1 while it is awake, and less and less until it rests. */
+export function pace(quiet: number): number {
+  const left = Math.min(1, Math.max(0, (AWAKE + DOZING - quiet) / DOZING));
+  return left * left * (3 - 2 * left);
+}
+
+export interface StageHost {
+  playing(): boolean;
+  /** How high the shelf reaches, as a part of the window's height. */
+  floor(): number;
+  /** The drop under the hand. */
+  near(): Ink | null;
+  /** A picture was drawn. */
+  drawn(): void;
+  /** The graphics driver went away and did not come back. */
+  lost(): void;
+}
 
 export class Stage {
-  private readonly water: Water;
+  private water: Water;
   private readonly lettering = new Lettering();
   private readonly ear = new Ear();
   private readonly colors = new Float32Array(36);
@@ -32,28 +56,30 @@ export class Stage {
   private time = 0;
   private slow = 0;
   private quiet = 0;
+  private fitted = -Infinity;
+  private fitting = 0;
+  private blind = 0;
   theme: Theme = 'light';
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly pond: Pond,
     private readonly analyser: AnalyserNode,
-    private readonly playing: () => boolean,
-    private readonly drawn: () => void,
+    private readonly host: StageHost,
   ) {
     this.water = new Water(canvas);
     this.spectrum = new Uint8Array(analyser.frequencyBinCount);
-    new ResizeObserver(() => this.resize()).observe(canvas);
-    canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); cancelAnimationFrame(this.frame); });
-    canvas.addEventListener('webglcontextrestored', () => location.reload());
+    new ResizeObserver(() => this.fitSoon()).observe(canvas);
+    canvas.addEventListener('webglcontextlost', event => this.goBlind(event));
+    canvas.addEventListener('webglcontextrestored', () => this.seeAgain());
     document.addEventListener('visibilitychange', () => this.wake());
-    this.resize();
+    this.fit();
   }
 
-  /** Call whenever something changes. Without this a quiet pond stands still and costs nothing. */
+  /** Call whenever somebody touches the water or something changes. */
   wake(): void {
     this.quiet = 0;
-    if (this.frame !== 0 || document.hidden) return;
+    if (this.frame !== 0 || this.blind !== 0 || document.hidden) return;
     this.before = performance.now();
     this.frame = requestAnimationFrame(now => this.next(now));
   }
@@ -70,27 +96,30 @@ export class Stage {
     this.wake();
   }
 
-  step(dt: number, heard: Heard, playing: boolean): void {
+  private next(now: number): void {
+    this.frame = 0;
+    if (document.hidden || this.blind !== 0) return;
+    const playing = this.host.playing(), speed = playing ? 1 : pace(this.quiet);
+    if (speed <= 0) return;
+    // The next picture is asked for first, so trouble with this one never stops the water.
+    this.frame = requestAnimationFrame(later => this.next(later));
+    const gone = (now - this.before) / 1000;
+    if (gone < SHORTEST_STEP) return;
+    this.before = now;
+    const dt = Math.min(gone, LONGEST_STEP);
+    this.quiet = playing ? 0 : this.quiet + dt;
+    this.step(dt * Math.max(speed, 0.01), playing ? this.listen(dt) : SILENCE, playing);
+    this.host.drawn();
+    this.judge(gone);
+  }
+
+  private step(dt: number, heard: Heard, playing: boolean): void {
     this.time += dt;
     const scene = this.pond.step(dt, heard, playing);
     this.water.move(dt, scene);
     this.pond.after();
     this.letter(heard);
     this.draw(scene.flash);
-  }
-
-  private next(now: number): void {
-    this.frame = 0;
-    const gone = (now - this.before) / 1000;
-    if (gone >= SHORTEST_STEP) {
-      this.before = now;
-      const dt = Math.min(gone, LONGEST_STEP), playing = this.playing();
-      this.step(dt, playing ? this.listen(dt) : SILENCE, playing);
-      this.drawn();
-      this.judge(gone);
-      this.quiet = playing ? 0 : this.quiet + dt;
-    }
-    if (this.quiet < REST_AFTER && !document.hidden) this.frame = requestAnimationFrame(later => this.next(later));
   }
 
   /** Makes the picture simpler when this PC cannot keep up. */
@@ -109,7 +138,7 @@ export class Stage {
 
   private letter(heard: Heard): void {
     const names = this.pond.inks.map((ink): Lettered => ({
-      id: ink.id, name: ink.name, x: ink.x, y: ink.y, radius: ink.radius, color: lettersOn(rgb(ink.color)), shown: Math.min(1, ink.age / FORMING_SECONDS),
+      id: ink.id, name: ink.name, x: ink.x, y: ink.y, radius: ink.radius, skin: ink.skin, color: lettersOn(rgb(ink.color)), shown: Math.min(1, ink.age / FORMING_SECONDS),
     }));
     this.lettering.write(names, heard.voices, (strip, row) => this.water.setLetters(strip, row));
     this.water.setShapes(this.lettering.shapes(names, this.time));
@@ -120,15 +149,38 @@ export class Stage {
     this.pond.places.forEach((color, place) => { if (color) this.colors.set([...rgb(color), 1], place * 4); });
     this.colors.set([...rgb(line), 1], LINE_INK * 4);
     this.colors.set([...rgb(water), 0], (LINE_INK + 1) * 4);
-    this.water.draw({ colors: this.colors, night: this.theme === 'dark' }, flash);
+    const near = this.host.near();
+    this.water.draw({ colors: this.colors, night: this.theme === 'dark', lit: near ? this.pond.inks.indexOf(near) : -1 }, flash);
   }
 
-  private resize(): void {
-    if (this.canvas.clientWidth === 0 || this.canvas.clientHeight === 0) return;
-    const before = this.pond.width;
+  private fitSoon(): void {
+    if (this.fitting !== 0) return;
+    const wait = Math.max(0, this.fitted + FIT_EVERY_MS - performance.now());
+    this.fitting = window.setTimeout(() => { this.fitting = 0; this.fit(); }, wait);
+  }
+
+  private fit(): void {
+    this.fitted = performance.now();
+    if (this.blind !== 0 || this.canvas.clientWidth === 0 || this.canvas.clientHeight === 0) return;
     this.water.resize();
-    this.pond.width = this.water.width;
-    for (const ink of this.pond.inks) { ink.homeX *= this.pond.width / before; ink.x *= this.pond.width / before; }
+    this.pond.reshape(this.water.width, this.host.floor());
     this.wake();
+  }
+
+  /** The graphics driver started again and took the water along. It usually comes back. */
+  private goBlind(event: Event): void {
+    event.preventDefault();
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.blind = window.setTimeout(() => this.host.lost(), DRIVER_MS);
+  }
+
+  /** Only the ink around the drops is gone. The drops, their names and the music go on. */
+  private seeAgain(): void {
+    clearTimeout(this.blind);
+    this.blind = 0;
+    this.water = new Water(this.canvas);
+    this.lettering.forget();
+    this.fit();
   }
 }

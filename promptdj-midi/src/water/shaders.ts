@@ -1,3 +1,5 @@
+import { RIM } from '../pond/skin';
+
 /**
  * The water. Lengths are in window heights, so a circle stays round in any window.
  *
@@ -9,6 +11,14 @@
 export const MOST_DROPS = 7;
 export const MOST_SPECKS = 12;
 
+/** How far the rim of drop `i` is from its middle, towards `away`. */
+const RIMS = `
+uniform sampler2D rims;
+float rim(int i, vec2 away) {
+  return texture(rims, vec2(atan(away.y, away.x) / ${(Math.PI * 2).toFixed(7)} + 0.5 / float(${RIM}), (float(i) + 0.5) / float(${MOST_DROPS}))).x;
+}
+`;
+
 const HEAD = `#version 300 es
 precision highp float;
 precision highp sampler2D;
@@ -16,29 +26,72 @@ in vec2 uv;
 uniform vec2 size;
 `;
 
-/** Where the water goes at a point: every drop presses outwards, and slow currents wander. */
-const FLOW = `
-uniform sampler2D stirred;
+/**
+ * How the drops push the water, worked out once on a coarse grid. Water cannot be squeezed, so
+ * around a drop it behaves like the flow around a pillar:
+ *   - a drop that lets ink out or grows pushes the water away on all sides,
+ *   - a drop that moves parts the water in front and lets it close behind,
+ *   - and the push of one drop flows around the others instead of through them. For that each
+ *     push gets a mirror image inside every other drop (the circle theorem of Milne-Thomson).
+ * Two-dimensional flow is easiest with complex numbers: vec2 is one, and `sum` is the flow upside
+ * down (x, -y).
+ */
+export const PUSH = `${HEAD}
 uniform vec4 drops[${MOST_DROPS}];
-uniform vec4 pours[${MOST_DROPS}];
+// How strongly each drop lets water out, and how it moves.
+uniform vec4 pushes[${MOST_DROPS}];
 uniform vec3 current;
-vec2 pressed(vec2 at) {
-  vec2 sum = vec2(0.0);
-  for (int i = 0; i < ${MOST_DROPS}; i++) {
-    if (drops[i].z <= 0.0) continue;
-    vec2 away = at - drops[i].xy;
-    sum += away * pours[i].x / max(dot(away, away), drops[i].z * drops[i].z);
-  }
-  return sum;
-}
+// What moves along with a drop, and the whole flow.
+out vec4 result;
+vec2 times(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+vec2 over(vec2 a, vec2 b) { return vec2(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / max(dot(b, b), 1e-5); }
 vec2 wandering(vec2 at) {
   float a = current.x, b = current.y;
   return current.z * vec2(
     cos(at.y * 4.1 + a) + 0.6 * cos(at.y * 7.3 - at.x * 3.1 - b),
     sin(at.x * 3.7 - b) + 0.6 * cos(at.x * 3.1 - at.y * 7.3 + b) * 0.42);
 }
+void main() {
+  vec2 at = uv * size, sum = vec2(0.0);
+  // Ink inside a drop goes where the drop goes. Around the rim that passes over softly into the
+  // flow outside, because a jump between two points of this coarse grid would fray the ink.
+  vec4 inside = vec4(0.0);
+  float within = 0.0;
+  for (int i = 0; i < ${MOST_DROPS}; i++) {
+    float radius = drops[i].z;
+    if (radius <= 0.0) continue;
+    vec2 away = at - drops[i].xy, along = pushes[i].yz;
+    float part = 1.0 - smoothstep(0.84, 1.02, length(away) / radius);
+    if (part <= within) continue;
+    within = part;
+    inside = vec4(along, along + away * pushes[i].x / (radius * radius));
+  }
+  if (within >= 1.0) { result = inside; return; }
+  for (int i = 0; i < ${MOST_DROPS}; i++) {
+    float area = drops[i].z * drops[i].z, force = pushes[i].x;
+    if (area <= 0.0) continue;
+    vec2 away = at - drops[i].xy, along = pushes[i].yz;
+    sum += force * over(vec2(1.0, 0.0), away) + area * over(over(along, away), away);
+    for (int j = 0; j < ${MOST_DROPS}; j++) {
+      float radius = drops[j].z;
+      if (j == i || radius <= 0.0) continue;
+      vec2 apart = drops[i].xy - drops[j].xy, beside = at - drops[j].xy;
+      float far = dot(apart, apart), part = smoothstep(1.02, 1.3, sqrt(far) / radius);
+      vec2 mirror = beside - apart * radius * radius / far;
+      vec2 turned = times(vec2(along.x, -along.y), times(apart, apart)) * area * radius * radius / (far * far);
+      sum += part * (force * (over(vec2(1.0, 0.0), mirror) - over(vec2(1.0, 0.0), beside)) - over(over(turned, mirror), mirror));
+    }
+  }
+  vec2 pressed = vec2(sum.x, -sum.y);
+  vec4 around = vec4(0.0, 0.0, pressed * min(1.0, 3.0 / max(length(pressed), 1e-4)) + wandering(at));
+  result = mix(around, inside, within);
+}`;
+
+/** Where the water goes at a point: what the hand stirred and what the drops push. */
+const FLOW = `
+uniform sampler2D stirred, push;
 vec2 flow(vec2 at) {
-  return texture(stirred, at / size).xy + pressed(at) + wandering(at);
+  return texture(stirred, at / size).xy + texture(push, at / size).zw;
 }
 vec2 origin(vec2 at, float dt) {
   return at - dt * flow(at - 0.5 * dt * flow(at));
@@ -142,9 +195,12 @@ void main() {
 }`;
 
 /** Moves the inks, sharpens their borders and lets new ink in. */
-export const INK = `${HEAD}${FLOW}
+export const INK = `${HEAD}${FLOW}${RIMS}
 uniform sampler2D ink, ink2;
-uniform float dt, sharp, time, fine;
+uniform float dt, sharp, fine;
+uniform vec4 drops[${MOST_DROPS}];
+// The ink of a ring that leaves the rim now and how wide it starts, or nothing.
+uniform vec4 rings[${MOST_DROPS}];
 uniform vec4 specks[${MOST_SPECKS}];
 uniform vec4 fading, fading2;
 layout(location = 0) out vec4 first;
@@ -186,17 +242,18 @@ void main() {
   vec4 a = pow(first, vec4(sharp)), b = pow(second, vec4(sharp));
   float all = dot(a + b, vec4(1.0)) + pow(water, sharp);
   first = a / all; second = b / all;
+  // All rings come first and then the one drop that is nearest. So no drop ever stamps its
+  // round shape onto another one: where two meet they share one border.
+  float nearest = 1e6, own = -1.0;
   for (int i = 0; i < ${MOST_DROPS}; i++) {
-    float radius = drops[i].z;
-    if (radius <= 0.0) continue;
     vec2 away = at - drops[i].xy;
-    float turn = atan(away.y, away.x), seed = float(i) * 2.4;
-    radius *= 1.0 + 0.030 * sin(3.0 * turn + time * 0.7 + seed) + 0.018 * sin(5.0 * turn - time * 0.9 + seed);
-    float off = length(away) - radius;
-    // The rim lets go of a ring: the drop's own ink, clear water or the line ink.
-    pour(pours[i].y, clamp(0.5 + (pours[i].z - off) / fine, 0.0, 1.0) * clamp(0.5 + off / fine, 0.0, 1.0));
-    pour(drops[i].w, clamp(0.5 - off / fine, 0.0, 1.0));
+    float far = length(away);
+    if (drops[i].z <= 0.0 || far > drops[i].z * 1.8 + 0.05) continue;
+    float off = far - rim(i, away);
+    if (rings[i].y > 0.0) pour(rings[i].x, clamp(0.5 + (rings[i].y - off) / fine, 0.0, 1.0) * clamp(0.5 + off / fine, 0.0, 1.0));
+    if (off < nearest) { nearest = off; own = drops[i].w; }
   }
+  if (nearest < fine) pour(own, clamp(0.5 - nearest / fine, 0.0, 1.0));
   for (int i = 0; i < ${MOST_SPECKS}; i++) {
     if (specks[i].z > 0.0) pour(specks[i].w, clamp(0.5 - (distance(at, specks[i].xy) - specks[i].z) / fine, 0.0, 1.0));
   }
@@ -220,8 +277,10 @@ out vec4 result;
 void main() {
   vec2 at = uv * size;
   vec2 pulled = texture(stirred, uv).xy;
-  // Letters follow the hand. Of a beat they feel only a part, or nobody could read them.
-  vec2 moved = texture(drift, (at - dt * pulled) / size).xy + dt * (pulled + 0.12 * pressed(at));
+  vec4 pushed = texture(push, uv);
+  // Letters follow the hand. Of a beat they feel only a part, or nobody could read them. What
+  // bent them travels along when their drop is carried away.
+  vec2 moved = texture(drift, (at - dt * (pulled + pushed.xy)) / size).xy + dt * (pulled + 0.12 * (pushed.zw - pushed.xy));
   result = vec4(moved * exp(-home * dt), 0.0, 1.0);
 }`;
 
@@ -249,7 +308,10 @@ void main() {
 
 /** Everything together, as seen from above with a lamp at the upper left. */
 export const LOOK = `${HEAD}
+${RIMS}
 uniform sampler2D ink, ink2, ripples, drift, letters;
+// The drop under the hand: its place, its row among the rims, and 1 when there is one.
+uniform vec4 lit;
 uniform vec4 colors[9];
 uniform float night, flash;
 uniform vec2 grain;
@@ -296,6 +358,13 @@ void main() {
   vec2 rise = vec2(dFdx(lead), dFdy(lead)) / (width * (1.0 + 60.0 * lead)) * body;
   float shine = dot(rise, vec2(-0.7, 0.7));
   color += shine * mix(0.13, 0.20, night);
+
+  // A line just inside the rim shows what the hand would take.
+  if (lit.w > 0.0) {
+    vec2 away = bent * size - lit.xy;
+    float off = abs(length(away) - rim(int(lit.z), away) + 0.013) * float(textureSize(letters, 0).y);
+    color = mix(color, colors[8].rgb, 0.8 * clamp(2.0 - off, 0.0, 1.0));
+  }
 
   // Letters bend less than the ink, so a beat never makes them hard to read.
   vec2 lettered = uv - wave * 0.16 / size;

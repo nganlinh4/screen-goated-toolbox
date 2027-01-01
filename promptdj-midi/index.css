@@ -76,6 +76,9 @@ input[type="range"]::-webkit-slider-thumb { appearance: none; width: 20px; heigh
 /* The window */
 nav { position: absolute; top: 10px; right: 12px; display: flex; gap: 4px; padding: 3px; border-radius: 22px; background: var(--water); }
 nav .round { width: 36px; height: 36px; }
+nav .round[hidden] { display: none; }
+nav .round.over { background: var(--soft); }
+nav .round:last-child:hover { background: var(--alarm); color: var(--on-alarm); }
 nav svg { width: 20px; height: 20px; }
 
 /* Words on the water */
@@ -86,10 +89,9 @@ nav svg { width: 20px; height: 20px; }
 
 /* Handles for the keyboard, and the edge that can be pulled */
 .floats { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.float { position: absolute; top: 0; left: 0; border-radius: 50%; border: 3px solid transparent; transition: border-color .15s; }
-.float.near { border-color: color-mix(in srgb, var(--water) 80%, transparent); }
+.float { position: absolute; top: 0; left: 0; border-radius: 50%; border: 3px solid transparent; }
 .float:focus-visible { border-color: var(--water); outline: 4px solid var(--deep); outline-offset: 0; }
-.float button { position: absolute; top: 14.6%; right: 14.6%; translate: 50% -50%; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--water); color: var(--deep); opacity: 0; transition: opacity .15s; }
+.float button { position: absolute; top: calc(50% - 35.4% * var(--out, 1)); right: calc(50% - 35.4% * var(--out, 1)); translate: 50% -50%; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--water); color: var(--deep); opacity: 0; transition: opacity .15s; }
 .float button svg { width: 20px; height: 20px; }
 .float.near button, .float button:hover, .float:focus-within button { opacity: 1; pointer-events: auto; }
 canvas.returning ~ footer { background: var(--soft); }
@@ -118,9 +120,32 @@ canvas.returning ~ footer { background: var(--soft); }
 .sleeve .pill:first-child { background: var(--deep); color: var(--water); }
 .sleeve > .round { position: absolute; top: 10px; right: 10px; }
 
+/* A smaller window keeps what is needed most: play, the bottles, drums and recording. */
 @media (max-width: 1000px) {
   .volume input { width: 64px; }
   .pill { padding: 0 13px; }
+}
+@media (max-width: 820px) {
+  .volume input, .round.midi { display: none; }
+  .volume { margin: 0 4px 0 0; }
+}
+@media (max-width: 640px) {
+  .volume, .round.picture { display: none; }
+  .note { left: 12px; translate: none; max-width: calc(100% - 170px); padding: 8px 16px; text-align: left; }
+  footer { padding-right: 10px; }
+  .record { min-width: 0; }
+  .bottle { padding: 0 9px 0 6px; }
+}
+@media (max-width: 560px) {
+  .sleeve[open] { grid-template-columns: 1fr; }
+  .sleeve img { min-height: 0; height: 120px; }
+}
+@media (max-height: 480px) {
+  footer { inset: auto 10px 8px; height: 52px; }
+  .play { width: 60px; height: 60px; margin: -8px 2px -4px -2px; }
+  .play svg { width: 32px; height: 32px; }
+  .sleeve { max-height: 92vh; overflow: auto; }
+  .sleeve img { min-height: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation-duration: .01ms !important; }

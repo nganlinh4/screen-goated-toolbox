@@ -32,6 +32,8 @@ export const WORDS = {
     and: ' and ',
     close: 'Close',
     minimize: 'Minimize',
+    maximize: 'Maximize',
+    restore: 'Restore',
   },
   vi: {
     play: 'Phát',
@@ -66,6 +68,8 @@ export const WORDS = {
     and: ' và ',
     close: 'Đóng',
     minimize: 'Thu nhỏ',
+    maximize: 'Phóng to',
+    restore: 'Khôi phục',
   },
   ko: {
     play: '재생',
@@ -100,6 +104,8 @@ export const WORDS = {
     and: ', ',
     close: '닫기',
     minimize: '최소화',
+    maximize: '최대화',
+    restore: '이전 크기로 복원',
   },
 } as const;
 

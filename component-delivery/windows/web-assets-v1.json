@@ -5,18 +5,18 @@
     "architecture": "x64",
     "components": [
       {
-        "asset": "prompt-dj-web-5.8.0-8315c21cd203b8ea.zip",
-        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.8.0-8315c21cd203b8ea.zip",
+        "asset": "prompt-dj-web-5.8.0-dd9ad73d6d897e89.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.8.0-dd9ad73d6d897e89.zip",
         "files": [
           {
             "path": "assets/index.css",
-            "sha256": "61d33e9573600ca2ac47e90a637a283cdb59e9dfcb200b09471410213fdc911b",
-            "sizeBytes": 7130
+            "sha256": "9357039d7e0762966edcb13cc688c73b1b549abda17600469418008af0810a78",
+            "sizeBytes": 7853
           },
           {
             "path": "assets/index.js",
-            "sha256": "29daf392d7bfebca193e435e76f3b8a7a383c56da552b25109603be435bf0425",
-            "sizeBytes": 62974
+            "sha256": "88f552a2f7b3711f2106b549be517d2e952a886661ebfdbba2cbc6072b2d8ce9",
+            "sizeBytes": 72796
           },
           {
             "path": "index.html",
@@ -25,9 +25,9 @@
           }
         ],
         "id": "prompt-dj-web",
-        "sha256": "8315c21cd203b8ea28bc52ee52e504cb0edfed87dd3ca8ed33731f0b8202453b",
-        "sizeBytes": 26745,
-        "unpackedSizeBytes": 70446
+        "sha256": "dd9ad73d6d897e89988bdf2c3df5cfdb606c7665dfdda4668493eff39e4505b1",
+        "sizeBytes": 30321,
+        "unpackedSizeBytes": 80991
       },
       {
         "asset": "tts-playground-web-5.7.0-c89233e9234d20ee.zip",

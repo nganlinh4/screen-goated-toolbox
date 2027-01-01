@@ -1,15 +1,34 @@
 use crate::component_registry::web_assets::{WebAssetComponent, open_inlined_html};
 use crate::overlay::app_window_host;
 use crate::win_types::{HwndWrapper, SendHwnd};
+use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 use super::{
-    PDJ_ASSET_PACK, PDJ_MUSIC, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS, WM_APP_MUSIC_NEWS,
-    WM_APP_SHOW, WM_APP_UPDATE_SETTINGS, clear_pdj_webview, lifecycle, music::Music, page,
-    with_pdj_webview,
+    PDJ_ASSET_PACK, PDJ_FRAME, PDJ_MUSIC, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS,
+    WM_APP_MUSIC_NEWS, WM_APP_SHOW, WM_APP_UPDATE_SETTINGS, clear_pdj_webview, lifecycle,
+    music::Music, page, with_pdj_webview,
 };
+
+/// Smaller than this, the shelf has no room for its bottles.
+const LEAST_SIZE: (f64, f64) = (480.0, 320.0);
+const FRAME_FILE: &str = "prompt-dj-window.json";
+
+/// The frame, free to use while its window closes.
+fn frame() -> Option<Rc<app_window_host::Frame>> {
+    PDJ_FRAME.with_borrow(Clone::clone)
+}
+
+/// The colour of the water in `promptdj-midi/index.css`.
+fn water(dark: bool) -> (u8, u8, u8) {
+    if dark {
+        (0x0b, 0x10, 0x30)
+    } else {
+        (0xf3, 0xf8, 0xf9)
+    }
+}
 
 fn tell_page(news: &[serde_json::Value]) {
     if !news.is_empty() {
@@ -34,6 +53,9 @@ fn push_settings(hwnd: HWND) {
     // Update window icon based on theme
     let is_dark = theme_str == "dark";
     crate::gui::utils::set_window_icon(hwnd, is_dark);
+    if let Some(frame) = frame() {
+        frame.set_backdrop(water(is_dark));
+    }
 
     tell_page(&[page::settings(&lang, theme_str)]);
 }
@@ -45,6 +67,9 @@ unsafe extern "system" fn pdj_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
+        if let Some(result) = frame().and_then(|frame| frame.handle(msg, wparam, lparam)) {
+            return result;
+        }
         if let Some(result) =
             app_window_host::handle_frame_message(hwnd, msg, wparam, lparam, || {
                 with_pdj_webview(|webview| app_window_host::resize_webview(hwnd, webview));
@@ -71,7 +96,9 @@ unsafe extern "system" fn pdj_wnd_proc(
                     return LRESULT(0);
                 }
 
-                app_window_host::present_window(hwnd);
+                if let Some(frame) = frame() {
+                    frame.present();
+                }
                 lifecycle::STATE
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
@@ -95,10 +122,14 @@ unsafe extern "system" fn pdj_wnd_proc(
                     .unwrap_or_else(|error| error.into_inner())
                     .begin_close();
                 tell_page(&[page::silence()]);
+                if let Some(frame) = frame() {
+                    frame.remember();
+                }
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
             }
             WM_DESTROY => {
+                PDJ_FRAME.take();
                 PDJ_MUSIC.take();
                 clear_pdj_webview("WM_DESTROY");
                 PDJ_ASSET_PACK.with(|slot| *slot.borrow_mut() = None);
@@ -164,6 +195,20 @@ pub(super) unsafe fn internal_create_pdj_loop() {
         let is_dark = theme_mode.is_dark();
         crate::gui::utils::set_window_icon(hwnd, is_dark);
 
+        let frame = match app_window_host::Frame::attach(hwnd, FRAME_FILE, LEAST_SIZE, |standing| {
+            tell_page(&[page::standing(standing)])
+        }) {
+            Ok(frame) => Rc::new(frame),
+            Err(error) => {
+                crate::log_info!("[PromptDJ] Could not frame the window: {error}");
+                let _ = DestroyWindow(hwnd);
+                return;
+            }
+        };
+        frame.set_backdrop(water(is_dark));
+        PDJ_FRAME.set(Some(frame.clone()));
+        frame.open();
+
         // 2. Create WebView
         let wrapper = HwndWrapper(hwnd);
 
@@ -189,7 +234,10 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             let _ = DestroyWindow(hwnd);
             return;
         };
-        let init_script = page::tell_at_start(page::settings(&lang, theme_str));
+        let init_script = page::tell_at_start(&[
+            page::settings(&lang, theme_str),
+            page::standing(frame.standing()),
+        ]);
 
         PDJ_WEB_CONTEXT.with(|ctx| {
             if ctx.borrow().is_none() {
@@ -211,28 +259,41 @@ pub(super) unsafe fn internal_create_pdj_loop() {
                 let mut ctx_ref = ctx.borrow_mut();
                 let ipc_page = trusted.clone();
                 let navigation_page = trusted.clone();
+                let (red, green, blue) = water(is_dark);
+                let framed = frame.clone();
                 let builder = ctx_ref
                     .as_mut()
                     .unwrap()
                     .builder()
                     .with_initialization_script(&init_script)
+                    .with_background_color((red, green, blue, 255))
                     .with_ipc_handler(move |msg: wry::http::Request<String>| {
                         if !ipc_page.allow_ipc(&msg.uri().to_string()) {
                             return;
                         }
                         let body = msg.body().as_str();
-                        if body == "drag_window" {
-                            crate::overlay::utils::begin_window_drag(hwnd_ipc);
-                        } else if body == "minimize_window" {
-                            let _ = ShowWindow(hwnd_ipc, SW_MINIMIZE);
-                        } else if body == "close_window" {
-                            let _ = PostMessageW(Some(hwnd_ipc), WM_CLOSE, WPARAM(0), LPARAM(0));
-                        } else {
-                            PDJ_MUSIC.with_borrow(|music| {
-                                if let Some(music) = music {
-                                    music.obey(body);
+                        match body {
+                            "drag_window" => framed.press_title(),
+                            "window_menu" => framed.ask_menu(),
+                            "maximize_window" => framed.toggle_maximized(),
+                            "full_window" => framed.toggle_full(),
+                            "minimize_window" => {
+                                let _ = ShowWindow(hwnd_ipc, SW_MINIMIZE);
+                            }
+                            "close_window" => {
+                                let _ =
+                                    PostMessageW(Some(hwnd_ipc), WM_CLOSE, WPARAM(0), LPARAM(0));
+                            }
+                            _ => {
+                                if let Some(button) = page::maximize_button(body) {
+                                    return framed.place_button(button);
                                 }
-                            });
+                                PDJ_MUSIC.with_borrow(|music| {
+                                    if let Some(music) = music {
+                                        music.obey(body);
+                                    }
+                                });
+                            }
                         }
                     })
                     .with_navigation_handler(move |url| navigation_page.allow_navigation(&url))
@@ -263,6 +324,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
         );
         // Initial Resize
         app_window_host::resize_webview(hwnd, &webview);
+        frame.lay_out();
 
         let stored_webview = PDJ_WEBVIEW.with(|wv| match wv.try_borrow_mut() {
             Ok(mut slot) => {

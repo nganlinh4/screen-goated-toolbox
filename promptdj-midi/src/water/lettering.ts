@@ -3,6 +3,8 @@
  * fills its drop. Each letter listens to its own part of the sound and grows heavier with it.
  */
 
+import type { Skin } from '../pond/skin';
+
 const FAMILY = "'Google Sans Flex', 'Segoe UI', system-ui, sans-serif";
 export const SHEET = { width: 1024, row: 144, rows: 18 } as const;
 /** Names fill this much of their drop. */
@@ -24,6 +26,8 @@ export interface Lettered {
   x: number;
   y: number;
   radius: number;
+  /** Letters are squeezed together with their drop. */
+  skin: Skin;
   color: readonly [number, number, number];
   /** 0 while the name is still forming, 1 once it is there. */
   shown: number;
@@ -130,7 +134,11 @@ export class Lettering {
         const high = (line.row + 0.02) / SHEET.rows, low = (line.row + 0.98) / SHEET.rows;
         for (let piece = 0; piece < PIECES; piece++) {
           const a = edge(piece), b = edge(piece + 1), u0 = piece / PIECES, u1 = (piece + 1) / PIECES;
-          const corner = (e: typeof a, top: boolean, u: number) => put(entry.x + e.x * size, entry.y + (top ? e.top : e.bottom) * size, u, top ? high : low, entry.color, entry.shown);
+          const corner = (e: typeof a, top: boolean, u: number) => {
+            const y = top ? e.top : e.bottom, out = Math.hypot(e.x, y);
+            const here = size * (1 + out * (entry.skin.towards(e.x, y) / entry.radius - 1));
+            put(entry.x + e.x * here, entry.y + y * here, u, top ? high : low, entry.color, entry.shown);
+          };
           corner(a, true, u0); corner(a, false, u0); corner(b, true, u1);
           corner(b, true, u1); corner(a, false, u0); corner(b, false, u1);
         }

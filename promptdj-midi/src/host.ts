@@ -18,10 +18,14 @@ export type Engine =
 
 export interface Settings { lang?: string; theme?: string }
 
+/** How the window stands. `over` is the mouse on the maximize button, which Windows itself watches. */
+export interface Frame { maximized: boolean; full: boolean; over: boolean }
+
 export interface News {
   engine(engine: Engine): void;
   music(take: number, sound: Int16Array<ArrayBuffer>): void;
   settings(settings: Settings): void;
+  frame(frame: Frame): void;
   /** The window is closing. */
   silence(): void;
 }
@@ -34,8 +38,14 @@ export function order(what: Order): void {
   bridge()?.postMessage(JSON.stringify(what));
 }
 
-export function window_(what: 'drag_window' | 'minimize_window' | 'close_window'): void {
+export function window_(what: 'drag_window' | 'window_menu' | 'minimize_window' | 'maximize_window' | 'full_window' | 'close_window'): void {
   bridge()?.postMessage(what);
+}
+
+/** Tells where the maximize button is, in screen pixels from the window's corner. */
+export function maximizeAt(box: DOMRect, scale: number): void {
+  const [x, y, width, height] = [box.x, box.y, box.width, box.height].map(length => Math.round(length * scale));
+  bridge()?.postMessage(`maximize_at ${x} ${y} ${width} ${height}`);
 }
 
 /** Only the app itself can send messages into this page. */
@@ -46,6 +56,7 @@ export function listen(news: News): void {
     if (type === 'dj-engine') news.engine(rest as Engine);
     else if (type === 'dj-music') news.music(rest.take, samples(rest.sound));
     else if (type === 'dj-settings') news.settings(rest as Settings);
+    else if (type === 'dj-window') news.frame(rest as Frame);
     else if (type === 'dj-silence') news.silence();
   });
 }

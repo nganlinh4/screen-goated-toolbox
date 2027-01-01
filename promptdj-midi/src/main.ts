@@ -7,9 +7,9 @@ import { Hand } from './pond/hand';
 import { LEAST_AMOUNT, Pond, type Ink } from './pond/pond';
 import { STYLES, inkFor, type Style } from './pond/styles';
 import { Stage } from './stage';
+import { Caption } from './ui/caption';
 import { el, save } from './ui/dom';
 import { Floats } from './ui/floats';
-import { ICONS } from './ui/icons';
 import { Sleeve, clock, peel } from './ui/sheet';
 import { Shelf } from './ui/shelf';
 import { Speech, pickLang, type Word } from './ui/words';
@@ -66,12 +66,12 @@ const hand = new Hand(canvas, pond, {
   out: takeOut,
   write: (ink, x, y) => write(ink, { x, y }),
   carryWindow: () => window_('drag_window'),
+  windowMenu: () => window_('window_menu'),
+  moved: () => stage?.wake(),
 });
 
-const minimize = el('button', { class: 'round', html: ICONS.remove }), close = el('button', { class: 'round', html: ICONS.close });
-minimize.onclick = () => window_('minimize_window');
-close.onclick = () => { player.stop(); window_('close_window'); };
-over.append(floats.root, note, el('nav', {}, minimize, close), shelf.root, sleeve.root);
+const caption = new Caption(speech, () => player.stop());
+over.append(floats.root, note, caption.root, shelf.root, sleeve.root);
 document.body.append(over);
 
 const stage = open();
@@ -79,7 +79,13 @@ show();
 
 function open(): Stage | null {
   try {
-    return new Stage(canvas, pond, analyser, () => player.state === 'playing', () => floats.show(pond.inks, hand.near, innerHeight));
+    return new Stage(canvas, pond, analyser, {
+      playing: () => player.state === 'playing',
+      floor: () => (innerHeight - shelf.root.offsetTop + 10) / innerHeight,
+      drawn: () => floats.show(pond.inks, hand.near, innerHeight),
+      near: () => hand.near,
+      lost: () => location.reload(),
+    });
   } catch (error) {
     console.error('[DJ]', error);
     say('no_water', {}, 0);
@@ -313,12 +319,14 @@ listen({
   engine: hearEngine,
   music: (take, sound) => player.hear(take, sound),
   silence: () => player.stop(),
+  frame: frame => caption.stand(frame),
   settings: ({ lang, theme }) => {
     speech.lang = pickLang(lang);
     document.documentElement.lang = speech.lang;
     document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
     if (stage) stage.theme = theme === 'dark' ? 'dark' : 'light';
     stage?.wake();
+    caption.label();
     show();
   },
 });

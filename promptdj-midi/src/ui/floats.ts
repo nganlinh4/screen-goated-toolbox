@@ -28,6 +28,8 @@ export class Floats {
     }
     for (const ink of inks) {
       const float = this.floats.get(ink.id) ?? this.add(ink);
+      // The button sits on the rim, also where the drop is pressed flat.
+      float.root.style.setProperty('--out', (ink.skin.towards(1, 1) / ink.radius).toFixed(2));
       const size = Math.round(ink.radius * 2 * height);
       const place = `translate(${Math.round(ink.x * height)}px, ${Math.round((1 - ink.y) * height)}px) translate(-50%, -50%)`;
       if (place + size !== float.place) {

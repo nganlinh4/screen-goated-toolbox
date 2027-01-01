@@ -3,6 +3,8 @@
 import type { Heard } from '../music/ear';
 import { CLEAR_WATER, LINE_INK, type Drop, type Scene, type Speck, type Stroke } from '../water/water';
 import { MOST_SPECKS } from '../water/shaders';
+import { Rings, whoseTurn } from './rings';
+import { Skin, wallBetween, type Wall } from './skin';
 
 /** More inks than this only make mud, in the water and in the music. */
 export const MOST_INKS = 6;
@@ -11,6 +13,12 @@ const PLACES = 7;
 const SMALLEST = 0.085;
 const LARGEST = 0.27;
 const FADE_SECONDS = 1.1;
+/** The thin line of water between two drops that touch. */
+const SEAM = 0.014;
+/** Two drops that are pressed together still keep this part of their distance. */
+const CLOSEST = 0.76;
+/** The water's upper edge: drops may come this close to it. */
+const TOP = 0.985;
 
 export interface Ink extends Drop {
   readonly id: string;
@@ -26,16 +34,21 @@ export interface Ink extends Drop {
   age: number;
   /** An extra push that dies away, after a splash or a beat. */
   burst: number;
+  readonly skin: Skin;
+  readonly rings: Rings;
+  /** Where it was at the end of the last step. The hand may have carried it since. */
+  was: { x: number; y: number; radius: number };
 }
 
 interface Flying extends Speck { wait: number }
 
-export function radiusFor(amount: number): number {
-  return SMALLEST + (LARGEST - SMALLEST) * Math.sqrt((amount - LEAST_AMOUNT) / (1 - LEAST_AMOUNT));
+/** `scale` is 1 in a wide window and less where the water has little room. */
+export function radiusFor(amount: number, scale = 1): number {
+  return scale * (SMALLEST + (LARGEST - SMALLEST) * Math.sqrt((amount - LEAST_AMOUNT) / (1 - LEAST_AMOUNT)));
 }
 
-export function amountFor(radius: number): number {
-  const part = Math.min(1, Math.max(0, (radius - SMALLEST) / (LARGEST - SMALLEST)));
+export function amountFor(radius: number, scale = 1): number {
+  const part = Math.min(1, Math.max(0, (radius / scale - SMALLEST) / (LARGEST - SMALLEST)));
   return LEAST_AMOUNT + (1 - LEAST_AMOUNT) * part * part;
 }
 
@@ -48,15 +61,34 @@ export class Pond {
   private flying: Flying[] = [];
   private landed: Flying[] = [];
   private stroke: Stroke | null = null;
-  private ringLeft = 0;
-  private ringInk = CLEAR_WATER;
-  private afterRing = 0;
   private time = 0;
   private flash = 0;
   private currents = 0;
   private strongest = 0.35;
 
-  constructor(public width: number, private readonly still: boolean, private readonly chance: () => number = Math.random) {}
+  private size = { width: 1, floor: 0.09 };
+
+  constructor(width: number, private readonly still: boolean, private readonly chance: () => number = Math.random) {
+    this.size.width = width;
+  }
+
+  /** Everything is measured in window heights, so this is how wide the window is. */
+  get width(): number { return this.size.width; }
+
+  /** How high the shelf reaches. A drop below this line goes back into its bottle. */
+  get floor(): number { return this.size.floor; }
+
+  /** How much smaller drops are than in a wide window, so that all of them fit into any. */
+  get scale(): number {
+    return Math.min(1.1, Math.max(0.3, Math.sqrt(this.size.width * (1 - this.size.floor) / 1.45)));
+  }
+
+  /** The window has another shape now. `floor` is how high the shelf along the bottom reaches. */
+  reshape(width: number, floor: number): void {
+    const wider = width / this.size.width;
+    this.size = { width, floor };
+    for (const ink of this.inks) { ink.homeX *= wider; ink.x *= wider; ink.was.x *= wider; }
+  }
 
   get full(): boolean { return this.inks.length >= MOST_INKS; }
 
@@ -67,7 +99,8 @@ export class Pond {
     this.places[place] = color;
     const ink: Ink = {
       id, name, color, amount, x, y, homeX: x, homeY: y, speedX: 0, speedY: 0, radius: 0.01, ink: place,
-      press: 0, ring: place, ringWidth: 0, tap: this.still ? 0 : 0.16, held: false, age: 0, burst: 1.5,
+      press: 0, moveX: 0, moveY: 0, ring: null, tap: this.still ? 0 : 0.16, held: false, age: 0, burst: 1.5,
+      was: { x, y, radius: 0.01 }, skin: new Skin(0.01), rings: new Rings(), get rim() { return this.skin.rim; },
     };
     this.inks.push(ink);
     if (!this.still) this.splash(ink);
@@ -101,10 +134,11 @@ export class Pond {
 
   /** The best empty spot for a new drop: far from the others and from the edges. */
   room(): { x: number; y: number } {
-    let best = { x: this.width / 2, y: 0.55 }, most = -Infinity;
+    const { floor } = this.size, side = Math.min(0.24 * this.scale, this.width * 0.4), high = TOP - floor;
+    let best = { x: this.width / 2, y: floor + high * 0.5 }, most = -Infinity;
     for (let i = 0; i < 60; i++) {
-      const x = 0.24 + this.chance() * (this.width - 0.48), y = 0.34 + this.chance() * 0.42;
-      const space = Math.min(...this.inks.map(ink => Math.hypot(ink.homeX - x, ink.homeY - y) - radiusFor(ink.amount)), 0.9);
+      const x = side + this.chance() * (this.width - 2 * side), y = floor + high * (0.28 + this.chance() * 0.47);
+      const space = Math.min(...this.inks.map(ink => Math.hypot(ink.homeX - x, ink.homeY - y) - this.radius(ink)), 0.9);
       const value = space - 0.10 * Math.abs(x - this.width / 2) / this.width;
       if (value > most) { most = value; best = { x, y }; }
     }
@@ -112,15 +146,18 @@ export class Pond {
   }
 
   at(x: number, y: number): Ink | null {
-    return this.inks.findLast(ink => Math.hypot(ink.x - x, ink.y - y) < ink.radius * 1.12) ?? null;
+    return this.inks.findLast(ink => Math.hypot(ink.x - x, ink.y - y) < ink.skin.towards(x - ink.x, y - ink.y) * 1.12) ?? null;
   }
+
+  private radius(ink: Ink): number { return radiusFor(ink.amount, this.scale); }
 
   step(dt: number, heard: Heard, playing: boolean): Scene {
     this.time += dt;
     this.beat(dt, heard, playing);
     this.currents += ((playing ? 0.012 + 0.03 * heard.level : 0) - this.currents) * Math.min(1, dt * 1.5);
     for (const ink of this.inks) this.float(ink, dt, heard, playing);
-    this.keepApart(dt);
+    this.meet(dt);
+    for (const ink of this.inks) this.push(ink, dt, heard, playing);
     for (let place = 0; place < PLACES; place++) {
       if (this.leaving[place] <= 0) continue;
       this.leaving[place] -= dt;
@@ -144,22 +181,11 @@ export class Pond {
 
   private beat(dt: number, heard: Heard, playing: boolean): void {
     this.flash *= Math.exp(-dt * 9);
-    this.ringLeft -= dt;
-    this.afterRing -= dt;
-    if (this.ringLeft <= 0 && this.ringInk === CLEAR_WATER && this.afterRing > 0) {
-      // A wide clear ring is followed by a thin dark one, like a drawn outline.
-      this.ringInk = LINE_INK;
-      this.ringLeft = 0.045;
-      this.afterRing = 0;
-    }
     if (!playing) return;
     if (heard.spark > 0 && !this.still) this.flick(heard.spark);
     if (heard.hit === 0) return;
     this.strongest = Math.max(heard.hit, this.strongest * 0.93);
-    const strong = heard.hit > this.strongest * 0.62;
-    this.ringInk = strong ? CLEAR_WATER : LINE_INK;
-    this.ringLeft = strong ? 0.07 + 0.10 * heard.hit : 0.05;
-    this.afterRing = strong ? 1 : 0;
+    if (heard.hit > this.strongest * 0.62) whoseTurn(this.inks)?.rings.start(heard.hit);
     this.flash = Math.max(this.flash, heard.hit);
     for (const ink of this.inks) {
       ink.burst = Math.max(ink.burst, (this.still ? 0.2 : 0.55) + heard.hit);
@@ -169,13 +195,9 @@ export class Pond {
 
   private float(ink: Ink, dt: number, heard: Heard, playing: boolean): void {
     ink.age += dt;
-    const target = radiusFor(ink.amount) * (playing && !this.still ? 1 + 0.03 * heard.level + 0.05 * Math.min(1, ink.burst) : 1);
+    const target = this.radius(ink) * (playing && !this.still ? 1 + 0.03 * heard.level + 0.05 * Math.min(1, ink.burst) : 1);
     ink.radius += (target - ink.radius) * Math.min(1, dt * (ink.age < 1 ? 5 : 9));
     ink.burst *= Math.exp(-dt * 5.5);
-    const flow = playing ? 0.030 + 0.035 * heard.level : 0;
-    ink.press = (flow + 0.17 * ink.burst) * ink.radius;
-    ink.ring = this.ringLeft > 0 && ink.age > 0.5 ? this.ringInk : ink.ink;
-    ink.ringWidth = this.ringLeft > 0 && this.ringInk === LINE_INK ? 0.0035 : 0.0055;
     if (ink.held) return;
     const sway = this.still ? 0 : 0.10, turn = this.time * 0.35 + ink.ink * 2.1;
     ink.speedX += (4.5 * (ink.homeX - ink.x) + sway * Math.sin(turn)) * dt;
@@ -187,30 +209,61 @@ export class Pond {
     ink.y += ink.speedY * dt;
   }
 
-  /** Drops touch like soft balls, and the edges of the window are soft as well. */
-  private keepApart(dt: number): void {
-    const push = Math.min(1, dt * 7);
+  /** Drops that meet press each other flat, and the heavier one pushes the lighter one away. */
+  private meet(dt: number): void {
     for (const [i, a] of this.inks.entries()) {
       for (const b of this.inks.slice(i + 1)) {
-        const dx = b.x - a.x || 0.001, dy = b.y - a.y, far = Math.hypot(dx, dy);
-        const over = a.radius + b.radius + 0.045 - far;
-        if (over <= 0) continue;
+        const dx = b.x - a.x || 0.001, dy = b.y - a.y, far = Math.hypot(dx, dy), touch = a.radius + b.radius + SEAM;
+        if (far >= touch || (a.held && b.held)) continue;
+        const x = dx / far, y = dy / far, deep = touch - far, small = Math.min(a.radius, b.radius);
+        const closing = (b.speedX - a.speedX) * x + (b.speedY - a.speedY) * y;
+        const force = 48 * deep * (1 + 4 * deep / small) - 3.5 * closing;
+        // What is left of too deep a press is taken away at once.
+        const inside = Math.max(0, CLOSEST * touch - far) * Math.min(1, dt * 16);
         const both = a.radius ** 2 + b.radius ** 2;
         for (const [ink, other, side] of [[a, b, -1], [b, a, 1]] as const) {
           if (ink.held) continue;
-          const share = other.held ? 1 : other.radius ** 2 / both;
-          const mx = side * dx / far * over * share * push, my = side * dy / far * over * share * push;
-          ink.x += mx; ink.y += my;
-          ink.homeX += mx * 0.6; ink.homeY += my * 0.6;
+          const share = side * (other.held ? 1 : other.radius ** 2 / both);
+          ink.speedX += x * force * share * dt; ink.speedY += y * force * share * dt;
+          ink.x += x * inside * share; ink.y += y * inside * share;
+          // It settles where it was pushed to.
+          const rest = deep * share * Math.min(1, dt * 2.5);
+          ink.homeX += x * rest; ink.homeY += y * rest;
         }
       }
-      if (a.held) continue;
-      const room = a.radius * 0.9;
-      const x = Math.min(this.width - room, Math.max(room, a.x)), y = Math.min(0.97 - room, Math.max(0.13 + room, a.y));
-      a.x += (x - a.x) * push; a.y += (y - a.y) * push;
-      a.homeX += (Math.min(this.width - room, Math.max(room, a.homeX)) - a.homeX) * push;
-      a.homeY += (Math.min(0.97 - room, Math.max(0.13 + room, a.homeY)) - a.homeY) * push;
     }
+    const push = Math.min(1, dt * 7), { width, floor } = this.size;
+    for (const ink of this.inks) {
+      if (ink.held) continue;
+      const room = Math.min(ink.radius * 0.88, width / 2), low = floor + 0.02 + room, high = Math.max(low, TOP - room);
+      const within = (x: number, y: number) => [Math.min(width - room, Math.max(room, x)), Math.min(high, Math.max(low, y))] as const;
+      const [x, y] = within(ink.x, ink.y), [homeX, homeY] = within(ink.homeX, ink.homeY);
+      ink.x += (x - ink.x) * push; ink.y += (y - ink.y) * push;
+      ink.homeX += (homeX - ink.homeX) * push; ink.homeY += (homeY - ink.homeY) * push;
+    }
+  }
+
+  /** Whatever a drop did since the last step pushes the water, and its skin follows. */
+  private push(ink: Ink, dt: number, heard: Heard, playing: boolean): void {
+    const limit = (speed: number) => Math.min(2.5, Math.max(-2.5, speed)), { x, y, radius, was } = ink;
+    // The moves of a mouse arrive unevenly, and water has no use for that.
+    const soon = Math.min(1, dt * 24);
+    ink.moveX += (limit((x - was.x) / dt) - ink.moveX) * soon;
+    ink.moveY += (limit((y - was.y) / dt) - ink.moveY) * soon;
+    ink.was = { x, y, radius };
+    const flow = playing ? 0.030 + 0.035 * heard.level : 0, speed = flow + 0.17 * ink.burst;
+    ink.ring = ink.rings.flow(dt, speed, ink.radius);
+    ink.press = (speed + limit((radius - was.radius) / dt)) * ink.radius;
+    const walls: Wall[] = [];
+    for (const other of this.inks) {
+      if (other === ink || Math.hypot(other.x - ink.x, other.y - ink.y) > ink.radius + other.radius + 0.06) continue;
+      walls.push(wallBetween(other.x - ink.x, other.y - ink.y, ink.radius, other.radius, SEAM));
+    }
+    const { width } = this.size;
+    for (const [x, y, far] of [[-1, 0, ink.x], [1, 0, width - ink.x], [0, 1, 1 - ink.y]] as const) {
+      if (far < ink.radius + 0.04) walls.push({ x, y, far: far - SEAM / 2 });
+    }
+    ink.skin.move(dt, ink.radius, walls, { x: ink.moveX, y: ink.moveY }, this.time * 0.9 + ink.ink * 2.1, !this.still);
   }
 
   /** Small droplets jump out of the water around a new drop and fall back in. */
