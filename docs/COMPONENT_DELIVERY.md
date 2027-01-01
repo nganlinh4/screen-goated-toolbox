@@ -92,10 +92,18 @@ each frontend to its lockfile through `scripts/build-frontend-dependencies.ps1`
 The `fonts`, `result-assets` and `android-web-assets` components use
 `scripts/package_ui_assets.py`. Both hosts pin their UI contracts at build time.
 `scripts/verify_update_catalog_sources.py` verifies all four public UI archives
-alongside the catalog assets. To compare local inputs against the tracked
+and the Android music engine alongside the catalog assets. To compare local inputs against the tracked
 contracts, run `py -3 scripts/package_ui_assets.py --require-delivery`.
 Use the same staging and promotion flow for changed UI packs and advance the
 source sequence when updating the tracked contracts.
+
+Two packs belong to Be a DJ in the Android `full` app, which pins both at build time
+(`mobile/androidApp/gradle/dj-delivery.gradle.kts`):
+
+- its page is the `prompt-dj-web` archive of Windows, so a page for one host is a page for both;
+- its engine is `android-live-music-v1.json` (`scripts/package_live_music_phone.py`). The app
+  fetches single files out of this archive by their place in it, so they must stay stored
+  without compression and the libraries must stay in front.
 
 ## Package boundaries
 

@@ -30,12 +30,13 @@ except ModuleNotFoundError:  # imported as `scripts.verify_update_catalog_source
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCES = ROOT / "component-delivery" / "update-catalog-v1.sources.json"
-# Both hosts select these contracts at build time. They still need the same
+# The hosts select these contracts at build time. They still need the same
 # public read-back as assets selected through the signed catalog.
-HOST_UI_CONTRACTS = (
+HOST_CONTRACTS = (
     "component-delivery/fonts-v1.json",
     "component-delivery/result-assets-v1.json",
     "component-delivery/android-web-assets-v1.json",
+    "component-delivery/android-live-music-v1.json",
 )
 RELEASE_API = (
     "https://api.github.com/repos/nganlinh4/screen-goated-toolbox/"
@@ -96,19 +97,20 @@ def hosted_contracts(value: object, source: str) -> list[Contract]:
     return found
 
 
-def host_ui_contracts() -> list[Contract]:
+def host_contracts() -> list[Contract]:
     contracts = []
-    for relative in HOST_UI_CONTRACTS:
+    for relative in HOST_CONTRACTS:
         document = load_json(ROOT / relative)
         if not isinstance(document, dict) or document.get("schemaVersion") != 1:
-            raise RuntimeError(f"{relative}: invalid UI pack schema")
-        packs = [value for value in document.values() if isinstance(value, dict)]
+            raise RuntimeError(f"{relative}: invalid pack schema")
+        nested = [value for value in document.values() if isinstance(value, dict)]
+        packs = [document] if "asset" in document else nested
         if not packs:
-            raise RuntimeError(f"{relative}: no UI packs found")
+            raise RuntimeError(f"{relative}: no packs found")
         for pack in packs:
             entries = hosted_contracts(pack, relative)
             if len(entries) != 1 or entries[0][0] != pack.get("asset"):
-                raise RuntimeError(f"{relative}: expected an immutable UI pack URL")
+                raise RuntimeError(f"{relative}: expected an immutable pack URL")
             contracts.extend(entries)
     return contracts
 
@@ -203,7 +205,7 @@ def main() -> None:
     sources = load_json(args.sources)
     if not isinstance(sources, dict) or sources.get("schemaVersion") != 1:
         raise SystemExit("unsupported update-catalog source schema")
-    contracts = host_ui_contracts()
+    contracts = host_contracts()
     for source in sources.get("contracts", []):
         if not isinstance(source, dict) or not isinstance(source.get("path"), str):
             raise SystemExit("invalid update-catalog source entry")

@@ -1,0 +1,124 @@
+{
+  "asset": "sgt-live-music-android-arm64-73a6207c273409b2.zip",
+  "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/sgt-live-music-android-arm64-73a6207c273409b2.zip",
+  "files": [
+    {
+      "offset": 56,
+      "path": "lib/arm64-v8a/libLiteRt.so",
+      "sha256": "95c3d829dfa8ce0a64761f939129cbb348b5ec32e242c2f0eaaa4d432a96e2fa",
+      "sizeBytes": 6181944
+    },
+    {
+      "offset": 6182071,
+      "path": "lib/arm64-v8a/libLiteRtClGlAccelerator.so",
+      "sha256": "3e16a192adf3388686c116f2923e2122d872ca118693e1bab47f52df067d7b4b",
+      "sizeBytes": 4218336
+    },
+    {
+      "offset": 10400471,
+      "path": "lib/arm64-v8a/libsgt_live_music.so",
+      "sha256": "a0718a86aacee624faf3eb6558e6e0ded4b8674710ac85e1aa6615f3741931fe",
+      "sizeBytes": 1393936
+    },
+    {
+      "offset": 11794459,
+      "path": "licenses/CC-BY-4.0.txt",
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+      "sizeBytes": 18657
+    },
+    {
+      "offset": 11813173,
+      "path": "licenses/LiteRT-LICENSE.txt",
+      "sha256": "71c6915d04265772a0339bed47276942c678b45cc01534210ebe6984fd1aec65",
+      "sizeBytes": 13575
+    },
+    {
+      "offset": 11826817,
+      "path": "licenses/LiteRT-THIRD-PARTY-NOTICES.txt",
+      "sha256": "388f3d211ac43d7dc4b61f0b95b372d59764a213d6ff04ff90825b5fe766a271",
+      "sizeBytes": 2005415
+    },
+    {
+      "offset": 13832303,
+      "path": "licenses/Magenta-RealTime-2-MODEL-CARD.md",
+      "sha256": "e60f9bc417b60f7bea55064f883d5866b001b1568bfa53541d20d500d4bcf279",
+      "sizeBytes": 10455
+    },
+    {
+      "offset": 13842825,
+      "path": "licenses/Magenta-RealTime-LICENSE.txt",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "sizeBytes": 11358
+    },
+    {
+      "offset": 13854247,
+      "path": "licenses/Magic-Keys-ONNX-README.md",
+      "sha256": "7a20cba4f89a696cba6b9fc4c3f08cfa7c0886f32582a273e3561a85c6e17eda",
+      "sizeBytes": 3479
+    },
+    {
+      "offset": 13857783,
+      "path": "licenses/NOTICE-android.txt",
+      "sha256": "a0dbb4677af2c8ba66ae20752d4e4c3a96a76ab01a117b75c678668de7717bda",
+      "sizeBytes": 701
+    },
+    {
+      "offset": 13858533,
+      "path": "licenses/NOTICE.txt",
+      "sha256": "9d4eeecf4250ceac7926bd98838705353a08287280c1a8bb86356fd95d0c1899",
+      "sizeBytes": 1092
+    },
+    {
+      "offset": 13859683,
+      "path": "licenses/PACKAGE-INPUTS.json",
+      "sha256": "925c9860623acd427fafb88eff700a9a674da839d23266460fe470093dc8a021",
+      "sizeBytes": 1326
+    },
+    {
+      "offset": 13861073,
+      "path": "licenses/THIRD-PARTY-LICENSES.json",
+      "sha256": "9c450958bd4aa18c3d4575f02674a4de57a02bc41202683f1ae93adf2db392bb",
+      "sizeBytes": 539316
+    },
+    {
+      "offset": 14400451,
+      "path": "licenses/THIRD-PARTY-NOTICES.txt",
+      "sha256": "89311878771a8d095ba7c525cca7fb8a5787513b538aa1bf587093db8df0ea1d",
+      "sizeBytes": 408702
+    },
+    {
+      "offset": 14809224,
+      "path": "models/mrt2-small-phone/music.safetensors",
+      "sha256": "cf8757f8eceff9453de37019eddc7de0c3fce7e01d2fd637c65586b0e6e32e4e",
+      "sizeBytes": 232543504
+    },
+    {
+      "offset": 247352799,
+      "path": "models/mrt2-small-phone/sound.safetensors",
+      "sha256": "d796007a70d524a101c27fe0bbe3eb07d1fabdecb0a9fbd7ad3cf9728d95b890",
+      "sizeBytes": 6295488
+    },
+    {
+      "offset": 253648353,
+      "path": "models/mrt2-small-phone/sound.tflite",
+      "sha256": "4bb8f2d72967dbb7768889bd6e64b8a42ed693ac1326e735011a77e644ccfdc8",
+      "sizeBytes": 71438868
+    },
+    {
+      "offset": 325087290,
+      "path": "models/mrt2-small-phone/vocabulary.json",
+      "sha256": "dc7301711c097cd5e9b9a5298b5606a7c75aa3c8f742d7ec1a901d5933379a09",
+      "sizeBytes": 519433
+    },
+    {
+      "offset": 325606794,
+      "path": "models/mrt2-small-phone/words.safetensors",
+      "sha256": "2ef1816dba048d0c0cb2fc243bf9b12c515b85bdc5099a95d2080d6a17324387",
+      "sizeBytes": 164263232
+    }
+  ],
+  "id": "android-live-music",
+  "schemaVersion": 1,
+  "sha256": "73a6207c273409b2b25b7e1cac575dcf4017df227ef7b06bb9d2de2437093e80",
+  "sizeBytes": 489871561
+}

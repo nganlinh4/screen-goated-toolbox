@@ -36,10 +36,10 @@ class FakeServer:
 
 
 class VerifyUpdateCatalogSourcesTests(unittest.TestCase):
-    def test_host_contracts_cover_all_packaged_ui_assets(self):
-        contracts = verifier.host_ui_contracts()
+    def test_host_contracts_cover_every_pack_chosen_at_build_time(self):
+        contracts = verifier.host_contracts()
         names = {name for name, *_ in contracts}
-        self.assertEqual(len(names), 4)
+        self.assertEqual(len(names), 5)
         for name, _size, digest, _source, url in contracts:
             self.assertTrue(name.endswith(f"-{digest[:16]}.zip"))
             self.assertEqual(url, verifier.RELEASE_PREFIX + name)
