@@ -1,4 +1,4 @@
-use crate::runtime::Runtime;
+use crate::engine::Engine;
 use anyhow::{Context, Result};
 use image::RgbImage;
 use sgt_screen_text_detector_protocol::{
@@ -9,8 +9,10 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 mod budget;
 mod catalog;
+mod decoder;
 mod dispatch;
 mod lines;
+mod metadata;
 mod pipeline;
 mod reader;
 mod router;
@@ -20,6 +22,9 @@ mod slot;
 pub(crate) struct Recognizer {
     routers: Vec<router::Router>,
     readers: Vec<slot::Slot>,
+    /// Readers may load while another one reads. On a graphics card the capture would
+    /// have to wait for a load that has started.
+    load_ahead: bool,
 }
 
 /// Script classifiers run one thread each, so more of them read more lines at once.
@@ -28,13 +33,11 @@ fn classifier_count(logical_cores: usize) -> usize {
 }
 
 impl Recognizer {
-    pub(crate) fn load(runtime: &Runtime, path: &Path) -> Result<Self> {
+    pub(crate) fn load(engine: &Engine, path: &Path) -> Result<Self> {
         let catalog = catalog::Catalog::read(path)?;
         let root = path.parent().context("missing reader package root")?;
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        let routers = (0..classifier_count(cores))
-            .map(|_| router::Router::load(runtime, root, &catalog))
-            .collect::<Result<Vec<_>>>()?;
+        let routers = router::Router::load(engine, root, &catalog, classifier_count(cores))?;
         // Every capture needs the first reader. The others wait for the first line in
         // their script: each holds hundreds of megabytes of graphics memory, most
         // screens need none of them, and a capture would wait behind their loading.
@@ -42,9 +45,13 @@ impl Recognizer {
             .readers
             .into_iter()
             .enumerate()
-            .map(|(index, spec)| slot::Slot::open(runtime, root, spec, index == 0))
+            .map(|(index, spec)| slot::Slot::open(engine, root, spec, index == 0))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self { routers, readers })
+        Ok(Self {
+            routers,
+            readers,
+            load_ahead: engine.is_processor(),
+        })
     }
 
     pub(crate) fn recognize(
@@ -63,6 +70,7 @@ impl Recognizer {
                 image,
                 regions,
                 cancel,
+                load_ahead: self.load_ahead,
             },
             &mut emit,
         )

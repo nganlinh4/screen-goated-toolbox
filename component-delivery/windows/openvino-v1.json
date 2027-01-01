@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "windows": {
+    "architecture": "x64",
+    "components": [
+      {
+        "asset": "openvino-runtime-2026.5.1-31f350792f007df2.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/openvino-runtime-2026.5.1-31f350792f007df2.zip",
+        "files": [
+          {
+            "path": "bin/x64/openvino.dll",
+            "sha256": "0a6a7a33714eb038974b7030e8a9c0b61cc757331256ae2dc9b5856b027325e2",
+            "sizeBytes": 17079568
+          },
+          {
+            "path": "bin/x64/openvino_c.dll",
+            "sha256": "6859798dd6cf5f43ae3c575841e91dfad2b60c01026b7d2f2ba5d0e39b2b738f",
+            "sizeBytes": 234248
+          },
+          {
+            "path": "bin/x64/openvino_intel_cpu_plugin.dll",
+            "sha256": "0b1461a25fc82bab4fab99123bf313132ba7a1c8b24036c9e56ac61852b33a90",
+            "sizeBytes": 48327440
+          },
+          {
+            "path": "bin/x64/openvino_onnx_frontend.dll",
+            "sha256": "3a7b0e32af74ae85fac526b8a52c929c1395a4c3a8a0b0a5e68577f6413e5fde",
+            "sizeBytes": 5503760
+          },
+          {
+            "path": "bin/x64/tbb12.dll",
+            "sha256": "9cde43cf5b69391e7fa244cafedd51025df5e6e806a8132b57d9e2defafa5e55",
+            "sizeBytes": 337160
+          },
+          {
+            "path": "licenses/LICENSE",
+            "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+            "sizeBytes": 11357
+          },
+          {
+            "path": "licenses/onednn_third-party-programs.txt",
+            "sha256": "f1b16991dfe8488f3f5f07cccba575c31c91175a9f2c8d9e1569665f86e0b2f6",
+            "sizeBytes": 28475
+          },
+          {
+            "path": "licenses/onetbb_third-party-programs.txt",
+            "sha256": "b10997cc50652ba6ab365e3bc43e13057681cd4a56533b46171529bd249749f3",
+            "sizeBytes": 46979
+          },
+          {
+            "path": "licenses/runtime-third-party-programs.txt",
+            "sha256": "caf4040a8c3043c9fdc7638ccc61078b40ce623e69e3bcd2bc544ae70a368b2f",
+            "sizeBytes": 120451
+          }
+        ],
+        "id": "openvino-runtime",
+        "sha256": "31f350792f007df29fda12331c75c1562c64f94f24654972f30002945d38ef6f",
+        "sizeBytes": 20895898,
+        "unpackedSizeBytes": 71689438,
+        "version": "2026.5.1"
+      }
+    ]
+  }
+}

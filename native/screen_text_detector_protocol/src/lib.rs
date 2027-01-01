@@ -3,6 +3,7 @@
 //! `stream` carries the `sgts-v1` messages. The original request/response
 //! detector protocol (`sgtd-v4`) is retired and has no encoder or decoder here.
 
+pub mod adapter;
 pub mod recognition;
 pub mod stream;
 

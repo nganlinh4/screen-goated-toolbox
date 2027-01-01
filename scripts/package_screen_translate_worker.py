@@ -21,6 +21,11 @@ WORKER_PATH = "bin/x64/sgt-screen-text-detector-worker.exe"
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "copyright")
 # First-party crates carry the repository license, not a third-party notice.
 FIRST_PARTY = frozenset({"sgt-screen-translate-worker", "sgt-screen-text-detector-protocol"})
+# Repositories whose crates leave their license file out, and our copy of it from the
+# commit the crates were published from.
+UPSTREAM_LICENSES = {
+    "https://github.com/intel/openvino-rs": "openvino-rs-LICENSE",
+}
 
 
 def sha256(path: Path) -> str:
@@ -98,14 +103,19 @@ def compact_recognizer_model(source: Path, target: Path) -> str:
     return sha256(target)
 
 
-def license_files(package_root: Path) -> list[Path]:
-    return sorted(
+def license_files(package: dict[str, object], upstream: Path) -> list[Path]:
+    files = sorted(
         path
-        for path in package_root.iterdir()
+        for path in Path(package["manifest_path"]).parent.iterdir()
         if path.is_file()
         and not path.is_symlink()
         and path.name.casefold().startswith(LICENSE_PREFIXES)
     )
+    if not files and (name := UPSTREAM_LICENSES.get(package.get("repository"))):
+        files = [upstream / name]
+    if not files:
+        raise RuntimeError(f"license files are missing for {package['name']}")
+    return files
 
 
 def third_party_packages(metadata: dict) -> list[dict[str, object]]:
@@ -152,9 +162,7 @@ def write_rust_licenses(repo: Path, manifest: Path, output: Path) -> tuple[Path,
         dependency_packages(repo, manifest), key=lambda item: (item["name"], item["version"])
     )
     for package in packages:
-        files = license_files(Path(package["manifest_path"]).parent)
-        if not files:
-            raise RuntimeError(f"license files are missing for {package['name']}")
+        files = license_files(package, manifest.parent / "licenses")
         file_records = []
         notices.append(
             f"\n{'=' * 78}\n{package['name']} {package['version']}\n"

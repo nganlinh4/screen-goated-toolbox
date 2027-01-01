@@ -9,6 +9,7 @@ param(
         "android-web-assets",
         "recorder",
         "local-asr",
+        "openvino",
         "vc-runtime",
         "external-tools"
     )]
@@ -82,6 +83,11 @@ switch ($Component) {
         & (Join-Path $PSScriptRoot "build-local-asr-packs.ps1") -OutputDir $output
         $manifestName = "sgt_local_asr.packages.json"
         $trackedRelative = "component-delivery/windows/local-asr-v1.json"
+    }
+    "openvino" {
+        & (Join-Path $PSScriptRoot "build-openvino-pack.ps1") -OutputDir $output
+        $manifestName = "sgt_openvino.packages.json"
+        $trackedRelative = "component-delivery/windows/openvino-v1.json"
     }
     "vc-runtime" {
         & (Join-Path $PSScriptRoot "build-vc-runtime-pack.ps1") -OutputDir $output

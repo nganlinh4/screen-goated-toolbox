@@ -412,12 +412,15 @@ payload and does not download one during startup. Each optional native feature
 ensures this component at first use and retains its lease for the full native or
 worker lifetime.
 
-### Mandatory ONNX/DirectML runtime checkpoint
+### Mandatory AI runtime checkpoint
 
-The ONNX/DirectML runtime (contract `local-asr-v1.json`, kept under its
-historical name) is used by Screen Translate; it depends on the VC component.
-Build and package it explicitly, then upload only its new content-addressed ZIP
-and read it back before building the host:
+Screen Translate reads with one of two runtimes, and each PC downloads only its own:
+ONNX/DirectML for a graphics card with room for the reader (contract
+`local-asr-v1.json`, kept under its historical name) and OpenVINO for the processor
+(`openvino-v1.json`). Both depend on the VC component. Build and package them
+explicitly, then upload only a new content-addressed ZIP and read it back before
+building the host. For OpenVINO, use `build-openvino-pack.ps1`, `sgt_openvino` and
+`openvino-v1.json` in the same steps:
 
 ```powershell
 .\scripts\build-local-asr-packs.ps1 `
@@ -431,9 +434,9 @@ py -3 .\scripts\verify_tracked_delivery.py `
   .\component-delivery\windows\local-asr-v1.json
 ```
 
-`build.ps1` never builds or embeds this native package. It downloads and
+`build.ps1` never builds or embeds these native packages. It downloads and
 hashes every immutable asset named by the tracked delivery contract, then fails
-before compiling the host if the published bytes do not match. Rebuild the
+before compiling the host if the published bytes do not match. Rebuild a
 package only when its inventory changes.
 
 ### Mandatory Screen Recorder checkpoint

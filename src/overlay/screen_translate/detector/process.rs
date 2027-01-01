@@ -1,3 +1,4 @@
+use crate::component_registry::local_asr::{self, Runtime};
 use crate::component_registry::{canonical_regular_dir, canonical_regular_file};
 use crate::process_job::{HelperCommand, OwnedProcess};
 use std::ffi::OsString;
@@ -12,7 +13,8 @@ use anyhow::{Context, Result, anyhow, bail};
 
 pub(super) struct LaunchResources {
     pub(super) detector: crate::component_registry::screen_text_detector::DetectorUse,
-    pub(super) runtime: crate::component_registry::local_asr::OnnxRuntimeUse,
+    reads_with: Runtime,
+    pub(super) runtime: local_asr::RuntimeUse,
     pub(super) vc: crate::component_registry::vc_runtime::VcRuntimeUse,
 }
 
@@ -42,16 +44,12 @@ impl LaunchResources {
         let vc_ms = started.elapsed().as_secs_f64() * 1000.0;
         crate::log_info!("[Screen Translate] VC runtime ready ms={vc_ms:.1}");
         let started = std::time::Instant::now();
-        let badge =
-            crate::overlay::auto_copy_badge::DownloadProgressBadge::new(names.tool_ai_runtime);
-        let runtime =
-            crate::component_registry::local_asr::ensure_runtime(cancelled, |done, total| {
-                badge.report(done, total);
-            })
-            .context(Stage::ComponentDownload(names.tool_ai_runtime))?;
-        badge.finish();
+        let (reads_with, runtime) = ensure_ai_runtime(cancelled)?;
         let runtime_ms = started.elapsed().as_secs_f64() * 1000.0;
-        crate::log_info!("[Screen Translate] ONNX runtime ready ms={runtime_ms:.1}");
+        crate::log_info!(
+            "[Screen Translate] {} ready ms={runtime_ms:.1}",
+            reads_with.id()
+        );
         let started = std::time::Instant::now();
         let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(
             names.tool_screen_translate_detector,
@@ -73,10 +71,57 @@ impl LaunchResources {
         }
         Ok(Self {
             detector,
+            reads_with,
             runtime,
             vc,
         })
     }
+
+    /// Whether the processor should read from now on, because the graphics card failed.
+    pub(super) fn give_up_on_graphics(&self, error: &anyhow::Error) -> bool {
+        let gives_up = self.reads_with == Runtime::Graphics && Runtime::give_up_on_graphics();
+        if gives_up {
+            crate::log_info!(
+                "[Screen Translate] the processor reads from now on, the graphics card failed: {error:#}"
+            );
+        }
+        gives_up
+    }
+}
+
+/// The runtime this PC reads with. If it cannot be downloaded now, the other one still
+/// reads, only slower, when it is already here.
+fn ensure_ai_runtime(cancelled: &Arc<AtomicBool>) -> Result<(Runtime, local_asr::RuntimeUse)> {
+    let wanted = Runtime::for_this_pc();
+    match download_ai_runtime(wanted, cancelled) {
+        Err(error)
+            if wanted == Runtime::Processor
+                && !cancelled.load(Ordering::Acquire)
+                && matches!(
+                    Runtime::Graphics.status(),
+                    local_asr::ComponentStatus::Installed { .. }
+                ) =>
+        {
+            crate::log_info!("[Screen Translate] reading with the installed runtime: {error:#}");
+            let runtime = download_ai_runtime(Runtime::Graphics, cancelled)?;
+            Ok((Runtime::Graphics, runtime))
+        }
+        runtime => Ok((wanted, runtime?)),
+    }
+}
+
+fn download_ai_runtime(
+    runtime: Runtime,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<local_asr::RuntimeUse> {
+    let name = runtime.localized_name();
+    let badge = crate::overlay::auto_copy_badge::DownloadProgressBadge::new(name);
+    let ready = local_asr::ensure_runtime(runtime, cancelled, |done, total| {
+        badge.report(done, total);
+    })
+    .context(Stage::ComponentDownload(name))?;
+    badge.finish();
+    Ok(ready)
 }
 
 pub(super) fn spawn_worker(
@@ -85,7 +130,7 @@ pub(super) fn spawn_worker(
 ) -> Result<OwnedProcess> {
     let executable =
         canonical_regular_file(resources.detector.executable(), "text detector worker")?;
-    let runtime = canonical_regular_dir(resources.runtime.bin_dir(), "ONNX runtime")?;
+    let runtime = canonical_regular_dir(resources.runtime.bin_dir(), "AI runtime")?;
     let vc = canonical_regular_dir(resources.vc.bin_dir(), "VC runtime")?;
     let system_root = std::env::var_os("SystemRoot")
         .map(PathBuf::from)
@@ -116,7 +161,7 @@ pub(super) fn spawn_worker(
         .with_context(|| format!("start text detector worker '{}'", executable.display()))
 }
 
-/// The worker's DLL search path: the verified ONNX and VC runtimes, then
+/// The worker's DLL search path: the verified AI and VC runtimes, then
 /// System32, and nothing inherited from the host environment.
 fn worker_search_path(runtime: &Path, vc: &Path, system32: &Path) -> Result<OsString> {
     Ok(std::env::join_paths([runtime, vc, system32])?)

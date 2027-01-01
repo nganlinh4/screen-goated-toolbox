@@ -12,6 +12,8 @@ pub(super) const BATCH: usize = 16;
 /// without a bound sixteen screen-wide lines kept integrated graphics silent for longer
 /// than the host waits.
 pub(super) const BATCH_WIDTH: usize = BATCH * 640;
+/// Own widths are rounded up to this, so that some of them repeat.
+const STEP: usize = 32;
 const CORE: usize = MAX_WIDTH - 2 * CONTEXT;
 
 pub(super) struct Tile {
@@ -60,7 +62,7 @@ pub(super) fn prepare(crop: &RgbImage) -> Result<Vec<Tile>> {
 /// Rounds a batch up to one of a few widths, at most a quarter wider. The graphics
 /// driver prepares the reader again for each new width, which takes seconds on
 /// integrated graphics, so widths should repeat from one screen to the next.
-pub(super) fn batch_width(widest: usize) -> usize {
+fn batch_width(widest: usize) -> usize {
     let mut base = MIN_WIDTH;
     while base * 2 < widest {
         base *= 2;
@@ -81,22 +83,51 @@ pub(super) fn batch_size(widest: usize) -> usize {
     (BATCH_WIDTH / batch_width(widest)).clamp(1, BATCH)
 }
 
-/// Groups lines of similar width, given their scaled widths, longest first.
-pub(super) fn batches(widths: &[usize]) -> Vec<Vec<usize>> {
-    let order = widest_first(widths);
-    let mut batches = Vec::new();
-    let mut waiting = order.as_slice();
-    while let Some(&longest) = waiting.first() {
-        let (batch, later) = waiting.split_at(batch_size(widths[longest]).min(waiting.len()));
-        batches.push(batch.to_vec());
-        waiting = later;
-    }
-    batches
+/// How lines are put together for the model.
+#[derive(Clone, Copy)]
+pub(super) enum Sizes {
+    /// Full batches in a few widths, for a graphics card.
+    Batched,
+    /// One line at a time in the same widths, for a processor that reads several of
+    /// them at once.
+    Single,
+    /// One line at a time in its own width. Padding costs as much as text.
+    Exact,
 }
 
-/// Most pieces of split lines one pass may read. A batch of whole lines always fits.
-pub(super) fn pieces(widest: usize) -> usize {
-    BATCH_WIDTH.div_ceil(batch_width(widest)).min(BATCH)
+impl Sizes {
+    /// Groups lines of similar width, given their scaled widths, longest first.
+    pub fn batches(self, widths: &[usize]) -> Vec<Vec<usize>> {
+        let order = widest_first(widths);
+        let mut batches = Vec::new();
+        let mut waiting = order.as_slice();
+        while let Some(&longest) = waiting.first() {
+            let size = match self {
+                Self::Batched => batch_size(widths[longest]),
+                Self::Single | Self::Exact => 1,
+            };
+            let (batch, later) = waiting.split_at(size.min(waiting.len()));
+            batches.push(batch.to_vec());
+            waiting = later;
+        }
+        batches
+    }
+
+    /// Most pieces of split lines one pass may read. A batch of whole lines always fits.
+    pub fn pieces(self, widest: usize) -> usize {
+        match self {
+            Self::Batched => BATCH_WIDTH.div_ceil(batch_width(widest)).min(BATCH),
+            Self::Single | Self::Exact => 1,
+        }
+    }
+
+    /// The width of a pass whose widest line has this width.
+    pub fn width(self, widest: usize) -> usize {
+        match self {
+            Self::Batched | Self::Single => batch_width(widest),
+            Self::Exact => widest.max(HEIGHT).next_multiple_of(STEP),
+        }
+    }
 }
 
 fn ranges(width: usize) -> Vec<(Range<usize>, Range<usize>)> {
@@ -146,7 +177,7 @@ mod tests {
     #[test]
     fn batches_hold_every_line_once_and_bound_their_work() {
         let widths = (0..200).map(|i| 40 + i * 37).collect::<Vec<_>>();
-        let batches = batches(&widths);
+        let batches = Sizes::Batched.batches(&widths);
         let mut lines = batches.concat();
         assert!(lines.is_sorted_by_key(|&line| std::cmp::Reverse(widths[line])));
         lines.sort_unstable();
@@ -154,13 +185,31 @@ mod tests {
         for batch in &batches {
             let padded = batch.len() * batch_width(widths[batch[0]]);
             assert!(batch.len() <= BATCH && (padded <= BATCH_WIDTH || batch.len() == 1));
-            assert!(widths[batch[0]] > MAX_WIDTH || batch.len() <= pieces(widths[batch[0]]));
+            assert!(
+                widths[batch[0]] > MAX_WIDTH
+                    || batch.len() <= Sizes::Batched.pieces(widths[batch[0]])
+            );
         }
     }
 
     #[test]
+    fn a_processor_reads_single_lines_longest_first() {
+        for sizes in [Sizes::Single, Sizes::Exact] {
+            assert_eq!(sizes.batches(&[50, 700, 90]), [[1], [2], [0]]);
+        }
+        assert_eq!(
+            [1, 90, 700].map(|width| Sizes::Single.width(width)),
+            [320, 320, 800]
+        );
+        assert_eq!(
+            [1, 90, 700].map(|width| Sizes::Exact.width(width)),
+            [64, 96, 704]
+        );
+    }
+
+    #[test]
     fn bounded_windows_own_every_pixel_once() {
-        assert_eq!(pieces(MAX_WIDTH), 4);
+        assert_eq!(Sizes::Batched.pieces(MAX_WIDTH), 4);
         for width in [1, 3200, 3201, 4029, 65536, 393216] {
             let mut next = 0;
             for (window, owned) in ranges(width) {

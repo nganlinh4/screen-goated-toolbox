@@ -111,6 +111,21 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "relative"):
                 MODULE.model_inputs(inputs, root, root)
 
+    def test_only_known_repositories_may_leave_their_license_out(self) -> None:
+        upstream = REPO / "native/screen_translate_worker/licenses"
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as directory:
+            manifest = Path(directory, "Cargo.toml")
+            crate = {"name": "crate", "manifest_path": str(manifest), "repository": None}
+            with self.assertRaisesRegex(RuntimeError, "missing for crate"):
+                MODULE.license_files(crate, upstream)
+            for repository, name in MODULE.UPSTREAM_LICENSES.items():
+                crate["repository"] = repository
+                self.assertEqual(MODULE.license_files(crate, upstream), [upstream / name])
+                self.assertTrue((upstream / name).is_file())
+            own = Path(directory, "LICENSE-MIT")
+            own.write_text("terms", encoding="utf-8")
+            self.assertEqual(MODULE.license_files(crate, upstream), [own])
+
     def test_runtime_inventory_lists_every_tracked_package_input(self) -> None:
         inputs = json.loads(
             (REPO / "native/screen_translate_worker/package-inputs.json").read_text(

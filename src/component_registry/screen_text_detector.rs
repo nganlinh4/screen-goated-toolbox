@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Result, bail};
 
 use super::ComponentLease;
+use super::local_asr::Runtime;
 use super::receipt::{
     ComponentReceipt, OwnedComponentFile, RECEIPT_NAME, file_matches, file_size_matches,
     resolve_owned_path,
@@ -18,7 +19,6 @@ mod update;
 
 pub(crate) const ID: &str = "screen-text-detector";
 const ARCHITECTURE: &str = "x64";
-const RUNTIME_ID: &str = "onnx-directml-runtime";
 const EXECUTABLE_PATH: &str = "bin/x64/sgt-screen-text-detector-worker.exe";
 const MODEL_DIR: &str = "models/pp-ocr-screen-text";
 const READER_CATALOG_PATH: &str = "models/pp-ocr-screen-text/readers.json";
@@ -162,7 +162,9 @@ fn validate_receipt(
     if receipt.id != ID
         || receipt.version != delivery.version
         || receipt.architecture != ARCHITECTURE
-        || receipt.dependencies != [RUNTIME_ID]
+        || !Runtime::ALL
+            .iter()
+            .any(|runtime| receipt.dependencies == [runtime.id()])
         || receipt.files.len() != delivery.files.len()
     {
         bail!("Screen Translate detector receipt does not match this build");
@@ -243,7 +245,7 @@ fn receipt(delivery: &DetectorDelivery) -> ComponentReceipt {
         id: ID.to_string(),
         version: delivery.version.to_string(),
         architecture: ARCHITECTURE.to_string(),
-        dependencies: vec![RUNTIME_ID.to_string()],
+        dependencies: vec![Runtime::for_this_pc().id().to_string()],
         files: delivery.files.iter().map(owned_file).collect(),
     }
 }

@@ -16,6 +16,8 @@ serde_yaml = "0.9"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 imageproc = { version = "0.27", default-features = false }
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "api-24", "directml", "load-dynamic"] }
+openvino = { version = "=0.11.2", features = ["runtime-linking"] }
+openvino-sys = { version = "=0.11.2", features = ["runtime-linking"] }
 sgt-screen-text-detector-protocol = { path = "../screen_text_detector_protocol" }
 
 [profile.release]

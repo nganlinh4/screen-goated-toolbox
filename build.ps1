@@ -289,20 +289,23 @@ if ($LASTEXITCODE -ne 0) {
 $vcRuntimeDelivery = Join-Path $vcRuntimeOutput "sgt_vc_runtime.delivery.json"
 Assert-TrackedDelivery $vcRuntimeDelivery (Join-Path $trackedDeliveryRoot "vc-runtime-v1.json")
 
-# The ONNX DirectML runtime pack (local-asr-v1.json) is built explicitly.
-# Canonical host builds consume only the read-back-verified manifest.
-$localAsrOutput = Join-Path $releasePackageRoot "sgt_local_asr"
-New-Item -ItemType Directory -Path $localAsrOutput -Force | Out-Null
-$localAsrDelivery = Join-Path $localAsrOutput "sgt_local_asr.delivery.json"
-$trackedLocalAsrDelivery = Join-Path $trackedDeliveryRoot "local-asr-v1.json"
-Write-Host "Reading back local ASR component delivery..." -ForegroundColor Cyan
-& py -3 (Join-Path $PSScriptRoot "scripts\verify_local_asr_release.py") `
-    --contract $trackedLocalAsrDelivery --output $localAsrDelivery
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "FAILED: local ASR delivery is not release-ready." -ForegroundColor Red
-    exit $LASTEXITCODE
+# The AI runtime packs (ONNX/DirectML and OpenVINO) are built explicitly.
+# Canonical host builds consume only the read-back-verified manifests.
+foreach ($runtime in @("local-asr", "openvino")) {
+    $runtimeName = "sgt_" + $runtime.Replace("-", "_")
+    $runtimeOutput = Join-Path $releasePackageRoot $runtimeName
+    New-Item -ItemType Directory -Path $runtimeOutput -Force | Out-Null
+    $runtimeDelivery = Join-Path $runtimeOutput "$runtimeName.delivery.json"
+    $trackedRuntimeDelivery = Join-Path $trackedDeliveryRoot "$runtime-v1.json"
+    Write-Host "Reading back the $runtime component delivery..." -ForegroundColor Cyan
+    & py -3 (Join-Path $PSScriptRoot "scripts\verify_local_asr_release.py") `
+        --contract $trackedRuntimeDelivery --output $runtimeDelivery
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "FAILED: the $runtime delivery is not release-ready." -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+    Assert-TrackedDelivery $runtimeDelivery $trackedRuntimeDelivery
 }
-Assert-TrackedDelivery $localAsrDelivery $trackedLocalAsrDelivery
 
 # Build the standalone recorder worker and reproduce both recorder packages.
 # The host build is blocked unless their uploaded bytes were read back and

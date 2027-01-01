@@ -1,7 +1,6 @@
-use crate::runtime::Runtime;
+use crate::engine::{Engine, Input, Role, Runner};
 use anyhow::{Context, Result, bail};
 use image::{ImageReader, Limits, RgbImage};
-use ort::{session::Session, session::builder::GraphOptimizationLevel, value::Tensor};
 use sgt_screen_text_detector_protocol::stream::{MAX_CAPTURE_PIXELS, MAX_CAPTURE_SIDE, Region};
 use std::io::Cursor;
 use std::path::Path;
@@ -12,18 +11,18 @@ mod crops;
 pub(crate) use crops::crop;
 
 pub(crate) struct Locator {
-    session: Session,
+    model: Runner,
     max_side: f64,
+    /// Input width and height of the last screen.
+    last: (usize, usize),
 }
 
 impl Locator {
-    pub(crate) fn load(runtime: &Runtime, model: &Path) -> Result<Self> {
-        let session = runtime
-            .open_on_gpu(model, GraphOptimizationLevel::Disable)
-            .context("load text locator on DirectML")?;
+    pub(crate) fn load(engine: &Engine, model: &Path) -> Result<Self> {
         let mut locator = Self {
-            session,
+            model: engine.open_one(model, Role::Locator)?,
             max_side: SMALL_SIDE,
+            last: (1600, 896),
         };
         // The first pass also prepares the size. Only a slow one needs a second look.
         locator.max_side = largest_side(locator.warm(1600, 896)?);
@@ -35,19 +34,34 @@ impl Locator {
     }
 
     fn warm(&mut self, width: usize, height: usize) -> Result<Duration> {
-        let input =
-            Tensor::from_array((vec![1, 3, height, width], vec![0.0_f32; 3 * width * height]))?;
+        let input = Input {
+            name: "x",
+            shape: &[1, 3, height, width],
+            values: &vec![0.0; 3 * width * height],
+        };
         let started = Instant::now();
-        self.session
-            .run(ort::inputs![input])
+        self.model
+            .run(&[input], |_| Ok(()))
             .context("warm locator shapes")?;
         Ok(started.elapsed())
+    }
+
+    /// Returns the memory of the last screen.
+    pub(crate) fn put_away(&mut self) {
+        self.model.put_away();
+    }
+
+    /// Gets ready for a screen of the same size as the last one.
+    pub(crate) fn prepare(&mut self) -> Result<()> {
+        let (width, height) = self.last;
+        self.model.prepare(&[("x", &[1, 3, height, width])])
     }
 
     pub(crate) fn locate(&mut self, image: &RgbImage) -> Result<Vec<Region>> {
         let (width, height) = inference_size(image.width(), image.height(), self.max_side);
         let resized =
             image::imageops::resize(image, width, height, image::imageops::FilterType::Triangle);
+        self.last = (width as usize, height as usize);
         let plane = width as usize * height as usize;
         let mut chw = vec![0.0_f32; 3 * plane];
         for (index, pixel) in resized.pixels().enumerate() {
@@ -57,13 +71,18 @@ impl Locator {
                     / [0.229, 0.224, 0.225][channel];
             }
         }
-        let input = Tensor::from_array((vec![1, 3, height as usize, width as usize], chw))?;
-        let outputs = self.session.run(ort::inputs![input])?;
-        let (shape, probabilities) = outputs[0].try_extract_tensor::<f32>()?;
-        if shape.as_ref() != [1, 1, height as i64, width as i64] {
-            bail!("locator returned an unexpected probability map");
-        }
-        boxes::extract(probabilities, width, height, image.width(), image.height())
+        let input = Input {
+            name: "x",
+            shape: &[1, 3, height as usize, width as usize],
+            values: &chw,
+        };
+        self.model.run(&[input], |outputs| {
+            let (shape, probabilities) = outputs.scores(0)?;
+            if shape != [1, 1, i64::from(height), i64::from(width)] {
+                bail!("locator returned an unexpected probability map");
+            }
+            boxes::extract(probabilities, width, height, image.width(), image.height())
+        })
     }
 }
 

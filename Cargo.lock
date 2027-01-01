@@ -3410,6 +3410,7 @@ version = "3.2.18"
 dependencies = [
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

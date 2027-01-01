@@ -158,7 +158,7 @@ mod tests {
     /// The batches a reader makes from the given lines.
     fn batches(own: &[usize], widths: &[usize]) -> Vec<Vec<usize>> {
         let own_widths = own.iter().map(|&line| widths[line]).collect::<Vec<_>>();
-        let batches = lines::batches(&own_widths).into_iter();
+        let batches = lines::Sizes::Batched.batches(&own_widths).into_iter();
         batches
             .map(|batch| batch.into_iter().map(|index| own[index]).collect())
             .collect()

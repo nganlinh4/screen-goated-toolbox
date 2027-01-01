@@ -4,38 +4,68 @@ use std::path::Path;
 
 use serde_json::{Map, Value};
 
-const DEFAULT_MANIFEST: &str = "component-delivery/windows/local-asr-v1.json";
-/// The contract keeps its historical local-ASR name; it now delivers only the
-/// ONNX Runtime + DirectML component used by the screen-translate worker.
-const COMPONENTS: &[(&str, &[&str])] = &[(
-    "onnx-directml-runtime",
-    &[
-        "bin/x64/onnxruntime.dll",
-        "bin/x64/onnxruntime_providers_shared.dll",
-        "bin/x64/DirectML.dll",
-        "licenses/onnxruntime-LICENSE.txt",
-        "licenses/onnxruntime-ThirdPartyNotices.txt",
-        "licenses/directml-LICENSE-CODE.txt",
-        "licenses/directml-LICENSE.txt",
-        "licenses/directml-ThirdPartyNotices.txt",
-    ],
-)];
+/// One contract per runtime, each with the exact files it delivers. The first keeps
+/// its historical local-ASR name.
+struct Runtime {
+    manifest: &'static str,
+    id: &'static str,
+    files: &'static [&'static str],
+}
+
+const RUNTIMES: [Runtime; 2] = [
+    Runtime {
+        manifest: "component-delivery/windows/local-asr-v1.json",
+        id: "onnx-directml-runtime",
+        files: &[
+            "bin/x64/onnxruntime.dll",
+            "bin/x64/onnxruntime_providers_shared.dll",
+            "bin/x64/DirectML.dll",
+            "licenses/onnxruntime-LICENSE.txt",
+            "licenses/onnxruntime-ThirdPartyNotices.txt",
+            "licenses/directml-LICENSE-CODE.txt",
+            "licenses/directml-LICENSE.txt",
+            "licenses/directml-ThirdPartyNotices.txt",
+        ],
+    },
+    Runtime {
+        manifest: "component-delivery/windows/openvino-v1.json",
+        id: "openvino-runtime",
+        files: &[
+            "bin/x64/openvino.dll",
+            "bin/x64/openvino_c.dll",
+            "bin/x64/openvino_intel_cpu_plugin.dll",
+            "bin/x64/openvino_onnx_frontend.dll",
+            "bin/x64/tbb12.dll",
+            "licenses/LICENSE",
+            "licenses/onednn_third-party-programs.txt",
+            "licenses/onetbb_third-party-programs.txt",
+            "licenses/runtime-third-party-programs.txt",
+        ],
+    },
+];
 
 pub(crate) fn generate(manifest_dir: &Path, out_dir: &Path) {
-    let selected = crate::delivery_channel::select(manifest_dir, DEFAULT_MANIFEST);
-    let configured = selected.path;
-    assert!(
-        configured.is_file(),
-        "missing verified local-ASR delivery: {}",
-        configured.display()
-    );
-    let generated = delivery_source(&configured, selected.channel);
+    let mut source = String::from("const LOCAL_ASR_DELIVERIES: &[LocalAsrDelivery] = &[\n");
+    for runtime in &RUNTIMES {
+        let selected = crate::delivery_channel::select(manifest_dir, runtime.manifest);
+        assert!(
+            selected.path.is_file(),
+            "missing verified runtime delivery: {}",
+            selected.path.display()
+        );
+        source.push_str(&delivery_source(runtime, &selected.path, selected.channel));
+    }
+    source.push_str("];\n");
     let output = out_dir.join("local_asr_delivery.rs");
-    fs::write(&output, generated)
+    fs::write(&output, source)
         .unwrap_or_else(|error| panic!("failed to write {}: {error}", output.display()));
 }
 
-fn delivery_source(path: &Path, channel: crate::delivery_channel::DeliveryChannel) -> String {
+fn delivery_source(
+    runtime: &Runtime,
+    path: &Path,
+    channel: crate::delivery_channel::DeliveryChannel,
+) -> String {
     let raw = fs::read_to_string(path)
         .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
     let value: Value = serde_json::from_str(&raw)
@@ -60,96 +90,85 @@ fn delivery_source(path: &Path, channel: crate::delivery_channel::DeliveryChanne
         .get("components")
         .and_then(Value::as_array)
         .unwrap_or_else(|| panic!("{} is missing windows.components", path.display()));
+    let [entry] = entries.as_slice() else {
+        panic!("{} must deliver exactly one runtime", path.display());
+    };
+    let entry = entry
+        .as_object()
+        .unwrap_or_else(|| panic!("{} contains an invalid component", path.display()));
+    let Runtime {
+        id,
+        files: expected_files,
+        ..
+    } = *runtime;
     assert_eq!(
-        entries.len(),
-        COMPONENTS.len(),
-        "{} must deliver exactly the ONNX runtime component",
+        required_string(entry, "id", path),
+        id,
+        "{} delivers another component",
         path.display()
     );
-
-    let mut seen = HashSet::new();
-    let mut source = String::from("const LOCAL_ASR_DELIVERIES: &[LocalAsrDelivery] = &[\n");
-    for entry in entries {
-        let entry = entry
+    let version = required_string(entry, "version", path);
+    validate_identifier(version, path);
+    let sha256 = required_string(entry, "sha256", path);
+    validate_sha256(sha256, path);
+    let asset = required_string(entry, "asset", path);
+    assert_eq!(
+        asset,
+        format!("{id}-{version}-{}.zip", &sha256[..16]),
+        "{} asset must be versioned and content-addressed",
+        path.display()
+    );
+    let download_url = required_string(entry, "downloadUrl", path);
+    crate::delivery_channel::assert_owned_asset_url(channel, asset, download_url, "local-ASR URL");
+    let size_bytes = required_u64(entry, "sizeBytes", path);
+    let unpacked_size_bytes = required_u64(entry, "unpackedSizeBytes", path);
+    let files = entry
+        .get("files")
+        .and_then(Value::as_array)
+        .unwrap_or_else(|| panic!("{} component {id} has no files", path.display()));
+    assert_eq!(
+        files.len(),
+        expected_files.len(),
+        "{} component {id} has an unexpected file count",
+        path.display()
+    );
+    let mut seen_files = HashSet::new();
+    let mut file_total = 0_u64;
+    let mut file_source = String::new();
+    for file in files {
+        let file = file
             .as_object()
-            .unwrap_or_else(|| panic!("{} contains an invalid component", path.display()));
-        let id = required_string(entry, "id", path);
-        let expected_files = COMPONENTS
-            .iter()
-            .find_map(|(candidate, files)| (*candidate == id).then_some(*files))
-            .unwrap_or_else(|| panic!("{} contains unsupported component {id}", path.display()));
-        assert!(seen.insert(id), "{} repeats component {id}", path.display());
-        let version = required_string(entry, "version", path);
-        validate_identifier(version, path);
-        let sha256 = required_string(entry, "sha256", path);
-        validate_sha256(sha256, path);
-        let asset = required_string(entry, "asset", path);
-        assert_eq!(
-            asset,
-            format!("{id}-{version}-{}.zip", &sha256[..16]),
-            "{} asset must be versioned and content-addressed",
+            .unwrap_or_else(|| panic!("{} contains an invalid file", path.display()));
+        let relative = required_string(file, "path", path);
+        assert!(
+            expected_files.contains(&relative),
+            "{} component {id} contains unexpected file {relative}",
             path.display()
         );
-        let download_url = required_string(entry, "downloadUrl", path);
-        crate::delivery_channel::assert_owned_asset_url(
-            channel,
-            asset,
-            download_url,
-            "local-ASR URL",
-        );
-        let size_bytes = required_u64(entry, "sizeBytes", path);
-        let unpacked_size_bytes = required_u64(entry, "unpackedSizeBytes", path);
-        let files = entry
-            .get("files")
-            .and_then(Value::as_array)
-            .unwrap_or_else(|| panic!("{} component {id} has no files", path.display()));
-        assert_eq!(
-            files.len(),
-            expected_files.len(),
-            "{} component {id} has an unexpected file count",
+        assert!(
+            seen_files.insert(relative),
+            "{} component {id} repeats file {relative}",
             path.display()
         );
-        let mut seen_files = HashSet::new();
-        let mut file_total = 0_u64;
-        let mut file_source = String::new();
-        for file in files {
-            let file = file
-                .as_object()
-                .unwrap_or_else(|| panic!("{} contains an invalid file", path.display()));
-            let relative = required_string(file, "path", path);
-            assert!(
-                expected_files.contains(&relative),
-                "{} component {id} contains unexpected file {relative}",
-                path.display()
-            );
-            assert!(
-                seen_files.insert(relative),
-                "{} component {id} repeats file {relative}",
-                path.display()
-            );
-            let file_size = required_u64(file, "sizeBytes", path);
-            file_total = file_total
-                .checked_add(file_size)
-                .expect("file size overflow");
-            let file_sha = required_string(file, "sha256", path);
-            validate_sha256(file_sha, path);
-            file_source.push_str(&format!(
-                "            LocalAsrFile {{ path: {relative:?}, size_bytes: {file_size}, sha256: {file_sha:?} }},\n"
-            ));
-        }
-        assert_eq!(
-            file_total,
-            unpacked_size_bytes,
-            "{} component {id} unpacked total is inconsistent",
-            path.display()
-        );
-        source.push_str(&format!(
-            "    LocalAsrDelivery {{ id: {id:?}, version: {version:?}, download_url: {download_url:?}, size_bytes: {size_bytes}, sha256: {sha256:?}, unpacked_size_bytes: {unpacked_size_bytes}, files: &[\n{file_source}        ] }},\n"
+        let file_size = required_u64(file, "sizeBytes", path);
+        file_total = file_total
+            .checked_add(file_size)
+            .expect("file size overflow");
+        let file_sha = required_string(file, "sha256", path);
+        validate_sha256(file_sha, path);
+        file_source.push_str(&format!(
+            "            LocalAsrFile {{ path: {relative:?}, size_bytes: {file_size}, sha256: {file_sha:?} }},\n"
         ));
     }
-    assert_eq!(seen.len(), COMPONENTS.len());
-    source.push_str("];\n");
-    source
+    assert_eq!(
+        file_total,
+        unpacked_size_bytes,
+        "{} component {id} unpacked total is inconsistent",
+        path.display()
+    );
+    format!(
+        "    LocalAsrDelivery {{ id: {id:?}, version: {version:?}, download_url: {download_url:?}, size_bytes: {size_bytes}, sha256: {sha256:?}, unpacked_size_bytes: {unpacked_size_bytes}, files: &[\n{file_source}        ] }},\n"
+    )
 }
 
 fn required_string<'a>(value: &'a Map<String, Value>, field: &str, path: &Path) -> &'a str {

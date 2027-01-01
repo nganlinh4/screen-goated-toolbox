@@ -2,7 +2,7 @@ use super::{
     catalog::ReaderSpec,
     reader::{Reader, configured_dictionary},
 };
-use crate::runtime::Runtime;
+use crate::engine::Engine;
 use anyhow::{Context, Result};
 use std::{
     collections::HashSet,
@@ -12,7 +12,7 @@ use std::{
 /// One catalog reader whose model loads when it is first needed. Its alphabet is
 /// always known, because choosing between two readings depends on it.
 pub(super) struct Slot {
-    runtime: Runtime,
+    engine: Engine,
     root: PathBuf,
     spec: ReaderSpec,
     alphabet: HashSet<char>,
@@ -22,10 +22,10 @@ pub(super) struct Slot {
 impl Slot {
     /// Loads the model immediately when `eager`, or when only the model itself
     /// carries the dictionary.
-    pub fn open(runtime: &Runtime, root: &Path, spec: ReaderSpec, eager: bool) -> Result<Self> {
+    pub fn open(engine: &Engine, root: &Path, spec: ReaderSpec, eager: bool) -> Result<Self> {
         let dictionary = configured_dictionary(root, &spec)?;
         let mut reader = (eager || dictionary.is_none())
-            .then(|| Reader::load(runtime, root, &spec))
+            .then(|| Reader::load(engine, root, &spec))
             .transpose()?;
         if eager && let Some(reader) = &mut reader {
             reader.warm()?;
@@ -41,7 +41,7 @@ impl Slot {
             .collect::<HashSet<_>>();
         alphabet.insert(' ');
         Ok(Self {
-            runtime: runtime.clone(),
+            engine: engine.clone(),
             root: root.to_path_buf(),
             spec,
             alphabet,
@@ -60,7 +60,7 @@ impl Slot {
     pub fn reader(&mut self) -> Result<&mut Reader> {
         if self.reader.is_none() {
             let started = std::time::Instant::now();
-            self.reader = Some(Reader::load(&self.runtime, &self.root, &self.spec)?);
+            self.reader = Some(Reader::load(&self.engine, &self.root, &self.spec)?);
             eprintln!(
                 "[DetectorPerf] reader={} load_ms={:.1}",
                 self.spec.id,

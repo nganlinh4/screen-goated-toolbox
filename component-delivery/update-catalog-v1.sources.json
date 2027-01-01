@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sequence": 37,
+  "sequence": 38,
   "channel": "stable",
   "minHostVersion": "5.8.0",
   "maxHostVersionExclusive": "5.9.0",
@@ -46,6 +46,11 @@
       "path": "component-delivery/windows/local-asr-v1.json"
     },
     {
+      "name": "windows-openvino-v1",
+      "platform": "windows-x64",
+      "path": "component-delivery/windows/openvino-v1.json"
+    },
+    {
       "name": "windows-vc-runtime-v1",
       "platform": "windows-x64",
       "path": "component-delivery/windows/vc-runtime-v1.json"
@@ -83,6 +88,7 @@
     { "id": "llama-vulkan-runtime", "mode": "curated", "checkHours": 168, "group": "visual-grounder" },
     { "id": "visual-grounder-deixis-0.8b", "mode": "before-session", "checkHours": 24, "group": "visual-grounder" },
     { "id": "onnx-directml-runtime", "mode": "curated", "checkHours": 168, "group": "local-asr" },
+    { "id": "openvino-runtime", "mode": "curated", "checkHours": 168, "group": "local-asr" },
     { "id": "vc14-x64-runtime", "mode": "dependency", "checkHours": 168, "group": "native-dependencies" },
     { "id": "android-downloader-yt-dlp", "mode": "typed-failure", "checkHours": 24, "group": "android-downloader" },
     { "id": "android-downloader-python", "mode": "curated", "checkHours": 168, "group": "android-downloader" },

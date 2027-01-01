@@ -31,11 +31,11 @@ history: check out commit `23471bf6` (the last commit that contains them) or run
      (now `"models": []`). Its Rust consumer (`src/component_registry/models/`,
      `src/api/realtime_audio/model_component_assets.rs`) was removed with its last
      model; restore it from `23471bf6`, plus a `ModelKind` variant.
-   - Native DLL runtime: follow `component_registry/local_asr.rs`, which still
-     delivers the ONNX/DirectML runtime from
-     `component-delivery/windows/local-asr-v1.json` (built by
-     `build_support/local_asr_delivery.rs`, packaged by
-     `scripts/build-local-asr-packs.ps1`).
+   - Native DLL runtime: follow `component_registry/local_asr.rs`, which delivers the
+     ONNX/DirectML runtime from `component-delivery/windows/local-asr-v1.json` and
+     OpenVINO from `openvino-v1.json` (built by `build_support/local_asr_delivery.rs`,
+     packaged by `scripts/build-local-asr-packs.ps1` and
+     `scripts/build-openvino-pack.ps1`).
    - A one-shot install id belongs in `interrupted_installs.rs`.
 3. **Runtime launch**
    - Prefer an isolated worker process with its own protocol crate under

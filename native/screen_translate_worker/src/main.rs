@@ -1,9 +1,10 @@
 mod admission;
+mod engine;
+mod geometry;
 mod input;
 mod layout;
 mod localization;
 mod recognition;
-mod runtime;
 
 use anyhow::{Context, Result, bail};
 use sgt_screen_text_detector_protocol::stream::{self, Event, Request};
@@ -32,15 +33,15 @@ fn run() -> Result<()> {
     let (admission, startup_cancel) = admission::Admission::starting(hello_id);
     let incoming = input::start(reader, admission.clone());
     let initialized = (|| -> Result<_> {
-        let runtime = runtime::Runtime::start(&path(&hello.runtime_dir, true)?)?;
+        let engine = engine::Engine::start(&path(&hello.runtime_dir, true)?)?;
         let detector = path(&hello.detector_model, false)?;
         let model = path(&hello.reader_catalog, false)?;
         let initialized = std::time::Instant::now();
-        let locator = localization::Locator::load(&runtime, &detector)?;
+        let locator = localization::Locator::load(&engine, &detector)?;
         let (recognizer, layout) = std::thread::scope(|scope| -> Result<_> {
             let layout_job = scope
-                .spawn(|| layout::Layout::load(&runtime, &detector.with_file_name("layout.onnx")));
-            let recognizer = recognition::Recognizer::load(&runtime, &model)?;
+                .spawn(|| layout::Layout::load(&engine, &detector.with_file_name("layout.onnx")));
+            let recognizer = recognition::Recognizer::load(&engine, &model)?;
             let layout = layout_job
                 .join()
                 .map_err(|_| anyhow::anyhow!("layout initialization thread failed"))??;
@@ -50,9 +51,12 @@ fn run() -> Result<()> {
             "[DetectorPerf] worker_ready_ms={:.1}",
             initialized.elapsed().as_secs_f64() * 1000.0
         );
-        Ok((locator, recognizer, layout))
+        Ok((
+            geometry::Geometry::new(&engine, locator, layout),
+            recognizer,
+        ))
     })();
-    let (mut locator, mut recognizer, mut layout) = match initialized {
+    let (mut geometry, mut recognizer) = match initialized {
         Ok(value) => value,
         Err(error) => {
             stream::write_event(
@@ -86,27 +90,7 @@ fn run() -> Result<()> {
         let result = (|| -> Result<usize> {
             let started = std::time::Instant::now();
             let image = localization::decode(&jpeg)?;
-            let (regions, layout_regions) = std::thread::scope(|scope| -> Result<_> {
-                let layout_job = scope.spawn(|| -> Result<_> {
-                    let started = std::time::Instant::now();
-                    let regions = layout.detect(&image)?;
-                    eprintln!(
-                        "[DetectorPerf] capture={id} layout_ms={:.1}",
-                        started.elapsed().as_secs_f64() * 1000.0
-                    );
-                    Ok(regions)
-                });
-                let located_at = std::time::Instant::now();
-                let located = locator.locate(&image)?;
-                eprintln!(
-                    "[DetectorPerf] capture={id} locator_ms={:.1}",
-                    located_at.elapsed().as_secs_f64() * 1000.0
-                );
-                let advisory = layout_job
-                    .join()
-                    .map_err(|_| anyhow::anyhow!("layout thread failed"))??;
-                Ok((located, advisory))
-            })?;
+            let (regions, layout) = geometry.find(id, &image)?;
             if cancelled.load(Ordering::Acquire) {
                 bail!("capture cancelled");
             }
@@ -122,7 +106,7 @@ fn run() -> Result<()> {
                     width: image.width(),
                     height: image.height(),
                     regions: regions.clone(),
-                    layout: layout_regions,
+                    layout,
                 },
             )?;
             recognizer.recognize(id, &image, &regions, &cancelled, |completion| {
@@ -148,6 +132,10 @@ fn run() -> Result<()> {
             }
         };
         admission::send_terminal(&mut writer, &admission, id, &terminal)?;
+        if let Err(error) = geometry.prepare() {
+            // The next capture tries again and reports what is wrong.
+            eprintln!("prepare for the next capture: {error:#}");
+        }
     }
     Ok(())
 }

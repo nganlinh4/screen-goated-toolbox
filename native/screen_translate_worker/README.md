@@ -7,8 +7,8 @@ retired and has no host client, protocol codec or packager. The host supplies an
 
 One capture produces geometry, independently completed readings, then a terminal
 event. Cancellation interrupts pending recognition without assigning late output
-to a newer capture. ONNX Runtime DirectML owns localization and batched compact
-CTC recognition. Every detected region is submitted; there is no text-size or
+to a newer capture. One engine owns localization and compact CTC recognition: ONNX
+Runtime with DirectML on a graphics card, or OpenVINO on the processor. Every detected region is submitted; there is no text-size or
 confidence admission gate and no generative-reader fallback. A visual script
 classifier normalizes foreground/background polarity independently of the reader
 pixels and selects a reader per line and at most one alternative. Nearby script
@@ -21,12 +21,35 @@ The general reading is retained unless the alternative supplies its missing
 alphabet or recovers an empty result.
 Repeated alternative script evidence can also recover missing mixed-script text;
 ordinary words and numbers do not trigger this recovery by themselves.
+### Two engines
+
+`engine.rs` starts the engine whose library lies in the runtime folder the host passes:
+`openvino_c.dll` means the processor, anything else the graphics card. The protocol does
+not name the engine, so older hosts, which only know the DirectML runtime, keep working.
+
+The host chooses with `adapter::has_room` from the protocol crate. A card with 5.5 GB of
+its own or more reads fastest; reading takes 4.5 to 6.3 GB there. Everything else reads
+on the processor: integrated graphics are several times slower than the processor beside
+them, and need about a minute for their first start. OpenVINO on integrated graphics was
+slower than on the processor too, and half precision and INT8 models changed the text.
+If a card fails, the host uses the processor until the app restarts. On the card, the
+worker takes the one with the most memory; on laptops the first is the integrated one.
+
+On the processor:
+
+- The locator and the layout model run one after the other, each on every core, and give
+  their memory back after use. They are prepared again while the worker is idle.
+- Several lines are read at once, one line per pass, so nothing is padded to a longer
+  neighbor. The general reader gets every line in its own width. The readers for one
+  script keep the padded widths of the graphics card, because they make more mistakes
+  without the padding.
+- Reading uses 2 to 5 GB between captures and up to 8.5 GB during one.
+
 The locator, layout model, script classifiers and first catalog reader warm before
 readiness. Every reader's alphabet is known from the start, but the other reader models
-load when a line first needs them. Do not load them ahead: each holds about half a
-gigabyte of graphics memory, and a capture has to wait behind a load that has started.
-On an Intel integrated processor that wait left the first capture after an install
-silent for 19.5 of the 20 seconds the host allows.
+load when a line first needs them. Do not load them ahead on a graphics card: each holds
+about half a gigabyte of its memory, and a capture has to wait behind a load that has
+started. The processor loads them in the background while the largest group is read.
 Classifiers run one thread each, two to six of them depending on the processor. They
 take lines widest first, the order readers use, so a batch that fills up is read while
 the rest are still being classified. Early or late, a batch holds the same lines, which
@@ -42,9 +65,9 @@ drops isolated numbers before sentences.
 A capture that ends in `Error` ends the worker's use: the host starts a new one for the
 next capture, because a graphics reset leaves every session in the old one unusable.
 
-Width-compatible batches retain region identities and prioritize longer strips. Their
-widths round up to a few sizes, because the graphics driver prepares the reader again
-for each new width, which takes seconds on integrated graphics. Reader scheduling
+On a graphics card, width-compatible batches retain region identities and prioritize
+longer strips. Their widths round up to a few sizes, because the graphics driver prepares the reader again
+for each new width, which takes seconds on slow ones. Reader scheduling
 follows normalized text workload rather than catalog order.
 
 Reading stops after 95 seconds, because the host closes the whole overlay when a
@@ -65,7 +88,7 @@ is simply never selected.
 Signed catalog host-compatibility ranges must exclude hosts that do not support
 the delivery's declared protocol and complete message/model-path contract.
 
-Advisory document layout runs on DirectML alongside localization. Geometry carries
+Advisory document layout runs alongside localization. Geometry carries
 both the complete OCR inventory and separate layout regions; layout never filters
 text. The host builds immutable logical units from pixel geometry, visual style,
 separators and advisory boundaries. A unit waits only for its own readings, is
@@ -88,4 +111,4 @@ descriptor; it does not change the production delivery contract.
 uses `onnx==1.19.1` for the hash-checked top-candidate output transformation.
 `readers.json` owns script routing and dictionary paths within that inventory.
 The package contains the worker and pinned detector/recognizer models. The host
-leases the shared ONNX runtime separately; no language-model server is shipped.
+leases the engine's runtime separately; no language-model server is shipped.

@@ -1,13 +1,13 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "screen-text-detector-4.3.1-e8e83c5f446fa752.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.3.1-e8e83c5f446fa752.zip",
+    "asset": "screen-text-detector-4.3.2-f0b376e8b9f38bcd.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.3.2-f0b376e8b9f38bcd.zip",
     "files": [
       {
         "path": "bin/x64/sgt-screen-text-detector-worker.exe",
-        "sha256": "b8cc5e27eb1ad3df2d91a01e89307776fb497ac0e3e340165aee1f77b79b09ee",
-        "sizeBytes": 1295360
+        "sha256": "cd3efdc92cafc0a51e9da714aa92f82581add7a4c0795b9ad53fd1404071e594",
+        "sizeBytes": 1711616
       },
       {
         "path": "licenses/PACKAGE-INPUTS.json",
@@ -26,13 +26,13 @@
       },
       {
         "path": "licenses/THIRD-PARTY-LICENSES.json",
-        "sha256": "8b4bd067854a38dadd1fea2435790f34fd849837c012e40a3e8eb3ae92d612dc",
-        "sizeBytes": 1102946
+        "sha256": "e0ff51daebb95ee6bff111a92136adcdca5a7cda4fb7d80266e2338b25065c7d",
+        "sizeBytes": 1615600
       },
       {
         "path": "licenses/THIRD-PARTY-NOTICES.txt",
-        "sha256": "a6aa575a908c84d23691219458a468cb3706da9f650b470a3dbfeff74f0dfd84",
-        "sizeBytes": 836061
+        "sha256": "8c4b404cf7b83f0075415719b55d868d8ba3896924729210a8335fc5c069c537",
+        "sizeBytes": 1225126
       },
       {
         "path": "licenses/Tesseract-LICENSE.txt",
@@ -152,10 +152,10 @@
     ],
     "id": "screen-text-detector",
     "protocol": "sgts-v1",
-    "sha256": "e8e83c5f446fa7525e376699fe95c8c35468281983767ba9a6ff142b21146eb9",
-    "sizeBytes": 290701288,
-    "unpackedSizeBytes": 345239958,
-    "version": "4.3.1"
+    "sha256": "f0b376e8b9f38bcd9f274f0524ba9b084c2ec5de862cce3c84e28dc0de296cd7",
+    "sizeBytes": 291001115,
+    "unpackedSizeBytes": 346557933,
+    "version": "4.3.2"
   },
   "schemaVersion": 1
 }

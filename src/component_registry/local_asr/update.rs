@@ -1,13 +1,14 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, bail};
 use serde::Deserialize;
 
-use super::{LocalAsrDelivery, LocalAsrFile};
+use super::{LocalAsrDelivery, LocalAsrFile, Runtime};
 
-type CachedDeliveries = Option<(u64, &'static [LocalAsrDelivery])>;
-static CACHE: LazyLock<Mutex<CachedDeliveries>> = LazyLock::new(|| Mutex::new(None));
+/// The catalog sequence each runtime's delivery was read from.
+type CachedDeliveries = HashMap<&'static str, (u64, &'static LocalAsrDelivery)>;
+static CACHE: LazyLock<Mutex<CachedDeliveries>> = LazyLock::new(Mutex::default);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,89 +45,77 @@ struct File {
     sha256: String,
 }
 
-pub(super) fn deliveries() -> &'static [LocalAsrDelivery] {
-    let Some((sequence, value)) = super::super::update_catalog::contract("windows-local-asr-v1")
-    else {
-        return &[];
-    };
+pub(super) fn delivery(runtime: Runtime) -> Option<&'static LocalAsrDelivery> {
+    let (sequence, value) = super::super::update_catalog::contract(runtime.contract())?;
     let mut cache = CACHE.lock().unwrap_or_else(|value| value.into_inner());
-    if let Some((cached_sequence, deliveries)) = *cache
+    if let Some(&(cached_sequence, delivery)) = cache.get(runtime.id())
         && cached_sequence == sequence
     {
-        return deliveries;
+        return Some(delivery);
     }
-    let Ok(deliveries) = parse(value) else {
-        return &[];
-    };
-    let deliveries = Box::leak(deliveries.into_boxed_slice());
-    *cache = Some((sequence, deliveries));
-    deliveries
+    let delivery = &*Box::leak(Box::new(parse(value, runtime).ok()?));
+    cache.insert(runtime.id(), (sequence, delivery));
+    Some(delivery)
 }
 
-fn parse(value: serde_json::Value) -> Result<Vec<LocalAsrDelivery>> {
+fn parse(value: serde_json::Value, runtime: Runtime) -> Result<LocalAsrDelivery> {
     let contract: Contract = serde_json::from_value(value)?;
-    if contract.schema_version != 1
-        || contract.windows.architecture != super::ARCHITECTURE
-        || contract.windows.components.len() != 1
-    {
+    if contract.schema_version != 1 || contract.windows.architecture != super::ARCHITECTURE {
         bail!("signed local-ASR contract header is invalid");
     }
-    let mut seen = HashSet::new();
-    let mut deliveries = Vec::with_capacity(1);
-    for delivery in contract.windows.components {
-        if delivery.id != super::RUNTIME_ID
-            || !seen.insert(delivery.id.clone())
-            || delivery.files.is_empty()
-            || delivery.files.len() > super::MAX_COMPONENT_FILES
-            || delivery.size_bytes == 0
-            || delivery.unpacked_size_bytes == 0
-        {
-            bail!("signed local-ASR delivery is invalid");
-        }
-        super::super::validate_identifier(&delivery.version)?;
-        validate_sha(&delivery.sha256)?;
-        let expected_asset = format!(
-            "{}-{}-{}.zip",
-            delivery.id,
-            delivery.version,
-            &delivery.sha256[..16]
-        );
-        if delivery.asset != expected_asset {
-            bail!("signed local-ASR asset is not content-addressed");
-        }
-        super::super::update_catalog::validate_runtime_bundle_asset(
-            &delivery.asset,
-            &delivery.download_url,
-            &delivery.sha256,
-            "zip",
-        )?;
-        let files = delivery
-            .files
-            .into_iter()
-            .map(|file| {
-                super::super::receipt::validate_relative_path(std::path::Path::new(&file.path))?;
-                validate_sha(&file.sha256)?;
-                if file.size_bytes == 0 {
-                    bail!("signed local-ASR file is empty");
-                }
-                Ok(LocalAsrFile {
-                    path: leak(file.path),
-                    size_bytes: file.size_bytes,
-                    sha256: leak(file.sha256),
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        deliveries.push(LocalAsrDelivery {
-            id: leak(delivery.id),
-            version: leak(delivery.version),
-            download_url: leak(delivery.download_url),
-            size_bytes: delivery.size_bytes,
-            sha256: leak(delivery.sha256),
-            unpacked_size_bytes: delivery.unpacked_size_bytes,
-            files: Box::leak(files.into_boxed_slice()),
-        });
+    let Ok([delivery]) = <[Delivery; 1]>::try_from(contract.windows.components) else {
+        bail!("signed local-ASR contract must hold one runtime");
+    };
+    if delivery.id != runtime.id()
+        || delivery.files.is_empty()
+        || delivery.files.len() > super::MAX_COMPONENT_FILES
+        || delivery.size_bytes == 0
+        || delivery.unpacked_size_bytes == 0
+    {
+        bail!("signed local-ASR delivery is invalid");
     }
-    Ok(deliveries)
+    super::super::validate_identifier(&delivery.version)?;
+    validate_sha(&delivery.sha256)?;
+    let expected_asset = format!(
+        "{}-{}-{}.zip",
+        delivery.id,
+        delivery.version,
+        &delivery.sha256[..16]
+    );
+    if delivery.asset != expected_asset {
+        bail!("signed local-ASR asset is not content-addressed");
+    }
+    super::super::update_catalog::validate_runtime_bundle_asset(
+        &delivery.asset,
+        &delivery.download_url,
+        &delivery.sha256,
+        "zip",
+    )?;
+    let files = delivery
+        .files
+        .into_iter()
+        .map(|file| {
+            super::super::receipt::validate_relative_path(std::path::Path::new(&file.path))?;
+            validate_sha(&file.sha256)?;
+            if file.size_bytes == 0 {
+                bail!("signed local-ASR file is empty");
+            }
+            Ok(LocalAsrFile {
+                path: leak(file.path),
+                size_bytes: file.size_bytes,
+                sha256: leak(file.sha256),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(LocalAsrDelivery {
+        id: leak(delivery.id),
+        version: leak(delivery.version),
+        download_url: leak(delivery.download_url),
+        size_bytes: delivery.size_bytes,
+        sha256: leak(delivery.sha256),
+        unpacked_size_bytes: delivery.unpacked_size_bytes,
+        files: Box::leak(files.into_boxed_slice()),
+    })
 }
 
 fn validate_sha(value: &str) -> Result<()> {
@@ -141,12 +130,14 @@ fn leak(value: String) -> &'static str {
 }
 
 #[test]
-fn tracked_contract_parses() {
-    parse(
-        serde_json::from_str(include_str!(
-            "../../../component-delivery/windows/local-asr-v1.json"
-        ))
-        .unwrap(),
-    )
-    .unwrap();
+fn tracked_contracts_parse_for_their_own_runtime_only() {
+    let graphics = include_str!("../../../component-delivery/windows/local-asr-v1.json");
+    let processor = include_str!("../../../component-delivery/windows/openvino-v1.json");
+    for (runtime, own, other) in [
+        (Runtime::Graphics, graphics, processor),
+        (Runtime::Processor, processor, graphics),
+    ] {
+        parse(serde_json::from_str(own).unwrap(), runtime).unwrap();
+        assert!(parse(serde_json::from_str(other).unwrap(), runtime).is_err());
+    }
 }

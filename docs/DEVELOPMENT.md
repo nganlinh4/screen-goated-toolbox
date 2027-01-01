@@ -269,6 +269,7 @@ staging contract and rebuilds/stages Creation only when the bytes differ.
 
 Supported wrapper names are `creation`, `web-assets`, `fonts`, `result-assets`,
 `android-web-assets`, `recorder`, `local-asr` (the ONNX/DirectML runtime),
+`openvino` (the processor runtime),
 `vc-runtime` and `external-tools`. Use `-Select <id>` to update one component
 in a multi-component contract. For Windows web assets this also limits the
 frontend builds and archive generation to the selected IDs. A local check

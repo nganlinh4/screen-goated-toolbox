@@ -56,17 +56,31 @@ pub(crate) fn detect(
 ) -> Result<()> {
     super::super::image_payload::validate_detector_input(jpeg, width, height)?;
     let mut slot = CLIENT.acquire(Arc::clone(cancelled))?;
-    if slot.value.is_none() {
-        slot.value = Some(Client::start(cancelled)?);
+    loop {
+        if slot.value.is_none() {
+            slot.value = Some(Client::start(cancelled)?);
+        }
+        let client = slot.value.as_mut().expect("initialized client");
+        let mut delivered = false;
+        let mut refused = false;
+        let result = client.capture(jpeg, width, height, cancelled, &mut |value| {
+            delivered = true;
+            event(value).inspect_err(|_| refused = true)
+        });
+        let resources = Arc::clone(&client.resources);
+        if client.reusable {
+            slot.retain();
+        }
+        let Err(error) = result else {
+            return Ok(());
+        };
+        let reader_failed = !refused && !cancelled.load(Ordering::Acquire);
+        // What was already shown cannot be read again, but the next screen can.
+        if !(reader_failed && resources.give_up_on_graphics(&error)) || delivered {
+            return Err(error.context(Stage::Reading));
+        }
+        slot.value = None;
     }
-    let client = slot.value.as_mut().expect("initialized client");
-    let result = client
-        .capture(jpeg, width, height, cancelled, &mut event)
-        .context(Stage::Reading);
-    if client.reusable {
-        slot.retain();
-    }
-    result
 }
 
 struct QueuedPipeRequest {
@@ -124,7 +138,7 @@ struct Client {
     child: OwnedProcess,
     stdin: PipeWriter,
     responses: Receiver<Result<(u64, Event), String>>,
-    _resources: Arc<LaunchResources>,
+    resources: Arc<LaunchResources>,
     next_id: u64,
     /// The last capture ended cleanly, so this worker can take another one. A
     /// reported error leaves it false: after a graphics reset every later capture
@@ -135,8 +149,15 @@ struct Client {
 impl Client {
     /// Downloads report their own part; everything after is the reader starting.
     fn start(cancelled: &Arc<AtomicBool>) -> Result<Self> {
-        let resources = Arc::new(LaunchResources::ensure(cancelled)?);
-        Self::launch(resources, cancelled).context(Stage::ReaderStart)
+        loop {
+            let resources = Arc::new(LaunchResources::ensure(cancelled)?);
+            match Self::launch(Arc::clone(&resources), cancelled) {
+                Err(error)
+                    if !cancelled.load(Ordering::Acquire)
+                        && resources.give_up_on_graphics(&error) => {}
+                client => return client.context(Stage::ReaderStart),
+            }
+        }
     }
 
     fn launch(resources: Arc<LaunchResources>, cancelled: &Arc<AtomicBool>) -> Result<Self> {
@@ -207,7 +228,7 @@ impl Client {
             child,
             stdin: PipeWriter::new(stdin),
             responses,
-            _resources: resources,
+            resources,
             next_id: 2,
             reusable: false,
         };
@@ -223,7 +244,7 @@ impl Client {
             Event::Ready {
                 nonce: echoed,
                 version,
-            } if echoed == nonce && version == client._resources.detector.version() => {
+            } if echoed == nonce && version == client.resources.detector.version() => {
                 warmup_progress.finish();
                 Ok(client)
             }
@@ -364,6 +385,10 @@ impl Drop for Client {
         let _ = self.child.stop_within(Duration::from_millis(500));
     }
 }
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod live_tests;
 
 #[cfg(test)]
 mod tests {

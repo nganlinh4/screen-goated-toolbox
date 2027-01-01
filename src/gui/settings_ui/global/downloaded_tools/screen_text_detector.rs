@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use crate::component_registry::local_asr::{self, Runtime};
 use crate::component_registry::screen_text_detector as detector;
 use crate::gui::locale::LocaleText;
 use eframe::egui;
@@ -53,7 +54,7 @@ pub(super) fn render(ui: &mut egui::Ui, text: &LocaleText) {
     });
 }
 
-/// Installs the VC runtime, the ONNX runtime and the detector under one badge.
+/// Installs the VC runtime, the AI runtime and the detector under one badge.
 fn install_with_dependencies() {
     let cancelled = Arc::new(AtomicBool::new(false));
     let Ok(_activity) = crate::install_activity::register(cancelled.clone()) else {
@@ -66,7 +67,7 @@ fn install_with_dependencies() {
             badge.report(done.saturating_mul(10), total.saturating_mul(100));
         })?;
         let runtime =
-            crate::component_registry::local_asr::ensure_runtime(&cancelled, |done, total| {
+            local_asr::ensure_runtime(Runtime::for_this_pc(), &cancelled, |done, total| {
                 badge.report(
                     total
                         .saturating_mul(10)

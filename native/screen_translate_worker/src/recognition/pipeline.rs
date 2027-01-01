@@ -2,7 +2,7 @@ use super::{
     budget::Budget,
     dispatch::{Dispatched, dispatch},
     lines, local_support, prefer_reading,
-    reader::unread,
+    reader::{Work, unread},
     router::{Route, Router},
     slot::Slot,
     supported_alternative,
@@ -15,6 +15,7 @@ use sgt_screen_text_detector_protocol::{
 };
 use std::{
     sync::atomic::{AtomicBool, Ordering},
+    thread,
     time::Instant,
 };
 
@@ -23,6 +24,7 @@ pub(super) struct Capture<'a> {
     pub image: &'a RgbImage,
     pub regions: &'a [Region],
     pub cancel: &'a AtomicBool,
+    pub load_ahead: bool,
 }
 
 /// The prepared lines of one capture, handed to one reader after another.
@@ -59,14 +61,14 @@ impl Lines<'_> {
                 .iter()
                 .map(|&i| self.regions[i].clone())
                 .collect::<Vec<_>>();
-            slot.reader()?.recognize(
-                self.capture_id,
-                &crops,
-                &regions,
-                self.cancel,
+            let work = Work {
+                capture_id: self.capture_id,
+                crops: &crops,
+                regions: &regions,
+                cancel: self.cancel,
                 until,
-                emit,
-            )?;
+            };
+            slot.reader()?.recognize(&work, emit)?;
         }
         eprintln!(
             "[DetectorPerf] capture={} reader={} attempt={attempt} regions={} reader_ms={:.1} stopped={}",
@@ -91,6 +93,7 @@ pub(super) fn recognize(
         image,
         regions,
         cancel,
+        load_ahead,
     } = capture;
     let started = Instant::now();
     let budget = Budget::starting(started);
@@ -181,9 +184,23 @@ pub(super) fn recognize(
     });
     let work = primary_groups.iter().map(|(_, group)| lines.work(group));
     let mut shares = budget.split(work.collect());
-    for (slot, indices) in primary_groups {
-        let until = shares.next(Instant::now());
-        lines.read(slot, &indices, 0, until, &mut settle)?;
+    let first = primary_groups.len().min(1);
+    let (largest, others) = primary_groups.split_at_mut(first);
+    thread::scope(|scope| {
+        let loading = load_ahead.then(|| {
+            let mut slots = others.iter_mut().map(|(slot, _)| slot);
+            scope.spawn(move || slots.try_for_each(|slot| slot.reader().map(drop)))
+        });
+        for (slot, indices) in largest {
+            lines.read(slot, indices, 0, shares.next(Instant::now()), &mut settle)?;
+        }
+        loading.map_or(Ok(()), |job| {
+            job.join()
+                .map_err(|_| anyhow::anyhow!("reader loading thread failed"))?
+        })
+    })?;
+    for (slot, indices) in others {
+        lines.read(slot, indices, 0, shares.next(Instant::now()), &mut settle)?;
     }
     // Which readings came early varies, but equally wide lines must share the same batches.
     retry_groups

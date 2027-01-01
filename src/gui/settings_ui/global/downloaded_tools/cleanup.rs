@@ -356,7 +356,7 @@ fn run_cleanup(ctx: &egui::Context) -> usize {
     run_step(ctx, 4, CleanupStep::Runtimes, || {
         record_result(
             "legacy AI runtime",
-            crate::unpack_dlls::remove_ai_runtime(),
+            crate::unpack_dlls::remove_ai_runtimes(),
             &mut attention_count,
         );
     });

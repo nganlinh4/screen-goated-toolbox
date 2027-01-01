@@ -26,6 +26,14 @@
       "removable": true
     },
     {
+      "id": "openvino-runtime",
+      "displayName": "Local AI runtime for the processor",
+      "kind": "native-runtime",
+      "capabilities": ["local_inference"],
+      "dependencies": ["vc14-x64-runtime"],
+      "removable": true
+    },
+    {
       "id": "vc14-x64-runtime",
       "displayName": "Microsoft VC runtime support",
       "kind": "native-runtime",

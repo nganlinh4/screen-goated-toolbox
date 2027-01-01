@@ -1,3 +1,4 @@
+use crate::component_registry::local_asr::{ComponentStatus, Runtime};
 use crate::gui::locale::LocaleText;
 use crate::gui::theme::AppTheme;
 use eframe::egui;
@@ -8,27 +9,44 @@ use super::component_row::{ComponentState, RowAction, RowOperations, render_comp
 use super::status_cache::StatusCache;
 use super::utils::{format_size, start_install, start_removal, tool_card};
 
-static ONNX_STATUS: LazyLock<
-    Arc<StatusCache<crate::component_registry::local_asr::ComponentStatus>>,
-> = LazyLock::new(StatusCache::new);
+static ONNX_STATUS: LazyLock<Arc<StatusCache<ComponentStatus>>> = LazyLock::new(StatusCache::new);
+static OPENVINO_STATUS: LazyLock<Arc<StatusCache<ComponentStatus>>> =
+    LazyLock::new(StatusCache::new);
 static VC_STATUS: LazyLock<
     Arc<StatusCache<crate::component_registry::vc_runtime::VcRuntimeStatus>>,
 > = LazyLock::new(StatusCache::new);
 const STATUS_TTL: Duration = Duration::from_millis(500);
-const INSTALL_ONNX: &str = "downloaded-tools:install-onnx-runtime";
 const INSTALL_VC: &str = "downloaded-tools:install-vc-runtime";
 
 pub(super) fn invalidate_statuses() {
     ONNX_STATUS.invalidate();
+    OPENVINO_STATUS.invalidate();
     VC_STATUS.invalidate();
 }
 
-fn start_onnx_install() {
-    ONNX_STATUS.invalidate();
-    start_install(INSTALL_ONNX, || {
-        let _ = crate::component_registry::local_asr::start_install();
-        ONNX_STATUS.invalidate();
-    });
+/// What the settings row of one AI runtime works with.
+struct RuntimeRow {
+    status: &'static LazyLock<Arc<StatusCache<ComponentStatus>>>,
+    operations: RowOperations,
+}
+
+fn runtime_row(runtime: Runtime) -> RuntimeRow {
+    match runtime {
+        Runtime::Graphics => RuntimeRow {
+            status: &ONNX_STATUS,
+            operations: RowOperations {
+                install: Some("downloaded-tools:install-onnx-runtime"),
+                removal: "remove:onnx-directml-runtime",
+            },
+        },
+        Runtime::Processor => RuntimeRow {
+            status: &OPENVINO_STATUS,
+            operations: RowOperations {
+                install: Some("downloaded-tools:install-openvino-runtime"),
+                removal: "remove:openvino-runtime",
+            },
+        },
+    }
 }
 
 fn start_vc_install() {
@@ -39,26 +57,36 @@ fn start_vc_install() {
     });
 }
 
-const REMOVE_ONNX_RUNTIME: &str = "remove:onnx-directml-runtime";
 const REMOVE_VC_RUNTIME: &str = "remove:vc14-x64-runtime";
 
-/// Native runtimes that downloadable engines share: ONNX/DirectML and the VC++
-/// redistributable.
+/// Native runtimes that downloadable engines share: the AI runtime this PC reads with
+/// and the VC++ redistributable.
 pub(super) fn render_shared_runtimes_card(ui: &mut egui::Ui, text: &LocaleText) {
     tool_card(ui, |ui| {
         ui.heading(text.auxiliary.managed_tools.tool_shared_runtimes_card);
         ui.add_space(4.0);
-        render_onnx_runtime_content(ui, text);
-        ui.add_space(4.0);
+        let needed = Runtime::for_this_pc();
+        for runtime in Runtime::ALL {
+            render_ai_runtime_content(ui, text, runtime, runtime == needed);
+        }
         render_vc_runtime_content(ui, text);
     });
 }
 
-fn render_onnx_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
-    use crate::component_registry::local_asr::{self, ComponentStatus};
-
-    let theme = AppTheme::from_ui(ui);
-    let status = ONNX_STATUS.watch(ui.ctx(), STATUS_TTL, local_asr::current_status);
+/// A runtime this PC does not need only shows up while it takes up space.
+fn render_ai_runtime_content(ui: &mut egui::Ui, text: &LocaleText, runtime: Runtime, needed: bool) {
+    let RuntimeRow {
+        status: cache,
+        operations,
+    } = runtime_row(runtime);
+    let status = cache.watch(ui.ctx(), STATUS_TTL, move || runtime.status());
+    let absent = matches!(
+        status,
+        None | Some(ComponentStatus::Missing | ComponentStatus::Unavailable)
+    );
+    if absent && !needed {
+        return;
+    }
     let state = match &status {
         None => ComponentState::Checking,
         Some(ComponentStatus::Installed { bytes, .. }) => ComponentState::Installed {
@@ -71,35 +99,40 @@ fn render_onnx_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
         Some(ComponentStatus::Missing) => ComponentState::Missing,
         Some(ComponentStatus::Unavailable) => ComponentState::Unavailable,
     };
-    let label = text.auxiliary.managed_tools.tool_onnx_runtime;
-    let operations = RowOperations {
-        install: Some(INSTALL_ONNX),
-        removal: REMOVE_ONNX_RUNTIME,
+    let labels = &text.auxiliary.managed_tools;
+    let (label, description) = match runtime {
+        Runtime::Graphics => (labels.tool_onnx_runtime, labels.tool_desc_onnx_runtime),
+        Runtime::Processor => (
+            labels.tool_openvino_runtime,
+            labels.tool_desc_openvino_runtime,
+        ),
     };
+    let RowOperations { install, removal } = operations;
     match render_component_row(ui, text, label, operations, state) {
-        Some(RowAction::Install) => start_onnx_install(),
+        Some(RowAction::Install) => {
+            cache.invalidate();
+            start_install(install.unwrap_or(removal), move || {
+                runtime.start_install();
+                cache.invalidate();
+            });
+        }
         Some(RowAction::Remove) => start_removal(
-            REMOVE_ONNX_RUNTIME,
+            removal,
             label.to_string(),
-            local_asr::remove,
-            || ONNX_STATUS.invalidate(),
+            move || runtime.remove(),
+            || cache.invalidate(),
         ),
         None => {}
     }
-    let labels = &text.auxiliary.managed_tools;
-    super::utils::tool_description(
-        ui,
-        labels,
-        labels.tool_desc_onnx_runtime,
-        || match &status {
-            Some(ComponentStatus::Installed { version, .. }) => Some(version.to_string()),
-            _ => local_asr::version_label(),
-        },
-    );
-    if let Some(message) = local_asr::current_notice() {
+    super::utils::tool_description(ui, labels, description, || match &status {
+        Some(ComponentStatus::Installed { version, .. }) => Some(version.to_string()),
+        _ => runtime.version_label(),
+    });
+    if let Some(message) = runtime.notice() {
         ui.add_space(4.0);
-        ui.label(egui::RichText::new(message).color(theme.danger_text()));
+        ui.label(egui::RichText::new(message).color(AppTheme::from_ui(ui).danger_text()));
     }
+    ui.add_space(4.0);
 }
 
 fn render_vc_runtime_content(ui: &mut egui::Ui, text: &LocaleText) {
