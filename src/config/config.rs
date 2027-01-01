@@ -164,9 +164,15 @@ pub struct Config {
     pub active_preset_profile_idx: usize,
 
     /// Built-in preset ids every preset list has already been offered, so
-    /// startup appends only new built-ins and user deletions stay deleted.
+    /// startup adds only new built-ins and user deletions stay deleted. It keeps
+    /// the order in which they were offered.
     #[serde(default)]
     pub offered_builtin_preset_ids: Vec<String>,
+
+    /// Built-ins that older versions put at the bottom of the list have been
+    /// moved to their place. Happens once, so a later drag is never undone.
+    #[serde(default)]
+    pub appended_presets_placed: bool,
 
     // -------------------------------------------------------------------------
     // UI Settings
@@ -450,6 +456,7 @@ impl Default for Config {
             preset_profiles: vec![PresetProfile::new_default(get_default_presets(), 0)],
             active_preset_profile_idx: 0,
             offered_builtin_preset_ids: Vec::new(),
+            appended_presets_placed: false,
 
             // UI Settings
             theme_mode: ThemeMode::System,

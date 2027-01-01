@@ -26,6 +26,8 @@ pub(super) const fn get() -> GlobalSettingsLocaleText {
         restore_defaults_clear_all: "모두 해제",
         restore_defaults_presets_title: "프리셋 및 프로필",
         restore_defaults_presets_description: "모든 프리셋과 프로필을 기본 제공 세트로 교체합니다.",
+        restore_defaults_order_title: "순서만",
+        restore_defaults_order_description: "기본 제공 프리셋을 원래 순서로 되돌립니다. 다른 것은 바뀌지 않으며 직접 만든 프리셋은 맨 뒤로 갑니다.",
         restore_defaults_app_title: "앱 및 화면",
         restore_defaults_app_description: "테마, 화면, Windows 시작 및 즐겨찾기 버블을 복원합니다.",
         restore_defaults_models_title: "모델 및 재시도 순서",

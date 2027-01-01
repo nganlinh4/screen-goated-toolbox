@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 #[serde(default)]
 pub struct RestoreDefaultsSelection {
     pub presets: bool,
+    /// Only the order of the presets. Restoring the presets includes it.
+    pub preset_order: bool,
     pub app_settings: bool,
     pub model_settings: bool,
     pub audio_settings: bool,
@@ -19,6 +21,7 @@ pub struct RestoreDefaultsSelection {
 impl RestoreDefaultsSelection {
     pub fn any(self) -> bool {
         self.presets
+            || self.preset_order
             || self.app_settings
             || self.model_settings
             || self.audio_settings
@@ -36,6 +39,7 @@ impl RestoreDefaultsSelection {
 
     pub fn set_all(&mut self, selected: bool) {
         self.presets = selected;
+        self.preset_order = false;
         self.app_settings = selected;
         self.model_settings = selected;
         self.audio_settings = selected;
@@ -50,6 +54,7 @@ impl Default for RestoreDefaultsSelection {
     fn default() -> Self {
         Self {
             presets: true,
+            preset_order: false,
             app_settings: true,
             model_settings: true,
             audio_settings: true,

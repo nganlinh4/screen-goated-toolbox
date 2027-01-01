@@ -11,6 +11,11 @@ fn legacy_config_with_presets(presets: Vec<Preset>) -> Config {
     }
 }
 
+fn preset<'a>(config: &'a Config, id: &str) -> &'a Preset {
+    let found = config.presets.iter().find(|preset| preset.id == id);
+    found.expect("the preset is still in the list")
+}
+
 #[test]
 fn openrouter_is_enabled_for_new_and_missing_field_configs() {
     let defaults = Config::default();
@@ -72,7 +77,10 @@ fn migrate_config_preserves_missing_block_models() {
     migrate_config(&mut config);
 
     assert_eq!(config.presets[0].blocks[0].model, "maverick");
-    assert_eq!(config.presets[1].blocks[0].model, "retired_text_model");
+    assert_eq!(
+        preset(&config, "custom_image_preset").blocks[0].model,
+        "retired_text_model"
+    );
 }
 
 #[test]
@@ -128,7 +136,7 @@ fn migrate_config_preserves_valid_gemini_image_blocks() {
         "google-gemini-3-1-flash-lite-vision"
     );
     assert_eq!(
-        config.presets[1].blocks[0].model,
+        preset(&config, "custom_image_preset").blocks[0].model,
         "google-gemini-3-1-flash-lite-vision"
     );
 }
@@ -200,7 +208,10 @@ fn migrate_config_preserves_unavailable_text_model_id() {
     migrate_config(&mut config);
 
     assert_eq!(config.presets[0].blocks[0].model, "retired_text_model");
-    assert_eq!(config.presets[1].blocks[0].model, "retired_text_model");
+    assert_eq!(
+        preset(&config, "custom_text_preset").blocks[0].model,
+        "retired_text_model"
+    );
     assert_eq!(
         config.model_priority_chains.text_to_text,
         vec!["retired_text_model".to_string()]

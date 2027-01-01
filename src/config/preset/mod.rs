@@ -7,6 +7,7 @@
 
 mod block;
 pub mod defaults;
+pub mod order;
 #[allow(clippy::module_inception)]
 mod preset;
 

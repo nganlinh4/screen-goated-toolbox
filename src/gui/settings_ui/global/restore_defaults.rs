@@ -79,14 +79,34 @@ pub(super) fn render_restore_defaults_modal(
             ui.add_space(6.0);
 
             let selection = &mut selection;
-            selection_changed |= category_row(
+            let RestoreDefaultsSelection {
+                presets,
+                preset_order,
+                ..
+            } = selection;
+            let mut order_changed = false;
+            let presets_changed = category_row_with(
                 ui,
                 &theme,
-                &mut selection.presets,
+                presets,
                 text.global_settings.restore_defaults_presets_title,
                 text.global_settings.restore_defaults_presets_description,
                 false,
+                |ui| {
+                    let title = text.global_settings.restore_defaults_order_title;
+                    order_changed = ui
+                        .checkbox(preset_order, egui::RichText::new(title).size(12.5))
+                        .on_hover_text(text.global_settings.restore_defaults_order_description)
+                        .changed();
+                },
             );
+            // Restoring the presets includes their order, so only one can be selected.
+            if order_changed && selection.preset_order {
+                selection.presets = false;
+            } else if presets_changed && selection.presets {
+                selection.preset_order = false;
+            }
+            selection_changed |= order_changed || presets_changed;
             selection_changed |= category_row(
                 ui,
                 &theme,
@@ -271,6 +291,19 @@ fn category_row(
     description: &str,
     destructive: bool,
 ) -> bool {
+    category_row_with(ui, theme, selected, title, description, destructive, |_| {})
+}
+
+/// A category with something more at the right end of its title line.
+fn category_row_with(
+    ui: &mut egui::Ui,
+    theme: &AppTheme,
+    selected: &mut bool,
+    title: &str,
+    description: &str,
+    destructive: bool,
+    beside: impl FnOnce(&mut egui::Ui),
+) -> bool {
     let selected_accent = if destructive {
         theme.danger_fill()
     } else {
@@ -298,16 +331,22 @@ fn category_row(
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.vertical(|ui| {
-                let response = ui.checkbox(
-                    selected,
-                    egui::RichText::new(title).size(13.0).strong().color(
-                        if destructive && *selected {
-                            theme.danger_text()
-                        } else {
-                            theme.on_surface()
-                        },
-                    ),
-                );
+                let title_color = if destructive && *selected {
+                    theme.danger_text()
+                } else {
+                    theme.on_surface()
+                };
+                let title = egui::RichText::new(title)
+                    .size(13.0)
+                    .strong()
+                    .color(title_color);
+                let response = ui
+                    .horizontal(|ui| {
+                        let response = ui.checkbox(selected, title);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), beside);
+                        response
+                    })
+                    .inner;
                 ui.horizontal_top(|ui| {
                     ui.add_space(ui.spacing().icon_width + ui.spacing().item_spacing.x);
                     ui.add(
@@ -378,6 +417,8 @@ fn apply_selected_config_defaults_from(
 ) {
     if selection.presets {
         config.restore_presets_and_profiles_preserving_user_state(defaults);
+    } else if selection.preset_order {
+        config.restore_preset_order(&defaults.presets);
     }
 
     if selection.app_settings {

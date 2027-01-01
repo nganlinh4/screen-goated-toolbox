@@ -15,25 +15,10 @@ use eframe::egui;
 const ROW_SETTLE_SECONDS: f32 = 0.14;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Modality {
-    Image,
-    Text,
-    AudioVideo,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PresetMoveOutcome {
     pub from: usize,
     pub to: usize,
     pub favorite_indices_changed: bool,
-}
-
-fn modality(preset: &Preset) -> Modality {
-    match preset.preset_type.as_str() {
-        "text" => Modality::Text,
-        "audio" | "video" => Modality::AudioVideo,
-        _ => Modality::Image,
-    }
 }
 
 /// What a lane puts in its cell of a given grid row.
@@ -241,7 +226,7 @@ pub(super) fn draw_lifted_preset(ui: &mut egui::Ui, lane: &Lane, presets: &[Pres
         });
 }
 
-/// Move a preset within its own modality, reporting what the caller must remap.
+/// Move a preset within its own column, reporting what the caller must remap.
 pub(super) fn apply_move(
     presets: &mut Vec<Preset>,
     from: usize,
@@ -250,7 +235,7 @@ pub(super) fn apply_move(
     if from == to || from >= presets.len() || to >= presets.len() {
         return None;
     }
-    if modality(&presets[from]) != modality(&presets[to]) {
+    if presets[from].column() != presets[to].column() {
         return None;
     }
 

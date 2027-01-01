@@ -26,6 +26,8 @@ pub(super) const fn get() -> GlobalSettingsLocaleText {
         restore_defaults_clear_all: "Bỏ chọn tất cả",
         restore_defaults_presets_title: "Cấu hình & hồ sơ",
         restore_defaults_presets_description: "Thay toàn bộ cấu hình và hồ sơ bằng bộ mặc định tích hợp.",
+        restore_defaults_order_title: "Chỉ thứ tự",
+        restore_defaults_order_description: "Đưa các cấu hình có sẵn về thứ tự ban đầu. Không thay đổi gì khác, cấu hình của bạn nằm cuối.",
         restore_defaults_app_title: "Ứng dụng & giao diện",
         restore_defaults_app_description: "Chủ đề, hiển thị, khởi động cùng Windows và bong bóng yêu thích.",
         restore_defaults_models_title: "Mô hình & thứ tự thử lại",

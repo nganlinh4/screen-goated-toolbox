@@ -1,4 +1,5 @@
 use super::ViewMode;
+use crate::config::preset::order::PresetColumn;
 use crate::config::{Config, Preset};
 use crate::gui::icons::{Icon, draw_icon_static};
 use crate::gui::locale::LocaleText;
@@ -67,11 +68,10 @@ pub fn render_sidebar(
     let mut audio_video_indices = Vec::new();
 
     for (i, p) in config.presets.iter().enumerate() {
-        match p.preset_type.as_str() {
-            "image" => image_indices.push(i),
-            "text" => text_indices.push(i),
-            "audio" | "video" => audio_video_indices.push(i),
-            _ => image_indices.push(i),
+        match p.column() {
+            PresetColumn::Image => image_indices.push(i),
+            PresetColumn::Text => text_indices.push(i),
+            PresetColumn::AudioVideo => audio_video_indices.push(i),
         }
     }
 

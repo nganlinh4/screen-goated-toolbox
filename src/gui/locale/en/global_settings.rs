@@ -26,6 +26,8 @@ pub(super) const fn get() -> GlobalSettingsLocaleText {
         restore_defaults_clear_all: "Deselect all",
         restore_defaults_presets_title: "Presets & profiles",
         restore_defaults_presets_description: "Replace every preset and profile with the built-in set.",
+        restore_defaults_order_title: "Order only",
+        restore_defaults_order_description: "Put the built-in presets back in their original order. Nothing else changes, and your own presets go last.",
         restore_defaults_app_title: "App & appearance",
         restore_defaults_app_description: "Theme, display, Windows startup and the favorite bubble.",
         restore_defaults_models_title: "Models & retry order",

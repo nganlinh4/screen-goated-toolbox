@@ -88,6 +88,12 @@
   runtime settings, while persisted Android choices remain unchanged until the
   user resets them.
 - Favorite state, ordering, edits, and custom presets are repository-backed, never Compose-only state.
+- A built-in preset that an update adds stands next to its neighbour from the
+  shipped order, in its own column, and nothing else moves. Windows lists can be
+  dragged, so it is never sorted again by itself. Presets that older versions put
+  at the bottom move once, in columns nobody dragged in. Restore defaults can put
+  back only the order. Android has no dragging and always shows the shipped order
+  with the user's own presets behind it.
 - Deleting a preset preserves the selected surviving preset. If the selected
   preset is deleted, select its previous neighbor, or the first remaining row;
   an empty list has no selected preset. Selection follows the structural row,

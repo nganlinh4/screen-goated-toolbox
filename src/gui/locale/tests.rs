@@ -134,7 +134,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         ("preset_basics", include_str!("preset_basics.rs"), 40),
         ("desktop_settings", include_str!("desktop_settings.rs"), 43),
         ("preset_editor", include_str!("preset_editor.rs"), 51),
-        ("global_settings", include_str!("global_settings.rs"), 39),
+        ("global_settings", include_str!("global_settings.rs"), 41),
         ("tts_playground", include_str!("tts_playground.rs"), 41),
         ("model_catalog", include_str!("model_catalog.rs"), 34),
         ("tts_settings", include_str!("tts_settings.rs"), 30),
@@ -167,7 +167,7 @@ fn locale_leaf_fields_have_one_section_owner() {
         }
     }
 
-    assert_eq!(owners.len(), 678);
+    assert_eq!(owners.len(), 680);
     assert_eq!(owners["transcript_load_failed"], "translation_gummy");
     assert_eq!(owners["transcript_write_failed"], "translation_gummy");
     assert_eq!(owners["history_write_failed"], "workspace");

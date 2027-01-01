@@ -30,6 +30,7 @@ const ALWAYS_KEPT: &[&str] = &[
     // Startup bookkeeping: which built-ins were already offered, so a deleted
     // built-in is not re-added. Restoring presets brings every built-in back.
     "offered_builtin_preset_ids",
+    "appended_presets_placed",
     "screen_record_hotkeys",
     "computer_control_hotkeys",
     "result_controls_discovery_pulse_count",
@@ -314,6 +315,35 @@ fn preset_restore_resets_all_presets_and_profiles_but_keeps_user_state() {
         config.translation_gummy.hotkeys,
         before.translation_gummy.hotkeys
     );
+}
+
+#[test]
+fn restoring_only_the_order_moves_presets_and_changes_nothing_in_them() {
+    let defaults = Config::default();
+    let mut config = non_default_config();
+    config
+        .presets
+        .extend(defaults.presets[2..5].iter().rev().cloned());
+    let active = config.presets[config.active_preset_idx].id.clone();
+    let mut expected = config.presets.clone();
+    expected.sort_by_key(|preset| {
+        defaults
+            .presets
+            .iter()
+            .position(|it| it.id == preset.id)
+            .unwrap_or(usize::MAX)
+    });
+    let profiles = config.preset_profiles.len();
+
+    let selection = only(|selection| selection.preset_order = true);
+    apply_selected_config_defaults_from(&mut config, selection, &defaults);
+
+    assert_eq!(
+        serde_json::to_value(&config.presets).unwrap(),
+        serde_json::to_value(&expected).unwrap()
+    );
+    assert_eq!(config.presets[config.active_preset_idx].id, active);
+    assert_eq!(config.preset_profiles.len(), profiles);
 }
 
 #[test]

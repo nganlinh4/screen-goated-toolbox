@@ -23,6 +23,8 @@ pub struct GlobalSettingsLocaleText {
     pub restore_defaults_clear_all: &'static str,
     pub restore_defaults_presets_title: &'static str,
     pub restore_defaults_presets_description: &'static str,
+    pub restore_defaults_order_title: &'static str,
+    pub restore_defaults_order_description: &'static str,
     pub restore_defaults_app_title: &'static str,
     pub restore_defaults_app_description: &'static str,
     pub restore_defaults_models_title: &'static str,

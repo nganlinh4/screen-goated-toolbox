@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use crate::config::Config;
-use crate::config::preset::{Preset, ProcessingBlock, get_default_presets};
+use crate::config::preset::{Preset, ProcessingBlock, get_default_presets, order};
 
 #[path = "io_read_guard.rs"]
 mod read_guard;
@@ -183,14 +183,41 @@ fn migrate_config(config: &mut Config) {
     config.ensure_preset_profiles();
     let offered: std::collections::HashSet<String> =
         config.offered_builtin_preset_ids.iter().cloned().collect();
-    migrate_preset_list(&mut config.presets, &default_presets, &offered);
+    let move_appended = !std::mem::replace(&mut config.appended_presets_placed, true);
+    if move_appended {
+        order::place_appended(
+            &mut config.presets,
+            &mut config.active_preset_idx,
+            &config.offered_builtin_preset_ids,
+            &default_presets,
+        );
+    }
+    migrate_preset_list(
+        &mut config.presets,
+        &mut config.active_preset_idx,
+        &default_presets,
+        &offered,
+    );
     retired_presets::replace(
         &mut config.presets,
         &mut config.active_preset_idx,
         &default_presets,
     );
     for profile in &mut config.preset_profiles {
-        migrate_preset_list(&mut profile.presets, &default_presets, &offered);
+        if move_appended {
+            order::place_appended(
+                &mut profile.presets,
+                &mut profile.active_preset_idx,
+                &config.offered_builtin_preset_ids,
+                &default_presets,
+            );
+        }
+        migrate_preset_list(
+            &mut profile.presets,
+            &mut profile.active_preset_idx,
+            &default_presets,
+            &offered,
+        );
         retired_presets::replace(
             &mut profile.presets,
             &mut profile.active_preset_idx,
@@ -347,10 +374,11 @@ fn remove_legacy_launcher(
     }
 }
 
-/// Appends built-ins that are new since the last startup. A built-in already
+/// Adds built-ins that are new since the last startup. A built-in already
 /// offered and absent from a list was deleted by the user and stays deleted.
 fn migrate_preset_list(
     presets: &mut Vec<Preset>,
+    active_idx: &mut usize,
     default_presets: &[Preset],
     offered: &std::collections::HashSet<String>,
 ) {
@@ -363,8 +391,8 @@ fn migrate_preset_list(
         .cloned()
         .collect();
 
-    if !new_presets.is_empty() {
-        presets.extend(new_presets);
+    for preset in new_presets {
+        order::insert_in_place(presets, active_idx, preset, default_presets);
     }
 
     for preset in presets.iter_mut() {

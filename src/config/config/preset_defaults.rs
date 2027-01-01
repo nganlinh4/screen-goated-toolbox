@@ -1,5 +1,5 @@
 use super::Config;
-use crate::config::preset::{Preset, get_default_presets};
+use crate::config::preset::{Preset, get_default_presets, order};
 use crate::config::types::{
     ModelPriorityChains, PendingPresetModelUpdate, PresetModelDefaults, RecommendationBaseline,
     RecommendedProviderDefaults,
@@ -100,6 +100,18 @@ impl Config {
             restore_preset_user_state(&mut profile.presets, &previous_presets);
         }
         self.active_preset_profile_idx = defaults.active_preset_profile_idx;
+    }
+
+    /// Put the presets of every profile back in the shipped order and change nothing else.
+    pub fn restore_preset_order(&mut self, shipped: &[Preset]) {
+        order::restore(&mut self.presets, &mut self.active_preset_idx, shipped);
+        for profile in &mut self.preset_profiles {
+            order::restore(
+                &mut profile.presets,
+                &mut profile.active_preset_idx,
+                shipped,
+            );
+        }
     }
 
     /// Resolve the one-time post-update choice. Applying updates changed

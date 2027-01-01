@@ -72,6 +72,7 @@ fn decode_config_map(mut object: Map<String, Value>) -> Result<Config, String> {
     field!(preset_profiles);
     field!(active_preset_profile_idx);
     field!(offered_builtin_preset_ids);
+    field!(appended_presets_placed);
     field!(theme_mode);
     field!(ui_language);
     field!(max_history_items);

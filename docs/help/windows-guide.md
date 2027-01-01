@@ -2,7 +2,7 @@
 
 ## Main window and preset graph
 
-The Windows app is a portable executable. The main window provides the visual preset graph, settings, history, and launchers for focused tools. Presets can be launched from the main window, preset wheel, favorite bubble, or configured shortcuts.
+The Windows app is a portable executable. The main window provides the visual preset graph, settings, history, and launchers for focused tools. Presets can be launched from the main window, preset wheel, favorite bubble, or configured shortcuts. Drag a preset by its icon to change its place in the column. An update puts a new preset next to related ones and leaves your order alone. To get the original order back, open Restore defaults in Settings, choose Deselect all and tick Order only next to Presets & profiles.
 
 ## Capture and overlays
 
