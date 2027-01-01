@@ -9,30 +9,38 @@ Prompt DJ exists on Windows only since 2027-01-01.
 - Windows now makes the music itself with Magenta RealTime 2 small
   (`native/live_music_worker`). One second of music needs 25 passes through a 200 MB
   transformer, 300 passes through its sampler and a sound decoder, and 1 GB of memory.
-- A Pixel 9 cannot keep that up, so Android shows no DJ instead of one that stutters.
-  Phones whose AI chip is open to apps probably can (see below).
+- The Windows files as they are need 14 times longer than the music on a Pixel 9. With code
+  written for phones it does keep up (see below), but that code is a test program, not yet a
+  part of the app. Until it is, Android shows no DJ.
 
 ## Measured On A Phone (2027-01-01, Pixel 9)
 
 A block is 160 ms of music, so it has to be made in clearly less than 160 ms, also when the
 phone is hot. The models were the real ones with one fixed style, in a test program without an
-app around it.
+app around it, on a phone that was plugged in.
 
 | Setup | One block |
 | --- | --- |
 | The Windows files as they are, on the processor | 2251 ms |
-| Original models, best split over the processor | 308 ms |
-| 8-bit composer and sampler, 16-bit sound decoder on the graphics chip | 102 ms |
-| The same, flat out, after five minutes | 157 ms |
+| 8-bit composer and sampler in ONNX Runtime, sound decoder on the graphics chip | 102 ms, hot 157 ms |
+| Composer and sound decoder on the graphics chip, sampler on the processor | 221 ms |
+| Composer and sampler as one ready-made graph on the graphics chip, without sound | 215 ms |
+| **Own processor code for composer and sampler, sound decoder on the graphics chip** | **66 ms, hot 86 to 99 ms** |
 
-- At playing speed the best setup took 312 s for 304 s of music. Android slows the big core
-  from 3.1 to 1.4 GHz as the phone gets hot, and a reserve only delays the gaps.
-- Weaker phones are an estimate, but a clear one: a middle core alone needs 131 ms for the
-  composer and the sampler, the four small ones 267 ms.
-- NNAPI, WebGPU and XNNPACK were slower. 4-bit weights were faster, but changed the music
-  more than another style does.
-- It needs composer and sampler about 1.5 times faster. Not tried yet: the composer on the
-  graphics chip, beside the sound decoder.
+- At playing speed on a warm phone the last setup took 96 ms a block in the last of 5 minutes and
+  91 ms in the last of 8. No block took over 146 ms. Two blocks (320 ms) in reserve were enough
+  for no gap at all; one block was not.
+- The phone got cooler while it played. The fast core stayed free for the app.
+- It uses 765 MB of memory, without the models that turn words into a style.
+- Its choices of notes overlap those of the 32-bit original by 98.9 %, because it reads the 8-bit
+  numbers of the Windows files as they are. ONNX Runtime's own 8-bit way reached 93 %.
+- The graphics chip loses with composer and sampler because they are many small steps that wait
+  for each other, and because both chips slow down when they share the work.
+- The processor code needs the `i8mm` instructions. Without them (Pixel 6 and 7) there is no DJ.
+  Which other phones are fast enough is not measured, so the app has to measure it on the phone.
+
+Still open: a change of style while playing, the ink on the same graphics chip at the same time,
+battery power, other phones, and a listening test.
 
 ## What Others Report (looked up 2027-01-01, not checked here)
 
