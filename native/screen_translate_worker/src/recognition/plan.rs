@@ -1,8 +1,16 @@
 //! Plans who reads a line: the reader the classifier picked, then others if the line or
 //! the lines around it give a reason.
 
-use super::{choice::is_guessing, reader::Answer, router::Route};
+use super::{
+    choice::is_guessing,
+    gaps::{has_gap, step_in},
+    reader::Answer,
+    router::Route,
+};
 use sgt_screen_text_detector_protocol::{recognition::Reading, stream::Region};
+
+/// From here on the classifier's trace of a script is worth loading its reader for.
+const NOTICED: f32 = 0.5;
 
 pub(super) struct Plan<'a> {
     regions: &'a [Region],
@@ -42,18 +50,39 @@ impl<'a> Plan<'a> {
 
     /// The readers that should look at a line too, now that its first one has answered.
     pub fn next(&self, line: usize, answer: &Answer) -> Vec<usize> {
-        let route = self.routes[line];
+        let route = &self.routes[line];
         let [first, alternative] = route.readers;
+        // Every reader skips what it cannot write, often without a doubt about the rest.
+        let has_gap = has_gap(&answer.seen, step_in(&self.regions[line]));
         let failed = matches!(answer.completion.reading, Reading::Unresolved(_))
-            || is_guessing(&answer.seen);
+            || is_guessing(&answer.seen)
+            || has_gap;
         let supported = (self.scripts[line] == 0 && route.alternative_observed)
             || local_support(line, alternative, &self.scripts, self.regions);
         let general = (first != 0 && failed).then_some(0);
         let other = (alternative != 0 && supported).then_some(alternative);
-        [general, route.hinted, other]
+        let mut readers: Vec<usize> = [general, route.hinted, other]
             .into_iter()
             .flatten()
-            .collect()
+            .collect();
+        if has_gap {
+            for reader in self.who_could_fill(line) {
+                if !readers.contains(&reader) {
+                    readers.push(reader);
+                }
+            }
+        }
+        readers
+    }
+
+    /// The script that the classifier clearly noticed in a line, and the one it noticed most
+    /// among those of other lines, whose readers are at work on this screen anyway.
+    fn who_could_fill(&self, line: usize) -> impl Iterator<Item = usize> {
+        let mut traces = self.routes[line].traces.iter();
+        let noticed = traces.clone().next().filter(|(_, much)| *much >= NOTICED);
+        let on_screen = traces.find(|(reader, _)| self.scripts.contains(reader));
+        let both = [noticed, on_screen].into_iter().flatten();
+        both.map(|(reader, _)| *reader)
     }
 }
 
@@ -176,6 +205,7 @@ mod tests {
             readers,
             alternative_observed: false,
             hinted: None,
+            traces: Vec::new(),
         }
     }
 
@@ -183,12 +213,12 @@ mod tests {
     const HINTED: [bool; 4] = [false, true, false, false];
 
     /// Who reads the first of two lines next. The second stands close by or far away.
-    fn next(first: Route, other: usize, is_near: bool, answer: &Answer) -> Vec<usize> {
+    fn next(first: &Route, other: usize, is_near: bool, answer: &Answer) -> Vec<usize> {
         let regions = [
             region(1, 0.0, 0.0),
             region(2, 0.0, if is_near { 30.0 } else { 900.0 }),
         ];
-        Plan::new(vec![first, route([other, 0])], &HINTED, &regions).next(0, answer)
+        Plan::new(vec![first.clone(), route([other, 0])], &HINTED, &regions).next(0, answer)
     }
 
     #[test]
@@ -196,14 +226,49 @@ mod tests {
         let weak = route([0, 2]);
         let observed = Route {
             alternative_observed: true,
-            ..weak
+            ..weak.clone()
         };
         for text in ["", ".", "123", "3.14", "word", "文字"] {
             let answer = answer(text, 0.9);
-            assert!(next(weak, 2, false, &answer).is_empty());
-            assert_eq!(next(observed, 2, false, &answer), [2]);
-            assert_eq!(next(weak, 2, true, &answer), [2]);
+            assert!(next(&weak, 2, false, &answer).is_empty());
+            assert_eq!(next(&observed, 2, false, &answer), [2]);
+            assert_eq!(next(&weak, 2, true, &answer), [2]);
         }
+    }
+
+    /// Who looks at a line of 200 by 20 pixels after its first reader saw characters at
+    /// these places, with a far-away line in script 3 on the same screen.
+    fn next_after(first: Route, places: &[f32]) -> Vec<usize> {
+        let mut answer = answer(&"x".repeat(places.len()), 0.95);
+        for (one, at) in answer.seen.iter_mut().zip(places) {
+            one.at = *at;
+        }
+        let mut long = region(1, 0.0, 0.0);
+        long.quad = [[0.0, 0.0], [200.0, 0.0], [200.0, 20.0], [0.0, 20.0]];
+        let regions = [long, region(2, 0.0, 900.0)];
+        Plan::new(vec![first, route([3, 0])], &HINTED, &regions).next(0, &answer)
+    }
+
+    #[test]
+    fn a_hole_calls_a_script_that_was_noticed_or_is_on_the_screen() {
+        let full = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85];
+        let hole = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.9];
+        let traced = |traces: &[(usize, f32)]| Route {
+            traces: traces.to_vec(),
+            ..route([0, 2])
+        };
+        let sure = traced(&[(2, 0.8), (3, 0.01)]);
+        assert!(next_after(sure.clone(), &full).is_empty());
+        assert_eq!(next_after(sure, &hole), [2, 3]);
+        assert_eq!(next_after(traced(&[(2, 0.2), (3, 0.01)]), &hole), [3]);
+        assert_eq!(next_after(traced(&[(3, 0.9), (2, 0.1)]), &hole), [3]);
+        // A single character cannot fill a line of this length.
+        assert_eq!(next_after(traced(&[(2, 0.8)]), &[0.1]), [2]);
+        let special = Route {
+            readers: [2, 0],
+            ..traced(&[(3, 0.1)])
+        };
+        assert_eq!(next_after(special, &hole), [0, 3]);
     }
 
     #[test]
@@ -213,9 +278,9 @@ mod tests {
             alternative_observed: true,
             ..route([2, 0])
         };
-        assert!(next(korean, 0, true, &answer("word", 0.9)).is_empty());
-        assert_eq!(next(korean, 0, true, &answer("", 0.9)), [0]);
-        assert_eq!(next(korean, 0, true, &answer("word", 0.2)), [0]);
+        assert!(next(&korean, 0, true, &answer("word", 0.9)).is_empty());
+        assert_eq!(next(&korean, 0, true, &answer("", 0.9)), [0]);
+        assert_eq!(next(&korean, 0, true, &answer("word", 0.2)), [0]);
     }
 
     #[test]
@@ -225,12 +290,12 @@ mod tests {
             ..route([0, 2])
         };
         let word = answer("word", 0.9);
-        assert_eq!(next(hinted, 0, true, &word), [1]);
-        assert_eq!(next(hinted, 2, true, &word), [1, 2]);
-        assert_eq!(next(route([0, 2]), 1, true, &word), [1]);
-        assert_eq!(next(route([1, 0]), 2, true, &word), [2]);
-        assert!(next(route([1, 0]), 1, true, &word).is_empty());
-        assert!(next(route([0, 2]), 1, false, &word).is_empty());
+        assert_eq!(next(&hinted, 0, true, &word), [1]);
+        assert_eq!(next(&hinted, 2, true, &word), [1, 2]);
+        assert_eq!(next(&route([0, 2]), 1, true, &word), [1]);
+        assert_eq!(next(&route([1, 0]), 2, true, &word), [2]);
+        assert!(next(&route([1, 0]), 1, true, &word).is_empty());
+        assert!(next(&route([0, 2]), 1, false, &word).is_empty());
     }
 
     #[test]

@@ -12,7 +12,8 @@ Runtime with DirectML on a graphics card, or OpenVINO on the processor. Every de
 text-size or confidence admission gate and no generative-reader fallback. A visual script
 classifier normalizes foreground/background polarity independently of the reader
 pixels and selects a reader per line, at most one alternative for another script, and
-at most one reader that follows hints (see below). Nearby script
+at most one reader that follows hints. A line with a hole may call two more (see below
+for both). Nearby script
 evidence includes overlapping expanded line boxes and can corroborate an alternative
 alphabet; readable specialist alphabets are not replaced by a neighboring script.
 Parallel overlapping reading strips divide context along their centerlines,
@@ -33,6 +34,27 @@ out and is sure of the rest: the general reader turns "Hỗ trợ" into "H tr" a
 Stretches only the general reader can write, such as Chinese in a Vietnamese or Korean
 line, are put into the other reader's line by their place in the picture. Letters the
 other reader is sure of and the general one cannot write always stay.
+
+### Holes
+
+A reader also skips what it cannot write without any doubt in its scores: the general one
+turns "품절임박 ★4.6" into "4.6", and the Arabic one drops numbers and Latin words in small
+print. What stays is a hole, an empty stretch of three times the usual step between two
+characters (`gaps.rs`). A line with a hole goes to the general reader if another one read
+it first, to the script the classifier clearly noticed in it, and to the script it noticed
+most among those of other lines on the screen. The last one costs no loading, because that
+reader is at work anyway.
+
+In a right-to-left line the general reading fills only the holes, with whole numbers and
+words, before `direction.rs` turns the line into reading order. Digits of every kind keep
+their order, and signs between two numbers follow the Unicode rules: a decimal point, a
+comma, a slash or a colon joins them, a dash or a space does not.
+
+Measured on a graphics card, over the designed screens and 12 random ones: a third less
+text lost to a wrong or missing script (1,514 to 1,006 of 47,074 characters) for 219
+loaded readers instead of 209. Asking the next two likely scripts about every hole found
+little more and loaded 259. Of 320 right-to-left lines with numbers and names, in four
+fonts and sizes, 86 come out without any mistake instead of 33.
 
 ### Icons
 

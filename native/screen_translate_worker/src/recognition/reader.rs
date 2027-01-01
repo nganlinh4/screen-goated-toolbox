@@ -15,8 +15,9 @@ use std::{
 };
 
 use super::catalog::ReaderSpec;
-use super::decoder::{Decoder, Seen, reverse_directional, text};
+use super::decoder::{Decoder, Seen, text};
 use super::dictionary;
+use super::direction::into_reading_order;
 use super::lines::{self, BATCH, HEIGHT, Sizes, Tile};
 use crate::engine::{Engine, Input, Outputs, Role, Runner};
 
@@ -241,7 +242,7 @@ fn decode(
 fn answer(capture_id: u64, region: &Region, seen: Vec<Seen>, reverse: bool) -> Answer {
     let text = text(&seen);
     let text = if reverse {
-        reverse_directional(&text)
+        into_reading_order(&text)
     } else {
         text
     };

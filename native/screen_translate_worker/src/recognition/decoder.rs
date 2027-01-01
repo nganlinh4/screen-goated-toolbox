@@ -76,27 +76,6 @@ impl Decoder {
     }
 }
 
-pub(super) fn reverse_directional(text: &str) -> String {
-    let mut groups = Vec::new();
-    let mut run = String::new();
-    for character in text.chars() {
-        if character.is_ascii_alphanumeric()
-            || matches!(character, ' ' | ':' | '*' | '.' | '/' | '%' | '+' | '-')
-        {
-            run.push(character);
-        } else {
-            if !run.is_empty() {
-                groups.push(std::mem::take(&mut run));
-            }
-            groups.push(character.to_string());
-        }
-    }
-    if !run.is_empty() {
-        groups.push(run);
-    }
-    groups.into_iter().rev().collect()
-}
-
 #[cfg(test)]
 fn decode(scores: &[f32], characters: &[String]) -> Result<String> {
     if characters.is_empty() || !scores.len().is_multiple_of(characters.len()) {

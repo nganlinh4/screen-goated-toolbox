@@ -21,13 +21,16 @@ struct Scripts {
     hints: Vec<Option<f32>>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) struct Route {
     /// The reader for most of the line, and the one for another script it may hold.
     pub readers: [usize; 2],
     pub alternative_observed: bool,
     /// A reader that looks in addition, because the line or a neighbor hints at its script.
     pub hinted: Option<usize>,
+    /// Readers of other scripts and how much of them the classifier saw, most first. They
+    /// matter when the first reader leaves a part of the line out.
+    pub traces: Vec<(usize, f32)>,
 }
 
 impl Router {
@@ -152,10 +155,14 @@ fn route(shape: &[i64], scores: &[f32], scripts: &Scripts) -> Result<Route> {
     let hinted = strongest(&|reader| {
         reader != primary && hints[reader].is_some_and(|hint| support[reader] >= hint)
     });
+    let others = (1..support.len()).filter(|&r| r != primary && hints[r].is_none());
+    let mut traces = others.map(|r| (r, support[r])).collect::<Vec<_>>();
+    traces.sort_by(|a, b| b.1.total_cmp(&a.1));
     Ok(Route {
         readers: [primary, alternative],
         alternative_observed: votes(alternative) >= 2,
         hinted,
+        traces,
     })
 }
 

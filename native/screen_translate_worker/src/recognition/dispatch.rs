@@ -113,7 +113,7 @@ impl<'a> Arrivals<'a> {
     fn add(&mut self, (place, route): (usize, Route)) {
         self.routes[self.order[place]] = Some(route);
         while let Some(&line) = self.order.get(self.placed)
-            && let Some(route) = self.routes[line]
+            && let Some(route) = &self.routes[line]
         {
             self.waiting[route.readers[0]].push(line);
             self.placed += 1;
@@ -153,6 +153,7 @@ mod tests {
             readers: [reader, 0],
             alternative_observed: false,
             hinted: None,
+            traces: Vec::new(),
         }
     }
 

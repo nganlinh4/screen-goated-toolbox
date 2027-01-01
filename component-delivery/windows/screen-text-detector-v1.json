@@ -1,13 +1,13 @@
 {
   "architecture": "x64",
   "component": {
-    "asset": "screen-text-detector-4.5.0-01cf7a04ea420b7a.zip",
-    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.5.0-01cf7a04ea420b7a.zip",
+    "asset": "screen-text-detector-4.6.0-30f10a75a682af57.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/screen-text-detector-4.6.0-30f10a75a682af57.zip",
     "files": [
       {
         "path": "bin/x64/sgt-screen-text-detector-worker.exe",
-        "sha256": "9367a24756197b143ead0fe3b90846a95c5056501126be24833a95aae6edc571",
-        "sizeBytes": 1751040
+        "sha256": "5b2fe297f0a6061e9ac2ccf917926b3e88794670b293b57e04bdf236518e2d54",
+        "sizeBytes": 1776128
       },
       {
         "path": "licenses/PACKAGE-INPUTS.json",
@@ -172,10 +172,10 @@
     ],
     "id": "screen-text-detector",
     "protocol": "sgts-v1",
-    "sha256": "01cf7a04ea420b7aa900a09dae60fcd6457db469a295c6e04f6f36b1c28afa2f",
-    "sizeBytes": 299296502,
-    "unpackedSizeBytes": 355515262,
-    "version": "4.5.0"
+    "sha256": "30f10a75a682af57cad44b48ea161125a0789b29ead32fc7b3c8605c014dbf23",
+    "sizeBytes": 299310891,
+    "unpackedSizeBytes": 355540350,
+    "version": "4.6.0"
   },
   "schemaVersion": 1
 }

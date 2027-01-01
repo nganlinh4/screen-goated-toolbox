@@ -5,6 +5,8 @@
 
 use super::{
     decoder::{Seen, text},
+    direction::into_reading_order,
+    gaps::filled,
     reader::Answer,
 };
 use sgt_screen_text_detector_protocol::recognition::Reading;
@@ -54,10 +56,24 @@ pub(super) fn choose<'a>(
     } else {
         (primary, alternative)
     };
-    if other.reader == 0 && !base.answer.reversed {
-        insert_foreign_parts(&mut base, &other.answer.seen, general);
+    if other.reader == 0 {
+        if base.answer.reversed {
+            fill_gaps(&mut base.answer, &other.answer.seen);
+        } else {
+            insert_foreign_parts(&mut base, &other.answer.seen, general);
+        }
     }
     base
+}
+
+/// A right-to-left reader writes numbers and Latin letters as well, so only what it left
+/// out comes from the general one.
+fn fill_gaps(answer: &mut Answer, general: &[Seen]) {
+    if let Some(seen) = filled(&answer.seen, general) {
+        let line = into_reading_order(&text(&seen));
+        answer.completion.reading = Reading::Text(line.trim().to_owned());
+        answer.seen = seen;
+    }
 }
 
 fn is_letter(one: &Seen) -> bool {
@@ -132,7 +148,7 @@ fn foreign_parts(
 }
 
 /// A stretch reaches halfway to the characters beside it.
-fn borders(seen: &[Seen], part: &Range<usize>) -> (f32, f32) {
+pub(super) fn borders(seen: &[Seen], part: &Range<usize>) -> (f32, f32) {
     let halfway = |left: usize| (seen[left].at + seen[left + 1].at) / 2.0;
     let from = part.start.checked_sub(1).map_or(f32::MIN, halfway);
     let until = if part.end < seen.len() {
