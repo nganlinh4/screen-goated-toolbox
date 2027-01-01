@@ -35,6 +35,11 @@ export class Caption {
     this.label();
   }
 
+  /** In a narrow window these buttons would hide the name of a drop. */
+  covers(): boolean {
+    return this.root.offsetWidth > innerWidth * 0.2;
+  }
+
   label(): void {
     const name = (button: HTMLElement, word: Parameters<Speech['say']>[0]) => { button.ariaLabel = this.speech.say(word); };
     name(this.minimize, 'minimize');

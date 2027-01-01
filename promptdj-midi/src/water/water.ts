@@ -1,10 +1,10 @@
 /** Runs the water on the graphics card: what is stirred, the inks, the ripples and the look. */
 
-import { Pair, Program, pair, release, surface, type Format, type Surface, type Uniform } from './gl';
+import { Pair, Program, clear, pair, release, surface, type Format, type Surface, type Uniform } from './gl';
 import { RIM } from '../pond/skin';
 import { SHEET } from './lettering';
 import * as shaders from './shaders';
-import { MOST_DROPS, MOST_SPECKS } from './shaders';
+import { FASTEST, MOST_DROPS, MOST_SPECKS } from './shaders';
 
 export const CLEAR_WATER = -1;
 /** The last ink is not a style. It draws the thin lines between rings. */
@@ -51,17 +51,22 @@ export interface Look {
   lit: number;
 }
 
-/** How much work every picture may be. The first is for strong graphics. */
+/**
+ * How much work every picture may be. The first is for strong graphics. `view` is how many dots a
+ * point gets, and on a small screen it may be more, as long as the picture stays below `dots`.
+ */
 export const QUALITIES = [
-  { flow: 224, ink: 900, press: 22, ripple: 150, view: 1.5 },
-  { flow: 160, ink: 640, press: 16, ripple: 120, view: 1.25 },
-  { flow: 112, ink: 440, press: 12, ripple: 96, view: 1 },
-  { flow: 80, ink: 300, press: 8, ripple: 72, view: 0.75 },
+  { flow: 224, ink: 900, press: 22, ripple: 150, view: 1.5, dots: 2.0e6 },
+  { flow: 160, ink: 640, press: 16, ripple: 120, view: 1.25, dots: 1.2e6 },
+  { flow: 112, ink: 440, press: 12, ripple: 96, view: 1, dots: 0.7e6 },
+  { flow: 80, ink: 300, press: 8, ripple: 72, view: 0.75, dots: 0.4e6 },
 ] as const;
 
 /** A ring begins this narrow at the rim. The flow then pulls it out to its full width. */
 const RING_START = 0.005;
 const RIPPLE_STEPS = 3;
+/** By the time the hand's water is this slow by the clock, in window heights a second, it really is far slower and looks still. */
+const STILL = 0.012;
 /** Above 0.29 the ripples grow without end, which a slow picture would otherwise reach. */
 const MOST_REACH = 0.24;
 
@@ -74,6 +79,8 @@ export class Water {
   private quality = 0;
   private size: [number, number] = [1, 1];
   private time = 0;
+  /** How fast the water can still move where the hand stirred it. */
+  private stirred = 0;
   private readonly drops = new Float32Array(MOST_DROPS * 4);
   private readonly pushes = new Float32Array(MOST_DROPS * 4);
   private readonly rings = new Float32Array(MOST_DROPS * 4);
@@ -87,8 +94,8 @@ export class Water {
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly power: WebGLPowerPreference = 'default') {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: this.power });
-    if (!gl) throw new Error('This PC cannot draw the water.');
-    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This PC cannot move the water.');
+    if (!gl) throw new Error('This device cannot draw the water.');
+    if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float')) throw new Error('This device cannot move the water.');
     this.gl = gl;
     const make = (fragment: string, vertex?: string) => new Program(gl, fragment, vertex);
     this.programs = {
@@ -115,7 +122,8 @@ export class Water {
     const { gl, canvas } = this;
     this.quality = Math.min(quality, QUALITIES.length - 1);
     const level = QUALITIES[this.quality];
-    const scale = Math.min(globalThis.devicePixelRatio || 1, level.view);
+    const points = Math.max(1, canvas.clientWidth * canvas.clientHeight);
+    const scale = Math.min(globalThis.devicePixelRatio || 1, Math.max(level.view, Math.sqrt(level.dots / points)));
     canvas.width = Math.max(2, Math.round(canvas.clientWidth * scale));
     canvas.height = Math.max(2, Math.round(canvas.clientHeight * scale));
     const aspect = canvas.width / canvas.height;
@@ -139,21 +147,11 @@ export class Water {
 
   move(dt: number, scene: Scene): void {
     const { programs: run, surfaces: on, size } = this;
-    const level = QUALITIES[this.quality];
     this.time += dt;
     this.describe(scene);
     this.drawInto(run.push, on.push, { size, drops: this.drops, pushes: this.pushes, current: [this.time * 0.13, this.time * 0.09, scene.currents] });
     const flow = { size, push: on.push };
-    const texel = [1 / on.stirred.now.width, 1 / on.stirred.now.height];
-    const { stroke } = scene;
-    const hand = stroke ? [stroke.fromX, stroke.fromY, stroke.x, stroke.y] : [0, 0, 0, 0];
-    const pull = stroke ? [(stroke.x - stroke.fromX) / dt, (stroke.y - stroke.fromY) / dt, stroke.width, 0.9] : [0, 0, 1, 0];
-    this.turnInto(run.stir, on.stirred, { ...flow, stirred: on.stirred.now, dt, calm: scene.calm, hand: new Float32Array(hand), pull: new Float32Array(pull) });
-    this.drawInto(run.turn, on.turning, { stirred: on.stirred.now, texel });
-    this.turnInto(run.spin, on.stirred, { stirred: on.stirred.now, turning: on.turning, texel, dt, strength: 0.25 });
-    this.drawInto(run.diverge, on.divergence, { stirred: on.stirred.now, texel });
-    for (let i = 0; i < level.press; i++) this.turnInto(run.press, on.pressure, { pressure: on.pressure.now, divergence: on.divergence, texel });
-    this.turnInto(run.settle, on.stirred, { stirred: on.stirred.now, pressure: on.pressure.now, texel });
+    this.stir(dt, scene);
 
     // The ripple speed is the same on every grid: 0.55 window heights a second.
     const reach = (0.55 * dt / RIPPLE_STEPS * on.ripples.now.height) ** 2;
@@ -168,6 +166,28 @@ export class Water {
       ...flow, stirred: on.stirred.now, ink: on.ink.now, dt, sharp: 1.03, fine: 1.5 / on.ink.now.height,
       drops: this.drops, rings: this.rings, rims: this.rimSheet, specks: this.specks, fading: scene.fading.subarray(0, 4), fading2: scene.fading.subarray(4, 8),
     });
+  }
+
+  /** What the hand stirs. It is most of the work, and for most of the time nobody stirs. */
+  private stir(dt: number, { stroke, calm }: Scene): void {
+    const { programs: run, surfaces: on, size } = this;
+    const speed = stroke ? [(stroke.x - stroke.fromX) / dt, (stroke.y - stroke.fromY) / dt] : [0, 0];
+    this.stirred = Math.max(this.stirred * Math.exp(-calm * dt), Math.min(FASTEST, Math.hypot(speed[0], speed[1])));
+    if (this.stirred === 0) return;
+    if (this.stirred < STILL) {
+      this.stirred = 0;
+      clear(this.gl, on.stirred.now, on.pressure.now);
+      return;
+    }
+    const texel = [1 / on.stirred.now.width, 1 / on.stirred.now.height];
+    const hand = stroke ? [stroke.fromX, stroke.fromY, stroke.x, stroke.y] : [0, 0, 0, 0];
+    const pull = stroke ? [...speed, stroke.width, 0.9] : [0, 0, 1, 0];
+    this.turnInto(run.stir, on.stirred, { size, push: on.push, stirred: on.stirred.now, dt, calm, hand: new Float32Array(hand), pull: new Float32Array(pull) });
+    this.drawInto(run.turn, on.turning, { stirred: on.stirred.now, texel });
+    this.turnInto(run.spin, on.stirred, { stirred: on.stirred.now, turning: on.turning, texel, dt, strength: 0.25 });
+    this.drawInto(run.diverge, on.divergence, { stirred: on.stirred.now, texel });
+    for (let i = 0; i < QUALITIES[this.quality].press; i++) this.turnInto(run.press, on.pressure, { pressure: on.pressure.now, divergence: on.divergence, texel });
+    this.turnInto(run.settle, on.stirred, { stirred: on.stirred.now, pressure: on.pressure.now, texel });
   }
 
   /** Takes one line of flat letters. */
@@ -237,6 +257,8 @@ export class Water {
     const { gl } = this;
     program.use(uniforms);
     gl.bindFramebuffer(gl.FRAMEBUFFER, target.frame);
+    // Everything is drawn over. A phone's graphics chip would fetch the old picture first.
+    gl.invalidateFramebuffer(gl.FRAMEBUFFER, target.attachments);
     gl.viewport(0, 0, target.width, target.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }

@@ -32,7 +32,7 @@ export class Shelf {
   readonly root: HTMLElement;
   private readonly playButton = el('button', { class: 'play' });
   private readonly bottles = el('div', { class: 'bottles' });
-  private readonly addButton = el('button', { class: 'round', html: ICONS.add });
+  private readonly addButton = el('button', { class: 'round add', html: ICONS.add });
   private readonly drumsButton = el('button', { class: 'pill' });
   private readonly recordButton = el('button', { class: 'pill record' });
   private readonly pictureButton = el('button', { class: 'round picture', html: ICONS.image });

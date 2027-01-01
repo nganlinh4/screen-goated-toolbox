@@ -1,7 +1,7 @@
 /** Paper on the water: it is laid down, lifted off, and the picture is on it. */
 
 import { SAMPLE_RATE } from '../music/player';
-import { el, save } from './dom';
+import { el } from './dom';
 import { ICONS } from './icons';
 import type { Speech } from './words';
 
@@ -24,7 +24,7 @@ export class Sleeve {
   private urls: string[] = [];
   private readonly sound = el('audio', { controls: true });
 
-  constructor(private readonly speech: Speech, private readonly saved: () => void, listening: () => void) {
+  constructor(private readonly speech: Speech, private readonly save: (file: Blob, name: string) => void, listening: () => void) {
     this.sound.addEventListener('play', listening);
     this.root.addEventListener('close', () => this.empty());
     this.root.addEventListener('click', event => { if (event.target === this.root) this.root.close(); });
@@ -42,7 +42,7 @@ export class Sleeve {
     const button = (icon: string, words: string, blob: Blob, name: string) => {
       const made = el('button', { class: 'pill', html: icon });
       made.append(words);
-      made.onclick = () => { save(blob, name); this.saved(); };
+      made.onclick = () => this.save(blob, name);
       return made;
     };
     const close = el('button', { class: 'round', html: ICONS.close, title: speech.say('close'), 'aria-label': speech.say('close') });

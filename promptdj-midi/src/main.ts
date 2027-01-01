@@ -1,4 +1,5 @@
 import { listen, order, window_, type Engine, type Prompt } from './host';
+import { Keeper } from './keeper';
 import { LONGEST_NAME, keep, recall } from './memory';
 import { Midi, type Knob } from './music/midi';
 import { BLOCK_SECONDS, Player } from './music/player';
@@ -8,7 +9,7 @@ import { LEAST_AMOUNT, Pond, type Ink } from './pond/pond';
 import { STYLES, inkFor, type Style } from './pond/styles';
 import { Stage } from './stage';
 import { Caption } from './ui/caption';
-import { el, save } from './ui/dom';
+import { el } from './ui/dom';
 import { Floats } from './ui/floats';
 import { Sleeve, clock, peel } from './ui/sheet';
 import { Shelf } from './ui/shelf';
@@ -17,6 +18,8 @@ import { Speech, pickLang, type Word } from './ui/words';
 const STEER_EVERY_MS = 90;
 const FALL_MS = 420;
 const NEW_AMOUNT = 0.45;
+/** A phone's keyboard covers the lower part of the page. */
+const ABOVE_KEYBOARD = 0.3;
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const kept = recall(localStorage);
@@ -35,6 +38,7 @@ let number = 0;
 let coming = kept.inks.length;
 let noteTimer = 0;
 const knobs = new Map<number, string>();
+const keeper = new Keeper();
 
 const recorder = new Recorder(() => player.context.currentTime);
 const player = new Player(order, recorder, () => { stage?.wake(); show(); });
@@ -44,7 +48,7 @@ analyser.smoothingTimeConstant = 0.55;
 player.tap.connect(analyser);
 player.setVolume(kept.volume);
 
-const sleeve = new Sleeve(speech, () => say('saved'), pause);
+const sleeve = new Sleeve(speech, (file, name) => void save(file, name), pause);
 sleeve.setVolume(kept.volume);
 const midi = new Midi(turnKnob, () => show());
 let midiOn = false;
@@ -65,6 +69,7 @@ const hand = new Hand(canvas, pond, {
   changed: () => { kept.knows = true; steer(); },
   out: takeOut,
   write: (ink, x, y) => write(ink, { x, y }),
+  inWindow: () => !keeper.onPhone,
   carryWindow: () => window_('drag_window'),
   windowMenu: () => window_('window_menu'),
   moved: () => stage?.wake(),
@@ -82,6 +87,7 @@ function open(): Stage | null {
     return new Stage(canvas, pond, analyser, {
       playing: () => player.state === 'playing',
       floor: () => (innerHeight - shelf.root.offsetTop + 10) / innerHeight,
+      top: () => caption.covers() ? 1 - caption.root.getBoundingClientRect().bottom / innerHeight : 1,
       drawn: () => floats.show(pond.inks, hand.near, innerHeight),
       near: () => hand.near,
       lost: () => location.reload(),
@@ -144,6 +150,15 @@ function hearEngine(next: Engine): void {
   } else if (next.state === 'failed') {
     if (wanted) say(before === 'getting' ? 'failed_get' : 'failed');
     pause();
+  } else if (next.state === 'full') {
+    say('no_room', { megabytes: next.megabytes });
+    pause();
+  } else if (next.state === 'unable') {
+    say('unable', {}, 0);
+    pause();
+  } else if (next.state === 'missing' && wanted) {
+    // The engine was offered, and nobody wants to have it now.
+    pause();
   }
   show();
 }
@@ -187,7 +202,7 @@ function write(ink: Ink | null, at: { x: number; y: number }, from?: DOMRect): v
   const field = el('input', { class: 'write', maxlength: LONGEST_NAME, placeholder: speech.say('name_style'), 'aria-label': speech.say('name_style') });
   field.value = ink?.name ?? '';
   field.style.left = `${Math.min(innerWidth - 190, Math.max(190, at.x * innerHeight))}px`;
-  field.style.top = `${(1 - at.y) * innerHeight}px`;
+  field.style.top = `${Math.min(1 - at.y, keeper.onPhone ? ABOVE_KEYBOARD : 1) * innerHeight}px`;
   let open = true;
   const finish = (take: boolean) => {
     if (!open) return;
@@ -246,8 +261,11 @@ async function picture(): Promise<void> {
   if (!stage) return;
   const file = fileName(), print = await stage.picture();
   await peel(over, print, still);
-  save(print, `${file}.png`);
-  say('saved');
+  await save(print, `${file}.png`);
+}
+
+async function save(file: Blob, name: string): Promise<void> {
+  say(await keeper.save(file, name) ? 'saved' : 'not_saved');
 }
 
 // ---- MIDI
@@ -291,6 +309,7 @@ function say(word: Word, parts: Record<string, string | number> = {}, seconds = 
 function show(): void {
   const progress = wanted && engine.state === 'getting' ? engine.percent / 100 : null;
   const waiting = wanted && player.state !== 'playing';
+  tellPhone();
   shelf.fill([...STYLES, ...kept.own.map(name => ({ name, ink: inkFor(name) }))].filter(style => !pond.inks.some(ink => ink.name === style.name)));
   shelf.show({
     playing: wanted && player.state === 'playing', progress, waiting, drums: kept.drums, volume: kept.volume, full: pond.full, midi: midiOn,
@@ -300,8 +319,17 @@ function show(): void {
   const status = progress !== null ? speech.say('getting', { percent: Math.round(progress * 100) })
     : waiting ? speech.say(engine.state === 'ready' ? 'filling' : 'starting')
       : pond.inks.length === 0 && number > 0 ? speech.say('empty')
-        : kept.knows ? '' : speech.say('hint');
+        : kept.knows ? '' : speech.say(keeper.onPhone ? 'hint_touch' : 'hint');
   if (note.textContent !== status) note.textContent = status;
+}
+
+let told = '';
+/** What the phone shows while the page is out of sight. */
+function tellPhone(): void {
+  const now = { playing: wanted, names: names() }, key = JSON.stringify(now);
+  if (!keeper.onPhone || key === told) return;
+  told = key;
+  order({ do: 'now', ...now });
 }
 
 let remembering = 0;
@@ -318,7 +346,17 @@ setInterval(() => { if (recorder.recording) show(); }, 500);
 listen({
   engine: hearEngine,
   music: (take, sound) => player.hear(take, sound),
-  silence: () => player.stop(),
+  silence: pause,
+  phone: edges => {
+    keeper.onPhone = true;
+    const { style, dataset } = document.documentElement;
+    dataset.phone = '';
+    for (const [edge, pixels] of Object.entries(edges)) style.setProperty(`--${edge}`, `${pixels}px`);
+    stage?.refit();
+    show();
+  },
+  remote: on => { if (on !== wanted) on ? play() : pause(); },
+  kept: saved => keeper.answer(saved),
   frame: frame => caption.stand(frame),
   settings: ({ lang, theme }) => {
     speech.lang = pickLang(lang);

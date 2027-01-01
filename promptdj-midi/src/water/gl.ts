@@ -7,6 +7,8 @@ export interface Surface {
   readonly width: number;
   readonly height: number;
   readonly textures: readonly WebGLTexture[];
+  /** Where a program's results for the textures go. */
+  readonly attachments: readonly number[];
   readonly frame: WebGLFramebuffer;
 }
 
@@ -102,10 +104,20 @@ export function surface(gl: WebGL2RenderingContext, width: number, height: numbe
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + layer, gl.TEXTURE_2D, texture, 0);
     return texture;
   });
-  gl.drawBuffers(textures.map((_, layer) => gl.COLOR_ATTACHMENT0 + layer));
+  const attachments = textures.map((_, layer) => gl.COLOR_ATTACHMENT0 + layer);
+  gl.drawBuffers(attachments);
+  const made = { width, height, textures, attachments, frame };
+  clear(gl, made);
+  return made;
+}
+
+/** Empties the surfaces. */
+export function clear(gl: WebGL2RenderingContext, ...surfaces: Surface[]): void {
   gl.clearColor(0, 0, 0, 0);
-  gl.clear(gl.COLOR_BUFFER_BIT);
-  return { width, height, textures, frame };
+  for (const { frame } of surfaces) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+  }
 }
 
 export function pair(gl: WebGL2RenderingContext, width: number, height: number, format: Format, layers = 1): Pair {

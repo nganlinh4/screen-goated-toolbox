@@ -5,7 +5,7 @@ import { SILENCE } from '../src/music/ear';
 import { LEAST_AMOUNT, MOST_INKS, Pond } from '../src/pond/pond';
 import { RING_SPACE, Rings } from '../src/pond/rings';
 import { RIM, Skin, wallBetween } from '../src/pond/skin';
-import { pace } from '../src/stage';
+import { SHORTEST_STEP, pace } from '../src/stage';
 import { CLEAR_WATER, LINE_INK } from '../src/water/water';
 
 const RADIUS = 0.25;
@@ -120,6 +120,24 @@ test('every window shape keeps all drops inside, and hours of wild play break no
       assert.ok([ink.x, ink.y, ink.radius, ink.press, ...ink.rim].every(Number.isFinite), `${ink.name} is lost`);
       assert.ok(ink.x > 0 && ink.x < width && ink.y > 0.15 && ink.y < 1, `${ink.name} at ${ink.x}, ${ink.y} of ${width}`);
     }
+  }
+});
+
+test('no drop stays under the window buttons of a narrow window', () => {
+  const pond = new Pond(0.45, false);
+  for (let i = 0; i < 3; i++) pond.drop(`i${i}`, `Ink ${i}`, '#123456', 0.4, 0.2, 0.95);
+  pond.reshape(0.45, 0.2, 0.86);
+  for (let frame = 0; frame < 600; frame++) { pond.step(1 / 60, SILENCE, true); pond.after(); }
+  for (const ink of pond.inks) assert.ok(ink.y + ink.radius * 0.8 < 0.87, `${ink.name} reaches ${ink.y + ink.radius}`);
+  assert.ok(pond.room().y < 0.86);
+});
+
+test('every usual screen shows 60 to 100 even pictures a second', () => {
+  for (const hertz of [60, 75, 90, 100, 120, 144, 165, 180, 240]) {
+    const every = Math.ceil(SHORTEST_STEP * hertz), shown = hertz / every;
+    assert.ok(shown >= 60 && shown <= 100, `${shown} on ${hertz} Hz`);
+    // The time of a picture is never exact. That must not make one come a turn earlier or later.
+    assert.ok((every - 1) * 1.03 / hertz < SHORTEST_STEP && every * 0.97 / hertz > SHORTEST_STEP, `uneven on ${hertz} Hz`);
   }
 });
 

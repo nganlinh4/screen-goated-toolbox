@@ -4,6 +4,7 @@ import { Ear, SILENCE, type Heard } from './music/ear';
 import type { Ink, Pond } from './pond/pond';
 import { lettersOn, rgb } from './pond/styles';
 import { Lettering, type Lettered } from './water/lettering';
+import { Effort } from './water/effort';
 import { LINE_INK, QUALITIES, Water } from './water/water';
 
 const WATERS = {
@@ -12,12 +13,12 @@ const WATERS = {
 } as const;
 export type Theme = keyof typeof WATERS;
 
-/** Sixty pictures a second are enough, also on a screen that could show more. */
-const SHORTEST_STEP = 1 / 66;
+/**
+ * Pictures that come sooner than this after the last one are left out. So every usual screen, from
+ * 60 to 240 Hz, shows 60 to 100 pictures a second, evenly, and a fast screen costs no more.
+ */
+export const SHORTEST_STEP = 1 / 105;
 const LONGEST_STEP = 1 / 24;
-/** Slower than this is not smooth, so the next picture may be simpler. */
-const SLOW_STEP = 1 / 40;
-const PATIENCE = 1.2;
 /** Without music or a hand, the water stays awake this long and then slowly comes to rest. */
 const AWAKE = 15;
 const DOZING = 4;
@@ -37,6 +38,8 @@ export interface StageHost {
   playing(): boolean;
   /** How high the shelf reaches, as a part of the window's height. */
   floor(): number;
+  /** Up to where drops may float, in the same measure. */
+  top(): number;
   /** The drop under the hand. */
   near(): Ink | null;
   /** A picture was drawn. */
@@ -49,12 +52,12 @@ export class Stage {
   private water: Water;
   private readonly lettering = new Lettering();
   private readonly ear = new Ear();
+  private readonly effort = new Effort(QUALITIES.length - 1);
   private readonly colors = new Float32Array(36);
   private readonly spectrum: Uint8Array<ArrayBuffer>;
   private frame = 0;
   private before = 0;
   private time = 0;
-  private slow = 0;
   private quiet = 0;
   private fitted = -Infinity;
   private fitting = 0;
@@ -96,6 +99,11 @@ export class Stage {
     this.wake();
   }
 
+  /** The shelf may stand higher or lower now. */
+  refit(): void {
+    this.fitSoon();
+  }
+
   private next(now: number): void {
     this.frame = 0;
     if (document.hidden || this.blind !== 0) return;
@@ -110,7 +118,8 @@ export class Stage {
     this.quiet = playing ? 0 : this.quiet + dt;
     this.step(dt * Math.max(speed, 0.01), playing ? this.listen(dt) : SILENCE, playing);
     this.host.drawn();
-    this.judge(gone);
+    const quality = this.effort.after(gone);
+    if (quality !== this.water.step) this.water.resize(quality);
   }
 
   private step(dt: number, heard: Heard, playing: boolean): void {
@@ -120,15 +129,6 @@ export class Stage {
     this.pond.after();
     this.letter(heard);
     this.draw(scene.flash);
-  }
-
-  /** Makes the picture simpler when this PC cannot keep up. */
-  private judge(gone: number): void {
-    if (gone > 0.5) return;
-    this.slow = Math.max(0, this.slow + (gone > SLOW_STEP ? gone : -gone * 0.5));
-    if (this.slow < PATIENCE || this.water.step >= QUALITIES.length - 1) return;
-    this.slow = 0;
-    this.water.resize(this.water.step + 1);
   }
 
   private listen(dt: number): Heard {
@@ -163,7 +163,7 @@ export class Stage {
     this.fitted = performance.now();
     if (this.blind !== 0 || this.canvas.clientWidth === 0 || this.canvas.clientHeight === 0) return;
     this.water.resize();
-    this.pond.reshape(this.water.width, this.host.floor());
+    this.pond.reshape(this.water.width, this.host.floor(), this.host.top());
     this.wake();
   }
 

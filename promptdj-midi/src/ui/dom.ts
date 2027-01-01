@@ -12,9 +12,3 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props =
   element.append(...children);
   return element;
 }
-
-export function save(blob: Blob, name: string): void {
-  const link = el('a', { href: URL.createObjectURL(blob), download: name });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-}

@@ -5,6 +5,7 @@ import { FIRST_VISIT, keep, recall } from '../src/memory';
 import { readKnob } from '../src/music/midi';
 import { WORDS, Speech, pickLang } from '../src/ui/words';
 import { breakLines, envelope } from '../src/water/lettering';
+import * as shaders from '../src/water/shaders';
 
 const store = (value: string | null) => ({ getItem: () => value });
 
@@ -58,5 +59,11 @@ test('lines of a name lie below each other inside the drop', () => {
         if (line > 0) assert.ok(envelope(line - 1, lines, x, 0).bottom >= here.top - 1e-9);
       }
     }
+  }
+});
+
+test('no drawing program writes a list at once, which many phones refuse', () => {
+  for (const [name, program] of Object.entries(shaders)) {
+    if (typeof program === 'string') assert.doesNotMatch(program, /\b(float|int|[bi]?vec\d|mat\d)\s*\[\s*\d*\s*\]\s*\(/, name);
   }
 });

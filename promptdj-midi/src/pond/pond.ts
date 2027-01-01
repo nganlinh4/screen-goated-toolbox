@@ -66,7 +66,7 @@ export class Pond {
   private currents = 0;
   private strongest = 0.35;
 
-  private size = { width: 1, floor: 0.09 };
+  private size = { width: 1, floor: 0.09, top: TOP };
 
   constructor(width: number, private readonly still: boolean, private readonly chance: () => number = Math.random) {
     this.size.width = width;
@@ -80,13 +80,13 @@ export class Pond {
 
   /** How much smaller drops are than in a wide window, so that all of them fit into any. */
   get scale(): number {
-    return Math.min(1.1, Math.max(0.3, Math.sqrt(this.size.width * (1 - this.size.floor) / 1.45)));
+    return Math.min(1.1, Math.max(0.3, Math.sqrt(this.size.width * (this.size.top - this.size.floor) / 1.43)));
   }
 
-  /** The window has another shape now. `floor` is how high the shelf along the bottom reaches. */
-  reshape(width: number, floor: number): void {
+  /** The window has another shape now. Drops belong between the shelf along the bottom and `top`. */
+  reshape(width: number, floor: number, top = 1): void {
     const wider = width / this.size.width;
-    this.size = { width, floor };
+    this.size = { width, floor, top: Math.min(TOP, top) };
     for (const ink of this.inks) { ink.homeX *= wider; ink.x *= wider; ink.was.x *= wider; }
   }
 
@@ -134,7 +134,7 @@ export class Pond {
 
   /** The best empty spot for a new drop: far from the others and from the edges. */
   room(): { x: number; y: number } {
-    const { floor } = this.size, side = Math.min(0.24 * this.scale, this.width * 0.4), high = TOP - floor;
+    const { floor, top } = this.size, side = Math.min(0.24 * this.scale, this.width * 0.4), high = top - floor;
     let best = { x: this.width / 2, y: floor + high * 0.5 }, most = -Infinity;
     for (let i = 0; i < 60; i++) {
       const x = side + this.chance() * (this.width - 2 * side), y = floor + high * (0.28 + this.chance() * 0.47);
@@ -235,10 +235,10 @@ export class Pond {
         }
       }
     }
-    const push = Math.min(1, dt * 7), { width, floor } = this.size;
+    const push = Math.min(1, dt * 7), { width, floor, top } = this.size;
     for (const ink of this.inks) {
       if (ink.held) continue;
-      const room = Math.min(ink.radius * 0.88, width / 2), low = floor + 0.02 + room, high = Math.max(low, TOP - room);
+      const room = Math.min(ink.radius * 0.88, width / 2), low = floor + 0.02 + room, high = Math.max(low, top - room);
       const within = (x: number, y: number) => [Math.min(width - room, Math.max(room, x)), Math.min(high, Math.max(low, y))] as const;
       const [x, y] = within(ink.x, ink.y), [homeX, homeY] = within(ink.homeX, ink.homeY);
       ink.x += (x - ink.x) * push; ink.y += (y - ink.y) * push;

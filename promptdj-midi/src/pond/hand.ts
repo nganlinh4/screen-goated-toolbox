@@ -13,7 +13,8 @@ export interface HandEvents {
   out(ink: Ink): void;
   /** Two quick clicks, on a drop or on clear water. */
   write(ink: Ink | null, x: number, y: number): void;
-  /** The strip at the top is the title bar of the window. */
+  /** The strip at the top is the title bar of the window, where there is a window. */
+  inWindow(): boolean;
   carryWindow(): void;
   windowMenu(): void;
   /** The hand did anything at all, also just passing over the water. */
@@ -28,17 +29,27 @@ const FREE_HANDLE = 44;
 /** A drop that is pulled smaller than this, as a part of the largest one, is taken out. */
 const GONE = 0.045;
 
+interface Place { x: number; y: number }
+
+type Doing =
+  | { kind: 'stir' }
+  | { kind: 'carry' | 'pull'; ink: Ink; dx: number; dy: number }
+  /** Two fingers hold a drop. `reach` is its size for every unit between them. */
+  | { kind: 'pinch'; ink: Ink; dx: number; dy: number; reach: number };
+
 export class Hand {
-  private what: { kind: 'carry' | 'pull'; ink: Ink; dx: number; dy: number } | { kind: 'stir' } | null = null;
-  private last: { x: number; y: number } | null = null;
+  private what: Doing | null = null;
+  private last: Place | null = null;
   private pointer = -1;
+  private readonly fingers = new Map<number, Place>();
   near: Ink | null = null;
 
   constructor(private readonly water: HTMLElement, private readonly pond: Pond, private readonly events: HandEvents) {
     water.addEventListener('pointerdown', event => this.down(event));
     water.addEventListener('pointermove', event => this.move(event));
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) water.addEventListener(name, event => this.up(event));
-    water.addEventListener('pointerleave', () => { if (!this.what) this.look(null); });
+    // A finger that was lifted leaves its drop marked, so that the button on it can be pressed.
+    water.addEventListener('pointerleave', event => { if (!this.what && event.pointerType !== 'touch') this.look(null); });
     water.addEventListener('dblclick', event => {
       const at = this.place(event), ink = pond.at(at.x, at.y);
       if (!this.onHandle(event, ink) && (ink || at.y > pond.floor)) events.write(ink, at.x, at.y);
@@ -63,7 +74,7 @@ export class Hand {
     this.events.changed();
   }
 
-  private place(event: MouseEvent): { x: number; y: number } {
+  private place(event: MouseEvent): Place {
     const box = this.water.getBoundingClientRect();
     return { x: (event.clientX - box.left) / box.height, y: 1 - (event.clientY - box.top) / box.height };
   }
@@ -73,27 +84,49 @@ export class Hand {
   }
 
   private onHandle(event: MouseEvent, ink: Ink | null): boolean {
-    return event.clientY - this.water.getBoundingClientRect().top < (ink ? HANDLE : FREE_HANDLE);
+    return this.events.inWindow() && event.clientY - this.water.getBoundingClientRect().top < (ink ? HANDLE : FREE_HANDLE);
   }
 
   private down(event: PointerEvent): void {
-    if (event.button !== 0 || this.what) return;
+    if (event.button !== 0) return;
     const { x, y } = this.place(event), ink = this.pond.at(x, y);
+    this.fingers.set(event.pointerId, { x, y });
+    if (this.what) return this.pinch();
     this.events.moved();
     if (this.onHandle(event, ink)) return this.events.carryWindow();
     this.pointer = event.pointerId;
     this.water.setPointerCapture(event.pointerId);
     this.last = { x, y };
-    if (!ink) { this.what = { kind: 'stir' }; return; }
+    if (!ink) { this.what = { kind: 'stir' }; return this.look(null); }
     this.what = { kind: this.edge(ink, x, y) ? 'pull' : 'carry', ink, dx: ink.x - x, dy: ink.y - y };
     ink.held = this.what.kind === 'carry';
     this.look(ink);
     this.events.touched(ink);
   }
 
+  /** A second finger came down. Together they make the drop between them larger or smaller. */
+  private pinch(): void {
+    const { what } = this, hold = this.hold();
+    if (!what || !hold || what.kind === 'pinch') return;
+    const ink = what.kind === 'stir' ? this.pond.at(hold.x, hold.y) : what.ink;
+    if (!ink) return;
+    this.what = { kind: 'pinch', ink, dx: ink.x - hold.x, dy: ink.y - hold.y, reach: ink.radius / Math.max(hold.apart, 0.01) };
+    ink.held = true;
+    this.look(ink);
+    this.events.touched(ink);
+  }
+
+  /** The middle between two fingers and how far they are apart. */
+  private hold(): { x: number; y: number; apart: number } | null {
+    const [a, b] = this.fingers.values();
+    return b ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.hypot(a.x - b.x, a.y - b.y) } : null;
+  }
+
   private move(event: PointerEvent): void {
     const at = this.place(event);
     const { what, last } = this;
+    if (this.fingers.has(event.pointerId)) this.fingers.set(event.pointerId, at);
+    if (what?.kind === 'pinch') return this.stretch(what);
     if (what && event.pointerId !== this.pointer) return;
     this.last = at;
     this.events.moved();
@@ -113,23 +146,38 @@ export class Hand {
       if (last) { ink.speedX = (at.x - last.x) * 12; ink.speedY = (at.y - last.y) * 12; }
       this.water.classList.toggle('returning', at.y < this.pond.floor);
     } else {
-      const radius = Math.hypot(what.ink.x - at.x, what.ink.y - at.y);
-      what.ink.amount = amountFor(radius, this.pond.scale);
-      this.water.classList.toggle('returning', radius < GONE * this.pond.scale);
-      this.events.changed();
+      this.resize(what.ink, Math.hypot(what.ink.x - at.x, what.ink.y - at.y));
     }
   }
 
+  private stretch(what: Doing & { kind: 'pinch' }): void {
+    const hold = this.hold();
+    if (!hold) return;
+    this.events.moved();
+    what.ink.x = what.ink.homeX = hold.x + what.dx;
+    what.ink.y = what.ink.homeY = hold.y + what.dy;
+    this.resize(what.ink, hold.apart * what.reach);
+  }
+
+  private resize(ink: Ink, radius: number): void {
+    ink.amount = amountFor(radius, this.pond.scale);
+    this.water.classList.toggle('returning', radius < GONE * this.pond.scale);
+    this.events.changed();
+  }
+
   private up(event: PointerEvent): void {
-    if (event.pointerId !== this.pointer) return;
-    const { what } = this;
+    const { what } = this, hold = this.hold();
+    if (!this.fingers.delete(event.pointerId) && event.pointerId !== this.pointer) return;
+    if (what?.kind !== 'pinch' && event.pointerId !== this.pointer) return;
     this.what = null;
+    this.last = null;
     this.pointer = -1;
     this.water.classList.remove('returning');
     if (!what || what.kind === 'stir') return;
     what.ink.held = false;
     const { x, y } = this.place(event);
-    const gone = what.kind === 'carry' ? y < this.pond.floor : Math.hypot(what.ink.x - x, what.ink.y - y) < GONE * this.pond.scale;
+    const radius = what.kind === 'pinch' ? (hold?.apart ?? 1) * what.reach : Math.hypot(what.ink.x - x, what.ink.y - y);
+    const gone = what.kind === 'carry' ? y < this.pond.floor : radius < GONE * this.pond.scale;
     if (gone && event.type !== 'pointercancel') this.events.out(what.ink);
     else this.events.changed();
   }

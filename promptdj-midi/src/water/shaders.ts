@@ -10,6 +10,8 @@ import { RIM } from '../pond/skin';
 
 export const MOST_DROPS = 7;
 export const MOST_SPECKS = 12;
+/** No hand moves the water faster than this. */
+export const FASTEST = 6;
 
 /** How far the rim of drop `i` is from its middle, towards `away`. */
 const RIMS = `
@@ -111,7 +113,7 @@ void main() {
   float along = clamp(dot(at - hand.xy, path) / max(dot(path, path), 1e-9), 0.0, 1.0);
   float off = distance(at, hand.xy + path * along);
   v = mix(v, pull.xy, pull.w * exp(-off * off / (pull.z * pull.z)));
-  result = vec4(clamp(v, -6.0, 6.0), 0.0, 1.0);
+  result = vec4(clamp(v, -float(${FASTEST}), float(${FASTEST})), 0.0, 1.0);
 }`;
 
 /** How strongly the water turns. */
@@ -213,8 +215,13 @@ void curve(vec2 at, out vec4 a, out vec4 b) {
   vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
   vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w12 = w1 + w2;
   vec2 t0 = (middle - 1.0) / grid, t3 = (middle + 2.0) / grid, t12 = (middle + w2 / w12) / grid;
-  vec3 spots[5] = vec3[5](vec3(t12.x, t0.y, w12.x * w0.y), vec3(t0.x, t12.y, w0.x * w12.y),
-    vec3(t12, w12.x * w12.y), vec3(t3.x, t12.y, w3.x * w12.y), vec3(t12.x, t3.y, w12.x * w3.y));
+  // One by one, because the drivers of many phones (Mali) refuse a list that is written at once.
+  vec3 spots[5];
+  spots[0] = vec3(t12.x, t0.y, w12.x * w0.y);
+  spots[1] = vec3(t0.x, t12.y, w0.x * w12.y);
+  spots[2] = vec3(t12, w12.x * w12.y);
+  spots[3] = vec3(t3.x, t12.y, w3.x * w12.y);
+  spots[4] = vec3(t12.x, t3.y, w12.x * w3.y);
   a = vec4(0.0); b = vec4(0.0);
   float sum = 0.0;
   for (int i = 0; i < 5; i++) {
@@ -341,7 +348,9 @@ void main() {
   vec2 bent = uv - wave * 0.55 / size;
   vec4 a, b;
   soft(bent, a, b);
-  float amounts[9] = float[9](a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w, max(0.0, 1.0 - dot(a + b, vec4(1.0))));
+  float amounts[9];
+  for (int i = 0; i < 4; i++) { amounts[i] = a[i]; amounts[i + 4] = b[i]; }
+  amounts[8] = max(0.0, 1.0 - dot(a + b, vec4(1.0)));
   float most = -1.0, next = -1.0;
   int winner = 8, second = 8;
   for (int i = 0; i < 9; i++) {
