@@ -245,6 +245,11 @@ fn run_cleanup(ctx: &egui::Context) -> usize {
             &mut attention_count,
         );
         record_result(
+            "PromptDJ music engine",
+            crate::overlay::prompt_dj::remove_engine(),
+            &mut attention_count,
+        );
+        record_result(
             "TTS Playground interface",
             crate::overlay::tts_playground::remove_web_assets(),
             &mut attention_count,

@@ -1,3 +1,5 @@
+#[path = "build_support/ai_worker_delivery.rs"]
+mod ai_worker_delivery;
 #[path = "build_support/compressed_assets.rs"]
 mod compressed_assets;
 #[path = "build_support/creation_delivery.rs"]
@@ -16,8 +18,6 @@ mod local_asr_delivery;
 mod model_catalog;
 #[path = "build_support/recorder_delivery.rs"]
 mod recorder_delivery;
-#[path = "build_support/screen_text_detector_delivery.rs"]
-mod screen_text_detector_delivery;
 #[path = "build_support/ui_assets_delivery.rs"]
 mod ui_assets_delivery;
 #[path = "build_support/vc_runtime_delivery.rs"]
@@ -48,6 +48,7 @@ fn main() {
         &out_dir.join("model_catalog_generated.rs"),
         model_catalog::GENERATOR_SCHEMA,
     );
+    ai_worker_delivery::generate(&manifest_dir, &out_dir);
     compressed_assets::generate(&manifest_dir, &out_dir);
     creation_delivery::generate(&manifest_dir, &out_dir);
     help_index_delivery::generate(&manifest_dir, &out_dir);
@@ -55,7 +56,6 @@ fn main() {
     external_tool_delivery::generate(&manifest_dir, &out_dir);
     local_asr_delivery::generate(&manifest_dir, &out_dir);
     recorder_delivery::generate(&manifest_dir, &out_dir);
-    screen_text_detector_delivery::generate(&manifest_dir, &out_dir);
     ui_assets_delivery::generate(&manifest_dir, &out_dir);
     web_asset_delivery::generate(&manifest_dir, &out_dir);
     vc_runtime_delivery::generate(&manifest_dir, &out_dir);
@@ -115,7 +115,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build_support/external_tool_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/local_asr_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/recorder_delivery.rs");
-    println!("cargo:rerun-if-changed=build_support/screen_text_detector_delivery.rs");
+    println!("cargo:rerun-if-changed=build_support/ai_worker_delivery.rs");
+    println!("cargo:rerun-if-changed=native/live_music_protocol/src/lib.rs");
+    println!("cargo:rerun-if-changed=native/live_music_worker/package-inputs.json");
+    println!("cargo:rerun-if-changed=native/screen_translate_worker/package-inputs.json");
     println!("cargo:rerun-if-changed=src/component_registry/screen_text_detector/protocol.rs");
     println!("cargo:rerun-if-changed=build_support/ui_assets_delivery.rs");
     println!("cargo:rerun-if-changed=build_support/vc_runtime_delivery.rs");

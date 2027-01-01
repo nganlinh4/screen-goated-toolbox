@@ -1,0 +1,21 @@
+Live music for Screen Goated Toolbox
+
+The music comes from Magenta RealTime 2 (small), (c) 2026 Google LLC / Google DeepMind,
+licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+https://huggingface.co/google/magenta-realtime-2
+
+The model files were converted to ONNX for MIGAMO Magic Keys (mikegao on Hugging Face), from
+Google's release mrt2-2.1.0, and are also licensed under CC BY 4.0.
+https://huggingface.co/mikegao/magic-keys-mrt2-onnx
+
+Changes made for this app: the large weights are stored in 8 or 16 bits, the loop of the
+prompt mapper is written out, its noise input is fixed, inputs and outputs have shorter
+names, and the vocabulary is stored as JSON. Nothing was trained again.
+
+The worker that runs the models follows the public code of Magenta RealTime, (c) Google LLC,
+licensed under the Apache License 2.0.
+https://github.com/magenta/magenta-realtime
+
+This app is not made, endorsed or supported by Google. Google claims no rights in the music
+you make. You are responsible for it and for how you use it, and it must not infringe the
+rights of others.

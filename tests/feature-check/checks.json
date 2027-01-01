@@ -256,7 +256,9 @@
           "summary": "Translation Gummy, Prompt DJ, TTS Playground, Image to 3D, and Image to SVG core contracts",
           "rust_filters": [
             "overlay::translation_gummy::contract_tests::",
-            "overlay::prompt_dj::scripts::",
+            "overlay::prompt_dj::music::",
+            "overlay::prompt_dj::page::",
+            "component_registry::live_music::",
             "overlay::tts_playground::library::",
             "overlay::three_d_generator::asset_protocol::tests::",
             "overlay::image_to_svg::input_policy::"

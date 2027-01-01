@@ -21,6 +21,8 @@ assert SPEC and SPEC.loader
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
+import worker_package as SHARED  # noqa: E402 - needs the path above
+
 
 def pe_header(machine: int) -> bytes:
     dos = bytearray(64)
@@ -45,7 +47,7 @@ class RetiredDetectorPackagingTests(unittest.TestCase):
         self.assertNotEqual(MODULE.PROTOCOL, "sgtd-v4")
 
     def test_the_packaged_version_is_the_version_the_worker_reports(self) -> None:
-        version = MODULE.worker_version(REPO / "native/screen_translate_worker/Cargo.toml")
+        version = SHARED.worker_version(REPO / "native/screen_translate_worker/Cargo.toml")
         stream = (REPO / "native/screen_text_detector_protocol/src/stream.rs").read_text(
             encoding="utf-8"
         )
@@ -81,17 +83,17 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
                 ],
             },
         }
-        names = sorted(item["name"] for item in MODULE.third_party_packages(metadata))
+        names = sorted(item["name"] for item in SHARED.third_party_packages(metadata))
         self.assertEqual(names, ["ort", "serde"])
 
     def test_worker_must_be_an_x64_pe(self) -> None:
         with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary:
             worker = Path(temporary) / "worker.exe"
-            worker.write_bytes(pe_header(MODULE.MACHINE_X64))
-            MODULE.validate_x64_pe(worker)
+            worker.write_bytes(pe_header(SHARED.MACHINE_X64))
+            SHARED.validate_x64_pe(worker)
             worker.write_bytes(pe_header(0x014C))
             with self.assertRaisesRegex(RuntimeError, "x64"):
-                MODULE.validate_x64_pe(worker)
+                SHARED.validate_x64_pe(worker)
 
     def test_model_inputs_must_be_relative_and_match_their_pins(self) -> None:
         with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temporary:
@@ -117,14 +119,14 @@ class ScreenTranslatePackagingTests(unittest.TestCase):
             manifest = Path(directory, "Cargo.toml")
             crate = {"name": "crate", "manifest_path": str(manifest), "repository": None}
             with self.assertRaisesRegex(RuntimeError, "missing for crate"):
-                MODULE.license_files(crate, upstream)
-            for repository, name in MODULE.UPSTREAM_LICENSES.items():
+                SHARED.license_files(crate, upstream)
+            for repository, name in SHARED.UPSTREAM_LICENSES.items():
                 crate["repository"] = repository
-                self.assertEqual(MODULE.license_files(crate, upstream), [upstream / name])
+                self.assertEqual(SHARED.license_files(crate, upstream), [upstream / name])
                 self.assertTrue((upstream / name).is_file())
             own = Path(directory, "LICENSE-MIT")
             own.write_text("terms", encoding="utf-8")
-            self.assertEqual(MODULE.license_files(crate, upstream), [own])
+            self.assertEqual(SHARED.license_files(crate, upstream), [own])
 
     def test_runtime_inventory_lists_every_tracked_package_input(self) -> None:
         inputs = json.loads(

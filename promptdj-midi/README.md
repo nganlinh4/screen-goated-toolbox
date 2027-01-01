@@ -1,22 +1,39 @@
-# PromptDJ Mini App
+# Prompt DJ
 
-Vite frontend for SGT's embedded PromptDJ/MIDI experience. Rust hosts the built assets from `src/overlay/prompt_dj/dist/` and injects application settings/API credentials at runtime.
+The page of the **Be a DJ** window: styles are inks on water, and their mix is the music.
+Windows opens it from a downloaded pack (`prompt-dj-web`), and the music engine
+(`native/live_music_worker`) plays what it asks for, on this PC and without internet.
 
-## Standalone development
-
-```powershell
-cd promptdj-midi
-npm ci
-$env:GEMINI_API_KEY = '<development key>'
-npm run dev
+```
+ bottles ──drop──► pond ──amounts──► player ──orders──► host.ts ──► Windows app ──► engine
+                    │                  ▲                                              │
+                    ▼                  └──────────────── blocks of sound ◄────────────┘
+                  water ◄── what is heard (ear)
 ```
 
-The Vite config also reads `GEMINI_API_KEY` from a local Vite environment file when present. Never commit credentials.
+| Folder | What is in it |
+| --- | --- |
+| `src/host.ts` | Every message between the page and the app (`src/overlay/prompt_dj/`) |
+| `src/music/` | Playing with a reserve, lossless recording, MIDI, hearing beats |
+| `src/pond/` | The inks: where they are, how they push each other, hands and mouse |
+| `src/water/` | The drawing in WebGL 2: flow, ripples, ink and the letters that float in it |
+| `src/ui/` | Buttons, notes, the sleeve of a recording and all texts in three languages |
 
-## Build
+## Rules
+
+- The drawing follows the PC: it drops to fewer points when a picture takes too long, and
+  stops when nothing moves. Check changes on integrated graphics, not only on a fast card.
+- Names stay readable: every ink keeps a contrast of at least 3:1 to its letters.
+- With reduced motion nothing splashes or taps.
+- The font and the icons are the app's own (`ui-shared/`).
+
+## Commands
 
 ```powershell
+npm ci
+npm run dev     # the page alone; without the app there is no music
+npm test
 npm run build
 ```
 
-Root `run-dev.ps1` builds and copies `dist/` into `src/overlay/prompt_dj/dist/`. Use that path to test the actual embedded WebView host rather than only the standalone Vite page.
+`run-dev.ps1` in the root copies `dist/` into the app and opens the real thing.

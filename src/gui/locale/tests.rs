@@ -247,7 +247,7 @@ fn templated_notices_keep_their_placeholders_in_every_language() {
 fn downloaded_tools_progress_and_cards_are_localized() {
     assert_eq!(
         public_field_names(include_str!("managed_tools.rs")).len(),
-        125
+        127
     );
     let english = LocaleText::get("en");
     for code in ["en", "ko", "vi"] {
@@ -293,6 +293,8 @@ fn downloaded_tools_progress_and_cards_are_localized() {
             managed.tool_desc_creation_product,
             managed.tool_creation_interface,
             managed.tool_prompt_dj_interface,
+            managed.tool_prompt_dj_engine,
+            managed.tool_desc_prompt_dj_engine,
             managed.tool_tts_playground_interface,
             managed.tool_desc_first_use_interface,
             managed.tool_desc_tts_playground_interface,

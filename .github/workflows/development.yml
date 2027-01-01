@@ -186,9 +186,6 @@ jobs:
           cache-dependency-path: ${{ matrix.project }}/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
-      - name: Install Chromium for PromptDJ browser tests
-        if: matrix.project == 'promptdj-midi'
-        run: npx --no-install playwright install chromium
       - name: Declared unit tests
         run: |
           $package = Get-Content package.json -Raw | ConvertFrom-Json

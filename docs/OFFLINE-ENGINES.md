@@ -39,8 +39,11 @@ history: check out commit `23471bf6` (the last commit that contains them) or run
    - A one-shot install id belongs in `interrupted_installs.rs`.
 3. **Runtime launch**
    - Prefer an isolated worker process with its own protocol crate under
-     `native/` (see `screen_translate_worker`),
-     launched from a leased, verified component.
+     `native/`, launched from a leased, verified component. Describe it as an
+     `AiWorker` (`src/component_registry/ai_worker.rs`): that brings download,
+     update, removal, both runtimes and the launch. The screen reader
+     (`screen_text_detector.rs`) and the music engine (`live_music.rs`) are the
+     examples, and `build_support/ai_worker_delivery.rs` lists their contracts.
    - Live Translate dispatch: `src/api/realtime_audio/transcription.rs`
      (`TranscriptionMethod`); show model downloads in the overlay through
      `src/overlay/realtime_webview/download.rs` `begin`. Preset audio:

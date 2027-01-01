@@ -78,7 +78,7 @@ impl AppTheme {
 
     // --- Brand / launcher accents (title bar + footer) ----------------------
 
-    /// PromptDJ launcher accent — violet (its on-brand #9900ff family).
+    /// PromptDJ launcher accent — violet.
     pub fn accent_prompt_dj(&self) -> Color32 {
         self.pick(
             Color32::from_rgb(150, 118, 245),

@@ -3,10 +3,12 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::component_registry::ai_worker::launch;
+use crate::component_registry::live_music;
 use crate::component_registry::web_assets::WebAssetComponent;
-mod html;
 mod lifecycle;
-mod scripts;
+mod music;
+mod page;
 mod window;
 
 use window::internal_create_pdj_loop;
@@ -14,11 +16,13 @@ use window::internal_create_pdj_loop;
 static REGISTER_PDJ_CLASS: Once = Once::new();
 const WM_APP_SHOW: u32 = WM_USER + 101;
 const WM_APP_UPDATE_SETTINGS: u32 = WM_USER + 102;
+const WM_APP_MUSIC_NEWS: u32 = WM_USER + 103;
 
 // Thread-local storage for WebView
 thread_local! {
     static PDJ_WEBVIEW: std::cell::RefCell<Option<wry::WebView>> = const { std::cell::RefCell::new(None) };
     static PDJ_WEB_CONTEXT: std::cell::RefCell<Option<crate::overlay::webview_runtime::ManagedContext>> = const { std::cell::RefCell::new(None) };
+    static PDJ_MUSIC: std::cell::RefCell<Option<music::Music>> = const { std::cell::RefCell::new(None) };
     static PDJ_ASSET_PACK: std::cell::RefCell<Option<crate::component_registry::web_assets::WebAssetPack>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -134,12 +138,36 @@ pub(crate) fn download_web_assets(
 }
 
 pub(crate) fn remove_web_assets() -> anyhow::Result<()> {
+    remove_while_closed(|| {
+        crate::component_registry::web_assets::remove(WebAssetComponent::PromptDj)
+    })
+}
+
+pub(crate) fn is_engine_installed() -> bool {
+    live_music::WORKER.is_installed()
+}
+
+pub(crate) fn engine_dir() -> std::path::PathBuf {
+    live_music::WORKER.dir()
+}
+
+pub(crate) fn download_engine(
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    _use_badge: bool,
+) -> anyhow::Result<()> {
+    launch::install(&live_music::WORKER, music::engine_name(), &stop)
+}
+
+pub(crate) fn remove_engine() -> anyhow::Result<()> {
+    remove_while_closed(|| live_music::WORKER.remove())
+}
+
+fn remove_while_closed(remove: impl FnOnce() -> anyhow::Result<()>) -> anyhow::Result<()> {
     let _removal = lifecycle::REMOVAL
         .lock()
         .unwrap_or_else(|error| error.into_inner());
     let _removing = lifecycle::RemovalWindow::begin();
-    stop_for_component_removal()
-        .and_then(|()| crate::component_registry::web_assets::remove(WebAssetComponent::PromptDj))
+    stop_for_component_removal().and_then(|()| remove())
 }
 
 fn stop_for_component_removal() -> anyhow::Result<()> {

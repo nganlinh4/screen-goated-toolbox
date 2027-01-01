@@ -50,6 +50,14 @@
       "removable": true
     },
     {
+      "id": "live-music",
+      "displayName": "Prompt DJ music engine",
+      "kind": "sidecar",
+      "capabilities": ["live_music"],
+      "dependencies": ["onnx-directml-runtime"],
+      "removable": true
+    },
+    {
       "id": "screen-recorder",
       "displayName": "Screen Recorder",
       "kind": "sidecar",

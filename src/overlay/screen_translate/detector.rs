@@ -2,7 +2,6 @@
 
 mod client_slot;
 pub(super) mod incremental;
-mod process;
 mod warmup;
 
 pub(super) fn prepare(cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>) {

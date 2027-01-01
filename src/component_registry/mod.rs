@@ -1,6 +1,8 @@
 //! Ownership and lifecycle boundary for optional downloaded components.
 
 #[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod ai_worker;
+#[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod capabilities;
 mod catalog;
 #[cfg(not(feature = "recorder-worker"))]
@@ -18,6 +20,8 @@ mod interrupted_installs;
 mod lease;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) mod legacy_offline;
+#[cfg(not(feature = "recorder-worker"))]
+pub(crate) mod live_music;
 pub(crate) mod local_asr;
 mod mutation;
 mod native_file;

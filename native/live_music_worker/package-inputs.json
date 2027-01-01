@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "sources": [
+    {
+      "path": "mrt2_small/lm_step.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/mrt2_small/lm_step.onnx",
+      "sha256": "91ed1cf9e5916a0deae16a1e1305c29565aabcfeee9f60f246349f475cf09d4d"
+    },
+    {
+      "path": "mrt2_small/lm_step.onnx.data",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/mrt2_small/lm_step.onnx.data",
+      "sha256": "72dde3654a38963c7cb0526712647234d2be7cda804d9cc47f0cb029dba6d141"
+    },
+    {
+      "path": "mrt2_small/depth_sample.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/mrt2_small/depth_sample.onnx",
+      "sha256": "3cae3f943ffa1467bdd8458c976200dbd8d54054cf2f70a8cf88dcc3236ca790"
+    },
+    {
+      "path": "mrt2_small/depth_sample.onnx.data",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/mrt2_small/depth_sample.onnx.data",
+      "sha256": "cd29eb1712d9b3da8d9ec7df4e23d4da246ef424dc4661cfa9dfcffee68dc264"
+    },
+    {
+      "path": "spectrostream/codec_step.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/spectrostream/codec_step.onnx",
+      "sha256": "66a8635b381cd2194cfcfaa569fefb950f5a0fe6bd401fa08543f9d7556dab97"
+    },
+    {
+      "path": "spectrostream/codec_step.onnx.data",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/spectrostream/codec_step.onnx.data",
+      "sha256": "8389502bbed9ecd86ca3d5299dfdb992013e49d06b156aaea2d6494bcdd6bb83"
+    },
+    {
+      "path": "musiccoca/text_encoder.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/musiccoca/text_encoder.onnx",
+      "sha256": "c01e7c4a2ac4bfd39a685b5a5b43c3937b8f5a2a98f964a99dd492084f0c740a"
+    },
+    {
+      "path": "musiccoca/mapper.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/musiccoca/mapper.onnx",
+      "sha256": "fe27a1559ac3d4ae75dec211be97e8a70925ac3ef201558c672642f26cd177d7"
+    },
+    {
+      "path": "musiccoca/pretrained_vector_quantizer.onnx",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/musiccoca/pretrained_vector_quantizer.onnx",
+      "sha256": "94f56b1ea4877074e4c39182af1b2552b05ef8ad4c5ce34fd93481bb200a04f6"
+    },
+    {
+      "path": "musiccoca/spm.model",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/musiccoca/spm.model",
+      "sha256": "ff325a99b61ba5726cf6437cde6eefbb633dbaa363a684f7a97ed99b55202cca"
+    }
+  ],
+  "models": [
+    {
+      "path": "models/mrt2-small/composer.onnx",
+      "sha256": "e327876bef549539b33b8dabf54c0d1fcc59d4b5954fd910f089988912e3cab8"
+    },
+    {
+      "path": "models/mrt2-small/sampler.onnx",
+      "sha256": "2095538c4cc946790c8efd17262126312ca62ae2fd229cc28050a2dd67f8fb35"
+    },
+    {
+      "path": "models/mrt2-small/sound.onnx",
+      "sha256": "66efffb5d5e42129301b7a4e2e62cc8f0df8058f975b8c658d0403e8dc53755f"
+    },
+    {
+      "path": "models/mrt2-small/text.onnx",
+      "sha256": "d6821df82d5923ea6e97916ab578335603f7cbb57850d765728cf03407f0ddaa"
+    },
+    {
+      "path": "models/mrt2-small/mapper.onnx",
+      "sha256": "d133030bce146c1e47131ed293e792bbaa1b83414b04634d0d6a793981ef629e"
+    },
+    {
+      "path": "models/mrt2-small/quantizer.onnx",
+      "sha256": "4d5ca108d2dba06d028a5a54d5e10375f931555205375205f49bbf31daf66693"
+    },
+    {
+      "path": "models/mrt2-small/vocabulary.json",
+      "sha256": "dc7301711c097cd5e9b9a5298b5606a7c75aa3c8f742d7ec1a901d5933379a09"
+    }
+  ],
+  "licenses": [
+    {
+      "path": "licenses/Magenta-RealTime-2-MODEL-CARD.md",
+      "url": "https://huggingface.co/google/magenta-realtime-2/resolve/696c73aabc7e667da01503ed99fa93be70a3b97e/README.md",
+      "sha256": "e60f9bc417b60f7bea55064f883d5866b001b1568bfa53541d20d500d4bcf279"
+    },
+    {
+      "path": "licenses/Magic-Keys-ONNX-README.md",
+      "url": "https://huggingface.co/mikegao/magic-keys-mrt2-onnx/resolve/3b66b6d61c257e31ebafae5d7e5f310d44794213/README.md",
+      "sha256": "7a20cba4f89a696cba6b9fc4c3f08cfa7c0886f32582a273e3561a85c6e17eda"
+    },
+    {
+      "path": "licenses/CC-BY-4.0.txt",
+      "url": "https://creativecommons.org/licenses/by/4.0/legalcode.txt",
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411"
+    },
+    {
+      "path": "licenses/Magenta-RealTime-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/magenta/magenta-realtime/adac8156e32696298a608349cbe8e8232fcef6c1/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    }
+  ]
+}

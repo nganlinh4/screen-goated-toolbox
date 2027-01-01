@@ -1,3 +1,4 @@
+use crate::component_registry::web_assets::{WebAssetComponent, open_inlined_html};
 use crate::overlay::app_window_host;
 use crate::win_types::{HwndWrapper, SendHwnd};
 use windows::Win32::Foundation::*;
@@ -5,16 +6,24 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 use super::{
-    PDJ_ASSET_PACK, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS, WM_APP_SHOW,
-    WM_APP_UPDATE_SETTINGS, clear_pdj_webview, html, lifecycle, scripts, with_pdj_webview,
+    PDJ_ASSET_PACK, PDJ_MUSIC, PDJ_WEB_CONTEXT, PDJ_WEBVIEW, REGISTER_PDJ_CLASS, WM_APP_MUSIC_NEWS,
+    WM_APP_SHOW, WM_APP_UPDATE_SETTINGS, clear_pdj_webview, lifecycle, music::Music, page,
+    with_pdj_webview,
 };
+
+fn tell_page(news: &[serde_json::Value]) {
+    if !news.is_empty() {
+        with_pdj_webview(|webview| {
+            let _ = webview.evaluate_script(&page::tell(news));
+        });
+    }
+}
 
 fn push_settings(hwnd: HWND) {
     // Update lang and theme
-    let (api_key, lang, theme_mode) = {
+    let (lang, theme_mode) = {
         let app = crate::win_raii::lock_unpoisoned(&crate::APP);
         (
-            app.config.gemini_api_key.clone(),
             app.config.ui_language.clone(),
             app.config.theme_mode.clone(),
         )
@@ -26,10 +35,7 @@ fn push_settings(hwnd: HWND) {
     let is_dark = theme_str == "dark";
     crate::gui::utils::set_window_icon(hwnd, is_dark);
 
-    with_pdj_webview(|webview| {
-        let script = scripts::build_settings_post_message_script(&api_key, &lang, theme_str);
-        let _ = webview.evaluate_script(&script);
-    });
+    tell_page(&[page::settings(&lang, theme_str)]);
 }
 
 unsafe extern "system" fn pdj_wnd_proc(
@@ -77,20 +83,23 @@ unsafe extern "system" fn pdj_wnd_proc(
                 push_settings(hwnd);
                 LRESULT(0)
             }
+            WM_APP_MUSIC_NEWS => {
+                let news = PDJ_MUSIC.with_borrow(|music| music.as_ref().map(Music::news));
+                tell_page(&news.unwrap_or_default());
+                LRESULT(0)
+            }
             WM_CLOSE => {
                 crate::log_info!("[PromptDJ] close requested; destroying window");
                 lifecycle::STATE
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .begin_close();
-                with_pdj_webview(|webview| {
-                    let _ = webview
-                        .evaluate_script("window.postMessage({ type: 'pm-dj-stop-audio' }, '*')");
-                });
+                tell_page(&[page::silence()]);
                 let _ = DestroyWindow(hwnd);
                 LRESULT(0)
             }
             WM_DESTROY => {
+                PDJ_MUSIC.take();
                 clear_pdj_webview("WM_DESTROY");
                 PDJ_ASSET_PACK.with(|slot| *slot.borrow_mut() = None);
                 let mut state = lifecycle::STATE
@@ -123,10 +132,9 @@ pub(super) unsafe fn internal_create_pdj_loop() {
         );
         let rect = area.centered(width, height);
 
-        let (api_key, lang, theme_mode) = {
+        let (lang, theme_mode) = {
             let app = crate::win_raii::lock_unpoisoned(&crate::APP);
             (
-                app.config.gemini_api_key.clone(),
                 app.config.ui_language.clone(),
                 app.config.theme_mode.clone(),
             )
@@ -161,13 +169,11 @@ pub(super) unsafe fn internal_create_pdj_loop() {
 
         let theme_str = theme_mode.as_web_str();
 
-        // Font CSS from local HTTP server — CSS @font-face url() only works over http/https, not custom protocols
-
         let hwnd_ipc = hwnd;
 
         // Build inlined HTML and serve via the shared font server
         // so this WebView joins the shared browser process (same user data dir + origin)
-        let (inlined_html, web_asset_pack) = match html::build_inlined_html() {
+        let (inlined_html, web_asset_pack) = match open_inlined_html(WebAssetComponent::PromptDj) {
             Ok(assets) => assets,
             Err(error) => {
                 crate::log_info!("[PromptDJ] Could not open interface assets: {error}");
@@ -175,7 +181,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
                 return;
             }
         };
-        let Some(page) =
+        let Some(trusted) =
             crate::overlay::html_components::font_manager::store_html_page(inlined_html)
                 .and_then(|url| crate::overlay::trusted_page::TrustedPage::new(&url))
         else {
@@ -183,8 +189,7 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             let _ = DestroyWindow(hwnd);
             return;
         };
-        let init_script =
-            scripts::build_prompt_dj_init_script(&api_key, &lang, theme_str, page.url());
+        let init_script = page::tell_at_start(page::settings(&lang, theme_str));
 
         PDJ_WEB_CONTEXT.with(|ctx| {
             if ctx.borrow().is_none() {
@@ -204,8 +209,8 @@ pub(super) unsafe fn internal_create_pdj_loop() {
 
             let build_res = PDJ_WEB_CONTEXT.with(|ctx| {
                 let mut ctx_ref = ctx.borrow_mut();
-                let ipc_page = page.clone();
-                let navigation_page = page.clone();
+                let ipc_page = trusted.clone();
+                let navigation_page = trusted.clone();
                 let builder = ctx_ref
                     .as_mut()
                     .unwrap()
@@ -222,10 +227,16 @@ pub(super) unsafe fn internal_create_pdj_loop() {
                             let _ = ShowWindow(hwnd_ipc, SW_MINIMIZE);
                         } else if body == "close_window" {
                             let _ = PostMessageW(Some(hwnd_ipc), WM_CLOSE, WPARAM(0), LPARAM(0));
+                        } else {
+                            PDJ_MUSIC.with_borrow(|music| {
+                                if let Some(music) = music {
+                                    music.obey(body);
+                                }
+                            });
                         }
                     })
                     .with_navigation_handler(move |url| navigation_page.allow_navigation(&url))
-                    .with_url(page.url());
+                    .with_url(trusted.url());
 
                 builder.build_as_child(&wrapper)
             });
@@ -268,6 +279,14 @@ pub(super) unsafe fn internal_create_pdj_loop() {
             return;
         }
         PDJ_ASSET_PACK.with(|slot| *slot.borrow_mut() = Some(web_asset_pack));
+        match Music::open(SendHwnd(hwnd), WM_APP_MUSIC_NEWS) {
+            Ok(music) => PDJ_MUSIC.set(Some(music)),
+            Err(error) => {
+                crate::log_info!("[PromptDJ] {error:#}");
+                let _ = DestroyWindow(hwnd);
+                return;
+            }
+        }
 
         let ready = {
             let mut state = lifecycle::STATE

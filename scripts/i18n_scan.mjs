@@ -255,15 +255,15 @@ const report = { generatedFrom: ROOT, systems: [] };
   report.systems.push(compare('screen-record/src/i18n (TS)', en, { ko, vi }));
 }
 
-// 2) promptdj-midi Locales.ts (combined, single-quote)
+// 2) promptdj-midi words.ts (combined, single-quote)
 {
-  const file = path.join(ROOT, 'promptdj-midi/utils/Locales.ts');
+  const file = path.join(ROOT, 'promptdj-midi/src/ui/words.ts');
   const content = fs.readFileSync(file, 'utf8');
   const opt = { sep: ':', quote: "'" };
   const en = parseFlat(sliceObject(content, 'en'), opt);
   const vi = parseFlat(sliceObject(content, 'vi'), opt);
   const ko = parseFlat(sliceObject(content, 'ko'), opt);
-  report.systems.push(compare('promptdj-midi/utils/Locales.ts (TS)', en, { ko, vi }));
+  report.systems.push(compare('promptdj-midi/src/ui/words.ts (TS)', en, { ko, vi }));
 }
 
 // 3) Rust GUI locale (separate files, double-quote, key: "value")

@@ -26,7 +26,7 @@ Screen Record captures a display, window, or region and opens a project editor. 
 
 ## Mini apps
 
-PromptDJ provides a focused prompt and MIDI workflow. Translation Gummy provides continuous translation with its own compact controls. TTS Playground provides voice experimentation and export. Image to SVG and Image to 3D use the shared Creation project history and explicit download behavior.
+Be a DJ makes endless music on your PC, without an account or internet connection. The first Play downloads the music engine (about 500 MB). Pick a bottle to drop a style into the water, and pull the edge of an ink to hear more or less of it. Double-click an ink to write any other style, mood or instrument. You can switch the drums off, record without loss, save a picture of the water and turn knobs on a MIDI controller. A PC that is too slow says so and the music pauses now and then. Translation Gummy provides continuous translation with its own compact controls. TTS Playground provides voice experimentation and export. Image to SVG and Image to 3D use the shared Creation project history and explicit download behavior.
 
 ## Storage and cleanup
 

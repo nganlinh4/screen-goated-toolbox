@@ -70,6 +70,7 @@ windows-future = "0.3"
 sgt-control-core = { path = "native/control_core" }
 sgt-recorder-protocol = { path = "native/recorder_protocol" }
 sgt-screen-text-detector-protocol = { path = "native/screen_text_detector_protocol" }
+sgt-live-music-protocol = { path = "native/live_music_protocol" }
 parking_lot = "0.12"
 
 # GPU Rendering

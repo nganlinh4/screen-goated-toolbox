@@ -105,6 +105,8 @@ pub struct ManagedToolsLocaleText {
     pub tool_desc_creation_engine: &'static str,
     pub tool_web_apps_card: &'static str,
     pub tool_prompt_dj_interface: &'static str,
+    pub tool_prompt_dj_engine: &'static str,
+    pub tool_desc_prompt_dj_engine: &'static str,
     pub tool_tts_playground_interface: &'static str,
     pub tool_desc_tts_playground_interface: &'static str,
     pub tool_recovery_title: &'static str,

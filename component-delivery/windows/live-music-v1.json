@@ -1,0 +1,96 @@
+{
+  "architecture": "x64",
+  "component": {
+    "asset": "live-music-1.0.0-a620dcdbcb926037.zip",
+    "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/live-music-1.0.0-a620dcdbcb926037.zip",
+    "files": [
+      {
+        "path": "bin/x64/sgt-live-music-worker.exe",
+        "sha256": "c7712da993fdb93891b71366ca3de06d5d3cb42f394297e5159a480e4cf31062",
+        "sizeBytes": 856576
+      },
+      {
+        "path": "licenses/CC-BY-4.0.txt",
+        "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+        "sizeBytes": 18657
+      },
+      {
+        "path": "licenses/Magenta-RealTime-2-MODEL-CARD.md",
+        "sha256": "e60f9bc417b60f7bea55064f883d5866b001b1568bfa53541d20d500d4bcf279",
+        "sizeBytes": 10455
+      },
+      {
+        "path": "licenses/Magenta-RealTime-LICENSE.txt",
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "sizeBytes": 11358
+      },
+      {
+        "path": "licenses/Magic-Keys-ONNX-README.md",
+        "sha256": "7a20cba4f89a696cba6b9fc4c3f08cfa7c0886f32582a273e3561a85c6e17eda",
+        "sizeBytes": 3479
+      },
+      {
+        "path": "licenses/NOTICE.txt",
+        "sha256": "9d4eeecf4250ceac7926bd98838705353a08287280c1a8bb86356fd95d0c1899",
+        "sizeBytes": 1092
+      },
+      {
+        "path": "licenses/PACKAGE-INPUTS.json",
+        "sha256": "0fa3d284c5af2614fd42fa3b5ee7939380444784d262ec416b69402816936134",
+        "sizeBytes": 5017
+      },
+      {
+        "path": "licenses/THIRD-PARTY-LICENSES.json",
+        "sha256": "754977ba93c85741717afa2a206f19c4547c7bddc96076e8728696a094102f17",
+        "sizeBytes": 932079
+      },
+      {
+        "path": "licenses/THIRD-PARTY-NOTICES.txt",
+        "sha256": "49f89ec755e87947dfcce6d67dc755bde4cc2c5e9047a7247bf55ba53d998688",
+        "sizeBytes": 706958
+      },
+      {
+        "path": "models/mrt2-small/composer.onnx",
+        "sha256": "e327876bef549539b33b8dabf54c0d1fcc59d4b5954fd910f089988912e3cab8",
+        "sizeBytes": 207855914
+      },
+      {
+        "path": "models/mrt2-small/mapper.onnx",
+        "sha256": "d133030bce146c1e47131ed293e792bbaa1b83414b04634d0d6a793981ef629e",
+        "sizeBytes": 43504970
+      },
+      {
+        "path": "models/mrt2-small/quantizer.onnx",
+        "sha256": "4d5ca108d2dba06d028a5a54d5e10375f931555205375205f49bbf31daf66693",
+        "sizeBytes": 36244221
+      },
+      {
+        "path": "models/mrt2-small/sampler.onnx",
+        "sha256": "2095538c4cc946790c8efd17262126312ca62ae2fd229cc28050a2dd67f8fb35",
+        "sizeBytes": 66780556
+      },
+      {
+        "path": "models/mrt2-small/sound.onnx",
+        "sha256": "66efffb5d5e42129301b7a4e2e62cc8f0df8058f975b8c658d0403e8dc53755f",
+        "sizeBytes": 79913881
+      },
+      {
+        "path": "models/mrt2-small/text.onnx",
+        "sha256": "d6821df82d5923ea6e97916ab578335603f7cbb57850d765728cf03407f0ddaa",
+        "sizeBytes": 107072654
+      },
+      {
+        "path": "models/mrt2-small/vocabulary.json",
+        "sha256": "dc7301711c097cd5e9b9a5298b5606a7c75aa3c8f742d7ec1a901d5933379a09",
+        "sizeBytes": 519433
+      }
+    ],
+    "id": "live-music",
+    "protocol": "sgtm-v1",
+    "sha256": "a620dcdbcb9260370f904ee0f03cb9bcd1d5c1c719a84df736fb53458ce8316c",
+    "sizeBytes": 498875665,
+    "unpackedSizeBytes": 544437300,
+    "version": "1.0.0"
+  },
+  "schemaVersion": 1
+}

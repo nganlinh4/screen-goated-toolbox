@@ -107,6 +107,8 @@ pub(super) const fn get() -> ManagedToolsLocaleText {
         tool_desc_creation_engine: "Xử lý mô hình 3D. Tự tải khi dùng lần đầu.",
         tool_web_apps_card: "Giao diện ứng dụng nhỏ",
         tool_prompt_dj_interface: "Giao diện PromptDJ",
+        tool_prompt_dj_engine: "Bộ tạo nhạc Prompt DJ",
+        tool_desc_prompt_dj_engine: "Tạo nhạc ngay trên máy, không cần mạng. Tự tải khi phát lần đầu.",
         tool_tts_playground_interface: "Giao diện Sân chơi TTS",
         tool_desc_tts_playground_interface: "Xóa giao diện vẫn giữ lại giọng đọc và mô hình.",
         tool_recovery_title: "Tệp khôi phục",

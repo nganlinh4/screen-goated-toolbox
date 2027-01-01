@@ -107,6 +107,8 @@ pub(super) const fn get() -> ManagedToolsLocaleText {
         tool_desc_creation_engine: "Processes 3D models. Downloads on first use.",
         tool_web_apps_card: "Mini app interfaces",
         tool_prompt_dj_interface: "PromptDJ interface",
+        tool_prompt_dj_engine: "Prompt DJ music engine",
+        tool_desc_prompt_dj_engine: "Makes the music on this PC, without internet. Downloads on first play.",
         tool_tts_playground_interface: "TTS Playground interface",
         tool_desc_tts_playground_interface: "Removing the interface keeps your voices and models.",
         tool_recovery_title: "Recovery files",

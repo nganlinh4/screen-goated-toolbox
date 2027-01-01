@@ -35,7 +35,7 @@ const ARCHITECTURE: &str = "x64";
 const VC_RUNTIME_ID: &str = "vc14-x64-runtime";
 const MAX_COMPONENT_FILES: usize = 16;
 
-/// A runtime Screen Translate can read text with. It needs only one of them.
+/// A runtime an AI worker can run on. It needs only one of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Runtime {
     /// ONNX Runtime with DirectML.
@@ -91,7 +91,7 @@ impl Runtime {
 }
 
 /// OpenVINO's fast paths need AVX2. An ARM PC only imitates it.
-fn processor_is_able() -> bool {
+pub(crate) fn processor_is_able() -> bool {
     use windows::Win32::System::{
         SystemInformation::{IMAGE_FILE_MACHINE, IMAGE_FILE_MACHINE_AMD64},
         Threading::{GetCurrentProcess, IsWow64Process2},

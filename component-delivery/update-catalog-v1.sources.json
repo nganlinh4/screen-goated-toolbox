@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "sequence": 38,
+  "sequence": 39,
   "channel": "stable",
-  "minHostVersion": "5.8.0",
+  "minHostVersion": "5.8.1",
   "maxHostVersionExclusive": "5.9.0",
   "contracts": [
     {
@@ -29,6 +29,11 @@
       "name": "windows-screen-text-detector-v1",
       "platform": "windows-x64",
       "path": "component-delivery/windows/screen-text-detector-v1.json"
+    },
+    {
+      "name": "windows-live-music-v1",
+      "platform": "windows-x64",
+      "path": "component-delivery/windows/live-music-v1.json"
     },
     {
       "name": "windows-computer-control-v1",
@@ -84,6 +89,7 @@
     { "id": "recorder-web", "mode": "before-open", "checkHours": 24, "group": "recorder" },
     { "id": "recorder-worker", "mode": "before-open", "checkHours": 24, "group": "recorder" },
     { "id": "screen-text-detector", "mode": "before-session", "checkHours": 24, "group": "screen-translate" },
+    { "id": "live-music", "mode": "before-session", "checkHours": 24, "group": "live-music" },
     { "id": "computer-control-engine", "mode": "before-session", "checkHours": 24, "group": "computer-control" },
     { "id": "llama-vulkan-runtime", "mode": "curated", "checkHours": 168, "group": "visual-grounder" },
     { "id": "visual-grounder-deixis-0.8b", "mode": "before-session", "checkHours": 24, "group": "visual-grounder" },

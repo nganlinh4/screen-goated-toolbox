@@ -19,12 +19,13 @@ const MAX_TREE_DEPTH: usize = 48;
 
 /// Components whose installers stamp working paths with the owning PID and
 /// never resume a previous attempt.
-const ONE_SHOT_COMPONENT_IDS: [&str; 14] = [
+const ONE_SHOT_COMPONENT_IDS: [&str; 15] = [
     "creation-windows",
     super::vc_runtime::COMPONENT_ID,
     "onnx-directml-runtime",
     "openvino-runtime",
     "screen-text-detector",
+    "live-music",
     "llama-vulkan-runtime",
     "visual-grounder-deixis-0.8b",
     "screen-recorder",

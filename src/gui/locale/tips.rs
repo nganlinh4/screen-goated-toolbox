@@ -147,7 +147,7 @@ const EN_MODELS: &[UsageTip] = &[
 
 const EN_CREATIVE: &[UsageTip] = &[tip!(
     "promptdj_midi_learn",
-    "In **Be a DJ**, enable MIDI, click a prompt's CC:n badge to enter Learn, then move a hardware control to bind it to that prompt's weight."
+    "In **Be a DJ**, press the piano button to connect a MIDI controller. Touch an ink, then turn a knob: that knob now controls how much you hear of it."
 )];
 
 const EN: &[UsageTipSection] = &[
@@ -277,7 +277,7 @@ const KO_MODELS: &[UsageTip] = &[
 
 const KO_CREATIVE: &[UsageTip] = &[tip!(
     "promptdj_midi_learn",
-    "**DJ 되기**에서 MIDI를 켜고 프롬프트의 CC:n 배지를 클릭해 학습 모드로 들어간 다음, 하드웨어 컨트롤을 움직여 프롬프트 가중치에 연결하세요."
+    "**DJ 되기**에서 피아노 버튼을 눌러 MIDI 컨트롤러를 연결하세요. 잉크를 건드린 뒤 노브를 돌리면, 그 노브가 그 잉크의 소리 크기를 조절합니다."
 )];
 
 const KO: &[UsageTipSection] = &[
@@ -407,7 +407,7 @@ const VI_MODELS: &[UsageTip] = &[
 
 const VI_CREATIVE: &[UsageTip] = &[tip!(
     "promptdj_midi_learn",
-    "Trong **Làm DJ**, bật MIDI, nhấp huy hiệu CC:n của prompt để vào chế độ Học, rồi di chuyển bộ điều khiển phần cứng để gán cho trọng số prompt."
+    "Trong **Làm DJ**, bấm nút đàn piano để kết nối bộ điều khiển MIDI. Chạm vào một giọt mực rồi xoay núm: núm đó sẽ chỉnh độ lớn của giọt mực ấy."
 )];
 
 const VI: &[UsageTipSection] = &[

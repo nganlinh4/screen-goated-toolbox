@@ -107,6 +107,8 @@ pub(super) const fn get() -> ManagedToolsLocaleText {
         tool_desc_creation_engine: "3D 모델을 처리합니다. 처음 사용할 때 다운로드합니다.",
         tool_web_apps_card: "미니 앱 화면",
         tool_prompt_dj_interface: "PromptDJ 인터페이스",
+        tool_prompt_dj_engine: "Prompt DJ 음악 엔진",
+        tool_desc_prompt_dj_engine: "인터넷 없이 이 PC에서 음악을 만듭니다. 처음 재생할 때 다운로드합니다.",
         tool_tts_playground_interface: "TTS 플레이그라운드 화면",
         tool_desc_tts_playground_interface: "화면을 삭제해도 음성과 모델은 유지됩니다.",
         tool_recovery_title: "복구 파일",

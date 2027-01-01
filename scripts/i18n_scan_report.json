@@ -3,10 +3,10 @@
   "systems": [
     {
       "system": "screen-record/src/i18n (TS)",
-      "enKeyCount": 197,
+      "enKeyCount": 199,
       "locales": {
         "ko": {
-          "keyCount": 197,
+          "keyCount": 199,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -18,12 +18,12 @@
             {
               "key": "cursorScreenStudio",
               "value": "Screen Studio",
-              "line": 201
+              "line": 203
             }
           ]
         },
         "vi": {
-          "keyCount": 197,
+          "keyCount": 199,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -35,38 +35,38 @@
             {
               "key": "tabCamera",
               "value": "Camera",
-              "line": 100
+              "line": 102
             },
             {
               "key": "cameraSettings",
               "value": "Camera",
-              "line": 161
+              "line": 163
             },
             {
               "key": "cursorScreenStudio",
               "value": "Screen Studio",
-              "line": 201
+              "line": 203
             },
             {
               "key": "cursorLabCopyJson",
               "value": "Copy JSON",
-              "line": 204
+              "line": 206
             },
             {
               "key": "cursorLabScale",
               "value": "Scale",
-              "line": 208
+              "line": 210
             }
           ]
         }
       }
     },
     {
-      "system": "promptdj-midi/utils/Locales.ts (TS)",
-      "enKeyCount": 20,
+      "system": "promptdj-midi/src/ui/words.ts (TS)",
+      "enKeyCount": 32,
       "locales": {
         "ko": {
-          "keyCount": 20,
+          "keyCount": 32,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -77,7 +77,7 @@
           "identical": []
         },
         "vi": {
-          "keyCount": 20,
+          "keyCount": 32,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -91,14 +91,14 @@
     },
     {
       "system": "src/gui/locale (Rust)",
-      "enKeyCount": 790,
+      "enKeyCount": 815,
       "locales": {
         "ko": {
-          "keyCount": 790,
+          "keyCount": 815,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
-          "identicalCount": 10,
+          "identicalCount": 14,
           "missing": [],
           "extra": [],
           "placeholderMismatch": [],
@@ -106,61 +106,81 @@
             {
               "key": "download_url_label",
               "value": "URL:",
-              "line": 210
+              "line": 241
             },
             {
               "key": "download_deps_ytdlp",
               "value": "yt-dlp:",
-              "line": 221
+              "line": 252
             },
             {
               "key": "download_deps_ffmpeg",
               "value": "ffmpeg:",
-              "line": 222
+              "line": 253
             },
             {
-              "key": "tool_ai_runtime",
-              "value": "DirectML + ONNX Runtime",
-              "line": 463
+              "key": "tool_ytdlp",
+              "value": "yt-dlp",
+              "line": 495
+            },
+            {
+              "key": "tool_deno",
+              "value": "Deno",
+              "line": 496
+            },
+            {
+              "key": "tool_openvino_runtime",
+              "value": "OpenVINO",
+              "line": 554
+            },
+            {
+              "key": "tool_vc_runtime",
+              "value": "Microsoft Visual C++",
+              "line": 556
+            },
+            {
+              "key": "tool_download_title_fmt",
+              "value": "{name} ({size})",
+              "line": 571
             },
             {
               "key": "use_groq_checkbox",
               "value": "Groq",
-              "line": 674
+              "line": 717
             },
             {
               "key": "use_gemini_checkbox",
               "value": "Gemini",
-              "line": 675
+              "line": 718
             },
             {
               "key": "use_openrouter_checkbox",
               "value": "OpenRouter",
-              "line": 676
+              "line": 719
             },
             {
               "key": "use_nvidia_checkbox",
               "value": "NVIDIA",
-              "line": 677
+              "line": 720
             },
             {
               "key": "llm_label",
               "value": "LLM",
-              "line": 935
+              "line": 977
             },
             {
               "key": "tts_edge_title",
               "value": "Microsoft Edge TTS",
-              "line": 1081
+              "line": 1125
             }
           ]
         },
         "vi": {
-          "keyCount": 790,
+          "keyCount": 815,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
-          "identicalCount": 19,
+          "identicalCount": 20,
           "missing": [],
           "extra": [],
           "placeholderMismatch": [],
@@ -168,97 +188,102 @@
             {
               "key": "download_url_label",
               "value": "URL:",
-              "line": 207
+              "line": 238
             },
             {
               "key": "download_deps_ytdlp",
               "value": "yt-dlp:",
-              "line": 218
+              "line": 249
             },
             {
               "key": "download_deps_ffmpeg",
               "value": "ffmpeg:",
-              "line": 219
+              "line": 250
             },
             {
-              "key": "tool_ai_runtime",
-              "value": "DirectML + ONNX Runtime",
-              "line": 457
+              "key": "tool_ytdlp",
+              "value": "yt-dlp",
+              "line": 489
             },
             {
               "key": "tool_deno",
-              "value": "Deno JS Runtime",
-              "line": 459
+              "value": "Deno",
+              "line": 490
             },
             {
-              "key": "tool_ffmpeg",
-              "value": "ffmpeg + ffprobe",
-              "line": 460
+              "key": "tool_openvino_runtime",
+              "value": "OpenVINO",
+              "line": 548
+            },
+            {
+              "key": "tool_vc_runtime",
+              "value": "Microsoft Visual C++",
+              "line": 550
             },
             {
               "key": "tool_download_title_fmt",
-              "value": "{name} ({size} MB)",
-              "line": 529
+              "value": "{name} ({size})",
+              "line": 565
             },
             {
               "key": "model_priority_text_chain_title",
               "value": "Text → Text",
-              "line": 567
+              "line": 608
             },
             {
               "key": "model_priority_live_toggle",
               "value": "Live",
-              "line": 568
+              "line": 609
             },
             {
               "key": "use_groq_checkbox",
               "value": "Groq",
-              "line": 668
+              "line": 711
             },
             {
               "key": "use_gemini_checkbox",
               "value": "Gemini",
-              "line": 669
+              "line": 712
             },
             {
               "key": "use_openrouter_checkbox",
               "value": "OpenRouter",
-              "line": 670
+              "line": 713
             },
             {
               "key": "use_nvidia_checkbox",
               "value": "NVIDIA",
-              "line": 671
+              "line": 714
             },
             {
               "key": "audio_src_mic",
               "value": "Microphone",
-              "line": 695
+              "line": 738
             },
             {
               "key": "node_process_title",
               "value": "Text → Text",
-              "line": 738
+              "line": 781
             },
             {
               "key": "node_special_audio_to_text",
               "value": "Audio → Text",
-              "line": 741
+              "line": 784
             },
             {
               "key": "llm_label",
               "value": "LLM",
-              "line": 926
+              "line": 968
             },
             {
               "key": "tts_playground_tab_tts_clone",
               "value": "TTS / Clone",
-              "line": 1021
+              "line": 1065
             },
             {
               "key": "tts_edge_title",
               "value": "Microsoft Edge TTS",
-              "line": 1072
+              "line": 1116
             }
           ]
         }
@@ -266,10 +291,10 @@
     },
     {
       "system": "mobile ui/i18n (Kotlin)",
-      "enKeyCount": 375,
+      "enKeyCount": 394,
       "locales": {
         "ko": {
-          "keyCount": 375,
+          "keyCount": 394,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -286,32 +311,32 @@
             {
               "key": "providers.ollamaUrlLabel",
               "value": "Ollama URL",
-              "line": 217
+              "line": 238
             },
             {
               "key": "appearance.overlay.chrome.geminiS2sTitle",
               "value": "Gemini S2S",
-              "line": 388
+              "line": 409
             },
             {
               "key": "appearance.overlay.chrome.llmLabel",
               "value": "LLM",
-              "line": 389
+              "line": 410
             },
             {
               "key": "ttsSettings.ttsEdgeTitle",
               "value": "Microsoft Edge TTS",
-              "line": 425
+              "line": 446
             },
             {
               "key": "download.dlUrlLabel",
               "value": "URL:",
-              "line": 465
+              "line": 486
             }
           ]
         },
         "vi": {
-          "keyCount": 375,
+          "keyCount": 394,
           "missingCount": 0,
           "extraCount": 0,
           "placeholderMismatchCount": 0,
@@ -328,47 +353,47 @@
             {
               "key": "presetRuntime.presetRuntimeLive",
               "value": "Live",
-              "line": 233
+              "line": 254
             },
             {
               "key": "presetRuntime.presetRuntimeTextChainLabel",
               "value": "Text → Text",
-              "line": 335
+              "line": 356
             },
             {
               "key": "appearance.overlay.chrome.geminiLiveTitle",
               "value": "Gemini Live (Cloud)",
-              "line": 391
+              "line": 412
             },
             {
               "key": "appearance.overlay.chrome.geminiS2sTitle",
               "value": "Gemini S2S",
-              "line": 392
+              "line": 413
             },
             {
               "key": "appearance.overlay.chrome.llmLabel",
               "value": "LLM",
-              "line": 393
+              "line": 414
             },
             {
               "key": "ttsSettings.ttsEdgeTitle",
               "value": "Microsoft Edge TTS",
-              "line": 429
+              "line": 450
             },
             {
               "key": "download.dlUrlLabel",
               "value": "URL:",
-              "line": 469
+              "line": 490
             },
             {
               "key": "downloadOptions.dlVideoLabel",
               "value": "Video",
-              "line": 494
+              "line": 515
             },
             {
               "key": "downloader.downloaderCopyVideo",
               "value": "Copy video",
-              "line": 525
+              "line": 546
             }
           ]
         }

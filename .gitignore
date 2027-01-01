@@ -11,9 +11,13 @@
 !/native/screen_text_detector_protocol/Cargo.lock
 !/native/screen_translate_worker/Cargo.lock
 !/native/control_core/Cargo.lock
+!/native/live_music_protocol/Cargo.lock
+!/native/live_music_worker/Cargo.lock
 /native/screen_text_detector_protocol/target/
 /native/language_catalog/target/
 /native/control_core/target/
+/native/live_music_protocol/target/
+/native/live_music_worker/target/
 .env
 .DS_Store
 *.swp

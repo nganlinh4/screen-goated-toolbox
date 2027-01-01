@@ -1,5 +1,7 @@
 use super::super::failure::Stage;
-use super::process::{LaunchResources, spawn_worker};
+use crate::component_registry::ai_worker::launch::{Launch, Waiting};
+use crate::component_registry::local_asr::Runtime;
+use crate::component_registry::screen_text_detector;
 use crate::process_job::{Input, OwnedProcess};
 use anyhow::{Context, Result, bail};
 use sgt_screen_text_detector_protocol::{
@@ -76,11 +78,40 @@ pub(crate) fn detect(
         };
         let reader_failed = !refused && !cancelled.load(Ordering::Acquire);
         // What was already shown cannot be read again, but the next screen can.
-        if !(reader_failed && resources.give_up_on_graphics(&error)) || delivered {
+        if !(reader_failed && give_up_on_graphics(&resources, &error)) || delivered {
             return Err(error.context(Stage::Reading));
         }
         slot.value = None;
     }
+}
+
+/// Downloads what the reader needs and is not here yet.
+fn ready(cancelled: &Arc<AtomicBool>) -> Result<Launch> {
+    let names = &crate::gui::locale::LocaleText::get(&crate::user_failure::ui_language())
+        .auxiliary
+        .managed_tools;
+    let waiting = Waiting {
+        name: names.tool_screen_translate_detector,
+        failed: Stage::ComponentDownload,
+        progress: &|_, _| {},
+    };
+    Launch::ensure(
+        &screen_text_detector::WORKER,
+        Runtime::for_this_pc(),
+        cancelled,
+        &waiting,
+    )
+}
+
+/// Whether the processor should read from now on, because the graphics card failed.
+fn give_up_on_graphics(resources: &Launch, error: &anyhow::Error) -> bool {
+    let gives_up = resources.runtime() == Runtime::Graphics && Runtime::give_up_on_graphics();
+    if gives_up {
+        crate::log_info!(
+            "[Screen Translate] the processor reads from now on, the graphics card failed: {error:#}"
+        );
+    }
+    gives_up
 }
 
 struct QueuedPipeRequest {
@@ -138,7 +169,7 @@ struct Client {
     child: OwnedProcess,
     stdin: PipeWriter,
     responses: Receiver<Result<(u64, Event), String>>,
-    resources: Arc<LaunchResources>,
+    resources: Arc<Launch>,
     next_id: u64,
     /// The last capture ended cleanly, so this worker can take another one. A
     /// reported error leaves it false: after a graphics reset every later capture
@@ -150,17 +181,17 @@ impl Client {
     /// Downloads report their own part; everything after is the reader starting.
     fn start(cancelled: &Arc<AtomicBool>) -> Result<Self> {
         loop {
-            let resources = Arc::new(LaunchResources::ensure(cancelled)?);
+            let resources = Arc::new(ready(cancelled)?);
             match Self::launch(Arc::clone(&resources), cancelled) {
                 Err(error)
                     if !cancelled.load(Ordering::Acquire)
-                        && resources.give_up_on_graphics(&error) => {}
+                        && give_up_on_graphics(&resources, &error) => {}
                 client => return client.context(Stage::ReaderStart),
             }
         }
     }
 
-    fn launch(resources: Arc<LaunchResources>, cancelled: &Arc<AtomicBool>) -> Result<Self> {
+    fn launch(resources: Arc<Launch>, cancelled: &Arc<AtomicBool>) -> Result<Self> {
         let language = crate::APP
             .lock()
             .map(|app| app.config.ui_language.clone())
@@ -173,14 +204,14 @@ impl Client {
         let wide = |path: &std::path::Path| path.as_os_str().encode_wide().collect();
         let mut nonce = [0_u8; 32];
         getrandom::fill(&mut nonce).map_err(|e| anyhow::anyhow!("worker nonce: {e}"))?;
-        let models = resources.detector.model_dir();
+        let models = resources.model_dir();
         let hello = Hello {
             nonce,
-            runtime_dir: wide(resources.runtime.bin_dir()),
+            runtime_dir: wide(resources.runtime_dir()),
             detector_model: wide(&models.join("detector.onnx")),
             reader_catalog: wide(&models.join("readers.json")),
         };
-        let mut child = spawn_worker(resources.clone(), cancelled)?;
+        let mut child = resources.spawn(["--stdio"], cancelled)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.take_stdin(), child.take_stdout(), child.take_stderr())
         else {
@@ -244,7 +275,7 @@ impl Client {
             Event::Ready {
                 nonce: echoed,
                 version,
-            } if echoed == nonce && version == client.resources.detector.version() => {
+            } if echoed == nonce && version == client.resources.version() => {
                 warmup_progress.finish();
                 Ok(client)
             }

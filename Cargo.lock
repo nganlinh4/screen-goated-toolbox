@@ -3234,6 +3234,7 @@ dependencies = [
  "serde_json",
  "sgt-control-core",
  "sgt-language-catalog",
+ "sgt-live-music-protocol",
  "sgt-recorder-protocol",
  "sgt-screen-text-detector-protocol",
  "sgt-templates",
@@ -3393,6 +3394,14 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "isolang",
+]
+
+[[package]]
+name = "sgt-live-music-protocol"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,33 +1,33 @@
 {
   "schemaVersion": 1,
-  "version": "5.7.0",
+  "version": "5.8.0",
   "windows": {
     "architecture": "x64",
     "components": [
       {
-        "asset": "prompt-dj-web-5.7.0-8c45dea0fca15905.zip",
-        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.7.0-8c45dea0fca15905.zip",
+        "asset": "prompt-dj-web-5.8.0-fafe866942aca17f.zip",
+        "downloadUrl": "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/sgt-runtime-bundles/prompt-dj-web-5.8.0-fafe866942aca17f.zip",
         "files": [
           {
             "path": "assets/index.css",
-            "sha256": "92b85ad327bd75a6f51582389808de8cf1dc03fc3f7f691e73912d7945ff93d8",
-            "sizeBytes": 11760
+            "sha256": "61d33e9573600ca2ac47e90a637a283cdb59e9dfcb200b09471410213fdc911b",
+            "sizeBytes": 7130
           },
           {
             "path": "assets/index.js",
-            "sha256": "225c4ac43c1d0ab5169bf0ab75b414eada24c95a834eef07f515ea9eb69cf0df",
-            "sizeBytes": 500711
+            "sha256": "4cd83471ca8934fc0fedbbb7cf3fcc2468072462b2ee2e9b7f8716c49277c98a",
+            "sizeBytes": 62425
           },
           {
             "path": "index.html",
-            "sha256": "ed9cca82880509fc68fef9cb2f0bf786bd5cac0c2fca03c64c0591d49f51de69",
-            "sizeBytes": 444
+            "sha256": "3aed0ecfca7817800d2c889e2c8ffa875d546263a973136f04d0146f4878bd90",
+            "sizeBytes": 342
           }
         ],
         "id": "prompt-dj-web",
-        "sha256": "8c45dea0fca159053eb06891543c7be0b9d446658f9dc5a19b42a400ccfdd308",
-        "sizeBytes": 132319,
-        "unpackedSizeBytes": 512915
+        "sha256": "fafe866942aca17f61cb097298b55de109138cef19cc09a5f8526f9260a74b54",
+        "sizeBytes": 26552,
+        "unpackedSizeBytes": 69897
       },
       {
         "asset": "tts-playground-web-5.7.0-c89233e9234d20ee.zip",
