@@ -47,6 +47,9 @@ internal class DjSession private constructor(
     private var engine: JSONObject? = null
     private var screen: DjScreen? = null
 
+    /** Somebody can look at the screen. Behind another app it still exists. */
+    private var seen = false
+
     var now = DjNow()
         private set
 
@@ -55,17 +58,23 @@ internal class DjSession private constructor(
     }
 
     fun show(on: DjScreen, screenContext: Context, parent: ViewGroup) {
-        main.removeCallbacks(tired)
         screen = on
         page.standIn(screenContext)
         (page.view.parent as? ViewGroup)?.removeView(page.view)
         parent.addView(page.view, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     }
 
+    fun see(on: DjScreen, visible: Boolean) {
+        if (screen !== on) return
+        seen = visible
+        waitForSomebody()
+    }
+
     /** The screen is gone. Only music keeps the DJ open without one. */
     fun hide(from: DjScreen) {
         if (screen !== from) return
         screen = null
+        seen = false
         (page.view.parent as? ViewGroup)?.removeView(page.view)
         page.standIn(app)
         if (!now.playing) close()
@@ -142,9 +151,13 @@ internal class DjSession private constructor(
         if (next == now) return
         now = next
         player.show(next)
+        waitForSomebody()
+    }
+
+    /** Without music and out of sight, the DJ must not keep the engine in memory for hours. */
+    private fun waitForSomebody() {
         main.removeCallbacks(tired)
-        // Paused music without a screen must not keep the engine in memory for hours.
-        if (!next.playing && screen == null) main.postDelayed(tired, PATIENCE.inWholeMilliseconds)
+        if (!now.playing && !seen) main.postDelayed(tired, PATIENCE.inWholeMilliseconds)
     }
 
     private fun tellEngine(state: DjEngineState) {

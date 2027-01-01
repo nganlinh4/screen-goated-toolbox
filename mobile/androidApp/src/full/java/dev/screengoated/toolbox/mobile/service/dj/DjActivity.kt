@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.screengoated.toolbox.mobile.SgtMobileApplication
 import dev.screengoated.toolbox.mobile.ui.theme.SgtMobileTheme
@@ -70,6 +71,7 @@ class DjActivity : ComponentActivity(), DjScreen {
             }
             session.setLook(next)
             session.show(this@DjActivity, this@DjActivity, frame)
+            session.see(this@DjActivity, lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             stage = DjStage.Open
             ViewCompat.requestApplyInsets(frame)
         }
@@ -98,6 +100,17 @@ class DjActivity : ComponentActivity(), DjScreen {
     }
 
     override fun leave() = finish()
+
+    override fun onStart() {
+        super.onStart()
+        // The DJ closes when nobody came back to it for a while.
+        DjSession.current?.see(this, visible = true) ?: look?.let(::open)
+    }
+
+    override fun onStop() {
+        DjSession.current?.see(this, visible = false)
+        super.onStop()
+    }
 
     override fun onDestroy() {
         DjSession.current?.hide(this)
