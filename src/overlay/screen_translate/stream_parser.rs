@@ -158,7 +158,9 @@ impl<'a> TranslationStreamParser<'a> {
         if self.collection_started {
             return true;
         }
-        let array_start = if let Some(marker) = self.buffer.find("\"translations\"") {
+        let array_start = if let Some(start) = bare_slot_map(&self.buffer) {
+            Some(start)
+        } else if let Some(marker) = self.buffer.find("\"translations\"") {
             let key_end = marker + "\"translations\"".len();
             let tail = self.buffer[key_end..]
                 .trim_start()
@@ -229,6 +231,15 @@ impl<'a> TranslationStreamParser<'a> {
     }
 }
 
+/// Where the slots start when a model leaves out the "translations" wrapper and opens
+/// with slot 0. Anything else at the top level is not taken for a translation.
+pub(super) fn bare_slot_map(buffer: &str) -> Option<usize> {
+    let start = buffer.len() - buffer.trim_start().len();
+    let key = buffer[start..].strip_prefix('{')?.trim_start();
+    let value = key.strip_prefix("\"0\"")?.trim_start().strip_prefix(':')?;
+    value.trim_start().starts_with('"').then_some(start)
+}
+
 fn first_top_level_array(buffer: &str) -> Option<usize> {
     let start = buffer
         .char_indices()
@@ -292,6 +303,30 @@ mod tests {
         assert_eq!(emitted[0].1.translated_segments, [r#"a\b "quoted" 名"#]);
         assert_eq!(parser.push(r#", "0":"first"}}"#)[0].0, 7);
         assert_eq!(parser.rejected_count(), 0);
+    }
+
+    #[test]
+    fn slots_without_their_wrapper_are_read_the_same_way() {
+        let candidates = candidates();
+        let mut parser = TranslationStreamParser::new(&candidates);
+        let mut emitted = Vec::new();
+        for character in " {\"0\": \"first\",\"1\":\"second\"}".chars() {
+            emitted.extend(parser.push(&character.to_string()));
+        }
+        assert_eq!(
+            emitted.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+            [7, 8]
+        );
+        assert_eq!(emitted[1].1.translated_segments, ["second"]);
+        assert_eq!(parser.rejected_count(), 0);
+        for other in [
+            r#"{"error":{"0":"not a translation"}}"#,
+            r#"{"0":{"text":"not a translation"}}"#,
+            r#"{"1":"starts in the middle"}"#,
+        ] {
+            let mut parser = TranslationStreamParser::new(&candidates);
+            assert!(parser.push(other).is_empty(), "{other}");
+        }
     }
 
     #[test]

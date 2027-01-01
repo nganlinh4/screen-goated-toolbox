@@ -182,6 +182,7 @@ pub(crate) fn parse_response(
     let envelope: serde_json::Value = serde_json::from_str(unwrap_json(response))
         .context("response did not match the translation schema")?;
     let valid = envelope.is_array()
+        || super::stream_parser::bare_slot_map(unwrap_json(response)).is_some()
         || envelope.as_object().is_some_and(|object| {
             object.len() == 1
                 && object
