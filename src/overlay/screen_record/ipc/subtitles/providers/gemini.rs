@@ -16,7 +16,7 @@ use super::gemini_segments::{parse_gemini_segments_from_text, parse_streamed_seg
 use super::gemini_stream::stream_gemini_text_chunks;
 use super::{SubtitleBackend, SubtitleBackendProgress, SubtitleBackendRequest};
 
-const GEMINI_INLINE_WAV_LIMIT_BYTES: usize = 14 * 1024 * 1024;
+const GEMINI_INLINE_AUDIO_LIMIT_BYTES: usize = 14 * 1024 * 1024;
 const GEMINI_FILE_PROCESSING_POLL_INTERVAL: Duration = Duration::from_secs(2);
 const GEMINI_FILE_PROCESSING_TIMEOUT: Duration = Duration::from_secs(120);
 const DEFAULT_GEMINI_SUBTITLE_TASK_PROMPT: &str = "Transcribe all spoken content in this media.\n\
@@ -157,7 +157,7 @@ fn transcribe_with_gemini_structured(
 }
 
 fn should_use_inline_media(media: &SubtitleFile) -> bool {
-    media.mime_type == "audio/wav" && media.bytes.len() <= GEMINI_INLINE_WAV_LIMIT_BYTES
+    media.mime_type.starts_with("audio/") && media.bytes.len() <= GEMINI_INLINE_AUDIO_LIMIT_BYTES
 }
 
 fn build_inline_request(model_name: &str, prompt: &str, media: &SubtitleFile) -> Value {

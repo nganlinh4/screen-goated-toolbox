@@ -42,10 +42,7 @@ fn acquire_retention_mutex(canonical_root: &Path) -> Option<RetentionMutexGuard>
         .replace('/', "\\")
         .to_ascii_lowercase();
     let digest = Sha256::digest(normalized.as_bytes());
-    let mut suffix = String::with_capacity(16);
-    for byte in digest.iter().take(8) {
-        suffix.push_str(&format!("{byte:02x}"));
-    }
+    let suffix = crate::crypto::hex_lower(&digest[..8]);
     let wide: Vec<u16> = format!("Local\\SGTCrashRetention-{suffix}")
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -296,12 +293,9 @@ pub(super) fn is_incident(role: &str, has_panic: bool, exit: &str, exit_intent: 
     let is_console_control = exit_intent
         .lines()
         .any(|line| line.trim() == "reason=console-control");
-    if is_console_control
-        && (exit.contains("exit_code=0x00000082\n") || exit.contains("exit_code=0xC000013A\n"))
-    {
-        return false;
-    }
-    true
+    let stopped_by_console =
+        exit.contains("exit_code=0x00000082\n") || exit.contains("exit_code=0xC000013A\n");
+    !(is_console_control && stopped_by_console)
 }
 
 /// Total bytes, newest modification and whether a crash artifact exists, or

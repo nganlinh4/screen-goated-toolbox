@@ -22,7 +22,6 @@ pub(super) fn get() -> ShellLocaleText {
         text_input_unavailable: "텍스트 입력을 사용할 수 없습니다. 다시 시도하세요.",
         text_input_delivery_failed: "편집기에 텍스트를 보낼 수 없습니다. 다시 시도하세요.",
         text_input_delivery_uncertain: "텍스트 입력 결과를 확인할 수 없습니다. 다시 시도하기 전에 편집기를 확인하세요.",
-        recording_loading: "녹음 로딩 중...",
         preset_wheel_loading: "선택 휠 로딩 중...",
         update_available_notification: "새 업데이트 이용 가능!",
         settings_save_failed_discard: "저장하지 않은 변경사항 버리기",

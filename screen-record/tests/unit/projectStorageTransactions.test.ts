@@ -71,7 +71,7 @@ function readBlobText(blob: Blob): Promise<string> {
   return (blob as unknown as NodeBlob).text();
 }
 
-describe.sequential("project storage transactions", () => {
+describe("project storage transactions", () => {
   it("aborts a stale guarded update inside the storage transaction", async () => {
     const id = "guarded-stale-project";
     const original = project(id, composition([clip("root", "root")]));

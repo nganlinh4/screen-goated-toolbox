@@ -44,7 +44,7 @@ fn read(
     let timeouts = super::super::RequestTimeouts::uniform(budget);
     let _guard = FirstTokenGuard::new(true, Some(timeouts), &cancelled);
     let response = super::super::with_request_timeouts(
-        super::super::UREQ_STREAM_RESPONSE_AGENT.get(url),
+        super::super::with_stream_limits(super::super::UREQ_RESPONSE_AGENT.get(url)),
         Some(timeouts),
     )
     .call()?;

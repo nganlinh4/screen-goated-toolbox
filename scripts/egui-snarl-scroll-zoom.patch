@@ -1,14 +1,14 @@
 diff --git a/src/ui.rs b/src/ui.rs
-index 961546d..e3dad16 100644
+index 2dc48bf..46aa49f 100644
 --- a/src/ui.rs
 +++ b/src/ui.rs
-@@ -4,9 +4,8 @@ use std::{collections::HashMap, hash::Hash};
+@@ -4,9 +4,8 @@ use std::collections::HashMap;
  
  use egui::{
-     Align, Color32, CornerRadius, Frame, Id, LayerId, Layout, Margin, Modifiers, PointerButton,
--    Pos2, Rect, Scene, Sense, Shape, Stroke, StrokeKind, Style, Ui, UiBuilder, UiKind, UiStackInfo,
-+    Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Style, Ui, UiBuilder, UiKind, UiStackInfo,
-     Vec2,
+     Align, Color32, CornerRadius, Frame, Id, IdSalt, LayerId, Layout, Margin, Modifiers,
+-    PointerButton, Pos2, Rect, Scene, Sense, Shape, Stroke, StrokeKind, Style, Ui, UiBuilder,
++    PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Style, Ui, UiBuilder,
+     UiKind, UiStackInfo, Vec2,
 -    collapsing_header::paint_default_icon,
      emath::{GuiRounding, TSTransform},
      epaint::Shadow,
@@ -75,7 +75,7 @@ index 961546d..e3dad16 100644
  
      if snarl_resp.changed() {
          ui.ctx().request_repaint();
-@@ -2410,7 +2458,29 @@ where
+@@ -2416,7 +2464,29 @@ where
                          vec2(ui.spacing().icon_width, ui.spacing().icon_width),
                          Sense::click(),
                      );

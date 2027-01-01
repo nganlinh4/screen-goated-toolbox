@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::{
     ExternalTool, ExternalToolDelivery, delivery_optional, recovery_io, staging, version_root,
@@ -430,7 +429,7 @@ fn create_sidecar(
             RecoveryFile {
                 path: PathBuf::from("sidecar"),
                 size_bytes: bytes.len() as u64,
-                sha256: format!("{:x}", Sha256::digest(&bytes)),
+                sha256: crate::crypto::sha256_hex(&bytes),
             },
         ));
     }
@@ -458,7 +457,7 @@ fn read_record(path: &Path, delivery: &ExternalToolDelivery) -> Result<LoadedRec
         record_file: RecoveryFile {
             path: PathBuf::from("sidecar"),
             size_bytes: bytes.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(&bytes)),
+            sha256: crate::crypto::sha256_hex(&bytes),
         },
     })
 }

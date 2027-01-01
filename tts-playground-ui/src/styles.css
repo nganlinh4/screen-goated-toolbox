@@ -1,6 +1,57 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+/* Utilities read the runtime theme variables defined below. */
+@theme inline reference {
+  --color-surface: rgb(var(--surface));
+  --color-surface-soft: rgb(var(--surface-soft));
+  --color-surface-strong: rgb(var(--surface-strong));
+  --color-surface-container: rgb(var(--surface-container));
+  --color-surface-container-high: rgb(var(--surface-container-high));
+  --color-surface-container-highest: rgb(var(--surface-container-highest));
+  --color-border: rgb(var(--border));
+  --color-border-strong: rgb(var(--border-strong));
+  --color-fg: rgb(var(--fg));
+  --color-muted: rgb(var(--muted));
+  --color-accent: rgb(var(--accent));
+  --color-accent-fg: rgb(var(--accent-fg));
+  --color-accent-soft: rgb(var(--accent-soft));
+  --color-success: rgb(var(--success));
+  --color-danger: rgb(var(--danger));
+
+  --font-sans: "Google Sans Flex", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  /* Compact-but-hierarchical scale for the small WebView viewport. */
+  --text-2xs: 0.625rem; /* 10 / 14 */
+  --text-2xs--line-height: 0.875rem;
+  --text-xs: 0.6875rem; /* 11 / 16 */
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.75rem; /* 12 / 17 */
+  --text-sm--line-height: 1.0625rem;
+  --text-base: 0.8125rem; /* 13 / 19 */
+  --text-base--line-height: 1.1875rem;
+  --text-md: 0.875rem; /* 14 / 20 */
+  --text-md--line-height: 1.25rem;
+  --text-lg: 1rem; /* 16 / 22 */
+  --text-lg--line-height: 1.375rem;
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-elevation-1: var(--shadow-elevation-1);
+  --shadow-elevation-2: var(--shadow-elevation-2);
+  --shadow-elevation-3: var(--shadow-elevation-3);
+  --shadow-elevation-4: var(--shadow-elevation-4);
+
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  button:not(:disabled) { cursor: pointer; }
+  ::placeholder { color: #9ca3af; }
+}
 
 /* ---------------------------------------------------------------------------
  * Theme tokens — "studio console": warm, solid, editorial. No glass, no
@@ -9,7 +60,7 @@
  *
  * The Rust runtime sets data-theme=dark|light on <html> before mount based on
  * the active SGT theme. Color variables are RGB triples (no rgb() wrapper) so
- * Tailwind's `rgb(var(--token) / <alpha>)` syntax works.
+ * plain CSS can add its own alpha: `rgb(var(--token) / 0.5)`.
  * ------------------------------------------------------------------------ */
 
 :root,

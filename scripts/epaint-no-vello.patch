@@ -1,37 +1,38 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 3c2d843e..a08b054f 100644
+index b998eb4..07ef132 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -163,14 +163,6 @@ version = "1.1"
- [dependencies.unicode-segmentation]
- version = "1.13"
- 
--[dependencies.vello_cpu]
--version = "0.1.0"
--features = [
--    "std",
--    "u8_pipeline",
--    "f32_pipeline",
--]
--default-features = false
+@@ -57,6 +57,7 @@ bytemuck = [
+ cint = ["ecolor/cint"]
+ color-hex = ["ecolor/color-hex"]
+ color_fonts = [
++    "dep:vello_cpu",
+     "vello_cpu/png",
+     "vello_cpu/text",
+ ]
+@@ -183,6 +184,7 @@ features = [
+     "u8_pipeline",
+     "f32_pipeline",
+ ]
++optional = true
+ default-features = false
  
  [dev-dependencies.criterion]
- version = "0.8.2"
-diff --git a/src/text/font.rs b/src/text/font.rs
-index 12885596..6f34005d 100644
---- a/src/text/font.rs
-+++ b/src/text/font.rs
-@@ -5,7 +5,6 @@ use emath::{GuiRounding as _, OrderedFloat, Vec2, vec2};
+diff --git a/src/text/font_face.rs b/src/text/font_face.rs
+index c12e193..9241c89 100644
+--- a/src/text/font_face.rs
++++ b/src/text/font_face.rs
+@@ -7,7 +7,6 @@ use ecolor::Color32;
+ use emath::{GuiRounding as _, OrderedFloat, vec2};
  use self_cell::self_cell;
  use skrifa::{GlyphId, MetadataProvider as _};
- use std::collections::BTreeMap;
 -use vello_cpu::{color, kurbo};
  
  use crate::{
-     TextOptions, TextureAtlas,
-@@ -231,11 +230,7 @@ impl FontCell {
-             "Can't allocate glyph for id 0"
-         );
+     ColorImage, TextOptions,
+@@ -122,11 +121,7 @@ impl FontCell {
+             _ => {}
+         }
  
 -        let mut path = kurbo::BezPath::new();
 -        let mut pen = VelloPen {
@@ -42,67 +43,63 @@ index 12885596..6f34005d 100644
  
          self.with_dependent_mut(|_, font_data| {
              let outline = font_data.outline_glyphs.get(glyph_id)?;
-@@ -263,40 +258,21 @@ impl FontCell {
+@@ -158,32 +153,17 @@ impl FontCell {
              Some(())
          })?;
  
 -        let bounds = path.control_box().expand();
 -        let width = bounds.width() as u16;
 -        let height = bounds.height() as u16;
+-        if width == 0 || height == 0 {
+-            return None;
+-        }
 -
--        let uv_rect = if width == 0 || height == 0 {
--            UvRect::default()
--        } else {
--            let mut ctx = vello_cpu::RenderContext::new(width, height);
--            ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
--            ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);
--            ctx.fill_path(&path);
--            let mut dest = vello_cpu::Pixmap::new(width, height);
--            let mut resources = vello_cpu::Resources::new();
--            ctx.render(&mut dest, &mut resources);
+-        let mut ctx = vello_cpu::RenderContext::new_with(width, height, render_settings());
+-        ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
+-        ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);
+-        ctx.fill_path(&path);
+-        let mut dest = vello_cpu::Pixmap::new(width, height);
+-        let mut resources = vello_cpu::Resources::new();
+-        ctx.flush();
+-        ctx.render(&mut dest, &mut resources);
 -
-+        let uv_rect = if let Some((x0, y0, width, height)) = pen.bounds() {
-+            let alpha = pen.rasterize(x0, y0, width as usize, height as usize);
-             let glyph_pos = {
-                 let color_transfer_function = atlas.options().color_transfer_function;
-                 let (glyph_pos, image) = atlas.allocate((width as usize, height as usize));
--                let pixels = dest.data_as_u8_slice();
-                 for y in 0..height as usize {
-                     for x in 0..width as usize {
--                        let pixel_offset = 4 * ((y * width as usize) + x);
-+                        let a = alpha[y * width as usize + x];
-                         image[(x + glyph_pos.0, y + glyph_pos.1)] = color_transfer_function
--                            .to_atlas_color(Color32::from_rgba_premultiplied(
--                                pixels[pixel_offset],
--                                pixels[pixel_offset + 1],
--                                pixels[pixel_offset + 2],
--                                pixels[pixel_offset + 3],
--                            ));
-+                            .to_atlas_color(Color32::from_rgba_premultiplied(a, a, a, a));
-                     }
-                 }
-                 glyph_pos
-             };
--            let offset_in_pixels = vec2(bounds.x0 as f32, bounds.y0 as f32);
-+            let offset_in_pixels = vec2(x0, y0);
-             let offset =
-                 offset_in_pixels / metrics.pixels_per_point + metrics.y_offset_in_points * Vec2::Y;
-             UvRect {
-@@ -308,43 +284,243 @@ impl FontCell {
-                     (glyph_pos.1 + height as usize) as u16,
-                 ],
-             }
-+        } else {
-+            UvRect::default()
-         };
+-        let pixels = dest
+-            .data_as_u8_slice()
+-            .chunks_exact(4)
+-            .map(|px| Color32::from_rgba_premultiplied(px[0], px[1], px[2], px[3]))
++        let (x0, y0, width, height) = pen.bounds()?;
++        let pixels = pen
++            .rasterize(x0, y0, width as usize, height as usize)
++            .into_iter()
++            .map(|a| Color32::from_rgba_premultiplied(a, a, a, a))
+             .collect();
+         let image = ColorImage::new([width as usize, height as usize], pixels);
  
-         Some(GlyphAllocation { uv_rect })
+         Some(GlyphBitmap {
+             image,
+-            offset_px: vec2(bounds.x0 as f32, bounds.y0 as f32),
++            offset_px: vec2(x0, y0),
+             is_color: false,
+         })
      }
+@@ -217,7 +197,7 @@ impl FontCell {
+         glyph_id: GlyphId,
+         location: skrifa::instance::LocationRef<'_>,
+     ) -> Option<GlyphBitmap> {
+-        use vello_cpu::peniko;
++        use vello_cpu::{color, peniko};
+ 
+         let font_data = self.borrow_dependent();
+         let font_size_px = metrics.scale;
+@@ -358,38 +338,236 @@ fn same_location(
+     a.coords() == b.coords() || (a.is_default() && b.is_default())
  }
  
+-/// Collects a `skrifa` glyph outline into a `kurbo` path, flipping Y to point down.
 -struct VelloPen<'a> {
 -    path: &'a mut kurbo::BezPath,
 -    x_offset: f64,
++/// Flattens a `skrifa` glyph outline and computes its pixel coverage, flipping Y to point down.
 +struct OutlineRasterizer {
 +    x_offset: f32,
 +    start: [f32; 2],
@@ -113,8 +110,9 @@ index 12885596..6f34005d 100644
 +    min_y: f32,
 +    max_x: f32,
 +    max_y: f32,
-+}
-+
+ }
+ 
+-impl skrifa::outline::OutlinePen for VelloPen<'_> {
 +impl OutlineRasterizer {
 +    fn new(x_offset: f32) -> Self {
 +        Self {
@@ -256,9 +254,8 @@ index 12885596..6f34005d 100644
 +        }
 +        alpha
 +    }
- }
- 
--impl skrifa::outline::OutlinePen for VelloPen<'_> {
++}
++
 +impl skrifa::outline::OutlinePen for OutlineRasterizer {
      fn move_to(&mut self, x: f32, y: f32) {
 -        self.path.move_to((x as f64 + self.x_offset, -y as f64));
@@ -348,3 +345,11 @@ index 12885596..6f34005d 100644
      }
  }
  
+@@ -738,6 +916,7 @@ pub(crate) struct ShapedGlyph {
+ /// If another crate enables the `multithreading` feature of `vello_cpu`,
+ /// [`vello_cpu::RenderContext::new`] creates a new thread pool for every glyph,
+ /// which is very slow.
++#[cfg(feature = "color_fonts")]
+ fn render_settings() -> vello_cpu::RenderSettings {
+     vello_cpu::RenderSettings {
+         num_threads: 0,

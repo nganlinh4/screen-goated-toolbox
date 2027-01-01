@@ -59,7 +59,7 @@ pub(super) fn start_lab_image(path: std::path::PathBuf, admission: super::LabSna
         let Some((job_id, cancel, _)) = super::admit_lab_job(admission) else {
             return;
         };
-        super::prepare_detector();
+        super::prepare();
         let (left, top) = image_origin(image.width(), image.height());
         let region = CapturedRegion {
             width: image.width(),

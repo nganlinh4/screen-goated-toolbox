@@ -30,10 +30,7 @@ fn start_with_limits(limits: Limits) -> anyhow::Result<ResourceServer> {
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random)
         .map_err(|error| anyhow::anyhow!("generate compositor resource token: {error}"))?;
-    let token = random
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let token = crate::crypto::hex_lower(random);
     let server_token = token.clone();
     let html: Html = Arc::new(RwLock::new(None));
     let server_html = html.clone();

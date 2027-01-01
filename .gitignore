@@ -47,7 +47,6 @@ screen-goated-toolbox-*.exe
 
 # Disposable dependency trees reproduced by the tracked setup scripts.
 libs/egui-snarl/
-libs/egui-scale/
 libs/epaint/
 libs/wgpu/
 libs/wgpu-core/

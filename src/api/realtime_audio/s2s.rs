@@ -396,21 +396,17 @@ mod tests {
     }
 
     #[test]
-    fn s2s_text_merge_preserves_short_word_boundaries() {
-        let mut text = String::from("anh ta đang làm");
-        merge_segment_text(&mut text, "một hệ điều hành");
-        assert_eq!(text, "anh ta đang làm một hệ điều hành");
-
-        let mut text = String::from("một việc lớn chuyên");
-        merge_segment_text(&mut text, "nghiệp đâu");
-        assert_eq!(text, "một việc lớn chuyên nghiệp đâu");
-    }
-
-    #[test]
-    fn s2s_text_merge_keeps_real_partial_overlap() {
-        let mut text = String::from("cái thú vui đó phát tri");
-        merge_segment_text(&mut text, "triển thành một");
-        assert_eq!(text, "cái thú vui đó phát triển thành một");
+    fn transcript_fragments_join_like_the_shared_cases() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/parity-fixtures/live-translate/fragment-joining.json"
+        )))
+        .unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let mut text = case["text"].as_str().unwrap().to_string();
+            merge_segment_text(&mut text, case["fragment"].as_str().unwrap());
+            assert_eq!(text, case["joined"]);
+        }
     }
 
     #[test]

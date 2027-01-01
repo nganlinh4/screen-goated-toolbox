@@ -1,6 +1,7 @@
 use super::media_removal::remove_verified_file;
 use super::*;
 use std::fs;
+use std::io::{Read as _, Seek as _};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -180,5 +181,30 @@ fn proved_media_is_removed_only_unchanged_and_unproven_media_as_legacy() {
     drop(fresh);
     remove_verified_file(&fresh_path, &fresh_proof).unwrap();
     assert!(!fresh_path.exists());
+    fs::remove_dir(directory).unwrap();
+}
+
+#[test]
+fn a_capture_is_stored_as_it_is_and_other_images_become_png() {
+    let id = MEDIA_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let directory = crate::paths::test_scratch_dir()
+        .join(format!("sgt-history-test-{}-{id}", std::process::id()));
+    fs::create_dir(&directory).unwrap();
+    let pixels = image::RgbaImage::from_pixel(8, 6, image::Rgba([200, 40, 20, 255]));
+    let capture = crate::image_decode::encode_png(&pixels).unwrap();
+    let jpeg = crate::image_decode::encode_jpeg_rgba(pixels.as_raw(), 8, 6, 90).unwrap();
+    for (source, unchanged) in [(&capture, true), (&jpeg, false)] {
+        let mut media = write_image(&directory, source).unwrap().unwrap();
+        let mut stored = Vec::new();
+        media.file.rewind().unwrap();
+        media.file.read_to_end(&mut stored).unwrap();
+        assert_eq!(stored == *source, unchanged);
+        assert!(crate::image_decode::is_plain_png(&stored));
+        assert_eq!(
+            crate::image_decode::dimensions_from_memory(&stored).unwrap(),
+            (8, 6)
+        );
+    }
+    assert!(write_image(&directory, b"not an image").is_err());
     fs::remove_dir(directory).unwrap();
 }

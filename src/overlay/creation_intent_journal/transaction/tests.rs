@@ -336,10 +336,7 @@ fn shared_marker_observer_does_not_block_the_next_transaction() {
         .read_to_end(&mut old_marker)
         .unwrap();
     let saved: Transaction = serde_json::from_slice(&old_marker).unwrap();
-    assert_eq!(
-        saved.new.sha256,
-        format!("{:x}", Sha256::digest(b"first state"))
-    );
+    assert_eq!(saved.new.sha256, crate::crypto::sha256_hex(b"first state"));
     drop(observer);
     reconcile(&path).unwrap();
     cleanup(&path);

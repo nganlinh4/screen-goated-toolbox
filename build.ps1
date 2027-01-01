@@ -2,9 +2,9 @@ if ($env:SGT_COMPONENT_DELIVERY_CHANNEL -eq "staging" -or
     -not [string]::IsNullOrWhiteSpace($env:SGT_STAGING_DELIVERY_ROOT)) {
     throw "Release builds cannot use mutable staging component delivery. Start a clean shell."
 }
-# Validate the full dependency trees, not just marker lines. Invalid disposable checkouts are
-# recreated exclusively from the pinned revisions and tracked patches.
-& (Join-Path $PSScriptRoot "scripts\ensure-egui-dependencies.ps1")
+# Validate the full dependency trees, not just marker lines. They are rebuilt
+# only from pinned crates.io bytes and tracked patches.
+& (Join-Path $PSScriptRoot "scripts\patched-crates.ps1")
 # --- Build PromptDJ Frontend ---
 Write-Host "Building PromptDJ Frontend..." -ForegroundColor Cyan
 $pdjDir = Join-Path $PSScriptRoot "promptdj-midi"

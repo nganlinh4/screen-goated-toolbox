@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
 mod ownership;
 #[cfg(test)]
@@ -462,7 +461,7 @@ fn write_new_synced(path: &Path, body: &[u8]) -> Result<()> {
 }
 
 fn remove_exact_record(path: &Path, expected: &[u8]) -> bool {
-    let hash = format!("{:x}", Sha256::digest(expected));
+    let hash = crate::crypto::sha256_hex(expected);
     crate::component_registry::recovery::delete_regular(path, Some((expected.len() as u64, &hash)))
         .unwrap_or(false)
 }

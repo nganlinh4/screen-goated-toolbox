@@ -36,7 +36,7 @@ pub fn render_tts_settings_modal(
     let screen_rect = ctx.content_rect();
     ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
-        egui::Id::new("tts_settings_scrim"),
+        egui::Id::unique("tts_settings_scrim"),
     ))
     .rect_filled(screen_rect, 0.0, theme.scrim_color());
 

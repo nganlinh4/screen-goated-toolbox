@@ -99,7 +99,7 @@ pub fn render_models_modal(
     let modal = crate::gui::widgets::material_modal(
         ui.ctx(),
         &theme,
-        egui::Id::new("models_hub_modal"),
+        egui::Id::unique("models_hub_modal"),
         |ui| {
             ui.set_width(layout.width);
 

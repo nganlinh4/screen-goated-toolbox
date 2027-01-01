@@ -9,10 +9,7 @@ pub(crate) fn random_id(prefix: &str) -> Result<String, String> {
     }
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|_| "Creation identity is unavailable.".to_string())?;
-    let suffix = random
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let suffix = crate::crypto::hex_lower(random);
     Ok(format!("{prefix}{suffix}"))
 }
 

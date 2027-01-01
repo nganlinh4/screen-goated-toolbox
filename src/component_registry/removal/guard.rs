@@ -177,7 +177,8 @@ pub(super) fn delete_file(path: &Path, expected: Expected<'_>) -> Result<bool> {
                 digest.update(&buffer[..read]);
             }
             if count != expected.size_bytes
-                || !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(&expected.sha256)
+                || !crate::crypto::hex_lower(digest.finalize())
+                    .eq_ignore_ascii_case(&expected.sha256)
             {
                 return Ok(false);
             }
@@ -316,7 +317,7 @@ mod tests {
         let owned = OwnedComponentFile {
             path: "data".into(),
             size_bytes: 7,
-            sha256: format!("{:x}", Sha256::digest(b"managed")),
+            sha256: crate::crypto::sha256_hex(b"managed"),
         };
         let error = crate::atomic_json::while_read_only(&path, || {
             delete_file(&path, Expected::Owned(&owned)).unwrap_err()
@@ -383,7 +384,7 @@ mod tests {
         let owned = OwnedComponentFile {
             path: "data".into(),
             size_bytes: 7,
-            sha256: format!("{:x}", Sha256::digest(b"managed")),
+            sha256: crate::crypto::sha256_hex(b"managed"),
         };
         assert!(delete_file(&file, Expected::Owned(&owned)).unwrap());
         assert!(!file.exists());
@@ -424,7 +425,7 @@ mod tests {
         let owned = OwnedComponentFile {
             path: "data".into(),
             size_bytes: 7,
-            sha256: format!("{:x}", Sha256::digest(b"managed")),
+            sha256: crate::crypto::sha256_hex(b"managed"),
         };
         assert!(!delete_file(&path, Expected::Owned(&owned)).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), b"altered");

@@ -33,7 +33,7 @@ fn handle_centers(ctx: &egui::Context, config: &Config) -> Vec<(String, f32, f32
         .iter()
         .enumerate()
         .filter_map(|(index, preset)| {
-            let id = egui::Id::new("preset-drag-handle")
+            let id = egui::Id::unique("preset-drag-handle")
                 .with(&preset.id)
                 .with(index);
             let rect = ctx.read_response(id)?.rect;
@@ -111,7 +111,7 @@ fn dump_row_geometry() {
     let mut config = Config::default();
     let ctx = lay_out_sidebar(&mut config);
     for (index, preset) in config.presets.iter().enumerate() {
-        let id = egui::Id::new("preset-drag-handle")
+        let id = egui::Id::unique("preset-drag-handle")
             .with(&preset.id)
             .with(index);
         if let Some(r) = ctx.read_response(id) {

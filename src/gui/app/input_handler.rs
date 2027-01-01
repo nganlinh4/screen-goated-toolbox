@@ -234,21 +234,21 @@ fn process_audio_parallel_with_preset(rx: mpsc::Receiver<Option<Vec<u8>>>, prese
     });
 }
 
+/// Tells an open recorder page to fetch its queued drops. Requests run in order,
+/// so this arrives after the drop and the show; a page still loading fetches them itself.
+fn announce_pending_drop(event: &str) {
+    let script = format!("window.dispatchEvent(new CustomEvent('{event}'));");
+    if !crate::overlay::screen_record::post_script(script) {
+        crate::log_info!("[ScreenRecord] {event} not announced: the recorder is unavailable");
+    }
+}
+
 fn open_video_in_screen_record(path: &Path, action: &str) {
     let path = path.to_string_lossy().to_string();
     let action = action.to_string();
     crate::overlay::screen_record::queue_video_drop_action(path, action);
     crate::overlay::screen_record::show_screen_record();
-    spawn_detached(TaskClass::Io, "video-drop-dispatch", move || {
-        let script = "window.dispatchEvent(new CustomEvent('sgt-video-drop-pending'));".to_string();
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if crate::overlay::screen_record::post_script(script.clone()) {
-                return;
-            }
-        }
-        crate::log_info!("[VideoDrop] Failed to dispatch video action to SGT Record");
-    });
+    announce_pending_drop("sgt-video-drop-pending");
 }
 
 fn process_video_path(path: &Path) {
@@ -289,32 +289,13 @@ fn open_audio_paths_in_screen_record(paths: &[std::path::PathBuf]) {
         crate::overlay::screen_record::queue_audio_drop_action(path.to_string_lossy().to_string());
     }
     crate::overlay::screen_record::show_screen_record();
-    spawn_detached(TaskClass::Io, "audio-drop-dispatch", move || {
-        let script = "window.dispatchEvent(new CustomEvent('sgt-audio-drop-pending'));".to_string();
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if crate::overlay::screen_record::post_script(script.clone()) {
-                return;
-            }
-        }
-        crate::log_info!("[AudioDrop] Failed to dispatch audio action to SGT Record");
-    });
+    announce_pending_drop("sgt-audio-drop-pending");
 }
 
 fn open_subtitle_in_screen_record(path: &Path) {
     crate::overlay::screen_record::queue_subtitle_drop_action(path.to_string_lossy().to_string());
     crate::overlay::screen_record::show_screen_record();
-    spawn_detached(TaskClass::Io, "subtitle-drop-dispatch", move || {
-        let script =
-            "window.dispatchEvent(new CustomEvent('sgt-subtitle-drop-pending'));".to_string();
-        for _ in 0..80 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if crate::overlay::screen_record::post_script(script.clone()) {
-                return;
-            }
-        }
-        crate::log_info!("[SubtitleDrop] Failed to dispatch subtitle action to SGT Record");
-    });
+    announce_pending_drop("sgt-subtitle-drop-pending");
 }
 
 fn process_audio_paths(paths: &[std::path::PathBuf]) {

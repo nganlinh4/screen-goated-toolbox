@@ -18,10 +18,7 @@ fn source_assets_require_an_explicit_debug_root() {
     }
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).unwrap();
-    let suffix = nonce
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let suffix = crate::crypto::hex_lower(nonce);
     let root = crate::paths::test_scratch_dir().join(format!("sgt-cursor-source-test-{suffix}"));
     fs::create_dir(&root).unwrap();
     fs::create_dir(root.join("screen-record")).unwrap();

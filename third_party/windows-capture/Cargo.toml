@@ -12,7 +12,7 @@
 [package]
 edition = "2024"
 name = "windows-capture"
-version = "1.5.0"
+version = "2.0.1"
 authors = ["NiiightmareXD"]
 build = false
 autolib = false
@@ -39,7 +39,7 @@ categories = [
 ]
 license = "MIT"
 repository = "https://github.com/NiiightmareXD/windows-capture"
-resolver = "2"
+resolver = "3"
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"
@@ -49,21 +49,11 @@ targets = ["x86_64-pc-windows-msvc"]
 name = "windows_capture"
 path = "src/lib.rs"
 
-[[example]]
-name = "basic"
-path = "examples/basic.rs"
-doc-scrape-examples = false
-
-[[example]]
-name = "cli"
-path = "examples/cli.rs"
-doc-scrape-examples = false
-
 [dependencies.parking_lot]
 version = "0.12.5"
 
 [dependencies.rayon]
-version = "1.11.0"
+version = "1.12.0"
 
 [dependencies.thiserror]
 version = "2.0.18"
@@ -87,24 +77,17 @@ features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dwm",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_System_Com",
+    "Win32_System_ProcessStatus",
     "Win32_System_Threading",
     "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture",
-    "Win32_UI_WindowsAndMessaging",
-    "Win32_System_ProcessStatus",
     "Win32_UI_HiDpi",
-    "Win32_Graphics_Dwm",
+    "Win32_UI_WindowsAndMessaging",
 ]
 
 [dependencies.windows-future]
 version = "0.3.2"
-
-[dev-dependencies.clap]
-version = "4.5.60"
-features = ["derive"]
-
-[dev-dependencies.ctrlc]
-version = "3.5.2"

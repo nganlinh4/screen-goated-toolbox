@@ -19,11 +19,10 @@ pub(crate) fn native_options_for_wgpu(
         &mut options.wgpu_options.wgpu_setup
     {
         create_new.instance_descriptor.backends = eframe::wgpu::Backends::PRIMARY;
-        create_new
-            .instance_descriptor
-            .backend_options
-            .dx12
-            .presentation_system = eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        let dx12 = &mut create_new.instance_descriptor.backend_options.dx12;
+        dx12.presentation_system = eframe::wgpu::Dx12SwapchainKind::DxgiFromVisual;
+        // The default first loads whatever dxcompiler.dll the PC has. egui's shaders ship compiled.
+        dx12.shader_compiler = eframe::wgpu::Dx12Compiler::Fxc;
         // Settings and its tray surfaces keep a device for the app's lifetime.
         // Start with small heaps and let them grow as the UI needs more space.
         let descriptor = create_new.device_descriptor.clone();
@@ -55,6 +54,7 @@ pub(super) fn run(
     screen_translate_ui_test_image: Option<PathBuf>,
     screen_translate_lab_queue: Option<PathBuf>,
     pending_file_path: Option<PathBuf>,
+    gpu: Option<super::gpu_preload::GpuPreload>,
 ) -> eframe::Result<()> {
     let initial_config = APP.lock().unwrap().config.clone();
 
@@ -91,6 +91,7 @@ pub(super) fn run(
         "Screen Goated Toolbox (SGT by nganlinh4)",
         options,
         Box::new(move |cc| {
+            drop(gpu); // The window has its own device now.
             // Everything below may address the main window; record it first.
             gui::app::remember_main_window(cc);
             gui::configure_fonts(&cc.egui_ctx);

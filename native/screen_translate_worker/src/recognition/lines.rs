@@ -11,7 +11,7 @@ pub(super) const BATCH: usize = 16;
 /// Most padded width in one batch: sixteen lines of 640. Time and memory follow it, so
 /// without a bound sixteen screen-wide lines kept integrated graphics silent for longer
 /// than the host waits.
-const BATCH_WIDTH: usize = BATCH * 640;
+pub(super) const BATCH_WIDTH: usize = BATCH * 640;
 const CORE: usize = MAX_WIDTH - 2 * CONTEXT;
 
 pub(super) struct Tile {
@@ -69,15 +69,25 @@ pub(super) fn batch_width(widest: usize) -> usize {
     base + widest.saturating_sub(base).div_ceil(step) * step
 }
 
-/// Groups lines of similar width, given their scaled widths, longest first.
-pub(super) fn batches(widths: &[usize]) -> Vec<Vec<usize>> {
+/// The order lines are read in, given their scaled widths.
+pub(super) fn widest_first(widths: &[usize]) -> Vec<usize> {
     let mut order = (0..widths.len()).collect::<Vec<_>>();
     order.sort_by_key(|&index| std::cmp::Reverse(widths[index]));
+    order
+}
+
+/// How many lines a full batch holds when its widest line has this width.
+pub(super) fn batch_size(widest: usize) -> usize {
+    (BATCH_WIDTH / batch_width(widest)).clamp(1, BATCH)
+}
+
+/// Groups lines of similar width, given their scaled widths, longest first.
+pub(super) fn batches(widths: &[usize]) -> Vec<Vec<usize>> {
+    let order = widest_first(widths);
     let mut batches = Vec::new();
     let mut waiting = order.as_slice();
     while let Some(&longest) = waiting.first() {
-        let lines = BATCH_WIDTH / batch_width(widths[longest]);
-        let (batch, later) = waiting.split_at(lines.clamp(1, BATCH).min(waiting.len()));
+        let (batch, later) = waiting.split_at(batch_size(widths[longest]).min(waiting.len()));
         batches.push(batch.to_vec());
         waiting = later;
     }

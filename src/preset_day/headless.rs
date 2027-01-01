@@ -105,7 +105,7 @@ pub(super) fn run(
         block.auto_speak = false;
     }
     let (input_text, context) = match input {
-        Input::Image(image) => (String::new(), RefineContext::Image(image)),
+        Input::Image(image) => (String::new(), RefineContext::Image(image.into())),
         Input::Audio(wav) => (String::new(), RefineContext::Audio(wav.into())),
         Input::Text(text) => (text, RefineContext::None),
     };
@@ -121,6 +121,7 @@ pub(super) fn run(
         block_idx: 0,
         input_text,
         current_rect: RECT::default(),
+        reserved_rect: None,
         blocks,
         connections: preset.block_connections.clone(),
         graph_explicit: preset.graph_explicit,

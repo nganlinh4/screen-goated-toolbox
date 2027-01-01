@@ -42,7 +42,7 @@ struct RecordingCleanupActivity;
 impl RecordingCleanupActivity {
     fn begin() -> Self {
         let _ =
-            ACTIVE_RECORDING_CLEANUPS.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |state| {
+            ACTIVE_RECORDING_CLEANUPS.try_update(Ordering::SeqCst, Ordering::SeqCst, |state| {
                 Some((state & !PENDING_SHOW) + ONE_CLEANUP)
             });
         Self
@@ -76,7 +76,7 @@ pub(super) fn with_recording_cleanup(cleanup: impl FnOnce()) {
 }
 
 fn set_recording_admission(generation: &AtomicU64, open: bool) {
-    let _ = generation.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+    let _ = generation.try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
         (current.is_multiple_of(2) != open).then(|| current.wrapping_add(1))
     });
 }
@@ -241,10 +241,7 @@ pub(super) fn stop_recording() -> Result<serde_json::Value, IpcRejection> {
     }
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).map_err(|error| format!("Cannot identify recording: {error}"))?;
-    let id = random
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let id = crate::crypto::hex_lower(random);
     let mut result = super::ipc::stop_recording()?;
     let Some(object) = result.as_object_mut() else {
         *super::engine::FINALIZATION_ERROR.lock() =

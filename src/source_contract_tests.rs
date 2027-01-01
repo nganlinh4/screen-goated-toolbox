@@ -98,11 +98,12 @@ fn egui_modals_use_the_shared_material_surface() {
 }
 
 #[test]
-fn ignored_egui_checkouts_exactly_match_tracked_patches() {
-    let validator = manifest_path("scripts/validate-egui-patches.ps1");
+fn patched_crates_exactly_match_tracked_patches() {
+    let validator = manifest_path("scripts/patched-crates.ps1");
     let output = Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&validator)
+        .arg("-ValidateOnly")
         .output()
         .unwrap_or_else(|error| panic!("failed to run {}: {error}", validator.display()));
 

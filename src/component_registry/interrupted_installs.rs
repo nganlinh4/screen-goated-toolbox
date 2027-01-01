@@ -100,7 +100,7 @@ fn reconcile_working_root(
             continue;
         };
         if metadata.is_dir()
-            && owner_pid(name, "").is_some_and(&abandoned)
+            && owner_pid(name, "").is_some_and(abandoned)
             && remove_tree(&path).is_ok()
         {
             report.stages_removed += 1;
@@ -111,7 +111,7 @@ fn reconcile_working_root(
             continue;
         };
         if metadata.is_file()
-            && owner_pid(name, ".download").is_some_and(&abandoned)
+            && owner_pid(name, ".download").is_some_and(abandoned)
             && super::recovery::delete_regular(&path, None).unwrap_or(false)
         {
             report.downloads_removed += 1;

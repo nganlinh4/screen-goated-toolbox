@@ -11,11 +11,7 @@ pub(super) fn mint_media_server_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes)
         .map_err(|error| format!("Secure media-server token generation failed: {error}"))?;
-    let mut hex = String::with_capacity(bytes.len() * 2);
-    for b in bytes {
-        hex.push_str(&format!("{b:02x}"));
-    }
-    Ok(hex)
+    Ok(crate::crypto::hex_lower(bytes))
 }
 
 pub(super) struct GateRejection {

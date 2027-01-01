@@ -2,13 +2,11 @@
 //! ever reach new installations. A prompt that is still word for word one that
 //! was released is not the user's own, and follows the current one.
 
-use sha2::{Digest as _, Sha256};
-
 use super::super::Preset;
 use super::CATALOG;
 
 pub(super) fn fingerprint(prompt: &str) -> String {
-    let digest = format!("{:x}", Sha256::digest(prompt.as_bytes()));
+    let digest = crate::crypto::sha256_hex(prompt.as_bytes());
     digest[..16].to_string()
 }
 

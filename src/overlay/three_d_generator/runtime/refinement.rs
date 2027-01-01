@@ -11,37 +11,6 @@ pub(super) fn refinement_advertised(result: &Value, available_actions: &[String]
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn geometry_state_does_not_override_explicit_refinement_capability() {
-        for segmented in [false, true] {
-            for allowed in [false, true] {
-                assert_eq!(
-                    refinement_advertised(
-                        &json!({"isSegmented": segmented, "canRefine": allowed}),
-                        &["add_materials".to_string()],
-                    ),
-                    allowed,
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn legacy_capability_fallback_does_not_invent_actions() {
-        assert!(!refinement_advertised(&json!({"isSegmented": true}), &[]));
-        assert!(refinement_advertised(&json!({"canSegment": true}), &[]));
-        assert!(refinement_advertised(
-            &json!({"isSegmented": true}),
-            &["add_materials".to_string()],
-        ));
-    }
-}
-
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(in crate::overlay::three_d_generator) enum RefinementKind {
@@ -90,5 +59,36 @@ impl RefineRequest {
             RefinementKind::Rig => "rigged",
             RefinementKind::Animate => "animated",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn geometry_state_does_not_override_explicit_refinement_capability() {
+        for segmented in [false, true] {
+            for allowed in [false, true] {
+                assert_eq!(
+                    refinement_advertised(
+                        &json!({"isSegmented": segmented, "canRefine": allowed}),
+                        &["add_materials".to_string()],
+                    ),
+                    allowed,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_capability_fallback_does_not_invent_actions() {
+        assert!(!refinement_advertised(&json!({"isSegmented": true}), &[]));
+        assert!(refinement_advertised(&json!({"canSegment": true}), &[]));
+        assert!(refinement_advertised(
+            &json!({"isSegmented": true}),
+            &["add_materials".to_string()],
+        ));
     }
 }

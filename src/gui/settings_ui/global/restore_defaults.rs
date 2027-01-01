@@ -29,7 +29,7 @@ pub(super) fn render_restore_defaults_modal(
     let modal = crate::gui::widgets::material_modal(
         ui.ctx(),
         &theme,
-        egui::Id::new("restore_defaults_modal"),
+        egui::Id::unique("restore_defaults_modal"),
         |ui| {
             // The settings window is at least 1245 px wide. Spending a little
             // more horizontal space keeps the category explanations on one
@@ -223,7 +223,7 @@ pub(super) fn render_restore_defaults_modal(
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("restore_defaults_modal_test_rect"),
+            egui::Id::unique("restore_defaults_modal_test_rect"),
             modal.response.rect,
         );
     });

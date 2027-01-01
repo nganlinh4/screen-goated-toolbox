@@ -59,8 +59,8 @@ class AndroidBenchmarkVerifierTests(unittest.TestCase):
                                 "frameOverrunMs": metric(2.0),
                             },
                             "sampledMetrics": {
-                                "memoryRssAnonKb": metric(200000.0, 220000.0),
-                                "memoryHeapSizeKb": metric(100000.0, 120000.0),
+                                "memoryRssAnonMaxKb": metric(200000.0, 220000.0),
+                                "memoryHeapSizeMaxKb": metric(100000.0, 120000.0),
                             },
                         },
                         {

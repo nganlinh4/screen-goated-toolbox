@@ -197,7 +197,7 @@ impl super::SettingsApp {
         crate::gui::widgets::material_modal(
             ui.ctx(),
             &theme,
-            egui::Id::new("settings_save_failure"),
+            egui::Id::unique("settings_save_failure"),
             |ui| {
                 ui.set_width(520.0);
                 ui.heading(text.shell.settings_save_failed_title);

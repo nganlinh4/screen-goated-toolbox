@@ -1,8 +1,6 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use sha2::{Digest as _, Sha256};
-
 use super::hash_passes;
 use crate::component_registry::receipt::{OwnedComponentFile, file_matches};
 
@@ -10,7 +8,7 @@ fn owned(path: &Path, bytes: &[u8]) -> OwnedComponentFile {
     OwnedComponentFile {
         path: path.file_name().unwrap().into(),
         size_bytes: bytes.len() as u64,
-        sha256: format!("{:X}", Sha256::digest(bytes)),
+        sha256: crate::crypto::sha256_hex(bytes).to_uppercase(),
     }
 }
 
@@ -123,7 +121,7 @@ fn a_different_expected_digest_or_size_misses_the_record() {
     assert!(file_matches(&path, &expected).unwrap());
 
     let other_digest = OwnedComponentFile {
-        sha256: format!("{:x}", Sha256::digest(b"another table")),
+        sha256: crate::crypto::sha256_hex(b"another table"),
         ..expected.clone()
     };
     let before = hash_passes();

@@ -69,7 +69,6 @@ mod tests {
     #[test]
     #[ignore = "local timing of cold document composition"]
     fn measure_compositor_document() {
-        use sha2::{Digest, Sha256};
         let expected = super::build_compositor_document();
         let start = std::time::Instant::now();
         const COUNT: u32 = 4;
@@ -78,8 +77,8 @@ mod tests {
             assert_eq!(document.len(), expected.len());
         }
         let nanos = (start.elapsed() / COUNT).as_nanos();
-        let digest = Sha256::digest(expected.as_bytes());
-        println!("compose_document {} {digest:x} {nanos}", expected.len());
+        let digest = crate::crypto::sha256_hex(&expected);
+        println!("compose_document {} {digest} {nanos}", expected.len());
     }
 
     #[test]

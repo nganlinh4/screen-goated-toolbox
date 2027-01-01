@@ -19,7 +19,6 @@ pub struct ShellLocaleText {
     pub text_input_unavailable: &'static str,
     pub text_input_delivery_failed: &'static str,
     pub text_input_delivery_uncertain: &'static str,
-    pub recording_loading: &'static str,
     pub preset_wheel_loading: &'static str,
     pub update_available_notification: &'static str,
     pub settings_save_failed_discard: &'static str,

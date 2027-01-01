@@ -39,7 +39,7 @@ mod units;
 
 static CAPTURE_HANDLER: crate::overlay::image_capture_target::ImageCaptureHandler =
     crate::overlay::image_capture_target::ImageCaptureHandler {
-        prepare: prepare_detector,
+        prepare,
         process: process_captured_region,
         localized_name: capture_label,
     };
@@ -48,10 +48,17 @@ pub(crate) fn capture_target() -> crate::overlay::image_capture_target::ImageCap
     crate::overlay::image_capture_target::ImageCaptureTarget::Handler(&CAPTURE_HANDLER)
 }
 
-pub(crate) fn prepare_detector() {
+/// Gets the text detector and the translation provider ready while the user selects.
+pub(crate) fn prepare() {
     detector::prepare(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
         false,
     )));
+    let model = crate::APP
+        .lock()
+        .map(|app| app.config.screen_translate.translation_model.clone());
+    if let Ok(model) = model {
+        crate::api::client::provider_connection::prepare_for_model(&model);
+    }
 }
 
 pub(crate) fn process_captured_region(

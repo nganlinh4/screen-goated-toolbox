@@ -1,9 +1,8 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 use std::io::Cursor;
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::crypto::sha256_hex(bytes)
 }
 
 fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {

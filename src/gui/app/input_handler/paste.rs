@@ -1,4 +1,4 @@
-use crate::overlay::utils::get_clipboard_image_bytes;
+use crate::overlay::utils::{clipboard_has_image, clipboard_image};
 use eframe::egui;
 
 const MAX_CLIPBOARD_TEXT_BYTES: usize = super::file_load::MAX_TEXT_BYTES;
@@ -17,10 +17,6 @@ fn decode_clipboard_text(bytes: &[u8]) -> Option<String> {
         units.push(unit);
     }
     None
-}
-
-fn decode_pasted_image(bytes: &[u8]) -> anyhow::Result<image::RgbaImage> {
-    Ok(crate::image_decode::load_from_memory(bytes)?.to_rgba8())
 }
 
 /// Get text from Windows clipboard.
@@ -89,16 +85,17 @@ pub fn handle_paste(ctx: &egui::Context) -> bool {
         return false;
     }
 
-    if let Some(img_bytes) = get_clipboard_image_bytes() {
-        // Decoding stays off the UI thread and goes through the shared bounded
-        // decoder; an undecodable image still falls back to clipboard text.
-        crate::bg_thread::spawn(move || match decode_pasted_image(&img_bytes) {
-            Ok(rgba) => super::process_image_content(rgba),
-            Err(error) => {
-                crate::log_info!("[paste] clipboard image rejected: {error:#}");
-                if let Some(text) = get_clipboard_text() {
-                    super::process_text_content(text);
-                }
+    if clipboard_has_image() {
+        // Decoding stays off the UI thread; an undecodable image still falls
+        // back to clipboard text.
+        crate::bg_thread::spawn(|| {
+            if let Some(image) = clipboard_image() {
+                super::process_image_content(image);
+                return;
+            }
+            crate::log_info!("[paste] clipboard image rejected");
+            if let Some(text) = get_clipboard_text() {
+                super::process_text_content(text);
             }
         });
         return true;
@@ -119,18 +116,6 @@ pub fn handle_paste(ctx: &egui::Context) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pasted_images_use_the_shared_bounded_decoder() {
-        let mut png = Vec::new();
-        image::RgbaImage::from_pixel(3, 2, image::Rgba([1, 2, 3, 255]))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        assert_eq!(decode_pasted_image(&png).unwrap().dimensions(), (3, 2));
-
-        let oversized = vec![0_u8; crate::image_decode::MAX_ENCODED_BYTES + 1];
-        assert!(decode_pasted_image(&oversized).is_err());
-    }
 
     #[test]
     fn every_native_text_edit_keeps_paste_ownership() {

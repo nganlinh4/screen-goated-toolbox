@@ -1,62 +1,110 @@
+//! Utilities for querying and working with display monitors.
+//!
+//! Provides [`Monitor`] for retrieving monitor metadata such as friendly name,
+//! device name, resolution, refresh rate, and converting a monitor into a capture item.
+//!
+//! Common tasks include:
+//! - Enumerating monitors via [`Monitor::enumerate`].
+//! - Selecting by one-based index via [`Monitor::from_index`].
+//! - Getting the primary monitor via [`Monitor::primary`].
+//!
+//! To acquire a [`crate::GraphicsCaptureItem`] for a monitor, use the implementation of
+//! [`crate::settings::TryIntoCaptureItemWithDetails`] for [`Monitor`].
+use std::mem;
 use std::num::ParseIntError;
 use std::string::FromUtf16Error;
-use std::{mem, ptr};
 
-use windows::core::{BOOL, HSTRING, PCWSTR};
 use windows::Graphics::Capture::GraphicsCaptureItem;
 use windows::Win32::Devices::Display::{
-    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QueryDisplayConfig,
     DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
     DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
     DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME,
     DISPLAYCONFIG_TARGET_DEVICE_NAME_FLAGS, DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY,
-    QDC_ONLY_ACTIVE_PATHS,
+    DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
+    QueryDisplayConfig,
 };
 use windows::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW,
-    MonitorFromPoint, DEVMODEW, DISPLAY_DEVICEW, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
-    HDC, HMONITOR, MONITORINFO, MONITORINFOEXW, MONITOR_DEFAULTTONULL,
+    DEVMODEW, DISPLAY_DEVICE_STATE_FLAGS, DISPLAY_DEVICEW, ENUM_CURRENT_SETTINGS,
+    EnumDisplayDevicesW, EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, HDC, HMONITOR,
+    MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromPoint,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::core::{BOOL, HSTRING, PCWSTR};
 
-use crate::settings::{CaptureItemTypes, TryIntoCaptureItemWithType};
+use crate::settings::GraphicsCaptureItemType;
 
 #[derive(thiserror::Error, Debug)]
+/// Errors that can occur when querying monitors or converting them into capture items.
 pub enum Error {
+    /// No monitor matched the query.
+    ///
+    /// Returned by methods like [`Monitor::primary`] or [`Monitor::from_index`] when no monitor
+    /// is found.
     #[error("Failed to find the specified monitor.")]
     NotFound,
+    /// Failed to retrieve the monitor's friendly name via DisplayConfig.
     #[error("Failed to get the monitor's name.")]
     NameNotFound,
+    /// The provided monitor index was less than 1.
     #[error("The monitor index must be greater than zero.")]
     IndexIsLowerThanOne,
+    /// A call to `GetMonitorInfoW` failed.
     #[error("Failed to get monitor information.")]
     FailedToGetMonitorInfo,
+    /// A call to `EnumDisplaySettingsW` failed.
     #[error("Failed to get the monitor's display settings.")]
     FailedToGetMonitorSettings,
+    /// A call to `EnumDisplayDevicesW` failed.
     #[error("Failed to get the monitor's device name.")]
     FailedToGetMonitorName,
+    /// Parsing the numeric index from a device name (for example, `\\.\DISPLAY1`) failed.
+    ///
+    /// Wraps [`std::num::ParseIntError`].
     #[error("Failed to parse the monitor index: {0}")]
     FailedToParseMonitorIndex(#[from] ParseIntError),
+    /// Converting a UTF-16 Windows string to `String` failed.
+    ///
+    /// Wraps [`std::string::FromUtf16Error`].
     #[error("Failed to convert a Windows string: {0}")]
     FailedToConvertWindowsString(#[from] FromUtf16Error),
+    /// A Windows Runtime/Win32 API call failed.
+    ///
+    /// Wraps [`windows::core::Error`].
     #[error("A Windows API call failed: {0}")]
     WindowsError(#[from] windows::core::Error),
 }
 
 /// Represents a display monitor.
 ///
-/// # Example
+/// # Examples
 /// ```no_run
 /// use windows_capture::monitor::Monitor;
 ///
-/// fn main() -> Result<(), Box<dyn std::error::Error>> {
-///     let monitor = Monitor::primary()?;
-///     println!("Primary Monitor: {}", monitor.name()?);
+/// // Primary monitor
+/// let primary = Monitor::primary().unwrap();
+/// println!("Primary: {}", primary.name().unwrap());
+/// ```
 ///
-///     Ok(())
+/// ```no_run
+/// use windows_capture::monitor::Monitor;
+///
+/// // Enumerate all active monitors
+/// let monitors = Monitor::enumerate().unwrap();
+/// for (i, m) in monitors.iter().enumerate() {
+///     println!("Monitor #{}: {}", i + 1, m.name().unwrap_or_default());
 /// }
 /// ```
+///
+/// ```no_run
+/// use windows_capture::monitor::Monitor;
+///
+/// // Select by one-based index (e.g., 2nd monitor)
+/// let m2 = Monitor::from_index(2).unwrap();
+/// println!("Second monitor size: {}x{}", m2.width().unwrap(), m2.height().unwrap());
+/// ```
+///
+/// See also: [`crate::settings::TryIntoCaptureItemWithDetails`].
 #[derive(Eq, PartialEq, Clone, Copy, Debug)]
 pub struct Monitor {
     monitor: HMONITOR,
@@ -69,7 +117,7 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns `Error::NotFound` if the primary monitor cannot be found.
+    /// - [`Error::NotFound`] when no primary monitor can be found
     #[inline]
     pub fn primary() -> Result<Self, Error> {
         let point = POINT { x: 0, y: 0 };
@@ -84,14 +132,11 @@ impl Monitor {
 
     /// Returns the monitor at the specified index.
     ///
-    /// # Arguments
-    ///
-    /// * `index` - The one-based index of the monitor to retrieve.
-    ///
     /// # Errors
     ///
-    /// * `Error::IndexIsLowerThanOne` - If the `index` is less than 1.
-    /// * `Error::NotFound` - If no monitor is found at the specified `index`.
+    /// - [`Error::IndexIsLowerThanOne`] when `index` is less than 1
+    /// - [`Error::NotFound`] when no monitor exists at the specified `index`
+    /// - [`Error::WindowsError`] when monitor enumeration fails
     #[inline]
     pub fn from_index(index: usize) -> Result<Self, Error> {
         if index < 1 {
@@ -111,7 +156,10 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's device name cannot be parsed to determine the index.
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device name from UTF-16 fails
+    /// - [`Error::FailedToParseMonitorIndex`] when parsing the numeric index from the device name
+    ///   fails
     #[inline]
     pub fn index(&self) -> Result<usize, Error> {
         let device_name = self.device_name()?;
@@ -122,28 +170,12 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's name cannot be retrieved.
+    /// - [`Error::WindowsError`] when Display Configuration API calls fail
+    /// - [`Error::FailedToConvertWindowsString`] when converting wide strings to `String` fails
+    /// - [`Error::NameNotFound`] when no matching path/device name is found for this monitor
     #[inline]
     pub fn name(&self) -> Result<String, Error> {
-        let mut monitor_info = MONITORINFOEXW {
-            monitorInfo: MONITORINFO {
-                cbSize: u32::try_from(mem::size_of::<MONITORINFOEXW>()).unwrap(),
-                rcMonitor: RECT::default(),
-                rcWork: RECT::default(),
-                dwFlags: 0,
-            },
-            szDevice: [0; 32],
-        };
-        if unsafe {
-            !GetMonitorInfoW(
-                HMONITOR(self.as_raw_hmonitor()),
-                std::ptr::addr_of_mut!(monitor_info).cast(),
-            )
-            .as_bool()
-        } {
-            return Err(Error::FailedToGetMonitorInfo);
-        }
-
+        let device_name = self.device_name()?;
         let mut number_of_paths = 0;
         let mut number_of_modes = 0;
         unsafe {
@@ -169,22 +201,24 @@ impl Monitor {
         }
         .ok()?;
 
-        for path in paths {
+        for path in &paths {
             let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
                 header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
                     r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
-                    size: u32::try_from(mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>())
-                        .unwrap(),
+                    size: std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
                     adapterId: path.sourceInfo.adapterId,
                     id: path.sourceInfo.id,
                 },
                 viewGdiDeviceName: [0; 32],
             };
 
-            let device_name = self.device_name()?;
+            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 {
+                continue;
+            }
+
             let view_gdi_device_name = String::from_utf16(
-                &monitor_info
-                    .szDevice
+                &source
+                    .viewGdiDeviceName
                     .as_slice()
                     .iter()
                     .take_while(|ch| **ch != 0x0000)
@@ -192,14 +226,11 @@ impl Monitor {
                     .collect::<Vec<u16>>(),
             )?;
 
-            if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } == 0
-                && device_name == view_gdi_device_name
-            {
+            if view_gdi_device_name == device_name {
                 let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
                     header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
                         r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
-                        size: u32::try_from(mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>())
-                            .unwrap(),
+                        size: std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
                         adapterId: path.sourceInfo.adapterId,
                         id: path.targetInfo.id,
                     },
@@ -212,31 +243,30 @@ impl Monitor {
                     monitorDevicePath: [0; 128],
                 };
 
-                if unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } == 0 {
-                    let name = String::from_utf16(
-                        &target
-                            .monitorFriendlyDeviceName
-                            .as_slice()
-                            .iter()
-                            .take_while(|ch| **ch != 0x0000)
-                            .copied()
-                            .collect::<Vec<u16>>(),
-                    )?;
-                    return Ok(name);
+                if unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } != 0 {
+                    continue;
                 }
-
-                return Err(Error::FailedToGetMonitorInfo);
+                return Ok(String::from_utf16(
+                    &target
+                        .monitorFriendlyDeviceName
+                        .as_slice()
+                        .iter()
+                        .take_while(|ch| **ch != 0x0000)
+                        .copied()
+                        .collect::<Vec<u16>>(),
+                )?);
             }
         }
 
         Err(Error::NameNotFound)
     }
 
-    /// Returns the device name of the monitor (e.g., `\\.\DISPLAY1`).
+    /// Returns the device name of the monitor (for example, `\\.\DISPLAY1`).
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's device name cannot be retrieved.
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device name from UTF-16 fails
     #[inline]
     pub fn device_name(&self) -> Result<String, Error> {
         let mut monitor_info = MONITORINFOEXW {
@@ -251,7 +281,7 @@ impl Monitor {
         if unsafe {
             !GetMonitorInfoW(
                 HMONITOR(self.as_raw_hmonitor()),
-                std::ptr::addr_of_mut!(monitor_info).cast(),
+                (&raw mut monitor_info).cast(),
             )
             .as_bool()
         } {
@@ -271,11 +301,14 @@ impl Monitor {
         Ok(device_name)
     }
 
-    /// Returns the device string of the monitor (e.g., `NVIDIA GeForce RTX 4090`).
+    /// Returns the device string of the monitor (for example, `NVIDIA GeForce RTX 4090`).
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's device string cannot be retrieved.
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails
+    /// - [`Error::FailedToGetMonitorName`] when `EnumDisplayDevicesW` fails
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device string from UTF-16
+    ///   fails
     #[inline]
     pub fn device_string(&self) -> Result<String, Error> {
         let mut monitor_info = MONITORINFOEXW {
@@ -290,7 +323,7 @@ impl Monitor {
         if unsafe {
             !GetMonitorInfoW(
                 HMONITOR(self.as_raw_hmonitor()),
-                std::ptr::addr_of_mut!(monitor_info).cast(),
+                (&raw mut monitor_info).cast(),
             )
             .as_bool()
         } {
@@ -335,7 +368,10 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's refresh rate cannot be retrieved.
+    /// - [`Error::FailedToGetMonitorSettings`] when `EnumDisplaySettingsW` fails
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails while resolving the device
+    ///   name
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device name from UTF-16 fails
     #[inline]
     pub fn refresh_rate(&self) -> Result<u32, Error> {
         let mut device_mode = DEVMODEW {
@@ -361,7 +397,10 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's width cannot be retrieved.
+    /// - [`Error::FailedToGetMonitorSettings`] when `EnumDisplaySettingsW` fails
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails while resolving the device
+    ///   name
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device name from UTF-16 fails
     #[inline]
     pub fn width(&self) -> Result<u32, Error> {
         let mut device_mode = DEVMODEW {
@@ -387,7 +426,10 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor's height cannot be retrieved.
+    /// - [`Error::FailedToGetMonitorSettings`] when `EnumDisplaySettingsW` fails
+    /// - [`Error::FailedToGetMonitorInfo`] when `GetMonitorInfoW` fails while resolving the device
+    ///   name
+    /// - [`Error::FailedToConvertWindowsString`] when converting the device name from UTF-16 fails
     #[inline]
     pub fn height(&self) -> Result<u32, Error> {
         let mut device_mode = DEVMODEW {
@@ -413,7 +455,7 @@ impl Monitor {
     ///
     /// # Errors
     ///
-    /// Returns an `Error` if the monitor enumeration fails.
+    /// - [`Error::WindowsError`] when `EnumDisplayMonitors` fails
     #[inline]
     pub fn enumerate() -> Result<Vec<Self>, Error> {
         let mut monitors: Vec<Self> = Vec::new();
@@ -423,7 +465,7 @@ impl Monitor {
                 None,
                 None,
                 Some(Self::enum_monitors_callback),
-                LPARAM(ptr::addr_of_mut!(monitors) as isize),
+                LPARAM(&raw mut monitors as isize),
             )
             .ok()?;
         };
@@ -431,13 +473,9 @@ impl Monitor {
         Ok(monitors)
     }
 
-    /// Creates a `Monitor` instance from a raw `HMONITOR` handle.
-    ///
-    /// # Arguments
-    ///
-    /// * `hmonitor` - The raw `HMONITOR` handle.
-    #[must_use]
+    /// Constructs a `Monitor` instance from a raw `HMONITOR` handle.
     #[inline]
+    #[must_use]
     pub const fn from_raw_hmonitor(monitor: *mut std::ffi::c_void) -> Self {
         Self {
             monitor: HMONITOR(monitor),
@@ -445,8 +483,8 @@ impl Monitor {
     }
 
     /// Returns the raw `HMONITOR` handle of the monitor.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn as_raw_hmonitor(&self) -> *mut std::ffi::c_void {
         self.monitor.0
     }
@@ -467,18 +505,16 @@ impl Monitor {
     }
 }
 
-// Implements `TryIntoCaptureItemWithType` for `Monitor` to convert it to a `GraphicsCaptureItem`.
-impl TryIntoCaptureItemWithType for Monitor {
+impl TryInto<GraphicsCaptureItemType> for Monitor {
+    type Error = windows::core::Error;
+
     #[inline]
-    fn try_into_capture_item(
-        self,
-    ) -> Result<(GraphicsCaptureItem, CaptureItemTypes), windows::core::Error> {
+    fn try_into(self) -> Result<GraphicsCaptureItemType, Self::Error> {
         let monitor = HMONITOR(self.as_raw_hmonitor());
 
         let interop = windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-
         let item = unsafe { interop.CreateForMonitor(monitor)? };
 
-        Ok((item, CaptureItemTypes::Monitor(self)))
+        Ok(GraphicsCaptureItemType::Monitor((item, self)))
     }
 }

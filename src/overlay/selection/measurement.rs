@@ -4,7 +4,6 @@ use super::state::{SURFACE, SessionState, set_session};
 use crate::overlay::{cached_dib::CachedDib, shell_policy};
 use crate::screen_capture::{GdiCapture, gui_resources_snapshot, with_published_capture};
 use crate::win_gdi::{MemoryDc, OwnedGdiObject, SelectedObject, WindowDc};
-use sha2::{Digest, Sha256};
 use std::time::Instant;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::*;
@@ -113,11 +112,11 @@ fn measure_frozen_selection_drag() {
             }
             let ns = then.elapsed().as_nanos() / 6;
             let mut pixels = SURFACE.test_pixels();
-            let hash = Sha256::digest(&pixels);
+            let hash = crate::crypto::sha256_hex(&pixels);
             assert_eq!(pixels.len(), w as usize * h as usize * 4);
             let corner = ((28 * w + 50) * 4) as usize;
             assert_eq!(&pixels[corner..corner + 4], &[255; 4]);
-            measurements.push_str(&format!("{name} {w} {h} {ns} {hash:x}\n"));
+            measurements.push_str(&format!("{name} {w} {h} {ns} {hash}\n"));
             if std::env::var_os("SGT_SELECTION_SAVE_FRAMES").is_some() {
                 for p in pixels.as_chunks_mut::<4>().0 {
                     p.swap(0, 2);
@@ -165,7 +164,7 @@ fn measure_frozen_bitmap_crop() {
             bottom: y + 9 + h,
         };
         let crop = || capture.crop(rect).unwrap();
-        let expected = Sha256::digest(crop().as_raw());
+        let expected = crate::crypto::sha256_hex(crop().as_raw());
         let start = Instant::now();
         for _ in 1..repeats {
             std::hint::black_box(crop());
@@ -173,8 +172,8 @@ fn measure_frozen_bitmap_crop() {
         let result = crop();
         let ns = start.elapsed().as_nanos() / repeats;
         assert_eq!(result.dimensions(), (w as u32, h as u32));
-        assert_eq!(Sha256::digest(result.as_raw()), expected);
-        measurements.push_str(&format!("{name} {w} {h} {ns} {expected:x}\n"));
+        assert_eq!(crate::crypto::sha256_hex(result.as_raw()), expected);
+        measurements.push_str(&format!("{name} {w} {h} {ns} {expected}\n"));
     }
     let after = gui_resources_snapshot().gdi_objects;
     assert!(

@@ -37,12 +37,13 @@ pub(super) fn record_per_app_audio(
     #[cfg(target_os = "windows")]
     {
         use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
+        use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
         if channels == 0 || sample_rate == 0 {
             finished_signal.store(true, Ordering::SeqCst);
             return;
         }
-        if wasapi::initialize_mta().is_err() {
+        let Ok(_apartment) = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED) else {
             eprintln!("[AudioMux] failed to initialize MTA for per-app capture");
             record_silence_only_audio(
                 audio_handle,
@@ -53,7 +54,7 @@ pub(super) fn record_per_app_audio(
                 channels,
             );
             return;
-        }
+        };
 
         let mut audio_client = match AudioClient::new_application_loopback_client(process_id, true)
         {
@@ -78,7 +79,7 @@ pub(super) fn record_per_app_audio(
         let desired_format = WaveFormat::new(
             16,
             16,
-            &SampleType::Int,
+            SampleType::Int,
             sample_rate as usize,
             channels,
             None,
@@ -88,7 +89,7 @@ pub(super) fn record_per_app_audio(
             buffer_duration_hns: 1_000_000,
         };
         if let Err(error) =
-            audio_client.initialize_client(&desired_format, &Direction::Capture, &mode)
+            audio_client.initialize_client(&desired_format, Direction::Capture, mode, None)
         {
             eprintln!(
                 "[AudioMux] failed to initialize per-app audio client for PID {}: {:?}",

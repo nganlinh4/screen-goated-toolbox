@@ -163,8 +163,6 @@ pub(super) fn file_matches(path: &Path, expected: &OwnedComponentFile) -> Result
 /// Its callers (creation, web_assets) are host-only modules.
 #[cfg(not(feature = "recorder-worker"))]
 pub(super) fn read_verified_file(path: &Path, expected: &OwnedComponentFile) -> Result<Vec<u8>> {
-    use sha2::{Digest as _, Sha256};
-
     let metadata = std::fs::symlink_metadata(path)?;
     if !metadata.is_file() || is_reparse_point(&metadata) {
         bail!("delivered file is not a regular file");
@@ -176,7 +174,7 @@ pub(super) fn read_verified_file(path: &Path, expected: &OwnedComponentFile) -> 
         .take(expected.size_bytes.saturating_add(1))
         .read_to_end(&mut bytes)?;
     if bytes.len() != capacity
-        || !format!("{:x}", Sha256::digest(&bytes)).eq_ignore_ascii_case(&expected.sha256)
+        || !crate::crypto::sha256_hex(&bytes).eq_ignore_ascii_case(&expected.sha256)
     {
         bail!("delivered file failed integrity verification");
     }
@@ -235,7 +233,6 @@ mod tests {
         ComponentReceipt, MAX_FILES, MAX_RECEIPT_BYTES, OwnedComponentFile, ReceiptBody,
         file_matches, file_size_matches, write_receipt,
     };
-    use sha2::{Digest as _, Sha256};
     use std::io::Write as _;
 
     #[test]
@@ -367,7 +364,7 @@ mod tests {
         let expected = OwnedComponentFile {
             path: "payload.bin".into(),
             size_bytes: 4,
-            sha256: format!("{:x}", Sha256::digest(b"good")),
+            sha256: crate::crypto::sha256_hex(b"good"),
         };
 
         assert!(file_size_matches(&path, &expected).unwrap());
@@ -391,7 +388,7 @@ mod tests {
         let expected = OwnedComponentFile {
             path: "index.html".into(),
             size_bytes: 4,
-            sha256: format!("{:x}", Sha256::digest(b"good")),
+            sha256: crate::crypto::sha256_hex(b"good"),
         };
 
         std::fs::write(&path, b"good").unwrap();

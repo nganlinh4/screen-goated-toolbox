@@ -114,7 +114,7 @@ pub(super) fn animated_row_offset(
     lifting: bool,
 ) -> egui::Vec2 {
     let target_y = ui.next_widget_position().y;
-    let animation_id = egui::Id::new("preset-row-position")
+    let animation_id = egui::Id::unique("preset-row-position")
         .with(preset_id)
         .with(index);
     let seconds = if lifting { ROW_SETTLE_SECONDS } else { 0.0 };
@@ -134,7 +134,7 @@ pub(super) fn render_drag_handle(
     index: usize,
     type_icon: Icon,
 ) -> egui::Response {
-    let drag_id = egui::Id::new("preset-drag-handle")
+    let drag_id = egui::Id::unique("preset-drag-handle")
         .with(&preset.id)
         .with(index);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ICON_LG, ICON_LG), egui::Sense::hover());
@@ -209,7 +209,7 @@ pub(super) fn draw_lifted_preset(ui: &mut egui::Ui, lane: &Lane, presets: &[Pres
     let icon = super::preset_type_icon(preset);
     let name = super::preset_display_name(preset, lang);
 
-    egui::Area::new(egui::Id::new(("preset-lifted", &preset.id)))
+    egui::Area::new(egui::Id::unique(("preset-lifted", &preset.id)))
         // Tooltip order keeps the copy above the settings panel and any modal
         // surface, the same layer egui's own drag preview uses.
         .order(egui::Order::Tooltip)

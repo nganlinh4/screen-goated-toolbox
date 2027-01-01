@@ -71,17 +71,16 @@ fn capture_app_audio(
     ready_tx: SyncSender<std::result::Result<(), String>>,
 ) -> Result<()> {
     use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
-    let mta_result = wasapi::initialize_mta();
-    if mta_result.is_err() {
-        bail!("initialize audio MTA: {mta_result:?}");
-    }
+    let _apartment = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED)
+        .context("initialize audio MTA")?;
     let mut audio_client = AudioClient::new_application_loopback_client(process_id, true)
         .map_err(|error| anyhow!("create application loopback client: {error:?}"))?;
     let desired_format = WaveFormat::new(
         16,
         16,
-        &SampleType::Int,
+        SampleType::Int,
         sample_rate as usize,
         channels,
         None,
@@ -91,7 +90,7 @@ fn capture_app_audio(
         buffer_duration_hns: 1_000_000,
     };
     audio_client
-        .initialize_client(&desired_format, &Direction::Capture, &mode)
+        .initialize_client(&desired_format, Direction::Capture, mode, None)
         .map_err(|error| anyhow!("initialize application loopback: {error:?}"))?;
     let capture_client = audio_client
         .get_audiocaptureclient()

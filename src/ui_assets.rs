@@ -203,7 +203,7 @@ fn install_once(contract: &PackContract) -> Result<PackBytes> {
     let files = contract.files.iter().map(|file| OwnedComponentFile {
         path: PathBuf::from(file.path),
         size_bytes: file.size_bytes,
-        sha256: format!("{:x}", sha2::digest::Output::<Sha256>::from(file.sha256)),
+        sha256: crate::crypto::hex_lower(file.sha256),
     });
     if let Err(error) = ui_cache::record_verified(&dir, contract.id, contract.cache_key, files) {
         crate::log_info!("[UIAssets] Cache maintenance deferred: {error:#}");

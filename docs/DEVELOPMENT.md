@@ -115,22 +115,21 @@ A custom `SGT_DEV_CACHE_ROOT` must be a dedicated cache folder inside
 
 ### Patched dependencies
 
-`libs/egui-snarl`, `libs/egui-scale`, `libs/epaint`, `libs/wgpu` and
-`libs/wgpu-core` are disposable dependency trees reconstructed from pinned
-revisions or crates.io bytes and tracked patches. The epaint patch rasterizes
+`libs/egui-snarl`, `libs/epaint`, `libs/wgpu` and `libs/wgpu-core` are
+disposable dependency trees reconstructed from exact crates.io bytes and
+tracked patches, as listed in `scripts/patched-crate-contract.ps1`. The epaint patch rasterizes
 glyph outlines directly. The host translates its egui shaders at build time
 and uses direct draw calls. Its WGPU build omits the WGSL parser, indirect
 validation shaders and timestamp normalization. The separately built
 recorder worker retains WGSL for GPU export.
 
-Edit the tracked `.patch` file under `scripts/`. Setup preserves populated
-dependency directories. If validation identifies an older patch, first move
-the affected generated directory aside, preserving any local edits. Then run
-the setup and validation commands below.
+Edit the tracked `.patch` file under `scripts/`, then run the script below. It
+replaces a folder only if nobody has edited it since the script created it.
+Otherwise it stops: move your changes into the patch and the folder aside.
 
 ```powershell
-.\scripts\setup-egui-snarl.ps1
-.\scripts\validate-egui-patches.ps1
+.\scripts\patched-crates.ps1
+.\scripts\patched-crates.ps1 -ValidateOnly
 ```
 
 The development and release wrappers enforce an exact patched-tree match; a
@@ -559,9 +558,10 @@ reports ready. A supervisor scheduling pause grants a fresh heartbeat
 observation window; it does not itself prove a renderer hang. Intentional console shutdown
 does not restart compositors or report their expected disconnects as failures.
 
-The result and status renderers start one after the other during desktop
-startup (`src/overlay/warm_start.rs`), because a hotkey can need either at
-any moment. Hosts with no hotkey listener start renderers on demand.
+The result and status renderers start one after the other as soon as the main
+window has painted (`src/overlay/warm_start.rs`), because a hotkey can need
+either at any moment. Starting them earlier would delay the window. Hosts with
+no hotkey listener start renderers on demand.
 The status renderer can start while the product font pack downloads. If a
 hidden frame cannot load its font, it uses a system font. The existing native
 heartbeat reports when the verified pack is in memory. Only affected frames
@@ -848,8 +848,10 @@ numbers. The benchmark records cold startup, frame timing, and peak process
 memory both without compilation and with the packaged Baseline Profile. The
 generated Startup Profile contains only launch-to-ready code; scrolling and
 other common shell movement remain in the broader Baseline Profile. Generation
-merges both shipping flavors into one profile. Keep the connected flavor tasks
-serialized because they install the same package identity on one device.
+merges both shipping flavors into one profile. Benchmark and profile builds
+install as `dev.screengoated.toolbox.mobile.benchmark`, so the released app and
+its data stay untouched. Keep the connected flavor tasks serialized because
+both flavors share that benchmark identity.
 
 Use the repository wrapper to build and validate the APK, run the benchmark on
 one exact physical device, and enforce the startup/frame/memory contract:

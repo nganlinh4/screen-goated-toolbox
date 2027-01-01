@@ -32,10 +32,7 @@ impl DeferredFfmpeg {
     pub(super) fn prepare() -> Result<Self> {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random).context("generate deferred FFmpeg event identity")?;
-        let suffix = random
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let suffix = crate::crypto::hex_lower(random);
         let request_name = format!("Local\\SGTRecorderFfmpegRequest-{suffix}");
         let ready_name = format!("Local\\SGTRecorderFfmpegReady-{suffix}");
         let failure_name = format!("Local\\SGTRecorderFfmpegFailure-{suffix}");

@@ -89,7 +89,7 @@ pub fn render_downloaded_tools_modal(
         let screen_rect = ctx.content_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Background,
-            egui::Id::new("downloaded_tools_scrim"),
+            egui::Id::unique("downloaded_tools_scrim"),
         ))
         .rect_filled(screen_rect, 0.0, theme.scrim_color());
 

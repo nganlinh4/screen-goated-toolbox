@@ -1,8 +1,7 @@
-use std::sync::atomic::{self, AtomicBool};
 use std::sync::Arc;
+use std::sync::atomic::{self, AtomicBool, AtomicI32};
 
 use parking_lot::Mutex;
-use windows::core::{IInspectable, Interface, HSTRING};
 use windows::Foundation::Metadata::ApiInformation;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
@@ -13,33 +12,101 @@ use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_TEXTURE2D_DESC,
+    D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::System::WinRT::Direct3D11::IDirect3DDxgiInterfaceAccess;
 use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+use windows::core::{HSTRING, IInspectable, Interface};
 
 use crate::capture::GraphicsCaptureApiHandler;
-use crate::d3d11::{create_direct3d_device, SendDirectX};
-use crate::frame::{Frame, FrameParams};
+use crate::d3d11::{self, SendDirectX, create_direct3d_device};
+use crate::frame::Frame;
 use crate::settings::{
-    CaptureItemTypes, ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
-    MinimumUpdateIntervalSettings, SecondaryWindowSettings,
+    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
+    GraphicsCaptureItemType, MinimumUpdateIntervalSettings, SecondaryWindowSettings,
 };
 
-mod types;
-
-pub use types::{Error, InternalCaptureControl};
-
-// Extra frame-pool headroom prevents WGC starvation when the encoder has brief stalls.
+/// Spare frames keep the capture running while the encoder stalls for a moment.
 const FRAME_POOL_BUFFER_COUNT: i32 = 8;
+
+#[derive(thiserror::Error, Eq, PartialEq, Clone, Debug)]
+/// Errors that can occur when configuring or running a Windows Graphics Capture session.
+pub enum Error {
+    /// The Windows Graphics Capture API is not available on this OS.
+    #[error("The Graphics Capture API is not supported on this platform.")]
+    Unsupported,
+    /// Toggling cursor capture isn't supported on this platform/OS build.
+    #[error(
+        "Toggling cursor capture is not supported by the Graphics Capture API on this platform."
+    )]
+    CursorConfigUnsupported,
+    /// Toggling the capture border isn't supported on this platform/OS build.
+    #[error(
+        "Toggling the capture border is not supported by the Graphics Capture API on this platform."
+    )]
+    BorderConfigUnsupported,
+    /// Capturing secondary (owned) windows isn't supported on this platform/OS build.
+    #[error(
+        "Capturing secondary windows is not supported by the Graphics Capture API on this platform."
+    )]
+    SecondaryWindowsUnsupported,
+    /// Setting a minimum frame update interval isn't supported on this platform/OS build.
+    #[error(
+        "Setting a minimum update interval is not supported by the Graphics Capture API on this platform."
+    )]
+    MinimumUpdateIntervalUnsupported,
+    /// Dirty region tracking isn't supported on this platform/OS build.
+    #[error("Dirty region tracking is not supported by the Graphics Capture API on this platform.")]
+    DirtyRegionUnsupported,
+    /// Capture has already been started for this session.
+    #[error("The capture has already been started.")]
+    AlreadyStarted,
+    /// Underlying Direct3D (D3D11) error.
+    ///
+    /// Wraps [`crate::d3d11::Error`].
+    #[error("DirectX error: {0}")]
+    DirectXError(#[from] d3d11::Error),
+    /// Window helper error.
+    ///
+    /// Wraps [`crate::window::Error`].
+    #[error("Window error: {0}")]
+    WindowError(#[from] crate::window::Error),
+    /// A Windows Runtime/Win32 API call failed.
+    ///
+    /// Wraps [`windows::core::Error`].
+    #[error("Windows API error: {0}")]
+    WindowsError(#[from] windows::core::Error),
+}
+
+/// Provides a way to gracefully stop the capture session thread.
+#[derive(Clone)]
+pub struct InternalCaptureControl {
+    stop: Arc<AtomicBool>,
+}
+
+impl InternalCaptureControl {
+    /// Constructs a new `InternalCaptureControl` struct.
+    #[inline]
+    #[must_use]
+    pub const fn new(stop: Arc<AtomicBool>) -> Self {
+        Self { stop }
+    }
+
+    /// Signals the capture thread to stop.
+    #[inline]
+    pub fn stop(self) {
+        self.stop.store(true, atomic::Ordering::Relaxed);
+    }
+}
 
 /// Manages a graphics capture session using the Windows Graphics Capture API.
 pub struct GraphicsCaptureApi {
-    /// The `GraphicsCaptureItem` to be captured (e.g., a window or monitor).
-    item: GraphicsCaptureItem,
+    /// The [`windows::Graphics::Capture::GraphicsCaptureItem`] to be captured (e.g., a window or
+    /// monitor).
+    item_with_details: GraphicsCaptureItemType,
     /// The Direct3D 11 device used for the capture.
     _d3d_device: ID3D11Device,
-    /// The WinRT `IDirect3DDevice` wrapper.
+    /// The WinRT [`windows::Graphics::DirectX::Direct3D11::IDirect3DDevice`] wrapper.
     _direct3d_device: IDirect3DDevice,
     /// The Direct3D 11 device context.
     _d3d_device_context: ID3D11DeviceContext,
@@ -57,70 +124,30 @@ pub struct GraphicsCaptureApi {
     frame_arrived_event_token: i64,
 }
 
-pub struct GraphicsCaptureApiParams<T, E>
-where
-    T: GraphicsCaptureApiHandler<Error = E> + Send + 'static,
-    E: Send + Sync + 'static,
-{
-    pub d3d_device: ID3D11Device,
-    pub d3d_device_context: ID3D11DeviceContext,
-    pub item: GraphicsCaptureItem,
-    pub item_type: CaptureItemTypes,
-    pub callback: Arc<Mutex<T>>,
-    pub cursor_capture_settings: CursorCaptureSettings,
-    pub draw_border_settings: DrawBorderSettings,
-    pub secondary_window_settings: SecondaryWindowSettings,
-    pub minimum_update_interval_settings: MinimumUpdateIntervalSettings,
-    pub dirty_region_settings: DirtyRegionSettings,
-    pub color_format: ColorFormat,
-    pub thread_id: u32,
-    pub result: Arc<Mutex<Option<E>>>,
-}
-
 impl GraphicsCaptureApi {
-    /// Creates a new `GraphicsCaptureApi` instance.
+    /// Constructs a new [`GraphicsCaptureApi`] instance.
     ///
-    /// # Arguments
-    ///
-    /// * `d3d_device` - The `ID3D11Device` to be used for the capture.
-    /// * `d3d_device_context` - The `ID3D11DeviceContext` to be used for the capture.
-    /// * `item` - The `GraphicsCaptureItem` to be captured.
-    /// * `item_type` - The type of the item being captured (e.g., window or monitor).
-    /// * `callback` - The user-provided handler for processing captured frames and events.
-    /// * `cursor_capture_settings` - The settings for cursor visibility in the capture.
-    /// * `draw_border_settings` - The settings for drawing a border around the captured item.
-    /// * `secondary_window_settings` - The settings for including secondary windows in the capture.
-    /// * `minimum_update_interval_settings` - The settings for the minimum time between frame updates.
-    /// * `dirty_region_settings` - The settings for how dirty regions are handled.
-    /// * `color_format` - The desired pixel format for the captured frames.
-    /// * `thread_id` - The ID of the thread that owns the message loop.
-    /// * `result` - An `Arc<Mutex<Option<E>>>` to store any errors that occur in the callbacks.
-    ///
-    /// # Returns
-    ///
-    /// Returns a `Result` containing the new `GraphicsCaptureApi` instance if successful,
-    /// or an `Error` if initialization fails.
+    /// For parameter details, see the type names in the signature; complex behavior is documented
+    /// inline below where relevant.
+    #[allow(clippy::too_many_arguments)]
     #[inline]
-    pub fn new<T, E>(params: GraphicsCaptureApiParams<T, E>) -> Result<Self, Error>
-    where
+    pub fn new<
         T: GraphicsCaptureApiHandler<Error = E> + Send + 'static,
         E: Send + Sync + 'static,
-    {
-        let GraphicsCaptureApiParams {
-            d3d_device,
-            d3d_device_context,
-            item,
-            item_type,
-            callback,
-            cursor_capture_settings,
-            draw_border_settings,
-            secondary_window_settings,
-            minimum_update_interval_settings,
-            dirty_region_settings,
-            color_format,
-            thread_id,
-            result,
-        } = params;
+    >(
+        d3d_device: ID3D11Device,
+        d3d_device_context: ID3D11DeviceContext,
+        item_with_details: GraphicsCaptureItemType,
+        callback: Arc<Mutex<T>>,
+        cursor_capture_settings: CursorCaptureSettings,
+        draw_border_settings: DrawBorderSettings,
+        secondary_window_settings: SecondaryWindowSettings,
+        minimum_update_interval_settings: MinimumUpdateIntervalSettings,
+        dirty_region_settings: DirtyRegionSettings,
+        color_format: ColorFormat,
+        thread_id: u32,
+        result: Arc<Mutex<Option<E>>>,
+    ) -> Result<Self, Error> {
         // Check support
         if !Self::is_supported()? {
             return Err(Error::Unsupported);
@@ -156,13 +183,19 @@ impl GraphicsCaptureApi {
             return Err(Error::DirtyRegionUnsupported);
         }
 
-        // Pre-calculate the title bar height so each frame doesn't need to do it.
-        // Use .ok() instead of ? — DwmGetWindowAttribute / GetClientRect can fail
-        // for console windows, UWP apps, elevated processes, etc.  A failure here
-        // must not abort the entire capture; default to 0 (no title-bar crop).
-        let title_bar_height = match item_type {
-            CaptureItemTypes::Window(window) => Some(window.title_bar_height().unwrap_or(0)),
-            CaptureItemTypes::Monitor(_) => None,
+        // Pre-calculate the title bar height so each frame doesn't need to do it
+        let title_bar_height = match item_with_details {
+            // Console, UWP and elevated windows can refuse this query. Capturing them still
+            // works, so report no title bar instead of failing the whole recording.
+            GraphicsCaptureItemType::Window((_, window)) => {
+                Some(window.title_bar_height().unwrap_or(0))
+            }
+            GraphicsCaptureItemType::Monitor(_) => None,
+        };
+
+        let item = match &item_with_details {
+            GraphicsCaptureItemType::Window((item, _)) => item,
+            GraphicsCaptureItemType::Monitor((item, _)) => item,
         };
 
         // Create DirectX devices
@@ -170,10 +203,9 @@ impl GraphicsCaptureApi {
 
         let pixel_format = DirectXPixelFormat(color_format as i32);
 
-        // Create frame pool.
-        // Prefer CreateFreeThreaded (Windows 10 20H1+): it dispatches FrameArrived
-        // on a thread-pool thread instead of the caller's dispatcher queue, which is
-        // more reliable for window captures where the message loop may stall briefly.
+        // Create frame pool
+        // The free-threaded pool delivers frames on a worker thread, so a briefly stalled
+        // message loop cannot hold up a window capture.
         let item_size = item.Size()?;
         let frame_pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &direct3d_device,
@@ -192,11 +224,7 @@ impl GraphicsCaptureApi {
         let frame_pool = Arc::new(frame_pool);
 
         // Create capture session
-        let session = frame_pool.CreateCaptureSession(&item)?;
-
-        // Preallocate a buffer for frame data to avoid reallocations.
-        // The size is based on a 4K display (3840x2160) with 4 bytes per pixel (RGBA).
-        let buffer = Arc::new(Mutex::new(vec![0u8; 3840 * 2160 * 4]));
+        let session = frame_pool.CreateCaptureSession(item)?;
 
         // Indicates if the capture is closed
         let halt = Arc::new(AtomicBool::new(false));
@@ -241,10 +269,13 @@ impl GraphicsCaptureApi {
             let context = d3d_device_context.clone();
             let result_frame_pool = result;
 
-            let last_size = Arc::new(Mutex::new(item.Size()?));
+            let last_size = item.Size()?;
+            let last_size = Arc::new((
+                AtomicI32::new(last_size.Width),
+                AtomicI32::new(last_size.Height),
+            ));
             let callback_frame_pool = callback;
             let direct3d_device_recreate = SendDirectX::new(direct3d_device.clone());
-            let buffer_frame_pool = buffer.clone();
 
             move |frame, _| {
                 // Return early if the capture is closed
@@ -253,14 +284,39 @@ impl GraphicsCaptureApi {
                 }
 
                 // Get frame
-                let frame = frame
-                    .as_ref()
-                    .expect("FrameArrived parameter was None this should never happen.")
-                    .TryGetNextFrame()?;
-                let timestamp = frame.SystemRelativeTime()?;
+                let Some(frame_pool) = frame.as_ref() else {
+                    return Ok(());
+                };
+                let frame = frame_pool.TryGetNextFrame()?;
 
                 // Get frame content size
                 let frame_content_size = frame.ContentSize()?;
+
+                // Recreate the pool when the capture content changes size. The current frame's
+                // surface still has the old pool dimensions, so release it and wait for a frame
+                // backed by a correctly sized surface before invoking the callback.
+                if frame_content_size.Width != last_size.0.load(atomic::Ordering::Relaxed)
+                    || frame_content_size.Height != last_size.1.load(atomic::Ordering::Relaxed)
+                {
+                    drop(frame);
+
+                    let direct3d_device_recreate = &direct3d_device_recreate;
+                    frame_pool_recreate.Recreate(
+                        &direct3d_device_recreate.0,
+                        pixel_format,
+                        FRAME_POOL_BUFFER_COUNT,
+                        frame_content_size,
+                    )?;
+
+                    last_size
+                        .0
+                        .store(frame_content_size.Width, atomic::Ordering::Relaxed);
+                    last_size
+                        .1
+                        .store(frame_content_size.Height, atomic::Ordering::Relaxed);
+
+                    return Ok(());
+                }
 
                 // Get frame surface
                 let frame_surface = frame.Surface()?;
@@ -274,41 +330,17 @@ impl GraphicsCaptureApi {
                 let mut desc = D3D11_TEXTURE2D_DESC::default();
                 unsafe { frame_texture.GetDesc(&mut desc) }
 
-                // Check if the size has been changed
-                let mut last_size = last_size.lock();
-                if frame_content_size.Width != last_size.Width
-                    || frame_content_size.Height != last_size.Height
-                {
-                    let direct3d_device_recreate = &direct3d_device_recreate;
-                    frame_pool_recreate.Recreate(
-                        &direct3d_device_recreate.0,
-                        pixel_format,
-                        FRAME_POOL_BUFFER_COUNT,
-                        frame_content_size,
-                    )?;
-
-                    *last_size = frame_content_size;
-
-                    return Ok(());
-                }
-
-                // Set width & height
-                let texture_width = desc.Width;
-                let texture_height = desc.Height;
-
                 // Create a frame
-                let mut buffer = buffer_frame_pool.lock();
-                let mut frame = Frame::new(FrameParams {
-                    d3d_device: &d3d_device_frame_pool,
+                let mut frame = Frame::new(
+                    frame,
+                    &d3d_device_frame_pool,
                     frame_surface,
                     frame_texture,
-                    timestamp,
-                    context: &context,
-                    buffer: &mut buffer,
-                    size: (texture_width, texture_height),
+                    &context,
+                    desc,
                     color_format,
                     title_bar_height,
-                });
+                );
 
                 // Init internal capture control
                 let stop = Arc::new(AtomicBool::new(false));
@@ -413,7 +445,7 @@ impl GraphicsCaptureApi {
         }
 
         Ok(Self {
-            item,
+            item_with_details,
             _d3d_device: d3d_device,
             _direct3d_device: direct3d_device,
             _d3d_device_context: d3d_device_context,
@@ -426,19 +458,21 @@ impl GraphicsCaptureApi {
         })
     }
 
-    /// Start the capture.
+    /// Starts the capture.
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// Returns `Ok(())` if the capture started successfully, or an `Error` if
-    /// an error occurred.
+    /// - [`Error::AlreadyStarted`] when called more than once
+    /// - [`Error::WindowsError`] for failures starting the capture session
     #[inline]
     pub fn start_capture(&mut self) -> Result<(), Error> {
         if self.active {
             return Err(Error::AlreadyStarted);
         }
 
-        self.session.as_ref().unwrap().StartCapture()?;
+        if let Some(session) = &self.session {
+            session.StartCapture()?;
+        }
         self.active = true;
 
         Ok(())
@@ -447,39 +481,21 @@ impl GraphicsCaptureApi {
     /// Stops the capture session and cleans up resources.
     #[inline]
     pub fn stop_capture(mut self) {
-        if let Some(frame_pool) = self.frame_pool.take() {
-            frame_pool
-                .RemoveFrameArrived(self.frame_arrived_event_token)
-                .expect("Failed to remove Frame Arrived event handler");
-
-            frame_pool.Close().expect("Failed to Close Frame Pool");
-        }
-
-        if let Some(session) = self.session.take() {
-            session.Close().expect("Failed to Close Capture Session");
-        }
-
-        self.item
-            .RemoveClosed(self.capture_closed_event_token)
-            .expect("Failed to remove Capture Session Closed event handler");
+        self.cleanup();
     }
 
-    /// Get the halt handle.
+    /// Gets the halt handle.
     ///
     /// # Returns
     ///
     /// Returns an `Arc<AtomicBool>` that can be used to check if the capture is halted.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub fn halt_handle(&self) -> Arc<AtomicBool> {
         self.halt.clone()
     }
 
-    /// Check if the Windows Graphics Capture API is supported.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Ok(true)` if the API is supported, `Ok(false)` otherwise, or an `Error` if the check fails.
+    /// Checks if the Windows Graphics Capture API is supported.
     #[inline]
     pub fn is_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsApiContractPresentByMajor(
@@ -489,10 +505,6 @@ impl GraphicsCaptureApi {
     }
 
     /// Checks if the cursor capture settings can be changed.
-    ///
-    /// # Returns
-    ///
-    /// Returns `true` if toggling cursor capture is supported, `false` otherwise.
     #[inline]
     pub fn is_cursor_settings_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsPropertyPresent(
@@ -502,10 +514,6 @@ impl GraphicsCaptureApi {
     }
 
     /// Checks if the capture border settings can be changed.
-    ///
-    /// # Returns
-    ///
-    /// Returns `true` if toggling the capture border is supported, `false` otherwise.
     #[inline]
     pub fn is_border_settings_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsPropertyPresent(
@@ -515,10 +523,6 @@ impl GraphicsCaptureApi {
     }
 
     /// Checks if capturing secondary windows is supported.
-    ///
-    /// # Returns
-    ///
-    /// Returns `true` if capturing secondary windows is supported, `false` otherwise.
     #[inline]
     pub fn is_secondary_windows_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsPropertyPresent(
@@ -528,10 +532,6 @@ impl GraphicsCaptureApi {
     }
 
     /// Checks if setting a minimum update interval is supported.
-    ///
-    /// # Returns
-    ///
-    /// Returns `true` if setting a minimum update interval is supported, `false` otherwise.
     #[inline]
     pub fn is_minimum_update_interval_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsPropertyPresent(
@@ -541,10 +541,6 @@ impl GraphicsCaptureApi {
     }
 
     /// Checks if dirty region tracking is supported.
-    ///
-    /// # Returns
-    ///
-    /// Returns `true` if dirty region settings are supported, `false` otherwise.
     #[inline]
     pub fn is_dirty_region_supported() -> Result<bool, Error> {
         Ok(ApiInformation::IsPropertyPresent(
@@ -552,10 +548,8 @@ impl GraphicsCaptureApi {
             &HSTRING::from("DirtyRegionMode"),
         )? && Self::is_supported()?)
     }
-}
 
-impl Drop for GraphicsCaptureApi {
-    fn drop(&mut self) {
+    fn cleanup(&mut self) {
         if let Some(frame_pool) = self.frame_pool.take() {
             let _ = frame_pool.RemoveFrameArrived(self.frame_arrived_event_token);
             let _ = frame_pool.Close();
@@ -565,6 +559,18 @@ impl Drop for GraphicsCaptureApi {
             let _ = session.Close();
         }
 
-        let _ = self.item.RemoveClosed(self.capture_closed_event_token);
+        let item = match &self.item_with_details {
+            GraphicsCaptureItemType::Window((item, _)) => item,
+            GraphicsCaptureItemType::Monitor((item, _)) => item,
+        };
+
+        let _ = item.RemoveClosed(self.capture_closed_event_token);
+        self.active = false;
+    }
+}
+
+impl Drop for GraphicsCaptureApi {
+    fn drop(&mut self) {
+        self.cleanup();
     }
 }

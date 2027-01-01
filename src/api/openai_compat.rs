@@ -5,7 +5,8 @@
 //! parse. This module centralizes that core so the per-provider functions stay
 //! thin wrappers that only build their payload + provider-specific preamble.
 
-use crate::api::client::{UREQ_RESPONSE_AGENT, UREQ_STREAM_RESPONSE_AGENT};
+use crate::api::client::provider_connection::finish_stream;
+use crate::api::client::{UREQ_RESPONSE_AGENT, with_stream_limits};
 use crate::gui::locale::LocaleText;
 use anyhow::Result;
 use std::io::{BufRead, BufReader, Read};
@@ -102,15 +103,13 @@ fn stream_openai_compat_payload_dyn(
     );
     // Streaming responses use a first-output deadline without
     // a whole-response cap; unary calls use their workload-derived hard budget.
-    let agent = if streaming {
-        &*UREQ_STREAM_RESPONSE_AGENT
-    } else {
-        &*UREQ_RESPONSE_AGENT
-    };
-    let request = agent
+    let mut request = UREQ_RESPONSE_AGENT
         .post(endpoint)
         .header("Authorization", &format!("Bearer {}", api_key))
         .header("Content-Type", "application/json");
+    if streaming {
+        request = with_stream_limits(request);
+    }
     let request = crate::api::client::with_request_timeouts(request, request_timeout);
     let resp = request.send(serde_json::to_vec(&payload)?).map_err(|e| {
         anyhow::anyhow!(crate::api::client::transport_error_message(error_label, &e))
@@ -139,26 +138,30 @@ fn stream_openai_compat_payload_dyn(
     let full_content;
 
     if streaming {
-        let reader = BufReader::new(resp.into_body().into_reader());
+        let mut reader = BufReader::new(resp.into_body().into_reader());
         let mut thinking_shown = false;
         let mut content_started = false;
         let locale = LocaleText::get(ui_language);
 
-        full_content = completion::consume_stream(reader, cancel_token, |content, reasoning| {
-            if (!reasoning.is_empty() || reasoning_fallback) && !content_started && !thinking_shown
-            {
-                on_chunk(locale.global_settings.model_thinking);
-                thinking_shown = true;
-            }
-            if !content.is_empty() {
-                if !content_started && thinking_shown {
-                    on_chunk(&format!("{}{}", crate::api::WIPE_SIGNAL, content));
-                } else {
-                    on_chunk(content);
+        full_content =
+            completion::consume_stream(&mut reader, cancel_token, |content, reasoning| {
+                if (!reasoning.is_empty() || reasoning_fallback)
+                    && !content_started
+                    && !thinking_shown
+                {
+                    on_chunk(locale.global_settings.model_thinking);
+                    thinking_shown = true;
                 }
-                content_started = true;
-            }
-        })?;
+                if !content.is_empty() {
+                    if !content_started && thinking_shown {
+                        on_chunk(&format!("{}{}", crate::api::WIPE_SIGNAL, content));
+                    } else {
+                        on_chunk(content);
+                    }
+                    content_started = true;
+                }
+            })?;
+        finish_stream(reader);
     } else {
         let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
             anyhow::anyhow!(

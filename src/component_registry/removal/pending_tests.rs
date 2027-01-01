@@ -1,7 +1,5 @@
 use std::time::{Duration, Instant};
 
-use sha2::{Digest as _, Sha256};
-
 use super::{RemovalOutcome, resume_pending};
 use crate::component_registry::{self, ComponentReceipt, OwnedComponentFile};
 
@@ -19,7 +17,7 @@ fn install_fixture(id: &str, dependencies: &[&str]) -> std::path::PathBuf {
             files: vec![OwnedComponentFile {
                 path: "component.bin".into(),
                 size_bytes: 5,
-                sha256: format!("{:x}", Sha256::digest(b"owned")),
+                sha256: crate::crypto::sha256_hex(b"owned"),
             }],
         },
     )

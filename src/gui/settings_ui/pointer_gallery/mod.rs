@@ -215,7 +215,7 @@ impl PointerGallery {
         let screen_rect = ctx.content_rect();
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Background,
-            egui::Id::new("pointer_gallery_scrim"),
+            egui::Id::unique("pointer_gallery_scrim"),
         ))
         .rect_filled(screen_rect, 0.0, theme.scrim_color());
 

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ChevronDown, Headphones, Mic, Monitor, SelectWindow, Video } from "@/components/ui/MaterialIcon";
 import type { MonitorInfo } from "@/hooks/useAppHooks";
+import { useCloseOnOutsidePress } from "@/hooks/useCloseOnOutsidePress";
 import { useSettings } from "@/hooks/useSettings";
 import { getWebcamCaptureEnabled, saveWebcamCaptureEnabled } from "@/lib/recordingDefaults";
 import type { RecordingMode } from "@/types/video";
@@ -147,6 +148,7 @@ function InputOptions(props: RecordingSettingsProps) {
 export function RecordingSettings(props: RecordingSettingsProps) {
   const { t } = useSettings();
   const [open, setOpen] = useState(false);
+  const { triggerRef, contentProps } = useCloseOnOutsidePress(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const dismiss = () => setOpen(false);
@@ -157,7 +159,7 @@ export function RecordingSettings(props: RecordingSettingsProps) {
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="sm" type="button" className="pre-record-trigger ui-toolbar-button h-7 gap-1 text-[11px]"
+        <Button ref={triggerRef} variant="ghost" size="sm" type="button" className="pre-record-trigger ui-toolbar-button h-7 gap-1 text-[11px]"
           onMouseDown={(event) => event.stopPropagation()}>
           {t.preRecordSettings}<ChevronDown className="pre-record-chevron size-3.5" />
         </Button>
@@ -165,6 +167,7 @@ export function RecordingSettings(props: RecordingSettingsProps) {
       <Popover.Portal>
         <Popover.Content align="end" sideOffset={6} collisionPadding={10} aria-label={t.preRecordSettings}
           className="pre-record-settings ui-surface-elevated thin-scrollbar z-[95] max-h-[var(--radix-popover-content-available-height)] w-[348px] max-w-[calc(100vw-20px)] overflow-y-auto overscroll-contain rounded-xl p-3.5 text-xs text-on-surface"
+          {...contentProps}
           onMouseDown={(event) => event.stopPropagation()}>
           <CaptureOptions {...props} />
           <InputOptions {...props} />

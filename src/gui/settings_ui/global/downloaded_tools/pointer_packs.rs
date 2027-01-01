@@ -14,7 +14,7 @@ pub(super) fn render_pointer_pack_downloads_section(ui: &mut egui::Ui, text: &Lo
     let status = pack_status::pointers(ui.ctx());
     let snapshot = status.and_then(Result::ok);
     let downloading_count = pointer_gallery::downloading_collection_count();
-    let status_id = egui::Id::new("pointer_pack_tools_status");
+    let status_id = egui::Id::unique("pointer_pack_tools_status");
     let theme = AppTheme::from_ui(ui);
 
     tool_card(ui, |ui| {

@@ -1,10 +1,10 @@
+mod clip_queue;
+mod clip_voice;
 mod gt_test;
 mod output_vad;
 mod resegment;
-mod socket_io;
 mod stream;
-mod text_delta;
-mod word_distribute;
+mod text_distribute;
 
 /// CLI test entry: stream `input_wav` (16 kHz mono PCM) through the live-translate
 /// narration pipeline and write `<input_wav>.narration.wav`.

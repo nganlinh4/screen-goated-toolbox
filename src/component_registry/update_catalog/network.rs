@@ -6,7 +6,6 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 use super::parse_verified;
 
@@ -45,8 +44,8 @@ const MAX_CANDIDATE_DOWNLOADS: usize = 16;
 static REJECTED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::default);
 
 /// Finds the highest signed catalog at or above `minimum_sequence` that this
-/// host accepts.
-pub(super) fn fetch_highest_compatible(minimum_sequence: u64) -> Result<Candidate> {
+/// host accepts, or `None` once every published one has been ruled out.
+pub(super) fn fetch_highest_compatible(minimum_sequence: u64) -> Result<Option<Candidate>> {
     let deadline = Instant::now() + DISCOVERY_DEADLINE;
     let assets = catalog_assets(|page| {
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -90,7 +89,7 @@ fn select_candidate(
     rejected: &mut HashSet<String>,
     download: &mut AssetDownload<'_>,
     verified_sequence: &CatalogVerifier<'_>,
-) -> Result<Candidate> {
+) -> Result<Option<Candidate>> {
     let mut catalogs = assets
         .iter()
         .filter(|asset| !rejected.contains(&asset.name))
@@ -123,24 +122,24 @@ fn select_candidate(
                 continue;
             }
         };
-        let actual = format!("{:x}", Sha256::digest(&catalog));
+        let actual = crate::crypto::sha256_hex(&catalog);
         if !actual.starts_with(&digest_prefix)
             || verified_sequence(&catalog, &signature).ok() != Some(sequence)
         {
             rejected.insert(catalog_asset.name.clone());
             continue;
         }
-        return Ok(Candidate {
+        return Ok(Some(Candidate {
             name: catalog_asset.name.clone(),
             catalog,
             signature,
-        });
+        }));
     }
     match first_failure {
         Some(error) => {
             Err(error.context("no newer compatible signed component catalog was verified"))
         }
-        None => bail!("no newer compatible signed component catalog is available"),
+        None => Ok(None),
     }
 }
 
@@ -262,8 +261,7 @@ mod tests {
     }
 
     fn catalog_pair(sequence: u64, body: &[u8]) -> [super::Asset; 2] {
-        use sha2::Digest as _;
-        let digest = format!("{:x}", sha2::Sha256::digest(body));
+        let digest = crate::crypto::sha256_hex(body);
         let stem = format!("sgt-component-catalog-v{sequence:06}-{}", &digest[..16]);
         [
             asset(&format!("{stem}.json"), body.len() as u64),
@@ -302,8 +300,9 @@ mod tests {
             }
         };
         let mut rejected = std::collections::HashSet::new();
-        let selected =
-            super::select_candidate(&assets, 0, &mut rejected, &mut download, &verify).unwrap();
+        let selected = super::select_candidate(&assets, 0, &mut rejected, &mut download, &verify)
+            .unwrap()
+            .unwrap();
         assert!(selected.name.contains("v000007"));
         assert!(rejected.iter().any(|name| name.contains("v000008")));
         assert!(!rejected.iter().any(|name| name.contains("v000009")));
@@ -324,16 +323,18 @@ mod tests {
             panic!("an already active catalog must not be downloaded again")
         };
         let verify = |_: &[u8], _: &[u8]| -> anyhow::Result<u64> { Ok(5) };
-        let Err(error) = super::select_candidate(
+        let selected = super::select_candidate(
             &assets,
             6,
             &mut std::collections::HashSet::new(),
             &mut download,
             &verify,
-        ) else {
-            panic!("an already active catalog is not a newer candidate");
-        };
-        assert!(error.to_string().contains("no newer compatible"));
+        )
+        .unwrap();
+        assert!(
+            selected.is_none(),
+            "an already active catalog is not a newer candidate"
+        );
     }
 
     #[test]
@@ -345,7 +346,7 @@ mod tests {
     #[test]
     #[ignore = "fetches and verifies the published component catalog without activating it"]
     fn published_catalog_verifies_after_paginated_discovery() {
-        let candidate = super::fetch_highest_compatible(0).unwrap();
+        let candidate = super::fetch_highest_compatible(0).unwrap().unwrap();
         super::super::parse_verified(&candidate.catalog, &candidate.signature).unwrap();
         println!(
             "verified component catalog {} bytes={}",

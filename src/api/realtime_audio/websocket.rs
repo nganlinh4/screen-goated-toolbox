@@ -58,6 +58,15 @@ pub fn send_live_translate_setup_message(
     Ok(())
 }
 
+/// 16 kHz samples of silence that must follow the last sound. A translation
+/// endpoint writes and speaks a few seconds behind what it hears, and only
+/// further sound brings out its last words.
+pub fn closing_silence(model: &str) -> Vec<i16> {
+    let trails = crate::model_config::live_endpoint_profile(model)
+        .is_some_and(|profile| profile.protocol == Some("live-translate"));
+    vec![0; if trails { 5 * 16_000 } else { 0 }]
+}
+
 pub fn send_audio_stream_end(
     socket: &mut tungstenite::WebSocket<native_tls::TlsStream<TcpStream>>,
 ) -> Result<()> {
@@ -91,22 +100,6 @@ pub fn pcm_bytes_to_i16(bytes: &[u8]) -> Vec<i16> {
         .iter()
         .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]))
         .collect()
-}
-
-/// Parse inputTranscription from WebSocket message (what the user said)
-#[cfg(not(feature = "recorder-worker"))]
-pub fn parse_input_transcription(msg: &str) -> Option<String> {
-    crate::api::gemini_live::server_frame::parse_server_frame(msg)
-        .ok()?
-        .input_transcript
-}
-
-/// Parse outputTranscription from WebSocket message (what the model said).
-#[cfg(not(feature = "recorder-worker"))]
-pub fn parse_output_transcription(msg: &str) -> Option<String> {
-    crate::api::gemini_live::server_frame::parse_server_frame(msg)
-        .ok()?
-        .output_transcript
 }
 
 pub fn live_translate_target_language_code(language: &str) -> String {

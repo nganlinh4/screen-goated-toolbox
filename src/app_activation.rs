@@ -167,11 +167,7 @@ fn hash_parts(parts: &[&[u8]]) -> String {
         hasher.update(part);
     }
     let digest = hasher.finalize();
-    let mut suffix = String::with_capacity(32);
-    for byte in digest.iter().take(16) {
-        suffix.push_str(&format!("{byte:02x}"));
-    }
-    suffix
+    crate::crypto::hex_lower(&digest[..16])
 }
 
 fn namespace_suffix(state_root: Option<&Path>) -> String {

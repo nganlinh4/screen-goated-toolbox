@@ -10,7 +10,6 @@ use super::{
 use crate::component_registry::recovery::{delete_empty_directory, delete_regular};
 use crate::overlay::storage_files::guard_ancestors;
 use anyhow::{Result, ensure};
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::Read;
 use std::path::Path;
@@ -224,7 +223,7 @@ fn remove_render(path: &Path, size: u32, cursor: bool) -> Result<()> {
     {
         return Ok(());
     }
-    let digest = format!("{:x}", Sha256::digest(&data));
+    let digest = crate::crypto::sha256_hex(&data);
     delete_regular(path, Some((meta.len(), &digest)))?;
     Ok(())
 }

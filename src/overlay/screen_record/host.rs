@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use std::{fmt::Write as _, io::Read as _};
+use std::io::Read as _;
 
 use serde::Serialize;
 use sgt_recorder_protocol::{Command, MAX_DECODED_AUDIO_BYTES, VideoDropAction};
@@ -169,10 +169,7 @@ pub(crate) fn decode_audio_with_optional_worker(path: &std::path::Path) -> Optio
             .ok()?;
     let mut random = [0_u8; 16];
     getrandom::fill(&mut random).ok()?;
-    let mut token = String::with_capacity(random.len() * 2);
-    for byte in random {
-        write!(token, "{byte:02x}").ok()?;
-    }
+    let token = crate::crypto::hex_lower(random);
     let output = DecodedAudioOutput(workspace.join(format!("audio-decode-{token}.wav")));
     host_launcher::run_headless(Command::DecodeAudio {
         input_path: input.to_str()?.to_string(),

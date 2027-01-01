@@ -445,7 +445,7 @@ fn localization_output_dir() -> std::path::PathBuf {
 
 fn rate(characters: usize, milliseconds: u128) -> Option<f64> {
     (characters > 0 && milliseconds > 0)
-        .then(|| characters as f64 / (milliseconds as f64 / 1_000.0))
+        .then_some(characters as f64 / (milliseconds as f64 / 1_000.0))
 }
 
 fn reference_candidates(

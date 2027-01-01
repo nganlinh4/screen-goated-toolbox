@@ -82,7 +82,6 @@ fn try_copy(source: &Path, destination: &Path, size: u64, hash: &str, stop: &Ato
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest, Sha256};
 
     #[test]
     fn old_bytes_are_independent_and_verified_before_publication() {
@@ -90,7 +89,7 @@ mod tests {
         let old = dir.join("old.cur");
         let new = dir.join("new.cur");
         let stop = AtomicBool::new(false);
-        let hash = format!("{:x}", Sha256::digest(b"okay"));
+        let hash = crate::crypto::sha256_hex(b"okay");
         std::fs::write(&old, b"edit").unwrap();
         assert!(!try_copy(&old, &new, 4, &hash, &stop));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

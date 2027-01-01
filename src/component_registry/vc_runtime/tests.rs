@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest, Sha256};
 
 fn fake_x64_pe() -> Vec<u8> {
     let mut bytes = vec![0_u8; 72];
@@ -14,7 +13,7 @@ fn synthetic_file(path: &'static str, bytes: &[u8]) -> VcRuntimeFile {
     VcRuntimeFile {
         path,
         size_bytes: bytes.len() as u64,
-        sha256: Box::leak(format!("{:x}", Sha256::digest(bytes)).into_boxed_str()),
+        sha256: Box::leak(crate::crypto::sha256_hex(bytes).into_boxed_str()),
     }
 }
 

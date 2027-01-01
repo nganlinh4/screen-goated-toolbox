@@ -1,5 +1,6 @@
 use super::{
     budget::Budget,
+    dispatch::{Dispatched, dispatch},
     lines, local_support, prefer_reading,
     reader::unread,
     router::{Route, Router},
@@ -13,7 +14,7 @@ use sgt_screen_text_detector_protocol::{
     stream::Region,
 };
 use std::{
-    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, Ordering},
     time::Instant,
 };
 
@@ -104,28 +105,28 @@ pub(super) fn recognize(
         }
         crops.push(crop);
     }
-    // Independent sessions bound CPU work without changing recognition batch
-    // membership or its padding geometry.
-    let next = AtomicUsize::new(0);
-    let mut routes = std::thread::scope(|scope| -> Result<Vec<Route>> {
-        let jobs = routers
-            .iter_mut()
-            .map(|router| scope.spawn(|| classify(router, &crops, &next, cancel)))
-            .collect::<Vec<_>>();
-        let mut routes = Vec::with_capacity(regions.len());
-        for job in jobs {
-            routes.extend(
-                job.join()
-                    .map_err(|_| anyhow::anyhow!("script classifier thread failed"))??,
-            );
-        }
-        routes.sort_unstable_by_key(|(index, _)| *index);
-        Ok(routes.into_iter().map(|(_, route)| route).collect())
+    let lines = Lines {
+        capture_id,
+        crops: &crops,
+        regions,
+        cancel,
+    };
+    // What to do with a reading depends on the routes of its neighbors, so early ones wait.
+    let mut early = Vec::new();
+    let Dispatched {
+        mut routes,
+        waiting,
+    } = dispatch(routers, readers.len(), &crops, cancel, |reader, batch| {
+        lines.read(&mut readers[reader], batch, 0, budget.end(), |completion| {
+            early.push(completion.clone());
+            Ok(())
+        })
     })?;
     eprintln!(
-        "[DetectorPerf] capture={capture_id} routing_ms={:.1} regions={}",
+        "[DetectorPerf] capture={capture_id} routing_ms={:.1} regions={} early={}",
         started.elapsed().as_secs_f64() * 1000.0,
-        regions.len()
+        regions.len(),
+        early.len()
     );
     let primary_routes = routes.iter().map(|r| r.readers[0]).collect::<Vec<_>>();
     for (i, route) in routes.iter_mut().enumerate() {
@@ -138,21 +139,34 @@ pub(super) fn recognize(
         .enumerate()
         .map(|(i, r)| (r.id, i))
         .collect::<std::collections::HashMap<_, _>>();
-    let mut groups = vec![Vec::new(); readers.len()];
     let mut retry_groups = vec![Vec::new(); readers.len()];
     let mut retries = vec![None; regions.len()];
-    for (i, route) in routes.iter().enumerate() {
-        groups[route.readers[0]].push(i);
-    }
-    let lines = Lines {
-        capture_id,
-        crops: &crops,
-        regions,
-        cancel,
+    let mut settle = |completion: &Completion| {
+        let i = ids[&completion.region_id];
+        let [primary, alternative] = routes[i].readers;
+        let unreadable = matches!(completion.reading, Reading::Unresolved(_));
+        let supported = local_support(i, alternative, &primary_routes, regions);
+        let retry = should_retry(routes[i], &completion.reading, supported);
+        if retry || unreadable {
+            eprintln!(
+                "[DetectorPerf] capture={capture_id} region={} primary={primary} alternative={alternative} retry={retry} unreadable={unreadable}",
+                completion.region_id
+            );
+        }
+        if retry {
+            retries[i] = Some(completion.clone());
+            retry_groups[alternative].push(i);
+            Ok(())
+        } else {
+            emit(completion)
+        }
     };
+    for completion in &early {
+        settle(completion)?;
+    }
     let mut primary_groups = readers
         .iter_mut()
-        .zip(groups)
+        .zip(waiting)
         .filter(|(_, indices)| !indices.is_empty())
         .collect::<Vec<_>>();
     // Catalog order is not capture priority. Schedule the largest normalized
@@ -169,27 +183,12 @@ pub(super) fn recognize(
     let mut shares = budget.split(work.collect());
     for (slot, indices) in primary_groups {
         let until = shares.next(Instant::now());
-        lines.read(slot, &indices, 0, until, |completion| {
-            let i = ids[&completion.region_id];
-            let [primary, alternative] = routes[i].readers;
-            let unreadable = matches!(completion.reading, Reading::Unresolved(_));
-            let supported = local_support(i, alternative, &primary_routes, regions);
-            let retry = should_retry(routes[i], &completion.reading, supported);
-            if retry || unreadable {
-                eprintln!(
-                    "[DetectorPerf] capture={capture_id} region={} primary={primary} alternative={alternative} retry={retry} unreadable={unreadable}",
-                    completion.region_id
-                );
-            }
-            if retry {
-                retries[i] = Some(completion.clone());
-                retry_groups[alternative].push(i);
-                Ok(())
-            } else {
-                emit(completion)
-            }
-        })?;
+        lines.read(slot, &indices, 0, until, &mut settle)?;
     }
+    // Which readings came early varies, but equally wide lines must share the same batches.
+    retry_groups
+        .iter_mut()
+        .for_each(|lines| lines.sort_unstable());
     // Alphabets decide between readings while another slot is borrowed.
     let alphabets = readers.iter().map(Slot::alphabet).collect::<Vec<_>>();
     let retry_groups = readers
@@ -221,25 +220,7 @@ pub(super) fn recognize(
     Ok(())
 }
 
-fn classify(
-    router: &mut Router,
-    crops: &[RgbImage],
-    next: &AtomicUsize,
-    cancel: &AtomicBool,
-) -> Result<Vec<(usize, Route)>> {
-    let mut routes = Vec::new();
-    loop {
-        check(cancel)?;
-        let index = next.fetch_add(1, Ordering::Relaxed);
-        let Some(crop) = crops.get(index) else {
-            break;
-        };
-        routes.push((index, router.select(crop)?));
-    }
-    Ok(routes)
-}
-
-fn check(cancel: &AtomicBool) -> Result<()> {
+pub(super) fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Acquire) {
         bail!("capture cancelled");
     }

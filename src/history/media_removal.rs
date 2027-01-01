@@ -95,7 +95,7 @@ fn open_verified(path: &Path, proof: &MediaProof, access: u32, share: u32) -> io
         }
         hash.update(&buffer[..count]);
     }
-    if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(&proof.sha256) {
+    if !crate::crypto::hex_lower(hash.finalize()).eq_ignore_ascii_case(&proof.sha256) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "history media content changed",

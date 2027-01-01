@@ -308,7 +308,7 @@ fn normalize_path(path: &Path) -> String {
 fn hex_digest(value: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(value.as_bytes());
-    format!("{:x}", hasher.finalize())
+    crate::crypto::hex_lower(hasher.finalize())
 }
 
 fn quantize_sample(sample: f32) -> i16 {

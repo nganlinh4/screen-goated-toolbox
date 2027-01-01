@@ -1,44 +1,62 @@
 use std::fs::{self};
 use std::path::Path;
-use std::{io, ptr, slice};
+use std::{io, ptr};
 
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use windows::Foundation::TimeSpan;
+use windows::Graphics::Capture::Direct3D11CaptureFrame;
 use windows::Graphics::DirectX::Direct3D11::IDirect3DSurface;
 use windows::Win32::Graphics::Direct3D11::{
-    ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D, D3D11_BOX, D3D11_CPU_ACCESS_READ,
-    D3D11_CPU_ACCESS_WRITE, D3D11_MAPPED_SUBRESOURCE, D3D11_MAP_READ_WRITE, D3D11_TEXTURE2D_DESC,
-    D3D11_USAGE_STAGING,
+    D3D11_BOX, D3D11_TEXTURE2D_DESC, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
 
-use crate::encoder::{self, ImageEncoder};
+use crate::d3d11::{MappedStagingTexture, StagingTexture};
+use crate::encoder::{self, ImageEncoder, ImageEncoderError, ImageEncoderPixelFormat, ImageFormat};
 use crate::settings::ColorFormat;
 
 #[derive(thiserror::Error, Debug)]
+/// Errors that can occur while working with captured frames and buffers.
 pub enum Error {
+    /// The crop rectangle is invalid (start >= end on either axis).
     #[error("Invalid crop size")]
     InvalidSize,
+    /// The configured title bar height is invalid (greater than or equal to the frame height).
     #[error("Invalid title bar height")]
     InvalidTitleBarSize,
+    /// The current [`ColorFormat`] cannot be saved as an image.
     #[error("This color format is not supported for saving as an image")]
     UnsupportedFormat,
+    /// Direct3D staging/mapping failed.
+    #[error("DirectX error: {0}")]
+    DirectXError(#[from] crate::d3d11::Error),
+    /// Image encoding failed.
+    ///
+    /// Wraps [`crate::encoder::ImageEncoderError`].
     #[error("Failed to encode the image buffer to image bytes with the specified format: {0}")]
     ImageEncoderError(#[from] encoder::ImageEncoderError),
+    /// An I/O error occurred while writing the image to disk.
+    ///
+    /// Wraps [`std::io::Error`].
     #[error("I/O error: {0}")]
     IoError(#[from] io::Error),
+    /// A Windows API call failed.
+    ///
+    /// Wraps [`windows::core::Error`].
     #[error("Windows API error: {0}")]
     WindowsError(#[from] windows::core::Error),
 }
 
-#[derive(Eq, PartialEq, Clone, Copy, Debug)]
-pub enum ImageFormat {
-    Jpeg,
-    Png,
-    Gif,
-    Tiff,
-    Bmp,
-    JpegXr,
+/// Represents a rectangular dirty region within a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DirtyRegion {
+    /// The left coordinate (in pixels) of the region.
+    pub x: i32,
+    /// The top coordinate (in pixels) of the region.
+    pub y: i32,
+    /// The width (in pixels) of the region.
+    pub width: i32,
+    /// The height (in pixels) of the region.
+    pub height: i32,
 }
 
 /// Represents a frame captured from a graphics capture item.
@@ -50,291 +68,183 @@ pub enum ImageFormat {
 /// buffer.save_as_image("screenshot.png", ImageFormat::Png)?;
 /// ```
 pub struct Frame<'a> {
+    capture_frame: Direct3D11CaptureFrame,
     d3d_device: &'a ID3D11Device,
     frame_surface: IDirect3DSurface,
     frame_texture: ID3D11Texture2D,
-    timestamp: TimeSpan,
     context: &'a ID3D11DeviceContext,
-    buffer: &'a mut Vec<u8>,
-    width: u32,
-    height: u32,
+    desc: D3D11_TEXTURE2D_DESC,
     color_format: ColorFormat,
     title_bar_height: Option<u32>,
 }
 
-pub struct FrameParams<'a> {
-    pub d3d_device: &'a ID3D11Device,
-    pub frame_surface: IDirect3DSurface,
-    pub frame_texture: ID3D11Texture2D,
-    pub timestamp: TimeSpan,
-    pub context: &'a ID3D11DeviceContext,
-    pub buffer: &'a mut Vec<u8>,
-    pub size: (u32, u32),
-    pub color_format: ColorFormat,
-    pub title_bar_height: Option<u32>,
-}
-
 impl<'a> Frame<'a> {
-    /// Creates a new `Frame`.
-    ///
-    /// # Arguments
-    ///
-    /// * `d3d_device` - The `ID3D11Device` used for creating the frame.
-    /// * `frame_surface` - The `IDirect3DSurface` representing the frame's surface.
-    /// * `frame_texture` - The `ID3D11Texture2D` representing the frame's texture.
-    /// * `timestamp` - The `TimeSpan` representing the frame's timestamp, in 100-nanosecond units.
-    /// * `context` - The `ID3D11DeviceContext` used for copying the texture.
-    /// * `buffer` - A mutable reference to the buffer for the frame data.
-    /// * `width` - The width of the frame.
-    /// * `height` - The height of the frame.
-    /// * `color_format` - The `ColorFormat` of the frame.
-    /// * `title_bar_height` - The height of the title bar, if applicable.
-    ///
-    /// # Returns
-    ///
-    /// A new `Frame` instance.
-    #[must_use]
+    /// Constructs a new `Frame`.
+    #[allow(clippy::too_many_arguments)]
     #[inline]
-    pub fn new(params: FrameParams<'a>) -> Self {
-        let FrameParams {
-            d3d_device,
-            frame_surface,
-            frame_texture,
-            timestamp,
-            context,
-            buffer,
-            size: (width, height),
-            color_format,
-            title_bar_height,
-        } = params;
+    #[must_use]
+    pub const fn new(
+        capture_frame: Direct3D11CaptureFrame,
+        d3d_device: &'a ID3D11Device,
+        frame_surface: IDirect3DSurface,
+        frame_texture: ID3D11Texture2D,
+        context: &'a ID3D11DeviceContext,
+        desc: D3D11_TEXTURE2D_DESC,
+        color_format: ColorFormat,
+        title_bar_height: Option<u32>,
+    ) -> Self {
         Self {
+            capture_frame,
             d3d_device,
             frame_surface,
             frame_texture,
-            timestamp,
             context,
-            buffer,
-            width,
-            height,
+            desc,
             color_format,
             title_bar_height,
         }
     }
 
     /// Gets the width of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The width of the frame.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn width(&self) -> u32 {
-        self.width
+        self.desc.Width
+    }
+    /// Gets the dirty regions of the frame.
+    #[inline]
+    pub fn dirty_regions(&self) -> Result<Vec<DirtyRegion>, windows::core::Error> {
+        Ok(self
+            .capture_frame
+            .DirtyRegions()?
+            .into_iter()
+            .map(|r| DirtyRegion {
+                x: r.X,
+                y: r.Y,
+                width: r.Width,
+                height: r.Height,
+            })
+            .collect())
     }
 
     /// Gets the height of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The height of the frame.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn height(&self) -> u32 {
-        self.height
+        self.desc.Height
     }
 
     /// Gets the timestamp of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The timestamp of the frame.
-    #[must_use]
     #[inline]
-    pub const fn timestamp(&self) -> TimeSpan {
-        self.timestamp
+    pub fn timestamp(&self) -> Result<TimeSpan, windows::core::Error> {
+        self.capture_frame.SystemRelativeTime()
     }
 
     /// Gets the color format of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The color format of the frame.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn color_format(&self) -> ColorFormat {
         self.color_format
     }
 
     /// Gets the raw surface of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The `IDirect3DSurface` representing the raw surface of the frame.
-    ///
-    /// # Safety
-    ///
-    /// This method is unsafe because it returns a reference to an underlying Windows API object.
-    #[allow(clippy::missing_safety_doc)]
-    #[must_use]
     #[inline]
-    pub const unsafe fn as_raw_surface(&self) -> &IDirect3DSurface {
+    #[must_use]
+    pub const fn as_raw_surface(&self) -> &IDirect3DSurface {
         &self.frame_surface
     }
 
     /// Gets the raw texture of the frame.
-    ///
-    /// # Returns
-    ///
-    /// The `ID3D11Texture2D` representing the raw texture of the frame.
-    ///
-    /// # Safety
-    ///
-    /// This method is unsafe because it returns a reference to an underlying Windows API object.
-    #[allow(clippy::missing_safety_doc)]
-    #[must_use]
     #[inline]
-    pub const unsafe fn as_raw_texture(&self) -> &ID3D11Texture2D {
+    #[must_use]
+    pub const fn as_raw_texture(&self) -> &ID3D11Texture2D {
         &self.frame_texture
     }
 
-    /// Gets the frame buffer.
-    ///
-    /// # Returns
-    ///
-    /// A `FrameBuffer` containing the frame data.
+    /// Gets the underlying Direct3D device associated with this frame.
     #[inline]
-    pub fn buffer(&mut self) -> Result<FrameBuffer<'_>, Error> {
-        // Texture Settings
-        let texture_desc = D3D11_TEXTURE2D_DESC {
-            Width: self.width,
-            Height: self.height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT(self.color_format as i32),
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_STAGING,
-            BindFlags: 0,
-            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32 | D3D11_CPU_ACCESS_WRITE.0 as u32,
-            MiscFlags: 0,
-        };
-
-        // Create a texture that the CPU can read
-        let mut texture = None;
-        unsafe {
-            self.d3d_device
-                .CreateTexture2D(&texture_desc, None, Some(&mut texture))?;
-        };
-
-        let texture = texture.unwrap();
-
-        // Copy the real texture to the staging texture
-        unsafe {
-            self.context.CopyResource(&texture, &self.frame_texture);
-        };
-
-        // Map the texture to enable CPU access
-        let mut mapped_resource = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            self.context.Map(
-                &texture,
-                0,
-                D3D11_MAP_READ_WRITE,
-                0,
-                Some(&mut mapped_resource),
-            )?;
-        };
-
-        // Get a slice of the mapped resource data
-        let mapped_frame_data = unsafe {
-            slice::from_raw_parts_mut(
-                mapped_resource.pData.cast(),
-                (self.height * mapped_resource.RowPitch) as usize,
-            )
-        };
-
-        // Create a frame buffer from the slice
-        let frame_buffer = FrameBuffer::new(
-            mapped_frame_data,
-            self.buffer,
-            self.width,
-            self.height,
-            mapped_resource.RowPitch,
-            mapped_resource.DepthPitch,
-            self.color_format,
-        );
-
-        Ok(frame_buffer)
+    #[must_use]
+    pub const fn device(&self) -> &ID3D11Device {
+        self.d3d_device
     }
 
-    /// Get a cropped frame buffer.
-    ///
-    /// # Arguments
-    ///
-    /// * `start_width` - The starting width of the cropped frame.
-    /// * `start_height` - The starting height of the cropped frame.
-    /// * `end_width` - The ending width of the cropped frame.
-    /// * `end_height` - The ending height of the cropped frame.
-    ///
-    /// # Returns
-    ///
-    /// A `FrameBuffer` containing the cropped frame data.
+    /// Gets the device context used for GPU operations on this frame.
+    #[inline]
+    #[must_use]
+    pub const fn device_context(&self) -> &ID3D11DeviceContext {
+        self.context
+    }
+
+    /// Gets the texture description of the frame.
+    #[inline]
+    #[must_use]
+    pub const fn desc(&self) -> &D3D11_TEXTURE2D_DESC {
+        &self.desc
+    }
+
+    /// Gets the frame buffer.
+    #[inline]
+    pub fn buffer(&'_ mut self) -> Result<FrameBuffer<'_>, Error> {
+        let staging = StagingTexture::new(
+            self.d3d_device,
+            self.width(),
+            self.height(),
+            self.desc.Format,
+        )?;
+
+        // Copy the GPU texture into a CPU-readable staging texture before mapping it.
+        unsafe {
+            self.context
+                .CopyResource(staging.texture(), &self.frame_texture);
+        }
+
+        let mapped_texture = MappedStagingTexture::map_owned(self.context, staging)?;
+
+        Ok(FrameBuffer::from_mapped(
+            mapped_texture,
+            self.width(),
+            self.height(),
+            self.color_format,
+        ))
+    }
+
+    /// Gets a cropped frame buffer.
     #[inline]
     pub fn buffer_crop(
-        &mut self,
-        start_width: u32,
-        start_height: u32,
-        end_width: u32,
-        end_height: u32,
+        &'_ mut self,
+        start_x: u32,
+        start_y: u32,
+        end_x: u32,
+        end_y: u32,
     ) -> Result<FrameBuffer<'_>, Error> {
-        if start_width >= end_width || start_height >= end_height {
+        if start_x >= end_x || start_y >= end_y {
             return Err(Error::InvalidSize);
         }
 
-        let texture_width = end_width - start_width;
-        let texture_height = end_height - start_height;
+        let texture_width = end_x - start_x;
+        let texture_height = end_y - start_y;
 
-        // Texture Settings
-        let texture_desc = D3D11_TEXTURE2D_DESC {
-            Width: texture_width,
-            Height: texture_height,
-            MipLevels: 1,
-            ArraySize: 1,
-            Format: DXGI_FORMAT(self.color_format as i32),
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            Usage: D3D11_USAGE_STAGING,
-            BindFlags: 0,
-            CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32 | D3D11_CPU_ACCESS_WRITE.0 as u32,
-            MiscFlags: 0,
-        };
-
-        // Create a texture that the CPU can read
-        let mut texture = None;
-        unsafe {
-            self.d3d_device
-                .CreateTexture2D(&texture_desc, None, Some(&mut texture))?;
-        };
-        let texture = texture.unwrap();
+        let staging = StagingTexture::new(
+            self.d3d_device,
+            texture_width,
+            texture_height,
+            self.desc.Format,
+        )?;
 
         // Box settings
         let resource_box = D3D11_BOX {
-            left: start_width,
-            top: start_height,
+            left: start_x,
+            top: start_y,
             front: 0,
-            right: end_width,
-            bottom: end_height,
+            right: end_x,
+            bottom: end_y,
             back: 1,
         };
 
-        // Copy the real texture to the staging texture
+        // Copy the requested sub-rectangle into a CPU-readable staging texture.
         unsafe {
             self.context.CopySubresourceRegion(
-                &texture,
+                staging.texture(),
                 0,
                 0,
                 0,
@@ -343,70 +253,33 @@ impl<'a> Frame<'a> {
                 0,
                 Some(&resource_box),
             );
-        };
+        }
 
-        // Map the texture to enable CPU access
-        let mut mapped_resource = D3D11_MAPPED_SUBRESOURCE::default();
-        unsafe {
-            self.context.Map(
-                &texture,
-                0,
-                D3D11_MAP_READ_WRITE,
-                0,
-                Some(&mut mapped_resource),
-            )?;
-        };
+        let mapped_texture = MappedStagingTexture::map_owned(self.context, staging)?;
 
-        // Get a slice of the mapped resource data
-        let mapped_frame_data = unsafe {
-            slice::from_raw_parts_mut(
-                mapped_resource.pData.cast(),
-                (texture_height * mapped_resource.RowPitch) as usize,
-            )
-        };
-
-        // Create a frame buffer from the slice
-        let frame_buffer = FrameBuffer::new(
-            mapped_frame_data,
-            self.buffer,
+        Ok(FrameBuffer::from_mapped(
+            mapped_texture,
             texture_width,
             texture_height,
-            mapped_resource.RowPitch,
-            mapped_resource.DepthPitch,
             self.color_format,
-        );
-
-        Ok(frame_buffer)
+        ))
     }
 
     /// Gets the frame buffer without the title bar.
-    ///
-    /// # Returns
-    ///
-    /// A `FrameBuffer` containing the frame data without the title bar.
     #[inline]
-    pub fn buffer_without_title_bar(&mut self) -> Result<FrameBuffer<'_>, Error> {
+    pub fn buffer_without_title_bar(&'_ mut self) -> Result<FrameBuffer<'_>, Error> {
         if let Some(title_bar_height) = self.title_bar_height {
-            if title_bar_height >= self.height {
+            if title_bar_height >= self.height() {
                 return Err(Error::InvalidTitleBarSize);
             }
 
-            self.buffer_crop(0, title_bar_height, self.width, self.height)
+            self.buffer_crop(0, title_bar_height, self.width(), self.height())
         } else {
             self.buffer()
         }
     }
 
-    /// Save the frame buffer as an image to the specified path.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - The path where the image will be saved.
-    /// * `format` - The `ImageFormat` of the saved image.
-    ///
-    /// # Returns
-    ///
-    /// An empty `Result` if successful, or an `Error` if there was an issue saving the image.
+    /// Saves the frame buffer as an image to the specified path.
     #[inline]
     pub fn save_as_image<T: AsRef<Path>>(
         &mut self,
@@ -421,6 +294,27 @@ impl<'a> Frame<'a> {
     }
 }
 
+enum FrameBufferBacking<'a> {
+    Borrowed(&'a mut [u8]),
+    Mapped(MappedStagingTexture<'a>),
+}
+
+impl FrameBufferBacking<'_> {
+    const fn as_slice(&self, height: u32) -> &[u8] {
+        match self {
+            Self::Borrowed(buffer) => buffer,
+            Self::Mapped(texture) => texture.as_slice(height),
+        }
+    }
+
+    const fn as_mut_slice(&mut self, height: u32) -> &mut [u8] {
+        match self {
+            Self::Borrowed(buffer) => buffer,
+            Self::Mapped(texture) => texture.as_mut_slice(height),
+        }
+    }
+}
+
 /// Represents a frame buffer containing pixel data.
 ///
 /// # Example
@@ -430,8 +324,7 @@ impl<'a> Frame<'a> {
 /// buffer.save_as_image("screenshot.png", ImageFormat::Png)?;
 /// ```
 pub struct FrameBuffer<'a> {
-    raw_buffer: &'a mut [u8],
-    buffer: &'a mut Vec<u8>,
+    backing: FrameBufferBacking<'a>,
     width: u32,
     height: u32,
     row_pitch: u32,
@@ -440,26 +333,11 @@ pub struct FrameBuffer<'a> {
 }
 
 impl<'a> FrameBuffer<'a> {
-    /// Creates a new `FrameBuffer`.
-    ///
-    /// # Arguments
-    ///
-    /// * `raw_buffer` - A mutable reference to the raw pixel data buffer, which may include padding.
-    /// * `buffer` - A mutable reference to a buffer used for copying pixel data without padding.
-    /// * `width` - The width of the frame buffer.
-    /// * `height` - The height of the frame buffer.
-    /// * `row_pitch` - The row pitch of the frame buffer.
-    /// * `depth_pitch` - The depth pitch of the frame buffer.
-    /// * `color_format` - The color format of the frame buffer.
-    ///
-    /// # Returns
-    ///
-    /// A new `FrameBuffer` instance.
-    #[must_use]
+    /// Constructs a new `FrameBuffer`.
     #[inline]
+    #[must_use]
     pub const fn new(
         raw_buffer: &'a mut [u8],
-        buffer: &'a mut Vec<u8>,
         width: u32,
         height: u32,
         row_pitch: u32,
@@ -467,8 +345,26 @@ impl<'a> FrameBuffer<'a> {
         color_format: ColorFormat,
     ) -> Self {
         Self {
-            raw_buffer,
-            buffer,
+            backing: FrameBufferBacking::Borrowed(raw_buffer),
+            width,
+            height,
+            row_pitch,
+            depth_pitch,
+            color_format,
+        }
+    }
+
+    const fn from_mapped(
+        mapped_texture: MappedStagingTexture<'a>,
+        width: u32,
+        height: u32,
+        color_format: ColorFormat,
+    ) -> Self {
+        let row_pitch = mapped_texture.row_pitch();
+        let depth_pitch = mapped_texture.depth_pitch();
+
+        Self {
+            backing: FrameBufferBacking::Mapped(mapped_texture),
             width,
             height,
             row_pitch,
@@ -478,97 +374,94 @@ impl<'a> FrameBuffer<'a> {
     }
 
     /// Gets the width of the frame buffer.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn width(&self) -> u32 {
         self.width
     }
 
     /// Gets the height of the frame buffer.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn height(&self) -> u32 {
         self.height
     }
 
     /// Gets the row pitch of the frame buffer.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn row_pitch(&self) -> u32 {
         self.row_pitch
     }
 
     /// Gets the depth pitch of the frame buffer.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn depth_pitch(&self) -> u32 {
         self.depth_pitch
     }
 
-    /// Checks if the buffer has padding.
-    #[must_use]
+    /// Gets the color format of the frame buffer.
     #[inline]
+    #[must_use]
+    pub const fn color_format(&self) -> ColorFormat {
+        self.color_format
+    }
+
+    /// Checks if the buffer has padding.
+    #[inline]
+    #[must_use]
     pub const fn has_padding(&self) -> bool {
-        self.width * 4 != self.row_pitch
+        self.width * self.bytes_per_pixel() != self.row_pitch
     }
 
     /// Gets the raw pixel data, which may include padding.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn as_raw_buffer(&mut self) -> &mut [u8] {
-        self.raw_buffer
+        self.backing.as_mut_slice(self.height)
     }
 
     /// Gets the pixel data without padding.
-    ///
-    /// # Returns
-    ///
-    /// A mutable reference to the buffer containing pixel data without padding.
     #[inline]
-    pub fn as_nopadding_buffer(&mut self) -> Result<&mut [u8], Error> {
+    #[must_use]
+    pub fn as_nopadding_buffer<'b>(&'b self, buffer: &'b mut Vec<u8>) -> &'b [u8] {
+        let raw_buffer = self.backing.as_slice(self.height);
+
         if !self.has_padding() {
-            return Ok(self.raw_buffer);
+            return raw_buffer;
         }
 
-        let multiplier = match self.color_format {
-            ColorFormat::Rgba16F => 8,
-            ColorFormat::Rgba8 => 4,
-            ColorFormat::Bgra8 => 4,
-        };
-
-        let frame_size = (self.width * self.height * multiplier) as usize;
-        if self.buffer.capacity() < frame_size {
-            self.buffer.resize(frame_size, 0);
+        let width = self.width;
+        let height = self.height;
+        let row_pitch = self.row_pitch;
+        let multiplier = self.bytes_per_pixel();
+        let frame_size = (width * height * multiplier) as usize;
+        if buffer.len() < frame_size {
+            buffer.resize(frame_size, 0);
         }
 
-        let width_size = (self.width * multiplier) as usize;
-        let buffer_address = self.buffer.as_mut_ptr() as isize;
-        (0..self.height).into_par_iter().for_each(|y| {
-            let index = (y * self.row_pitch) as usize;
-            let ptr = buffer_address as *mut u8;
+        let width_size = (width * multiplier) as usize;
+        let buffer_address = buffer.as_mut_ptr() as usize;
+        let raw_buffer_address = raw_buffer.as_ptr() as usize;
+        (0..height).into_par_iter().for_each(|y| {
+            let index = (y * row_pitch) as usize;
+            let src = raw_buffer_address as *const u8;
+            let dst = buffer_address as *mut u8;
 
             unsafe {
                 ptr::copy_nonoverlapping(
-                    self.raw_buffer.as_ptr().add(index),
-                    ptr.add(y as usize * width_size),
+                    src.add(index),
+                    dst.add(y as usize * width_size),
                     width_size,
                 );
             }
         });
 
-        Ok(&mut self.buffer[0..frame_size])
+        &buffer[0..frame_size]
     }
 
-    /// Save the frame buffer as an image to the specified path.
-    ///
-    /// # Arguments
-    ///
-    /// * `path` - The path where the image will be saved.
-    /// * `format` - The image format to use for saving.
-    ///
-    /// # Returns
-    ///
-    /// `Ok(())` if the image is successfully saved, or an `Error` if an error occurred.
+    /// Saves the frame buffer as an image to the specified path.
     #[inline]
     pub fn save_as_image<T: AsRef<Path>>(
         &mut self,
@@ -578,8 +471,15 @@ impl<'a> FrameBuffer<'a> {
         let width = self.width;
         let height = self.height;
 
-        let bytes = ImageEncoder::new(format, self.color_format).encode(
-            self.as_nopadding_buffer()?,
+        let pixel_format = match self.color_format {
+            ColorFormat::Rgba8 => ImageEncoderPixelFormat::Rgba8,
+            ColorFormat::Bgra8 => ImageEncoderPixelFormat::Bgra8,
+            _ => return Err(ImageEncoderError::UnsupportedFormat.into()),
+        };
+
+        let mut buffer = Vec::new();
+        let bytes = ImageEncoder::new(format, pixel_format)?.encode(
+            self.as_nopadding_buffer(&mut buffer),
             width,
             height,
         )?;
@@ -587,5 +487,14 @@ impl<'a> FrameBuffer<'a> {
         fs::write(path, bytes)?;
 
         Ok(())
+    }
+
+    #[inline]
+    #[must_use]
+    const fn bytes_per_pixel(&self) -> u32 {
+        match self.color_format {
+            ColorFormat::Rgba16F => 8,
+            ColorFormat::Rgba8 | ColorFormat::Bgra8 => 4,
+        }
     }
 }

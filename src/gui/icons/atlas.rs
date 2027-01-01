@@ -86,7 +86,7 @@ impl Page {
         if let Some(image) = &mut self.initial {
             for (row, line) in mask.chunks_exact(pixels).enumerate() {
                 let offset = (y + row) * self.side + x;
-                for (dst, &alpha) in image.pixels[offset..][..pixels].iter_mut().zip(line) {
+                for (dst, &alpha) in image.pixels_mut()[offset..][..pixels].iter_mut().zip(line) {
                     *dst = Color32::from_white_alpha(alpha);
                 }
             }

@@ -5,7 +5,7 @@ import tempfile
 from scripts.dev_cache_paths import unit_test_parent
 import unittest
 
-from scripts.check_native import discover_crates, needs_egui_checkouts, select_crates
+from scripts.check_native import discover_crates, needs_patched_crates, select_crates
 
 
 class NativeCheckDiscoveryTests(unittest.TestCase):
@@ -58,11 +58,11 @@ class NativeCheckDiscoveryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 discover_crates(repo)
 
-    def test_only_packages_built_from_egui_checkouts_recreate_them(self):
+    def test_only_packages_built_from_patched_crates_recreate_them(self):
         repo = Path(__file__).resolve().parents[2]
         crates = {"recorder_worker": "native/recorder_worker/Cargo.toml"}
-        self.assertFalse(needs_egui_checkouts(repo, crates, ["recorder_worker"]))
-        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-native-egui-") as directory:
+        self.assertFalse(needs_patched_crates(repo, crates, ["recorder_worker"]))
+        with tempfile.TemporaryDirectory(dir=unit_test_parent(), prefix="sgt-native-patched-") as directory:
             fixture = Path(directory)
             manifest = fixture / "native" / "ui" / "Cargo.toml"
             manifest.parent.mkdir(parents=True)
@@ -71,7 +71,7 @@ class NativeCheckDiscoveryTests(unittest.TestCase):
                 encoding="utf-8",
             )
             crates = {"ui": "native/ui/Cargo.toml"}
-            self.assertTrue(needs_egui_checkouts(fixture, crates, ["ui"]))
+            self.assertTrue(needs_patched_crates(fixture, crates, ["ui"]))
 
 
 if __name__ == "__main__":

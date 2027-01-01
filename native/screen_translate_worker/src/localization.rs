@@ -1,3 +1,4 @@
+use crate::runtime::Runtime;
 use anyhow::{Context, Result, bail};
 use image::{ImageReader, Limits, RgbImage};
 use ort::{session::Session, session::builder::GraphOptimizationLevel, value::Tensor};
@@ -16,31 +17,14 @@ pub(crate) struct Locator {
 }
 
 impl Locator {
-    pub(crate) fn load(runtime: &Path, model: &Path) -> Result<Self> {
-        if !ort::init_from(runtime.join("onnxruntime.dll"))?.commit() {
-            bail!("ONNX Runtime was initialized before the worker handshake");
-        }
-        let session = Session::builder()?
-            .with_intra_threads(2)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_inter_threads(1)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_memory_pattern(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_parallel_execution(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_optimization_level(GraphOptimizationLevel::Disable)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .commit_from_file(model)
+    pub(crate) fn load(runtime: &Runtime, model: &Path) -> Result<Self> {
+        let session = runtime
+            .open_on_gpu(model, GraphOptimizationLevel::Disable)
             .context("load text locator on DirectML")?;
         let mut locator = Self {
             session,
             max_side: SMALL_SIDE,
         };
-        locator.warm(320, 320)?;
-        locator.warm(960, 544)?;
         // The first pass also prepares the size. Only a slow one needs a second look.
         locator.max_side = largest_side(locator.warm(1600, 896)?);
         if locator.max_side < FULL_SIDE {

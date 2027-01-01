@@ -6,7 +6,7 @@ on:
       - "screen-record/**"
       - "native/recorder_worker/**"
       - "src/overlay/screen_record/**"
-      - "scripts/setup-egui-snarl.ps1"
+      - "scripts/patched-crates.ps1"
       - "scripts/package_recorder_components.py"
       - "scripts/build-recorder-component-packs.ps1"
       - "scripts/check-recorder-worker-format.ps1"
@@ -18,7 +18,7 @@ on:
       - "screen-record/**"
       - "native/recorder_worker/**"
       - "src/overlay/screen_record/**"
-      - "scripts/setup-egui-snarl.ps1"
+      - "scripts/patched-crates.ps1"
       - "scripts/package_recorder_components.py"
       - "scripts/build-recorder-component-packs.ps1"
       - "scripts/check-recorder-worker-format.ps1"
@@ -35,10 +35,10 @@ jobs:
         working-directory: screen-record
         shell: pwsh
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: screen-record/package-lock.json
       - run: npm ci
@@ -53,7 +53,7 @@ jobs:
   recorder-worker:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           targets: x86_64-pc-windows-msvc
@@ -62,7 +62,7 @@ jobs:
         run: ./scripts/check-recorder-worker-format.ps1
       - name: Restore pinned egui dependencies
         shell: pwsh
-        run: ./scripts/setup-egui-snarl.ps1
+        run: ./scripts/patched-crates.ps1
       - name: Test deterministic package and release fault contracts
         shell: pwsh
         run: >-

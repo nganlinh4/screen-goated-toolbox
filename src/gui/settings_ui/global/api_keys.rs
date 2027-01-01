@@ -32,7 +32,7 @@ fn secret_row(ui: &mut egui::Ui, id: &str, value: &mut String, visible: &mut boo
             changed = ui
                 .add(
                     egui::TextEdit::singleline(value)
-                        .id(egui::Id::new(id))
+                        .id(egui::Id::unique(id))
                         .password(!*visible)
                         .desired_width(width),
                 )
@@ -55,7 +55,7 @@ fn url_row(ui: &mut egui::Ui, id: &str, value: &mut String, status: Option<Strin
             changed = ui
                 .add(
                     egui::TextEdit::singleline(value)
-                        .id(egui::Id::new(id))
+                        .id(egui::Id::unique(id))
                         .desired_width(width),
                 )
                 .changed();
@@ -220,9 +220,10 @@ pub(super) fn render_api_keys_card(
                         let _ = open::that("https://docs.ollama.com/api/introduction#base-url");
                     }
                 });
-                let status = ui
-                    .ctx()
-                    .memory(|mem| mem.data.get_temp::<String>(egui::Id::new("ollama_status")));
+                let status = ui.ctx().memory(|mem| {
+                    mem.data
+                        .get_temp::<String>(egui::Id::unique("ollama_status"))
+                });
                 if url_row(
                     ui,
                     "settings_api_key_ollama_url",

@@ -44,7 +44,8 @@ function cssRules(document) {
 }
 
 function rule(document, selector) {
-  const found = cssRules(document).find(candidate => candidate.selectorText === selector);
+  const plain = text => text?.replace(/,\s+/g, ',');
+  const found = cssRules(document).find(candidate => plain(candidate.selectorText) === plain(selector));
   assert.ok(found, `missing rule ${selector}`);
   return found.style;
 }
@@ -107,7 +108,7 @@ const scenarios = {
     assert.equal(hidden.getPropertyValue('display'), 'none');
     assert.equal(hidden.getPropertyPriority('display'), 'important');
     const textOnly = rule(h.document, '.result-card[data-presentation="text_only"]');
-    assert.equal(textOnly.getPropertyValue('background'), 'transparent');
+    assert.equal(textOnly.getPropertyValue('background-color'), 'transparent');
     assert.equal(textOnly.getPropertyValue('box-shadow'), 'none');
     assert.equal(textOnly.getPropertyValue('border-radius'), '3px');
     assert.equal(textOnly.getPropertyValue('user-select'), 'text');
@@ -130,7 +131,8 @@ const scenarios = {
     assert.equal(element.style.getPropertyValue('--sgt-box-radius'), '8px');
     const shadow = element.querySelector('.direct-host').shadowRoot;
     assert.equal(shadow.querySelector('.result-body').textContent.trim(), 'hello world');
-    const scopedText = [...shadow.querySelectorAll('style')].map(style => style.textContent).join('\n');
+    const scopedText = [...shadow.adoptedStyleSheets].flatMap(sheet => [...sheet.cssRules])
+      .map(scoped => scoped.cssText).join('\n');
     assert.match(scopedText, /\.result-body/);
     assert.match(scopedText, /:host/);
     assert.ok(cssRules(h.document).every(candidate => !/\.result-body/.test(candidate.selectorText || '')),
@@ -210,7 +212,7 @@ const scenarios = {
     h.window.applyHostCommand({ type: 'drag_settled', gesture_id: start.gesture_id,
       cards: [{ id: 1, visible: true, rect: { x: 60, y: 50, width: 400, height: 200 } }] });
     assert.equal(container.style.visibility, '');
-    assert.equal(h.document.querySelector('.result-card[data-id="1"]').style.transform, 'translate3d(60px,50px,0)');
+    assert.equal(h.document.querySelector('.result-card[data-id="1"]').style.transform, 'translate3d(60px, 50px, 0px)');
     assert.equal(h.messages.at(-1).action, 'restore_clickable_regions');
   },
 

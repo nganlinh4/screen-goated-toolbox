@@ -66,8 +66,7 @@ pub static MOUSE_POSITIONS: LazyLock<Mutex<VecDeque<MousePosition>>> =
     LazyLock::new(|| Mutex::new(VecDeque::new()));
 pub static IS_RECORDING: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));
-/// Stores the last capture-start error so `stop_recording` can report it.
-pub static CAPTURE_ERROR: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
+/// Why the last recording could not be completed, for `stop_recording` to report.
 pub static FINALIZATION_ERROR: LazyLock<Mutex<Option<String>>> = LazyLock::new(|| Mutex::new(None));
 pub static SHOULD_STOP: LazyLock<Arc<AtomicBool>> =
     LazyLock::new(|| Arc::new(AtomicBool::new(false)));

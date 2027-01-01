@@ -1,6 +1,4 @@
 use anyhow::{Context, Result};
-use image::ImageEncoder as _;
-use image::codecs::png::PngEncoder;
 
 use super::geometry::{PixelRegion, background_sample_region};
 fn reconstruct_blob_image_with_background(
@@ -63,15 +61,8 @@ pub(super) fn reconstruct_shaped_blob(
     repaired
 }
 pub(super) fn encode_data_url(image: &image::RgbaImage) -> Result<String> {
-    let mut png = Vec::new();
-    PngEncoder::new(&mut png)
-        .write_image(
-            image.as_raw(),
-            image.width(),
-            image.height(),
-            image::ExtendedColorType::Rgba8,
-        )
-        .context("reconstructed region encoding failed")?;
+    let png =
+        crate::image_decode::encode_png(image).context("reconstructed region encoding failed")?;
     Ok(crate::overlay::utils::media::data_url("image/png", &png))
 }
 fn inpaint_regions(

@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 
 #[test]
 fn verified_restart_retains_file_and_directory_guards_until_launch_returns() {
@@ -19,7 +18,7 @@ fn verified_restart_retains_file_and_directory_guards_until_launch_returns() {
         version: "9.9.9".into(),
         asset_name: path.file_name().unwrap().to_str().unwrap().into(),
         size_bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(bytes)),
+        sha256: crate::crypto::sha256_hex(bytes),
     };
     let current = directory.join("current.exe");
     let failed: Result<()> = staged.with_verified_path_beside(&current, |_| {
@@ -68,7 +67,7 @@ fn verified_update_starts_directly_from_the_guarded_file_without_a_script() {
         version: "9.9.8".into(),
         asset_name: path.file_name().unwrap().to_str().unwrap().into(),
         size_bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(&bytes)),
+        sha256: crate::crypto::sha256_hex(&bytes),
     };
 
     // The image is created while the verification guards are still held, so

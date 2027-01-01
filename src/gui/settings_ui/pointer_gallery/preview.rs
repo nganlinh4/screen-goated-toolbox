@@ -280,10 +280,9 @@ fn write_cached_preview_png(path: &Path, image: &egui::ColorImage) -> Option<()>
         return None;
     }
 
-    let width = image.size[0] as u32;
-    let height = image.size[1] as u32;
+    let [width, height] = image.resolution().map(|side| side as u32);
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for pixel in &image.pixels {
+    for pixel in image.pixels() {
         rgba.extend_from_slice(&pixel.to_array());
     }
 
@@ -455,8 +454,8 @@ mod preview_tests {
         let image = egui::ColorImage::new([16, 16], pixels);
         write_cached_preview_png(&path, &image).unwrap();
         assert_eq!(
-            read_cached_preview_png(&path, 16).unwrap().pixels,
-            image.pixels
+            read_cached_preview_png(&path, 16).unwrap().pixels(),
+            image.pixels()
         );
         assert!(read_cached_preview_png(&path, 72).is_none());
     }

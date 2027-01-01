@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn first_media_processor_keeps_its_source_for_refine() {
-        let image = RefineContext::Image(vec![1, 2]);
+        let image = RefineContext::Image(vec![1, 2].into());
         let audio = RefineContext::Audio(vec![3, 4].into());
         assert!(retain_result_context("image", 2, true, &image));
         assert!(!retain_result_context("image", 2, false, &image));

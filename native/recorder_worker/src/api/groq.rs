@@ -14,4 +14,5 @@ mod retry;
 pub(crate) use chat_loop::{CHAT_COMPLETIONS_URL, send_with_retries};
 use http_error::http_error;
 pub(crate) use response_format::structured_response_format;
-use retry::{groq_rate_limit_retry_delay, retry_after_seconds, wait_for_groq_retry};
+use retry::groq_rate_limit_retry_delay;
+pub(crate) use retry::{retry_after_seconds, wait_for_groq_retry};

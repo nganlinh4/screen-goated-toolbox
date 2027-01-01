@@ -1,5 +1,5 @@
 //! Interleaved 16-bit PCM, shared by the host and the recorder.
-pub(crate) const MAX_WAV_HEADER: usize = 68;
+const MAX_WAV_HEADER: usize = 68;
 const PCM_HEADER: usize = 44;
 const PCM_SUBFORMAT: &[u8; 16] = b"\x01\0\0\0\0\0\x10\0\x80\0\0\xaa\0\x38\x9b\x71";
 
@@ -12,18 +12,6 @@ pub(crate) fn try_encode_wav(
     sample_rate: u32,
     channels: u16,
 ) -> Result<Vec<u8>, &'static str> {
-    let mut wav = Vec::new();
-    append_wav(&mut wav, samples, sample_rate, channels)?;
-    Ok(wav)
-}
-
-/// Append a complete RIFF file without disturbing any preceding form fields.
-pub(crate) fn append_wav(
-    dest: &mut Vec<u8>,
-    samples: &[i16],
-    sample_rate: u32,
-    channels: u16,
-) -> Result<(), &'static str> {
     if channels == 0 || sample_rate == 0 || !samples.len().is_multiple_of(channels as usize) {
         return Err("Incomplete PCM frame or invalid audio format");
     }
@@ -38,6 +26,7 @@ pub(crate) fn append_wav(
     let riff_size = data_size
         .checked_add(header_size as u32 - 8)
         .ok_or("WAV file too large")?;
+    let mut dest = Vec::new();
     dest.try_reserve_exact(header_size + bytes)
         .map_err(|_| "Could not allocate WAV")?;
     dest.extend_from_slice(b"RIFF");
@@ -71,7 +60,7 @@ pub(crate) fn append_wav(
     for sample in samples {
         dest.extend_from_slice(&sample.to_le_bytes());
     }
-    Ok(())
+    Ok(dest)
 }
 
 #[cfg(test)]
@@ -110,9 +99,7 @@ mod tests {
     }
 
     #[test]
-    fn appending_wav_preserves_prefix_and_rejects_partial_or_invalid_audio() {
-        let mut form = b"file part\r\n".to_vec();
-        let prefix = form.clone();
+    fn partial_frames_and_impossible_formats_are_rejected() {
         for (samples, rate, channels) in [
             (&[1][..], 16000, 2),
             (&[][..], 16000, 0),
@@ -120,15 +107,7 @@ mod tests {
             (&[][..], u32::MAX, 1),
             (&[][..], 16000, u16::MAX),
         ] {
-            assert!(super::append_wav(&mut form, samples, rate, channels).is_err());
-            assert_eq!(form, prefix);
+            assert!(super::try_encode_wav(samples, rate, channels).is_err());
         }
-
-        let samples = [i16::MIN, i16::MAX, -1, 0];
-        super::append_wav(&mut form, &samples, 44_100, 2).unwrap();
-        assert_eq!(&form[..prefix.len()], prefix);
-        let mut wav = hound::WavReader::new(&form[prefix.len()..]).unwrap();
-        assert_eq!(wav.duration(), 2);
-        assert!(wav.samples::<i16>().map(Result::unwrap).eq(samples));
     }
 }

@@ -58,9 +58,7 @@ impl crate::Instance for super::Instance {
             wgt::Dx12Compiler::StaticDxc => CompilerContainer::new_static_dxc().map_err(|e| {
                 crate::InstanceError::with_source(String::from("Failed to load static DXC"), e)
             })?,
-            wgt::Dx12Compiler::Fxc => CompilerContainer::new_fxc().map_err(|e| {
-                crate::InstanceError::with_source(String::from("Failed to load FXC"), e)
-            })?,
+            wgt::Dx12Compiler::Fxc => CompilerContainer::new_fxc(),
             wgt::Dx12Compiler::Auto => {
                 if cfg!(static_dxc) {
                     // Prefer static DXC if its compiled in
@@ -77,12 +75,7 @@ impl crate::Instance for super::Instance {
                         Ok(v) => v,
                         Err(super::shader_compilation::GetContainerError::FailedToLoad(..)) => {
                             // If it can't be found load FXC
-                            CompilerContainer::new_fxc().map_err(|e| {
-                                crate::InstanceError::with_source(
-                                    String::from("Failed to load FXC"),
-                                    e,
-                                )
-                            })?
+                            CompilerContainer::new_fxc()
                         }
                         Err(e) => {
                             // If another error occurs when loading static DXC return that error
@@ -165,9 +158,14 @@ impl crate::Instance for super::Instance {
 
     unsafe fn enumerate_adapters(
         &self,
-        _surface_hint: Option<&super::Surface>,
+        surface_hint: Option<&super::Surface>,
     ) -> Vec<crate::ExposedAdapter<super::Api>> {
         let adapters = auxil::dxgi::factory::enumerate_adapters(self.factory.clone());
+        // SGT modification: opening an adapter loads its whole driver, which takes 100-250 ms
+        // and 50-70 MB, and keeps a sleeping laptop GPU awake. A window needs only the GPU that
+        // drives the main display. DXGI lists it first, or the one the user chose for this app
+        // in Windows settings, so stop at the first adapter that opens.
+        let wanted = if surface_hint.is_some() { 1 } else { usize::MAX };
 
         adapters
             .into_iter()
@@ -184,6 +182,7 @@ impl crate::Instance for super::Instance {
                     self.telemetry,
                 )
             })
+            .take(wanted)
             .collect()
     }
 }

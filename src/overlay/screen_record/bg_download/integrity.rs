@@ -63,11 +63,7 @@ pub(super) fn copy_pinned(
             pin.bytes
         ));
     }
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let digest = crate::crypto::hex_lower(hasher.finalize());
     if digest != pin.sha256 {
         return Err("Background image does not match its pinned digest".to_string());
     }
@@ -79,10 +75,7 @@ mod tests {
     use super::*;
 
     fn pin_for(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
+        crate::crypto::sha256_hex(bytes)
     }
 
     fn copy(body: &[u8], sha256: &str, bytes: u64) -> Result<Vec<u8>, String> {

@@ -34,7 +34,11 @@ describe("TrimTrack thumbnails", () => {
     expect(container.querySelectorAll(".trim-thumb")).toHaveLength(240);
     expect(container.querySelectorAll(".trim-active-region")).toHaveLength(30);
     const strip = container.querySelector<HTMLElement>(".trim-thumbnails")!;
-    expect(strip.style.maskImage).toBe(buildTrimThumbnailMask(segmentWithTrims(30, 600).trimSegments!, 600));
+    // The DOM normalizes CSS numbers, so compare against the same mask after it did.
+    const expected = document.createElement("div");
+    expected.style.maskImage = buildTrimThumbnailMask(segmentWithTrims(30, 600).trimSegments!, 600);
+    expect(expected.style.maskImage).not.toBe("");
+    expect(strip.style.maskImage).toBe(expected.style.maskImage);
   });
 
   it("masks kept segments opaque and trimmed-out time dim", () => {

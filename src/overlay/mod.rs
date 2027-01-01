@@ -73,7 +73,7 @@ static CAPTURE_ACTIVITY: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomi
 
 #[cfg(debug_assertions)]
 fn mark_capture_activity() {
-    let _ = CAPTURE_ACTIVITY.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+    let _ = CAPTURE_ACTIVITY.try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
         Some(value.saturating_add(1))
     });
 }

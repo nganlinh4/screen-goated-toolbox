@@ -439,7 +439,7 @@ fn set_read_timeout(socket: &mut LiveSocket, timeout: Duration) -> Result<()> {
     Ok(())
 }
 
-fn close_info(frame: &tungstenite::protocol::CloseFrame) -> LiveCloseInfo {
+pub(crate) fn close_info(frame: &tungstenite::protocol::CloseFrame) -> LiveCloseInfo {
     LiveCloseInfo {
         code: frame.code.into(),
         reason: frame.reason.to_string(),

@@ -175,8 +175,7 @@ impl CursorCollectionSpec {
             .iter()
             .find(|(id, digest, _)| *id == self.id && *digest == archive.sha256)?;
         let (size, digest) = files[index];
-        let digest = sha2::digest::Output::<sha2::Sha256>::from(digest);
-        Some((size.into(), format!("{digest:x}").into()))
+        Some((size.into(), crate::crypto::hex_lower(digest).into()))
     }
 }
 

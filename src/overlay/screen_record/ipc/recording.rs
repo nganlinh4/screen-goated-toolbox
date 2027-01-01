@@ -3,11 +3,10 @@
 // encoding wait, and result construction.
 
 use super::super::engine::{
-    ACTIVE_CAPTURE_CONTROL, AUDIO_ENCODING_FINISHED, CAPTURE_ERROR, CaptureHandler,
-    ENCODING_FINISHED, IS_RECORDING, LAST_CAPTURE_FRAME_HEIGHT, LAST_CAPTURE_FRAME_WIDTH,
-    MIC_AUDIO_ENCODING_FINISHED, MIC_AUDIO_PATH, MIC_AUDIO_START_OFFSET_MS, MOUSE_POSITIONS,
-    SHOULD_STOP, VIDEO_PATH, WEBCAM_ENCODING_FINISHED, WEBCAM_VIDEO_PATH,
-    WEBCAM_VIDEO_START_OFFSET_MS,
+    ACTIVE_CAPTURE_CONTROL, AUDIO_ENCODING_FINISHED, CaptureHandler, ENCODING_FINISHED,
+    IS_RECORDING, LAST_CAPTURE_FRAME_HEIGHT, LAST_CAPTURE_FRAME_WIDTH, MIC_AUDIO_ENCODING_FINISHED,
+    MIC_AUDIO_PATH, MIC_AUDIO_START_OFFSET_MS, MOUSE_POSITIONS, SHOULD_STOP, VIDEO_PATH,
+    WEBCAM_ENCODING_FINISHED, WEBCAM_VIDEO_PATH, WEBCAM_VIDEO_START_OFFSET_MS,
 };
 use super::super::failure_cause::IpcRejection;
 use super::super::{MEDIA_SERVER_TOKEN, SERVER_PORT, input_capture};
@@ -19,7 +18,7 @@ use windows_capture::capture::GraphicsCaptureApiHandler;
 use windows_capture::monitor::Monitor;
 use windows_capture::settings::{
     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
-    MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings, SettingsOptions,
+    MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
 };
 
 fn capture_stop_state() -> String {
@@ -76,7 +75,6 @@ fn start_claimed(
     LAST_CAPTURE_FRAME_HEIGHT.store(0, std::sync::atomic::Ordering::Relaxed);
     ACTIVE_CAPTURE_CONTROL.lock().take();
     super::super::engine::EXTERNAL_CAPTURE_CONTROL.lock().take();
-    *CAPTURE_ERROR.lock() = None;
 
     let fps = args["fps"]
         .as_u64()
@@ -172,15 +170,13 @@ fn start_claimed(
 
         let settings = Settings::new(
             window,
-            SettingsOptions {
-                cursor_capture_settings: cursor_setting,
-                draw_border_settings: DrawBorderSettings::WithoutBorder,
-                secondary_window_settings: SecondaryWindowSettings::Default,
-                minimum_update_interval_settings: update_interval,
-                dirty_region_settings: DirtyRegionSettings::Default,
-                color_format: ColorFormat::Bgra8,
-                flags: flag_str,
-            },
+            cursor_setting,
+            DrawBorderSettings::WithoutBorder,
+            SecondaryWindowSettings::Default,
+            update_interval,
+            DirtyRegionSettings::Default,
+            ColorFormat::Bgra8,
+            flag_str,
         );
 
         match CaptureHandler::start_free_threaded(settings) {
@@ -190,7 +186,6 @@ fn start_claimed(
             Err(e) => {
                 let msg = format!("Window capture failed: {}", e);
                 eprintln!("[CaptureBackend] {}", msg);
-                *CAPTURE_ERROR.lock() = Some(msg.clone());
                 return Err(msg);
             }
         }
@@ -242,18 +237,16 @@ fn start_claimed(
 
         let settings = Settings::new(
             monitor,
-            SettingsOptions {
-                cursor_capture_settings: cursor_setting,
-                draw_border_settings: DrawBorderSettings::Default,
-                // Monitor capture does not need the Windows 11-only
-                // IncludeSecondaryWindows session flag. Requesting it on older
-                // Windows builds fails capture startup on multi-screen systems.
-                secondary_window_settings: SecondaryWindowSettings::Default,
-                minimum_update_interval_settings: update_interval,
-                dirty_region_settings: DirtyRegionSettings::Default,
-                color_format: ColorFormat::Bgra8,
-                flags: flag_str,
-            },
+            cursor_setting,
+            DrawBorderSettings::Default,
+            // Monitor capture does not need the Windows 11-only
+            // IncludeSecondaryWindows session flag. Requesting it on older
+            // Windows builds fails capture startup on multi-screen systems.
+            SecondaryWindowSettings::Default,
+            update_interval,
+            DirtyRegionSettings::Default,
+            ColorFormat::Bgra8,
+            flag_str,
         );
 
         match CaptureHandler::start_free_threaded(settings) {
@@ -263,7 +256,6 @@ fn start_claimed(
             Err(e) => {
                 let msg = format!("Display capture failed: {}", e);
                 eprintln!("[CaptureBackend] {}", msg);
-                *CAPTURE_ERROR.lock() = Some(msg.clone());
                 return Err(msg);
             }
         }
@@ -298,6 +290,44 @@ pub(super) fn handle_stop_recording() -> Result<serde_json::Value, IpcRejection>
         return super::super::compatibility_capture::stop();
     }
     stop_capture().map_err(IpcRejection::from)
+}
+
+fn writers_finished() -> bool {
+    [
+        &ENCODING_FINISHED,
+        &AUDIO_ENCODING_FINISHED,
+        &MIC_AUDIO_ENCODING_FINISHED,
+        &WEBCAM_ENCODING_FINISHED,
+    ]
+    .iter()
+    .all(|finished| finished.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// Waits until every file of the recording is complete. The editor opens right after
+/// this, so completion is noticed quickly.
+fn wait_for_writers(stage: &str, limit: std::time::Duration) -> bool {
+    const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_millis(5);
+    const REPORT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+    let start = std::time::Instant::now();
+    let mut next_report = REPORT_INTERVAL;
+    while !writers_finished() && start.elapsed() < limit {
+        if start.elapsed() >= next_report {
+            next_report += REPORT_INTERVAL;
+            eprintln!(
+                "[CaptureBackend][Stop] {stage} elapsed_ms={} state={}",
+                start.elapsed().as_millis(),
+                capture_stop_state()
+            );
+        }
+        std::thread::sleep(CHECK_INTERVAL);
+    }
+    let done = writers_finished();
+    eprintln!(
+        "[CaptureBackend][Stop] {stage}-done elapsed_ms={} done={done} state={}",
+        start.elapsed().as_millis(),
+        capture_stop_state()
+    );
+    done
 }
 
 fn stop_capture() -> Result<serde_json::Value, String> {
@@ -346,15 +376,6 @@ fn stop_capture() -> Result<serde_json::Value, String> {
         input_drain_start.elapsed().as_millis()
     );
 
-    // Check if capture failed to start (error stored by the capture thread).
-    // Give the capture thread a brief moment to report failure.
-    std::thread::sleep(std::time::Duration::from_millis(200));
-    if let Some(err_msg) = CAPTURE_ERROR.lock().take() {
-        *super::super::engine::FINALIZATION_ERROR.lock() = Some(err_msg.clone());
-        super::super::engine::SHOULD_STOP_AUDIO.store(true, std::sync::atomic::Ordering::SeqCst);
-        return Err(err_msg);
-    }
-
     // Wait for encoding to finish.
     //
     // Display capture: on_frame_arrived fires at ~50fps, quickly detects
@@ -365,37 +386,7 @@ fn stop_capture() -> Result<serde_json::Value, String> {
     //   (which still fires occasionally at 0.8-18fps from WGC) triggers
     //   shutdown_and_finalize → encoder.finish() (fast: transcode already
     //   completed from pump's EOF signals).
-    let start = std::time::Instant::now();
-    let mut last_wait_log_ms = 0u128;
-    while (!ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        || !AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        || !MIC_AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        || !WEBCAM_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst))
-        && start.elapsed().as_secs() < 10
-    {
-        let elapsed_ms = start.elapsed().as_millis();
-        if elapsed_ms.saturating_sub(last_wait_log_ms) >= 1000 {
-            last_wait_log_ms = elapsed_ms;
-            eprintln!(
-                "[CaptureBackend][Stop] wait elapsed_ms={} state={}",
-                elapsed_ms,
-                capture_stop_state()
-            );
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-
-    let encoding_done = ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        && AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        && MIC_AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-        && WEBCAM_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst);
-    eprintln!(
-        "[CaptureBackend][Stop] wait-done elapsed_ms={} done={} state={}",
-        start.elapsed().as_millis(),
-        encoding_done,
-        capture_stop_state()
-    );
-
+    let encoding_done = wait_for_writers("wait", std::time::Duration::from_secs(10));
     if !encoding_done {
         eprintln!(
             "[CaptureBackend] Encoding did not finish within timeout. \
@@ -419,37 +410,7 @@ fn stop_capture() -> Result<serde_json::Value, String> {
 
         // Give shutdown_and_finalize's spawned thread a moment to set
         // ENCODING_FINISHED after the capture thread is stopped.
-        let retry_start = std::time::Instant::now();
-        let mut last_retry_log_ms = 0u128;
-        while (!ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            || !AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            || !MIC_AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            || !WEBCAM_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst))
-            && retry_start.elapsed().as_secs() < 5
-        {
-            let elapsed_ms = retry_start.elapsed().as_millis();
-            if elapsed_ms.saturating_sub(last_retry_log_ms) >= 1000 {
-                last_retry_log_ms = elapsed_ms;
-                eprintln!(
-                    "[CaptureBackend][Stop] retry-wait elapsed_ms={} state={}",
-                    elapsed_ms,
-                    capture_stop_state()
-                );
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-
-        let retry_done = ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            && AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            && MIC_AUDIO_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst)
-            && WEBCAM_ENCODING_FINISHED.load(std::sync::atomic::Ordering::SeqCst);
-        eprintln!(
-            "[CaptureBackend][Stop] retry-done elapsed_ms={} done={} state={}",
-            retry_start.elapsed().as_millis(),
-            retry_done,
-            capture_stop_state()
-        );
-
+        let retry_done = wait_for_writers("retry", std::time::Duration::from_secs(5));
         if !retry_done {
             return Err("Recording failed: encoding did not complete in time. \
                  The recording files were retained; please try again."
@@ -545,6 +506,9 @@ fn stop_capture() -> Result<serde_json::Value, String> {
 }
 
 #[cfg(test)]
+mod live_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::Ordering;
@@ -570,5 +534,30 @@ mod tests {
         let retained = VIDEO_PATH.lock().unwrap().take();
         assert_eq!(stopped, Err("No active recording to stop".into()));
         assert_eq!(retained.as_deref(), Some("previous-recording.mp4"));
+    }
+
+    #[test]
+    fn a_stop_waits_for_the_last_writer_and_no_longer() {
+        let _claims = super::super::recording_state::CLAIM_TEST_LOCK
+            .lock()
+            .unwrap();
+        let short = std::time::Duration::from_millis(20);
+        for finished in [
+            &ENCODING_FINISHED,
+            &AUDIO_ENCODING_FINISHED,
+            &MIC_AUDIO_ENCODING_FINISHED,
+            &WEBCAM_ENCODING_FINISHED,
+        ] {
+            finished.store(false, Ordering::SeqCst);
+            assert!(!wait_for_writers("test", short));
+            let writer = std::thread::spawn(move || {
+                std::thread::sleep(short);
+                finished.store(true, Ordering::SeqCst);
+            });
+            let started = std::time::Instant::now();
+            assert!(wait_for_writers("test", std::time::Duration::from_secs(10)));
+            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+            writer.join().unwrap();
+        }
     }
 }

@@ -425,6 +425,7 @@ fn render_tools_after_storage_offscreen() -> anyhow::Result<()> {
                 unit: egui::MouseWheelUnit::Point,
                 delta: egui::vec2(0.0, -2400.0),
                 phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Wheel,
                 modifiers: egui::Modifiers::NONE,
             },
         ]

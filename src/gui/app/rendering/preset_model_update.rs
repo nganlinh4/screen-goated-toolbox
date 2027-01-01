@@ -44,7 +44,7 @@ fn show_dialog(ui: &mut egui::Ui, text: &LocaleText) -> PresetModelUpdateAction 
     let _modal = crate::gui::widgets::material_modal(
         ui.ctx(),
         &theme,
-        egui::Id::new("preset_model_update_modal"),
+        egui::Id::unique("preset_model_update_modal"),
         |ui| {
             ui.set_width(520.0);
 
@@ -95,7 +95,7 @@ fn show_dialog(ui: &mut egui::Ui, text: &LocaleText) -> PresetModelUpdateAction 
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("preset_model_update_modal_test_rect"),
+            egui::Id::unique("preset_model_update_modal_test_rect"),
             _modal.response.rect,
         );
     });
@@ -155,7 +155,7 @@ mod tests {
                 observed_rects.push(
                     context
                         .data(|data| {
-                            data.get_temp::<egui::Rect>(egui::Id::new(
+                            data.get_temp::<egui::Rect>(egui::Id::unique(
                                 "preset_model_update_modal_test_rect",
                             ))
                         })

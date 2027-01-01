@@ -121,8 +121,8 @@ pub fn try_instant_process(preset_idx: usize) -> bool {
     let copied = copy_selection(
         CopyTiming {
             key_gap: Duration::from_millis(15),
-            poll_interval: Duration::from_millis(20),
-            polls: 6,
+            poll_interval: Duration::from_millis(5),
+            polls: 24,
         },
         || false,
     );

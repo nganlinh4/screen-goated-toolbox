@@ -14,6 +14,7 @@ pub(crate) fn start_per_app_capture(
 ) -> Result<CaptureWorker> {
     use std::collections::VecDeque;
     use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
+    use windows::Win32::System::Com::COINIT_MULTITHREADED;
 
     CaptureWorker::spawn_ready("sgt-per-app-capture", move |capture_stop, ready| {
         let fail = |reason: String| {
@@ -21,10 +22,10 @@ pub(crate) fn start_per_app_capture(
             ready.failed(reason);
         };
         // Initialize COM for this thread (required for WASAPI)
-        if wasapi::initialize_mta().is_err() {
+        let Ok(_apartment) = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED) else {
             fail("per-app capture COM initialization failed".to_string());
             return;
-        }
+        };
 
         // Create loopback capture client for the specified process
         // include_tree=true to include child processes (browsers often use separate audio processes)
@@ -43,7 +44,7 @@ pub(crate) fn start_per_app_capture(
         let desired_format = WaveFormat::new(
             16, // bits per sample
             16, // valid bits
-            &SampleType::Int,
+            SampleType::Int,
             16000, // 16kHz sample rate
             1,     // mono
             None,
@@ -59,7 +60,8 @@ pub(crate) fn start_per_app_capture(
         };
 
         let mut audio_client = audio_client;
-        if let Err(e) = audio_client.initialize_client(&desired_format, &Direction::Capture, &mode)
+        if let Err(e) =
+            audio_client.initialize_client(&desired_format, Direction::Capture, mode, None)
         {
             fail(format!(
                 "per-app capture initialization failed (requires Windows 10 1903 or later): {e:?}"

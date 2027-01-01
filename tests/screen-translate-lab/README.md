@@ -99,7 +99,8 @@ leave the key alone; `frozen.sha256` lists the reviewed images and keys. Rebuild
 needs a network connection for fonts and photos and can change pixels, so compare
 workers only on the same frozen images.
 
-`score.py` uses the newest installed worker unless `--worker` names one. It reports
+`score.py` uses the newest installed worker, models and ONNX Runtime unless `--worker`,
+`--models` or `--runtime` names another. It reports
 characters missed, read wrongly and invented, in total and per script. Only one worker
 may be loaded at a time, because two can reset the graphics driver; the script refuses
 to start a second. To compare speed, run two workers in turn, several times: other work

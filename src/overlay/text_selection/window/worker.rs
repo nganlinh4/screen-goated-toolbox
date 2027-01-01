@@ -35,8 +35,8 @@ unsafe fn worker_thread(hwnd_val: usize, preset_idx_for_thread: usize, generatio
         let copied = copy_selection(
             CopyTiming {
                 key_gap: Duration::from_millis(20),
-                poll_interval: Duration::from_millis(25),
-                polls: 10,
+                poll_interval: Duration::from_millis(5),
+                polls: 50,
             },
             || !selection_still_wanted(),
         );

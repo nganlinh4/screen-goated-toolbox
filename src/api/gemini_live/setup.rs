@@ -41,6 +41,7 @@ pub enum TranscriptionMode {
 pub struct LiveSetupBuilder {
     api_model: String,
     max_output_tokens: Option<u32>,
+    accepts_media_resolution: bool,
     generation: Value,
     setup: Map<String, Value>,
 }
@@ -49,19 +50,26 @@ impl LiveSetupBuilder {
     pub fn new(api_model: &str) -> Self {
         let mut generation = json!({ "responseModalities": ["AUDIO"] });
         crate::model_config::apply_live_generation_config(&mut generation, api_model);
-        let max_output_tokens = crate::model_config::live_endpoint_profile(api_model)
-            .and_then(|profile| profile.max_output_tokens);
+        let profile = crate::model_config::live_endpoint_profile(api_model);
+        let max_output_tokens = profile.and_then(|profile| profile.max_output_tokens);
+        // Endpoints that only listen refuse the whole setup over this field.
+        let accepts_media_resolution = !profile.is_some_and(|profile| {
+            matches!(profile.protocol, Some("live-translate" | "live-transcribe"))
+        });
 
         Self {
             api_model: api_model.to_string(),
             max_output_tokens,
+            accepts_media_resolution,
             generation,
             setup: Map::new(),
         }
     }
 
     pub fn media_resolution(mut self, resolution: MediaResolution) -> Self {
-        self.generation["mediaResolution"] = resolution.api_value().into();
+        if self.accepts_media_resolution {
+            self.generation["mediaResolution"] = resolution.api_value().into();
+        }
         self
     }
 
@@ -166,6 +174,26 @@ mod tests {
             let generation = &payload["setup"]["generationConfig"];
             assert_eq!(generation["maxOutputTokens"], limit);
             assert!(generation["thinkingConfig"].get(thinking_key).is_some());
+        }
+    }
+
+    #[test]
+    fn media_resolution_is_left_out_where_the_endpoint_refuses_it() {
+        let sent = |model: &str| {
+            let setup = LiveSetupBuilder::new(model)
+                .media_resolution(MediaResolution::Low)
+                .build();
+            setup["setup"]["generationConfig"]
+                .get("mediaResolution")
+                .is_some()
+        };
+        assert!(sent(GEMINI_LIVE_API_MODEL_3_1));
+        for model in crate::model_config::get_all_models() {
+            let protocol = crate::model_config::live_endpoint_profile(&model.full_name)
+                .and_then(|profile| profile.protocol);
+            if matches!(protocol, Some("live-translate" | "live-transcribe")) {
+                assert!(!sent(&model.full_name), "{}", model.full_name);
+            }
         }
     }
 

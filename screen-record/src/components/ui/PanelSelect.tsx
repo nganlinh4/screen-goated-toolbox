@@ -15,6 +15,7 @@ import { motion } from 'motion/react';
 
 import { cn } from '@/lib/utils';
 import { useFieldLabelId } from '@/components/ui/FieldLabelContext';
+import { useCloseOnOutsidePress } from '@/hooks/useCloseOnOutsidePress';
 
 export interface PanelSelectOption {
   value: string;
@@ -151,6 +152,7 @@ export function PanelSelect({
 }: PanelSelectProps) {
   const labelId = useFieldLabelId(ariaLabelledBy);
   const [open, setOpen] = React.useState(false);
+  const { triggerRef, contentProps } = useCloseOnOutsidePress(open, () => setOpen(false));
   const [query, setQuery] = React.useState('');
   const searchInputRef = React.useRef<HTMLInputElement | null>(null);
   const normalizedValue = value.trim().toLocaleLowerCase();
@@ -211,6 +213,7 @@ export function PanelSelect({
     <Popover.Root open={open} onOpenChange={setOpen} modal={false}>
       <Popover.Trigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           aria-label={ariaLabel}
@@ -238,6 +241,7 @@ export function PanelSelect({
           align="start"
           className="panel-select-popover z-[95]"
           onOpenAutoFocus={(event) => event.preventDefault()}
+          {...contentProps}
         >
           <motion.div
             className={cn(

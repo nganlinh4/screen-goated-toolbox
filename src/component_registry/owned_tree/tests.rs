@@ -5,10 +5,7 @@ use super::{cleanup_owned, regular_files};
 fn temp_root(name: &str) -> PathBuf {
     let mut nonce = [0_u8; 8];
     getrandom::fill(&mut nonce).unwrap();
-    let suffix = nonce
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let suffix = crate::crypto::hex_lower(nonce);
     let root = crate::paths::test_scratch_dir().join(format!("sgt-owned-tree-{name}-{suffix}"));
     std::fs::create_dir(&root).unwrap();
     root

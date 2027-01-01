@@ -5,20 +5,16 @@ use windows::Graphics::Capture::GraphicsCaptureItem;
 use crate::monitor::Monitor;
 use crate::window::Window;
 
-/// An enumeration of the types of items that can be captured.
-pub enum CaptureItemTypes {
-    /// A display monitor.
-    Monitor(Monitor),
-    /// An application window.
-    Window(Window),
-}
-
-/// A trait for types that can be converted into a `GraphicsCaptureItem`.
-pub trait TryIntoCaptureItemWithType {
-    /// Attempts to convert the object into a `GraphicsCaptureItem` and its corresponding `CaptureItemTypes` variant.
-    fn try_into_capture_item(
-        self,
-    ) -> Result<(GraphicsCaptureItem, CaptureItemTypes), windows::core::Error>;
+/// An enumeration of item types that can be captured.
+///
+/// Wraps the WinRT [`GraphicsCaptureItem`] together with additional details about the source:
+/// - [`Monitor`] for display monitors,
+/// - [`Window`] for top-level windows,
+pub enum GraphicsCaptureItemType {
+    /// A display monitor. Contains the [`GraphicsCaptureItem`] and its [`Monitor`] details.
+    Monitor((GraphicsCaptureItem, Monitor)),
+    /// An application window. Contains the [`GraphicsCaptureItem`] and its [`Window`] details.
+    Window((GraphicsCaptureItem, Window)),
 }
 
 /// Specifies the pixel format for the captured frame.
@@ -33,7 +29,7 @@ pub enum ColorFormat {
 }
 
 impl Default for ColorFormat {
-    /// The default color format is `Rgba8`.
+    /// The default color format is [`ColorFormat::Rgba8`].
     #[inline]
     fn default() -> Self {
         Self::Rgba8
@@ -73,16 +69,26 @@ pub enum SecondaryWindowSettings {
     Exclude,
 }
 
-/// Defines the minimum interval between frame updates.
+/// Controls the minimum interval between frame updates requested from Windows Graphics Capture.
+///
+/// This is an OS-side throttle, not a target frame rate. A custom interval limits how frequently
+/// updates are eligible for delivery, but it does not make Windows produce frames periodically or
+/// guarantee a constant rate. The actual rate can be lower and depends on source/compositor
+/// updates, display timing, system load, and how quickly captured frames are consumed.
+///
+/// Consumers that require a fixed cadence must pace the output themselves, dropping excess frames
+/// or duplicating the latest frame when necessary. [`crate::frame::Frame::timestamp`] provides the
+/// capture timestamp for that purpose.
 #[derive(Eq, PartialEq, Clone, Copy, Debug)]
 pub enum MinimumUpdateIntervalSettings {
-    /// Use the system's default update interval.
+    /// Leave the Windows Graphics Capture update interval unchanged.
     Default,
-    /// Specify a custom minimum update interval.
+    /// Request a custom minimum interval between eligible frame updates.
     Custom(Duration),
 }
 
-/// Defines how the system should handle dirty regions, which are areas of the screen that have changed.
+/// Defines how the system should handle dirty regions, which are areas of the screen that have
+/// changed.
 #[derive(Eq, PartialEq, Clone, Copy, Debug)]
 pub enum DirtyRegionSettings {
     /// Use the system's default behavior for dirty regions.
@@ -95,7 +101,7 @@ pub enum DirtyRegionSettings {
 
 /// Represents the settings for a screen capture session.
 #[derive(Eq, PartialEq, Clone, Debug)]
-pub struct Settings<Flags, T: TryIntoCaptureItemWithType> {
+pub struct Settings<Flags, T: TryInto<GraphicsCaptureItemType>> {
     /// The item to be captured (e.g., a `Window` or `Monitor`).
     pub(crate) item: T,
     /// Specifies whether the cursor should be captured.
@@ -114,43 +120,21 @@ pub struct Settings<Flags, T: TryIntoCaptureItemWithType> {
     pub(crate) flags: Flags,
 }
 
-/// All capture configuration except for the item being captured.
-#[derive(Eq, PartialEq, Clone, Debug)]
-pub struct SettingsOptions<Flags> {
-    pub cursor_capture_settings: CursorCaptureSettings,
-    pub draw_border_settings: DrawBorderSettings,
-    pub secondary_window_settings: SecondaryWindowSettings,
-    pub minimum_update_interval_settings: MinimumUpdateIntervalSettings,
-    pub dirty_region_settings: DirtyRegionSettings,
-    pub color_format: ColorFormat,
-    pub flags: Flags,
-}
-
-impl<Flags, T: TryIntoCaptureItemWithType> Settings<Flags, T> {
-    /// Creates a new `Settings` configuration.
-    ///
-    /// # Arguments
-    ///
-    /// * `item` - The item to be captured (a `Window` or `Monitor`).
-    /// * `cursor_capture_settings` - The desired cursor capture behavior.
-    /// * `draw_border_settings` - The desired border drawing behavior.
-    /// * `secondary_window_settings` - The desired behavior for capturing secondary windows.
-    /// * `minimum_update_interval_settings` - The desired minimum time between frame updates.
-    /// * `dirty_region_settings` - The desired behavior for handling dirty regions.
-    /// * `color_format` - The desired pixel format for the captured frames.
-    /// * `flags` - Custom flags to be passed to the capture implementation's `new` function.
-    #[must_use]
+impl<Flags, T: TryInto<GraphicsCaptureItemType>> Settings<Flags, T> {
+    /// Constructs a new [`Settings`] configuration.
     #[inline]
-    pub fn new(item: T, options: SettingsOptions<Flags>) -> Self {
-        let SettingsOptions {
-            cursor_capture_settings,
-            draw_border_settings,
-            secondary_window_settings,
-            minimum_update_interval_settings,
-            dirty_region_settings,
-            color_format,
-            flags,
-        } = options;
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(
+        item: T,
+        cursor_capture_settings: CursorCaptureSettings,
+        draw_border_settings: DrawBorderSettings,
+        secondary_window_settings: SecondaryWindowSettings,
+        minimum_update_interval_settings: MinimumUpdateIntervalSettings,
+        dirty_region_settings: DirtyRegionSettings,
+        color_format: ColorFormat,
+        flags: Flags,
+    ) -> Self {
         Self {
             item,
             cursor_capture_settings,
@@ -164,56 +148,57 @@ impl<Flags, T: TryIntoCaptureItemWithType> Settings<Flags, T> {
     }
 
     /// Returns a reference to the capture item.
-    ///
-    /// # Returns
-    ///
-    /// A reference to the item to be captured.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn item(&self) -> &T {
         &self.item
     }
 
     /// Returns the cursor capture settings.
-    ///
-    /// # Returns
-    ///
-    /// The current `CursorCaptureSettings`.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn cursor_capture(&self) -> CursorCaptureSettings {
         self.cursor_capture_settings
     }
 
     /// Returns the draw border settings.
-    ///
-    /// # Returns
-    ///
-    /// The current `DrawBorderSettings`.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn draw_border(&self) -> DrawBorderSettings {
         self.draw_border_settings
     }
 
-    /// Returns the color format.
-    ///
-    /// # Returns
-    ///
-    /// The current `ColorFormat`.
-    #[must_use]
+    /// Returns the secondary window settings.
     #[inline]
+    #[must_use]
+    pub const fn secondary_window(&self) -> SecondaryWindowSettings {
+        self.secondary_window_settings
+    }
+
+    /// Returns the minimum update interval settings.
+    #[inline]
+    #[must_use]
+    pub const fn minimum_update_interval(&self) -> MinimumUpdateIntervalSettings {
+        self.minimum_update_interval_settings
+    }
+
+    /// Returns the dirty region settings.
+    #[inline]
+    #[must_use]
+    pub const fn dirty_region(&self) -> DirtyRegionSettings {
+        self.dirty_region_settings
+    }
+
+    /// Returns the color format.
+    #[inline]
+    #[must_use]
     pub const fn color_format(&self) -> ColorFormat {
         self.color_format
     }
 
     /// Returns a reference to the flags.
-    ///
-    /// # Returns
-    ///
-    /// A reference to the user-defined flags.
-    #[must_use]
     #[inline]
+    #[must_use]
     pub const fn flags(&self) -> &Flags {
         &self.flags
     }

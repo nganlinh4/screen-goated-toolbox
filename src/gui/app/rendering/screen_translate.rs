@@ -23,7 +23,7 @@ impl SettingsApp {
         let modal = crate::gui::widgets::material_modal(
             ctx,
             &theme,
-            egui::Id::new("screen_translate_dialog"),
+            egui::Id::unique("screen_translate_dialog"),
             |ui| {
                 // Establish width before the header so its close button is laid out
                 // against the final right edge, not the width of the title alone.

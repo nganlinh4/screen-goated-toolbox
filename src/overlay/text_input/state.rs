@@ -117,7 +117,7 @@ impl EditorSessions {
         let mut state = self.state.lock().unwrap();
         let previous = (state.generation & 1 != 0).then_some(state.generation);
         state.generation = NEXT_EDITOR_SESSION
-            .fetch_update(
+            .try_update(
                 std::sync::atomic::Ordering::SeqCst,
                 std::sync::atomic::Ordering::SeqCst,
                 |value| value.checked_add(2),

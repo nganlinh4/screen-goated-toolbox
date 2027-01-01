@@ -5,7 +5,6 @@ use super::{
     run_history_action, save_db_at,
 };
 use chrono::Local;
-use image::{ImageEncoder, RgbaImage};
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -159,7 +158,7 @@ impl MediaProof {
     pub(crate) fn matches(&self, file: &File, bytes: &[u8]) -> io::Result<bool> {
         Ok(self.bytes == bytes.len() as u64
             && self.file_identity == file_identity(file)?
-            && self.sha256 == format!("{:x}", Sha256::digest(bytes)))
+            && self.sha256 == crate::crypto::sha256_hex(bytes))
     }
 
     pub(crate) fn remove_unchanged(&self, path: &Path) -> io::Result<()> {
@@ -178,7 +177,7 @@ fn write_proved(
     };
     write(&mut writer)?;
     let bytes = writer.bytes;
-    let sha256 = format!("{:x}", writer.hash.finalize());
+    let sha256 = crate::crypto::hex_lower(writer.hash.finalize());
     media.file.sync_all()?;
     media.proof = Some(MediaProof {
         file_identity: file_identity(&media.file)?,
@@ -238,12 +237,12 @@ fn process_queue_with(
         };
         match action {
             HistoryAction::SaveImage {
-                img,
+                image,
                 text,
                 cancel_token,
                 clear_epoch,
             } => {
-                let media = write_image(media_dir, &img);
+                let media = write_image(media_dir, &image);
                 commit_saved_with(
                     media,
                     SaveIntent {
@@ -328,17 +327,17 @@ fn process_queue_with(
     }
 }
 
-fn write_image(directory: &Path, image: &RgbaImage) -> io::Result<Option<PendingMedia>> {
+fn write_image(directory: &Path, encoded: &[u8]) -> io::Result<Option<PendingMedia>> {
+    // Screen captures already have the stored format.
+    if crate::image_decode::is_plain_png(encoded) {
+        return write_bytes(directory, "img", "png", encoded).map(Some);
+    }
+    let image = crate::image_decode::load_from_memory(encoded)
+        .map_err(io::Error::other)?
+        .into_rgba8();
     let mut media = PendingMedia::create(directory, "img", "png")?;
     write_proved(&mut media, |writer| {
-        image::codecs::png::PngEncoder::new(writer)
-            .write_image(
-                image.as_raw(),
-                image.width(),
-                image.height(),
-                image::ExtendedColorType::Rgba8,
-            )
-            .map_err(io::Error::other)
+        crate::image_decode::write_png(&image, writer).map_err(io::Error::other)
     })?;
     Ok(Some(media))
 }

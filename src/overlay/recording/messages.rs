@@ -163,7 +163,7 @@ fn schedule_show(hwnd: HWND, session: usize, delay_ms: u32) {
     if !is_current_recording_id(session) {
         return;
     }
-    let Ok(timer) = NEXT_SHOW_TIMER.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+    let Ok(timer) = NEXT_SHOW_TIMER.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
         next.checked_add(1)
     }) else {
         return;

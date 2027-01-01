@@ -1,7 +1,5 @@
 use std::path::Path;
 
-use sha2::{Digest as _, Sha256};
-
 use super::super::{RecorderDelivery, receipt as delivery_receipt};
 use crate::component_registry::receipt::{ComponentReceipt, is_reparse_point};
 
@@ -15,7 +13,7 @@ pub(super) fn valid_receipt(path: &Path, delivery: &RecorderDelivery, snapshot_h
     let Ok(body) = std::fs::read(path) else {
         return false;
     };
-    if format!("{:x}", Sha256::digest(&body)) != snapshot_hash {
+    if crate::crypto::sha256_hex(&body) != snapshot_hash {
         return false;
     }
     let Ok(receipt) = serde_json::from_slice::<ComponentReceipt>(&body) else {

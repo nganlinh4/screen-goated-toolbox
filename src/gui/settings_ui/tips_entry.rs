@@ -85,7 +85,7 @@ pub(crate) fn render_tips_entry_button(
     #[cfg(test)]
     ui.ctx().data_mut(|data| {
         data.insert_temp(
-            egui::Id::new("title_bar_tips_entry_test_rect"),
+            egui::Id::unique("title_bar_tips_entry_test_rect"),
             response.rect,
         );
     });
@@ -137,7 +137,7 @@ mod tests {
 
             let rect = context
                 .data(|data| {
-                    data.get_temp::<egui::Rect>(egui::Id::new("title_bar_tips_entry_test_rect"))
+                    data.get_temp::<egui::Rect>(egui::Id::unique("title_bar_tips_entry_test_rect"))
                 })
                 .expect("footer Tips entry rect");
             assert!(

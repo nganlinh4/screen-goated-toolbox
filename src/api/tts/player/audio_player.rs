@@ -5,6 +5,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+use windows::Win32::System::Com::COINIT_MULTITHREADED;
+
 use super::device_failure::DeviceFailure;
 use super::render_state::{RenderState, playback_format, with_output_deck};
 use crate::api::tts::types::SOURCE_SAMPLE_RATE;
@@ -17,14 +19,6 @@ mod output_device;
 mod output_outage;
 mod pcm_frames;
 mod stream_tail;
-
-struct WasapiApartment;
-
-impl Drop for WasapiApartment {
-    fn drop(&mut self) {
-        wasapi::deinitialize();
-    }
-}
 
 /// Simple audio player using Windows WASAPI with loopback exclusion.
 pub(crate) struct AudioPlayer {
@@ -72,11 +66,11 @@ impl AudioPlayer {
 
         let thread = crate::bg_thread::spawn(move || {
             crate::log_info!("[TTS Player] WASAPI thread starting...");
-            if wasapi::initialize_mta().is_err() {
+            let Ok(_apartment) = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED)
+            else {
                 crate::log_info!("[TTS Player] ERROR: Failed to initialize COM for WASAPI thread");
                 return;
-            }
-            let _apartment = WasapiApartment;
+            };
 
             eprintln!("[TTS Player] COM initialized, entering audio stream loop...");
 

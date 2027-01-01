@@ -86,7 +86,6 @@ fn unchanged_segments_and_whitespace_have_no_terminology_entry() {
 #[ignore = "isolated Screen Translate preparation timing"]
 fn measure_region_preparation() {
     use super::super::contract::{prompt_with_instruction, sort_regions};
-    use sha2::{Digest, Sha256};
     use std::time::Instant;
 
     let root = crate::paths::runtime_state_root().expect("isolated profile");
@@ -127,8 +126,8 @@ fn measure_region_preparation() {
         let request = prepare();
         let elapsed = start.elapsed().as_nanos() / repeats;
         assert_eq!(request, expected);
-        let digest = Sha256::digest(request.as_bytes());
-        results.push_str(&format!("{name} {count} {slots} {elapsed} {digest:x}\n"));
+        let digest = crate::crypto::sha256_hex(request.as_bytes());
+        results.push_str(&format!("{name} {count} {slots} {elapsed} {digest}\n"));
 
         let mut work = (0..repeats * 8)
             .map(|_| pending.iter().rev().map(translated).collect::<Vec<_>>())
@@ -139,9 +138,9 @@ fn measure_region_preparation() {
         }
         let elapsed = start.elapsed().as_nanos() / work.len() as u128;
         assert!(work.iter().all(|sorted| *sorted == work[0]));
-        let digest = Sha256::digest(serde_json::to_vec(&work[0]).unwrap());
+        let digest = crate::crypto::sha256_hex(serde_json::to_vec(&work[0]).unwrap());
         results.push_str(&format!(
-            "order_{name} {count} {slots} {elapsed} {digest:x}\n"
+            "order_{name} {count} {slots} {elapsed} {digest}\n"
         ));
     }
     std::fs::write(root.join("region-times.txt"), results).unwrap();

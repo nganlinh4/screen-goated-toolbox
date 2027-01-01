@@ -88,10 +88,7 @@ fn native_child() {
 fn scratch() -> PathBuf {
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).unwrap();
-    let nonce = nonce
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let nonce = crate::crypto::hex_lower(nonce);
     let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-process-launch-{}-{nonce} space",
         std::process::id()

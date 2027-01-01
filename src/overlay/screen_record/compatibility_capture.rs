@@ -371,7 +371,6 @@ fn initialize_session_state(paths: &SessionPaths, monitor: &engine::MonitorInfo,
     engine::MIC_AUDIO_ENCODING_FINISHED.store(true, Ordering::SeqCst);
     engine::WEBCAM_ENCODING_FINISHED.store(true, Ordering::SeqCst);
     engine::ENCODER_ACTIVE.store(false, Ordering::SeqCst);
-    *engine::CAPTURE_ERROR.lock() = None;
     engine::MOUSE_POSITIONS.lock().clear();
     engine::reset_cursor_detection_state();
     engine::TARGET_HWND.store(0, Ordering::SeqCst);

@@ -202,10 +202,7 @@ pub fn internal_create_window_loop() {
 pub unsafe fn init_webview(hwnd: HWND, w: i32, h: i32) -> std::result::Result<(), ()> {
     let mut nonce_bytes = [0u8; 16];
     getrandom::fill(&mut nonce_bytes).map_err(|_| ())?;
-    let document_nonce = nonce_bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let document_nonce = crate::crypto::hex_lower(nonce_bytes);
     let initialization_script = format!(
         "if (window.top === window) {{ window.__sgtDocumentNonce = '{}'; window.__sgtCancelledThrough = '0'; }}",
         document_nonce

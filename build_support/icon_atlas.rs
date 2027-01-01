@@ -180,8 +180,12 @@ pub fn encode_vectors(manifest_dir: &Path, manifest: &Manifest) -> Result<Vec<u8
 fn encode_svg_sprite(path: &Path) -> Result<Vec<u8>, String> {
     let bytes =
         fs::read(path).map_err(|error| format!("failed to read {}: {error}", path.display()))?;
-    let tree = usvg::Tree::from_data(&bytes, &usvg::Options::default())
-        .map_err(|error| format!("invalid icon SVG {}: {error}", path.display()))?;
+    let tree = usvg::Tree::from_data(
+        &bytes,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .map_err(|error| format!("invalid icon SVG {}: {error}", path.display()))?;
     let size = tree.size();
     let norm = size.width().max(size.height());
     if norm <= 0.0 {

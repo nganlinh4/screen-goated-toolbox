@@ -22,7 +22,6 @@ pub(super) fn get() -> ShellLocaleText {
         text_input_unavailable: "Không thể mở ô nhập văn bản. Vui lòng thử lại.",
         text_input_delivery_failed: "Không thể gửi văn bản đến ô nhập. Vui lòng thử lại.",
         text_input_delivery_uncertain: "Không thể xác nhận văn bản đã được nhập. Hãy kiểm tra ô nhập trước khi thử lại.",
-        recording_loading: "Đang khởi động ghi âm...",
         preset_wheel_loading: "Đang khởi động bảng chọn...",
         update_available_notification: "Có bản cập nhật mới!",
         settings_save_failed_discard: "Bỏ thay đổi chưa lưu",

@@ -79,7 +79,7 @@ pub fn show_language_options_selector(
 
         // Create unique IDs for this specific language selector
 
-        let search_id = ui.id().with(("language_search", &id));
+        let search_id = ui.scope_id().with(("language_search", &id));
 
         // Styled button to open popup
         let theme = AppTheme::from_ui(ui);

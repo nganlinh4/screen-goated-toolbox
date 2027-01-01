@@ -17,6 +17,7 @@ use std::{
 
 use super::catalog::ReaderSpec;
 use super::lines::{self, BATCH, HEIGHT};
+use crate::runtime::Runtime;
 
 pub(super) struct Reader {
     session: Session,
@@ -51,22 +52,9 @@ impl Reader {
         &self.characters
     }
 
-    pub(super) fn load(root: &Path, spec: &ReaderSpec) -> Result<Self> {
+    pub(super) fn load(runtime: &Runtime, root: &Path, spec: &ReaderSpec) -> Result<Self> {
         let model = super::catalog::file(root, &spec.model)?;
-        let session = Session::builder()?
-            .with_intra_threads(2)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_inter_threads(1)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_memory_pattern(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_parallel_execution(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_optimization_level(GraphOptimizationLevel::Level3)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .commit_from_file(&model)?;
+        let session = runtime.open_on_gpu(&model, GraphOptimizationLevel::Level3)?;
         let dictionary = match configured_dictionary(root, spec)? {
             Some(dictionary) => dictionary,
             None => session
@@ -84,21 +72,23 @@ impl Reader {
         if characters.len() < 3 {
             bail!("reader dictionary is empty");
         }
-        let mut reader = Self {
+        Ok(Self {
             session,
             characters,
             reverse: spec.reverse,
             input: Vec::new(),
-        };
-        // Warm the same bounded tensor shapes used for ordinary line batches.
-        for (count, width) in [(1, 320), (BATCH, 320), (BATCH, 640)] {
-            let tensor = Tensor::from_array((
-                vec![count, 3, HEIGHT, width],
-                vec![0.0_f32; count * 3 * HEIGHT * width],
-            ))?;
-            reader.session.run(ort::inputs![tensor])?;
-        }
-        Ok(reader)
+        })
+    }
+
+    /// Prepares the graphics driver for a full batch of ordinary lines.
+    pub(super) fn warm(&mut self) -> Result<()> {
+        let width = lines::BATCH_WIDTH / BATCH;
+        let tensor = Tensor::from_array((
+            [BATCH, 3, HEIGHT, width],
+            vec![0.0_f32; BATCH * 3 * HEIGHT * width],
+        ))?;
+        self.session.run(ort::inputs![tensor])?;
+        Ok(())
     }
 
     /// Reads the longest lines first and starts no batch after `until`; the lines it

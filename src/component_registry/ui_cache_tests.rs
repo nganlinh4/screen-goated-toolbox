@@ -15,7 +15,7 @@ fn install(root: &Path, number: u64) -> PathBuf {
         OwnedComponentFile {
             path: name.into(),
             size_bytes: PAYLOAD.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(PAYLOAD)),
+            sha256: crate::crypto::sha256_hex(PAYLOAD),
         }
     });
     record_verified(&path, ID, &version, files).unwrap();

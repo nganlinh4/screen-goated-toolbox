@@ -22,7 +22,6 @@ pub(super) fn get() -> ShellLocaleText {
         text_input_unavailable: "Text input is unavailable. Please try again.",
         text_input_delivery_failed: "Text could not be sent to the editor. Please try again.",
         text_input_delivery_uncertain: "Text delivery could not be confirmed. Check the editor before retrying.",
-        recording_loading: "Loading recording...",
         preset_wheel_loading: "Loading preset selector...",
         update_available_notification: "New update available!",
         settings_save_failed_discard: "Discard unsaved changes",

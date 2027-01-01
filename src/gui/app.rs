@@ -144,7 +144,7 @@ impl eframe::App for SettingsApp {
             self.render_footer_and_tips_modal(ui);
 
             let tts_playground_hovered = ctx
-                .data(|data| data.get_temp::<bool>(egui::Id::new("tts_playground_hovered")))
+                .data(|data| data.get_temp::<bool>(egui::Id::unique("tts_playground_hovered")))
                 .unwrap_or(false);
             if tts_playground_hovered {
                 ctx.input_mut(|input| {

@@ -29,7 +29,7 @@ pub fn render_tips_modal(
     let mut close_requested = false;
 
     let modal =
-        crate::gui::widgets::material_modal(ctx, &theme, egui::Id::new("tips_modal"), |ui| {
+        crate::gui::widgets::material_modal(ctx, &theme, egui::Id::unique("tips_modal"), |ui| {
             ui.set_width(layout.width);
 
             if render_header(ui, &theme, text) {
@@ -60,7 +60,7 @@ pub fn render_tips_modal(
 
     #[cfg(test)]
     ctx.data_mut(|data| {
-        data.insert_temp(egui::Id::new("tips_modal_test_rect"), modal.inner);
+        data.insert_temp(egui::Id::unique("tips_modal_test_rect"), modal.inner);
     });
 
     if close_requested || modal.should_close() {
@@ -408,7 +408,7 @@ mod tests {
             }
 
             let rect = context.data(|data| {
-                data.get_temp::<egui::Rect>(egui::Id::new("tips_modal_test_rect"))
+                data.get_temp::<egui::Rect>(egui::Id::unique("tips_modal_test_rect"))
                     .expect("tips modal rect")
             });
             assert!(

@@ -52,10 +52,6 @@ impl AppTheme {
             Color32::from_rgb(30, 33, 42),
             Color32::from_rgb(252, 252, 254),
         );
-        v.code_bg_color = theme.pick(
-            Color32::from_rgb(30, 33, 42),
-            Color32::from_rgb(236, 238, 243),
-        );
         v.hyperlink_color = theme.pick(
             Color32::from_rgb(132, 176, 255),
             Color32::from_rgb(40, 95, 200),
@@ -142,6 +138,9 @@ impl AppTheme {
         v.interact_cursor = Some(CursorIcon::PointingHand);
 
         style.visuals = v;
+        // Dialogs and the preset graph are fitted to this row gap. State it here so
+        // a new egui default cannot make every stacked panel taller.
+        style.spacing.item_spacing = egui::vec2(8.0, 3.0);
         // Slightly roomier buttons without reflowing the dense layouts much.
         style.spacing.button_padding = egui::vec2(7.0, 3.0);
 

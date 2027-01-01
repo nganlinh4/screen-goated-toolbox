@@ -25,7 +25,7 @@ pub(in crate::overlay::generation_history) fn quarantine_path(
     digest.update(entry.tool.as_bytes());
     digest.update([0]);
     digest.update(entry.id.as_bytes());
-    let key = format!("{:x}", digest.finalize());
+    let key = crate::crypto::hex_lower(digest.finalize());
     let role = match role {
         Role::Primary => "primary",
         Role::Companion => "companion",

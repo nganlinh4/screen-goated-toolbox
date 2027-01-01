@@ -1,28 +1,21 @@
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::APP;
 use crate::api::audio::encode_wav;
-use crate::api::gemini_live::transport::{
-    connect_websocket, set_socket_nonblocking, set_socket_short_timeout,
-};
-use crate::api::realtime_audio::websocket::{
-    send_audio_chunk, send_audio_stream_end, send_live_translate_setup_message,
-};
 
-use super::output_vad::{OutputRegion, OutputVad, speech_active_seconds};
+use super::clip_queue::for_each_clip;
+use super::clip_voice::{INPUT_SAMPLE_RATE, speak_clip};
+use super::output_vad::{OutputRegion, speech_active_seconds};
 use super::resegment::resegment;
-use super::socket_io::{drain_socket, wait_for_setup};
-use super::word_distribute::redistribute_words_by_weight;
+use super::text_distribute::redistribute_text_by_weight;
 use super::{ClipResult, GeminiTranslateNarrationRequest, JobSnapshot, ResultEvent, SegmentResult};
 use crate::overlay::screen_record::ipc::media_server;
 use crate::overlay::screen_record::ipc::subtitles::audio::compact_to_source_time;
 use crate::overlay::screen_record::ipc::subtitles::media::prepare_clip_audio;
 use crate::overlay::screen_record::ipc::subtitles::types::SubtitleClipRequest;
 
-const INPUT_FRAME_SAMPLES: usize = 1600;
-const INPUT_SAMPLE_RATE: f64 = 16_000.0;
 const OUTPUT_SAMPLE_RATE: f64 = 24_000.0;
 /// Absolute i16 amplitude below which an output sample is treated as silence when
 /// locating the end of the real speech. Kept low so quiet word-tails are never
@@ -88,21 +81,28 @@ pub(super) fn run_job_inner(
         request.target_language,
         request.target_segment_sec
     );
-    for (clip_index, clip) in request.clips.iter().enumerate() {
-        if cancelled.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        let samples = prepare_clip_audio(&request.source_type, clip)?.samples;
-        update_clip_state(snapshot, clip, clip_index, request.clips.len(), 0, 0, false);
-        process_clip(
-            job_id, request, clip, clip_index, &api_key, samples, snapshot, cancelled,
-        )?;
-        if let Ok(mut locked) = snapshot.lock() {
-            locked.completed_clips = clip_index + 1;
-            locked.progress = (clip_index + 1) as f64 / request.clips.len().max(1) as f64;
-        }
+    if let Ok(mut locked) = snapshot.lock() {
+        locked.state = "running".to_string();
+        locked.message = "Generating Gemini Translate narration".to_string();
     }
-    Ok(())
+    let total = request.clips.len();
+    for_each_clip(total, cancelled, |clip_index, stopped| {
+        let clip = &request.clips[clip_index];
+        let samples = prepare_clip_audio(&request.source_type, clip)?.samples;
+        if let Ok(mut locked) = snapshot.lock() {
+            locked.active_clip_id = Some(clip.clip_id.clone());
+        }
+        process_clip(
+            job_id, request, clip, clip_index, &api_key, samples, snapshot, stopped,
+        )?;
+        if let Ok(mut locked) = snapshot.lock()
+            && !stopped()
+        {
+            locked.completed_clips += 1;
+            locked.progress = locked.completed_clips as f64 / total as f64;
+        }
+        Ok(())
+    })
 }
 
 #[expect(
@@ -117,115 +117,32 @@ fn process_clip(
     api_key: &str,
     samples: Vec<i16>,
     snapshot: &Arc<Mutex<JobSnapshot>>,
-    cancelled: &Arc<AtomicBool>,
+    stopped: &dyn Fn() -> bool,
 ) -> Result<(), String> {
-    let mut socket = connect_websocket(api_key).map_err(|error| format!("{error:#}"))?;
-    send_live_translate_setup_message(
-        &mut socket,
-        crate::model_config::GEMINI_LIVE_TRANSLATE_API_MODEL,
-        &request.target_language,
-    )
-    .map_err(|error| format!("{error:#}"))?;
-    set_socket_short_timeout(&mut socket).map_err(|error| format!("{error:#}"))?;
-    wait_for_setup(&mut socket, cancelled)?;
-    set_socket_nonblocking(&mut socket).map_err(|error| format!("{error:#}"))?;
-
     // Latency-independent anchor: where the source narrator actually starts.
     let source_onset = detect_source_speech_onset(&samples);
-    let mut vad = OutputVad::new();
-    let mut full_output = Vec::new();
     let mut emitted = Vec::<RegionMeta>::new();
-    let mut source_text = String::new();
-    let mut target_text = String::new();
     let mut last_audio_out_point = 0.0f64;
-    let mut sent_chunks = 0usize;
-    let mut received_audio_chunks = 0usize;
-    let mut received_audio_samples = 0usize;
-    let mut saw_turn_complete = false;
-    let mut first_input_text_elapsed: Option<f64> = None;
-    let mut last_output_speech: Option<Instant> = None;
-    let stream_started = Instant::now();
-
-    macro_rules! drain_and_emit {
-        () => {{
-            let drain = drain_socket(
-                &mut socket,
-                &mut vad,
-                &mut full_output,
-                &mut source_text,
-                &mut target_text,
-                |region, _src, _tgt, _dur| {
-                    emitted.push(emit_region(
-                        clip,
-                        &region,
-                        &mut last_audio_out_point,
-                        snapshot,
-                    ));
-                    Ok(())
-                },
-            )?;
-            received_audio_chunks += drain.audio_chunks;
-            received_audio_samples += drain.audio_samples;
-            saw_turn_complete |= drain.turn_complete;
-            if first_input_text_elapsed.is_none() && !source_text.trim().is_empty() {
-                first_input_text_elapsed = Some(stream_started.elapsed().as_secs_f64());
-            }
-            if drain.had_output_speech {
-                last_output_speech = Some(Instant::now());
-            }
-            drain
-        }};
-    }
-
-    let mut sent_samples = 0usize;
-    for chunk in samples.chunks(INPUT_FRAME_SAMPLES) {
-        if cancelled.load(Ordering::SeqCst) {
-            return Ok(());
-        }
-        send_audio_chunk(&mut socket, chunk).map_err(|error| format!("{error:#}"))?;
-        sent_chunks += 1;
-        sent_samples += chunk.len();
-        let target_elapsed = Duration::from_secs_f64(sent_samples as f64 / INPUT_SAMPLE_RATE);
-        loop {
-            let _drain = drain_and_emit!();
-            let remaining = target_elapsed.saturating_sub(stream_started.elapsed());
-            if remaining.is_zero() {
-                break;
-            }
-            std::thread::sleep(remaining.min(Duration::from_millis(20)));
-        }
-    }
-    send_audio_stream_end(&mut socket).map_err(|error| format!("{error:#}"))?;
-    let source_sec = samples.len() as f64 / INPUT_SAMPLE_RATE;
-    let drain_timeout_sec = (source_sec * 1.5 + 60.0).clamp(90.0, 900.0);
-    let deadline = Instant::now() + Duration::from_secs_f64(drain_timeout_sec);
-    let mut last_activity = Instant::now();
-    while !cancelled.load(Ordering::SeqCst) && Instant::now() < deadline {
-        let drain = drain_and_emit!();
-        if drain.had_activity {
-            last_activity = Instant::now();
-        }
-        if drain.turn_complete {
-            break;
-        }
-        // Gemini's continuous live socket keeps streaming silence after it finishes
-        // speaking, so "any audio" is not an end signal. Stop once the real voice
-        // has been quiet for a short tail, or if the socket goes fully idle.
-        let voice_done = last_output_speech.is_some_and(|at| at.elapsed() > Duration::from_secs(4));
-        let socket_idle = !drain.had_activity && last_activity.elapsed() > Duration::from_secs(8);
-        if voice_done || socket_idle {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    if let Some(region) = vad.finish() {
-        emitted.push(emit_region(
-            clip,
-            &region,
-            &mut last_audio_out_point,
-            snapshot,
-        ));
-    }
+    let started = Instant::now();
+    let Some(voice) = speak_clip(
+        &samples,
+        api_key,
+        &request.target_language,
+        stopped,
+        |region| {
+            emitted.push(emit_region(
+                clip,
+                &region,
+                &mut last_audio_out_point,
+                snapshot,
+            ));
+        },
+    )?
+    else {
+        return Ok(());
+    };
+    let received_audio_samples = voice.samples.len();
+    let mut full_output = voice.samples;
     if emitted.is_empty() && !full_output.is_empty() {
         let region = OutputRegion {
             index: 0,
@@ -302,7 +219,8 @@ fn process_clip(
         let source_duration = clip.source_duration.max(0.0);
         let anchor_compact = source_onset
             .or_else(|| {
-                first_input_text_elapsed
+                voice
+                    .first_source_text
                     .map(|elapsed| (elapsed - NARRATION_ANCHOR_LEAD_SEC).max(0.0))
             })
             .unwrap_or(0.0)
@@ -318,20 +236,19 @@ fn process_clip(
             ));
         }
     }
-    redistribute_segment_text(&mut emitted, &source_text, &target_text);
+    redistribute_segment_text(&mut emitted, &voice.source_text, &voice.target_text);
     if !full_output.is_empty() {
         crate::log_info!(
-            "[GeminiTranslateNarration][job={}] clip={} output complete sent_chunks={} source_ms={} wall_ms={} received_audio_chunks={} received_audio_ms={} output_ms={} regions={} turn_complete={}",
+            "[GeminiTranslateNarration][job={}] clip={} output complete source_ms={} wall_ms={} received_audio_chunks={} received_audio_ms={} output_ms={} regions={} turn_complete={}",
             job_id,
             clip.clip_id,
-            sent_chunks,
             samples.len() as u64 * 1000 / 16_000,
-            stream_started.elapsed().as_millis(),
-            received_audio_chunks,
+            started.elapsed().as_millis(),
+            voice.audio_chunks,
             received_audio_samples as u64 * 1000 / 24_000,
             full_output.len() as u64 * 1000 / 24_000,
             emitted.len(),
-            saw_turn_complete
+            voice.turn_complete
         );
         let wav = encode_wav(&full_output, 24_000, 1);
         let final_path =
@@ -356,10 +273,9 @@ fn process_clip(
         }
     } else {
         let detail = format!(
-            "Gemini Translate returned zero output audio after sent_chunks={} source_ms={} turn_complete={}",
-            sent_chunks,
+            "Gemini Translate returned zero output audio after source_ms={} turn_complete={}",
             samples.len() as u64 * 1000 / 16_000,
-            saw_turn_complete
+            voice.turn_complete
         );
         crate::log_info!(
             "[GeminiTranslateNarration][job={}] clip={} zero-output {}",
@@ -454,11 +370,11 @@ fn emit_region(
     let audio_out_point = output_end.max(audio_in_point + 0.05);
     *last_audio_out_point = audio_out_point;
     if let Ok(mut locked) = snapshot.lock() {
-        locked.vad_segment_done = region.index + 1;
-        locked.vad_segment_total = 0;
+        // Counted over all clips, because several speak at once.
+        locked.vad_segment_done += 1;
         locked.message = format!(
             "Generating Gemini Translate narration · output VAD {}",
-            region.index + 1
+            locked.vad_segment_done
         );
     }
     RegionMeta::new(
@@ -480,9 +396,12 @@ fn emit_region(
 ///    proportional to each cue's **speech-active duration** (how much real voice
 ///    it carries), so the words line up with where they are spoken: a dense
 ///    cue's trailing words cascade forward and every take keeps at least one
-///    word. Working from the complete transcripts (not the per-region deltas)
-///    also discards the cumulative-replay dumps and placeholder lines.
-fn redistribute_segment_text(emitted: &mut [RegionMeta], source_text: &str, target_text: &str) {
+///    word.
+fn redistribute_segment_text(
+    emitted: &mut [RegionMeta],
+    source_text: &[String],
+    target_text: &[String],
+) {
     if emitted.is_empty() {
         return;
     }
@@ -496,8 +415,8 @@ fn redistribute_segment_text(emitted: &mut [RegionMeta], source_text: &str, targ
         meta.result.end_time = take_start + take_duration;
     }
     let weights: Vec<f64> = emitted.iter().map(|meta| meta.speech_seconds).collect();
-    let source_lines = redistribute_words_by_weight(&weights, source_text);
-    let target_lines = redistribute_words_by_weight(&weights, target_text);
+    let source_lines = redistribute_text_by_weight(&weights, source_text);
+    let target_lines = redistribute_text_by_weight(&weights, target_text);
     for (index, meta) in emitted.iter_mut().enumerate() {
         meta.result.source_text = source_lines[index].clone();
         meta.result.target_text = target_lines[index].clone();
@@ -513,29 +432,4 @@ fn push_result(snapshot: &Arc<Mutex<JobSnapshot>>, result: ClipResult) -> Result
     locked.results = vec![result.clone()];
     locked.result_events.push(ResultEvent { revision, result });
     Ok(())
-}
-
-fn update_clip_state(
-    snapshot: &Arc<Mutex<JobSnapshot>>,
-    clip: &SubtitleClipRequest,
-    clip_index: usize,
-    total: usize,
-    done: usize,
-    vad_total: usize,
-    no_speech: bool,
-) {
-    if let Ok(mut locked) = snapshot.lock() {
-        locked.state = "running".to_string();
-        locked.active_clip_id = Some(clip.clip_id.clone());
-        locked.vad_segment_done = done;
-        locked.vad_segment_total = vad_total;
-        locked.vad_no_speech = no_speech;
-        locked.message = format!(
-            "Generating Gemini Translate narration {}/{} · live VAD {}/{}",
-            clip_index + 1,
-            total,
-            done,
-            vad_total
-        );
-    }
 }

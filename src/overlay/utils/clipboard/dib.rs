@@ -15,10 +15,14 @@ pub(super) fn decode_preferred(
     png_format: u32,
     mut read: impl FnMut(u32, bool) -> Option<RgbaImage>,
 ) -> Option<RgbaImage> {
+    formats(png_format).find_map(|(format, is_png)| read(format, is_png))
+}
+
+/// The readable image formats, best first, and whether each holds a PNG.
+pub(super) fn formats(png_format: u32) -> impl Iterator<Item = (u32, bool)> {
     [(png_format, true), (17, false), (8, false)]
         .into_iter()
         .filter(|(format, _)| *format != 0)
-        .find_map(|(format, is_png)| read(format, is_png))
 }
 
 fn u16_at(bytes: &[u8], offset: usize) -> Option<u16> {

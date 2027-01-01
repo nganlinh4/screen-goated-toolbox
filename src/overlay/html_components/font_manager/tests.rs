@@ -12,7 +12,7 @@ fn page_fixture(timeout: Duration) -> (server::PageServer, String) {
     })
     .unwrap();
     let html = "bounded page \u{1f9ea}";
-    let id = format!("{:x}", Sha256::digest(html.as_bytes()));
+    let id = crate::crypto::sha256_hex(html.as_bytes());
     assert!(
         PAGES
             .lock()

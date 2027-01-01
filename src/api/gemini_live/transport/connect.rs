@@ -74,7 +74,7 @@ fn resolve_with_cancel(
         ));
     }
     active
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
             (count < MAX_RESOLVERS).then(|| count + 1)
         })
         .map_err(|_| {

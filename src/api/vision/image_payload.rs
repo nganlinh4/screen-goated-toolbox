@@ -2,7 +2,7 @@ use crate::api::providers::Provider;
 use anyhow::{Result, bail};
 use base64::{Engine as _, engine::general_purpose};
 use image::{ImageBuffer, Rgba};
-use std::io::Cursor;
+use std::sync::Arc;
 
 const MAX_DIMENSION: u32 = 2048;
 /// Inline request bodies are base64 encoded, so the raw original must leave
@@ -16,9 +16,9 @@ const GROQ_JPEG_QUALITIES: [u8; 5] = [90, 82, 74, 66, 58];
 const GROQ_RESIZE_DIMENSIONS: [u32; 6] = [2048, 1792, 1536, 1280, 1024, 768];
 pub(super) struct PreparedImage {
     pub(super) b64_image: String,
-    pub(super) image_data: Vec<u8>,
+    pub(super) image_data: Arc<[u8]>,
     pub(super) mime_type: String,
-    pub(super) original_bytes: Option<Vec<u8>>,
+    pub(super) original_bytes: Option<Arc<[u8]>>,
     pub(super) width: u32,
     pub(super) height: u32,
 }
@@ -27,7 +27,7 @@ pub(super) fn prepare_image_payload(
     provider: &str,
     model: &str,
     image: ImageBuffer<Rgba<u8>, Vec<u8>>,
-    original_bytes: Option<Vec<u8>>,
+    original_bytes: Option<Arc<[u8]>>,
     prompt_bytes: usize,
 ) -> Result<PreparedImage> {
     let request_profile = crate::model_config::vision_request_profile(provider, model);
@@ -36,11 +36,11 @@ pub(super) fn prepare_image_payload(
         && request_profile
             .minimum_dimension
             .is_none_or(|minimum| image.width().min(image.height()) >= minimum)
-        && let Some(bytes) = original_bytes.as_deref()
+        && let Some(bytes) = &original_bytes
         && let Some(mime_type) = zero_copy_mime_type(bytes, image.width(), image.height())
     {
         return Ok(prepared(
-            original_bytes.unwrap_or_default(),
+            bytes.clone(),
             mime_type.to_string(),
             None,
             image.width(),
@@ -53,12 +53,17 @@ pub(super) fn prepare_image_payload(
         image.height(),
         request_profile.minimum_dimension,
     )?;
-    let resized = if (width, height) == image.dimensions() {
-        image
+    let needs_resize = (width, height) != image.dimensions();
+    let resized = if needs_resize {
+        resize(image, width, height)
     } else {
-        image::imageops::resize(&image, width, height, image::imageops::FilterType::Lanczos3)
+        image
     };
-    let png = encode_png(&resized)?;
+    let png: Arc<[u8]> = match &original_bytes {
+        // These pixels are already encoded, as in every screen capture.
+        Some(bytes) if !needs_resize && crate::image_decode::is_plain_png(bytes) => bytes.clone(),
+        _ => crate::image_decode::encode_png(&resized)?.into(),
+    };
     if provider != Some(Provider::Groq) {
         return Ok(prepared(
             png,
@@ -102,7 +107,7 @@ pub(super) fn prepare_image_payload(
                     jpeg.len()
                 );
                 return Ok(prepared(
-                    jpeg,
+                    jpeg.into(),
                     "image/jpeg".to_string(),
                     original_bytes,
                     candidate.width(),
@@ -116,9 +121,9 @@ pub(super) fn prepare_image_payload(
 }
 
 fn prepared(
-    bytes: Vec<u8>,
+    bytes: Arc<[u8]>,
     mime_type: String,
-    original_bytes: Option<Vec<u8>>,
+    original_bytes: Option<Arc<[u8]>>,
     width: u32,
     height: u32,
 ) -> PreparedImage {
@@ -168,13 +173,18 @@ fn resize_to_max(
     let scale = max_dimension as f64 / image.width().max(image.height()) as f64;
     let width = (image.width() as f64 * scale).round().max(1.0) as u32;
     let height = (image.height() as f64 * scale).round().max(1.0) as u32;
-    image::imageops::resize(image, width, height, image::imageops::FilterType::Lanczos3)
+    resize(image.clone(), width, height)
 }
 
-fn encode_png(image: &ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    image.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)?;
-    Ok(bytes)
+/// `DynamicImage` uses the image crate's own copy of the resizer, which is built for speed.
+fn resize(
+    image: ImageBuffer<Rgba<u8>, Vec<u8>>,
+    width: u32,
+    height: u32,
+) -> ImageBuffer<Rgba<u8>, Vec<u8>> {
+    image::DynamicImage::ImageRgba8(image)
+        .resize_exact(width, height, image::imageops::FilterType::Lanczos3)
+        .into_rgba8()
 }
 
 fn encode_jpeg(image: &ImageBuffer<Rgba<u8>, Vec<u8>>, quality: u8) -> Result<Vec<u8>> {
@@ -259,7 +269,14 @@ mod tests {
 
     fn google_payload(original: Vec<u8>, width: u32, height: u32) -> PreparedImage {
         let image = ImageBuffer::from_pixel(width, height, Rgba([20, 40, 60, 255]));
-        prepare_image_payload("google", "future-vision-model", image, Some(original), 100).unwrap()
+        prepare_image_payload(
+            "google",
+            "future-vision-model",
+            image,
+            Some(original.into()),
+            100,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -268,7 +285,7 @@ mod tests {
         jpeg.extend_from_slice(&[0; 32]);
         let result = google_payload(jpeg.clone(), 64, 64);
         assert_eq!(result.mime_type, "image/jpeg");
-        assert_eq!(result.image_data, jpeg);
+        assert_eq!(*result.image_data, *jpeg);
         assert!(result.original_bytes.is_none());
     }
 
@@ -277,7 +294,7 @@ mod tests {
         let bmp = vec![b'B', b'M', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         let result = google_payload(bmp.clone(), 64, 64);
         assert_eq!(result.mime_type, "image/png");
-        assert_ne!(result.image_data, bmp);
+        assert_ne!(*result.image_data, *bmp);
         assert!(result.image_data.starts_with(&[0x89, 0x50, 0x4e, 0x47]));
 
         let mut huge_png = vec![0x89, 0x50, 0x4e, 0x47];
@@ -287,8 +304,31 @@ mod tests {
 
         let small_png = vec![0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0];
         let result = google_payload(small_png.clone(), MAX_DIMENSION + 1, 8);
-        assert_ne!(result.image_data, small_png);
+        assert_ne!(*result.image_data, *small_png);
         assert!(result.width <= MAX_DIMENSION);
+    }
+
+    #[test]
+    fn captures_are_sent_as_they_are_but_other_files_lose_their_metadata() {
+        let image = ImageBuffer::from_pixel(64, 64, Rgba([20, 40, 60, 255]));
+        let capture = crate::image_decode::encode_png(&image).unwrap();
+        let mut noted = capture.clone();
+        noted.splice(33..33, *b"\0\0\0\x03tEXta\0bcrc!");
+        for provider in ["groq", "nvidia", "openrouter", "ollama"] {
+            for (original, kept) in [(&capture, true), (&noted, false)] {
+                let source: Arc<[u8]> = original.as_slice().into();
+                let sent = prepare_image_payload(
+                    provider,
+                    "future-vision-model",
+                    image.clone(),
+                    Some(source.clone()),
+                    100,
+                )
+                .unwrap();
+                assert_eq!(Arc::ptr_eq(&sent.image_data, &source), kept, "{provider}");
+                assert_eq!(*sent.image_data, *capture);
+            }
+        }
     }
 
     #[test]

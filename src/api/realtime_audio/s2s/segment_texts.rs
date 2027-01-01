@@ -8,6 +8,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::word_gap;
+
 /// Recent segments kept individually. A segment is folded into the archive
 /// only after it is done and this many newer segments exist, so a late text
 /// update for a settled segment is not plausible.
@@ -27,7 +29,7 @@ pub(super) struct S2sVisualText {
 
 #[derive(Default)]
 pub(super) struct SegmentTexts {
-    /// Settled segments, trimmed and joined with single spaces.
+    /// Settled segments, trimmed and joined as running text.
     archive: String,
     recent: BTreeMap<u64, String>,
     done: BTreeSet<u64>,
@@ -66,16 +68,10 @@ impl SegmentTexts {
         let mut committed = String::with_capacity(self.archive.len() + 64);
         committed.push_str(&self.archive);
         for part in parts {
-            if !committed.is_empty() {
-                committed.push(' ');
-            }
+            committed.push_str(word_gap(&committed, part));
             committed.push_str(part);
         }
-        let full = match (committed.is_empty(), draft.is_empty()) {
-            (true, _) => draft.clone(),
-            (false, true) => committed.clone(),
-            (false, false) => format!("{committed} {draft}"),
-        };
+        let full = format!("{committed}{}{draft}", word_gap(&committed, &draft));
         S2sVisualText {
             committed_len: committed.len(),
             committed,
@@ -101,12 +97,8 @@ impl SegmentTexts {
             let text = self.recent.remove(&oldest).unwrap_or_default();
             self.done.remove(&oldest);
             let text = text.trim();
-            if !text.is_empty() {
-                if !self.archive.is_empty() {
-                    self.archive.push(' ');
-                }
-                self.archive.push_str(text);
-            }
+            self.archive.push_str(word_gap(&self.archive, text));
+            self.archive.push_str(text);
         }
         // Completions for ids already folded, or that never carried text,
         // must not accumulate either.

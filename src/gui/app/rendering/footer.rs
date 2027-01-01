@@ -20,7 +20,7 @@ fn enforce_footer_minimum_width(ctx: &egui::Context, content_width: f32) {
     };
     let minimum_width = footer_minimum_window_width(content_width).min(available_width);
     let minimum_height = crate::MIN_WINDOW_HEIGHT.min(available_height);
-    let minimum_id = egui::Id::new(FOOTER_MINIMUM_WIDTH_ID);
+    let minimum_id = egui::Id::unique(FOOTER_MINIMUM_WIDTH_ID);
     let previous_width = ctx.data(|data| data.get_temp::<f32>(minimum_id));
 
     if previous_width.is_none_or(|width| (width - minimum_width).abs() >= 0.5) {
@@ -105,7 +105,7 @@ impl SettingsApp {
                         );
                     });
                 if !screen_translate_was_open && self.show_screen_translate_dialog {
-                    crate::overlay::screen_translate::prepare_detector();
+                    crate::overlay::screen_translate::prepare();
                 }
             });
         enforce_footer_minimum_width(ctx, footer_content_width);

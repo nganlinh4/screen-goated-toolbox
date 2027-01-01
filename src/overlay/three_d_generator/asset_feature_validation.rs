@@ -70,13 +70,11 @@ fn queue_object<'a>(
 }
 
 fn reject_unused_runtime_features(root: &Map<String, Value>) -> Result<(), String> {
-    for key in ["cameras"] {
-        if root
-            .get(key)
-            .is_some_and(|value| value.as_array().is_none_or(|items| !items.is_empty()))
-        {
-            return Err(invalid());
-        }
+    if root
+        .get("cameras")
+        .is_some_and(|value| value.as_array().is_none_or(|items| !items.is_empty()))
+    {
+        return Err(invalid());
     }
     if root
         .get("nodes")

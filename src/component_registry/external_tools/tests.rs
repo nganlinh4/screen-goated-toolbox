@@ -1,8 +1,6 @@
 use std::io::Write as _;
 use std::sync::atomic::AtomicBool;
 
-use sha2::{Digest, Sha256};
-
 use super::*;
 
 #[test]
@@ -38,7 +36,7 @@ fn x64_pe() -> Vec<u8> {
 }
 
 fn test_delivery(bytes: &[u8]) -> ExternalToolDelivery {
-    let digest = Box::leak(format!("{:x}", Sha256::digest(bytes)).into_boxed_str());
+    let digest = Box::leak(crate::crypto::sha256_hex(bytes).into_boxed_str());
     let files = Box::leak(
         vec![ExternalToolFile {
             path: "bin/x64/yt-dlp.exe",

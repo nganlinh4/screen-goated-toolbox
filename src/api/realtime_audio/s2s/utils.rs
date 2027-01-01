@@ -20,48 +20,44 @@ pub(crate) fn merge_segment_text(existing: &mut String, incoming: &str) {
         return;
     }
 
-    let needs_space = existing
-        .chars()
-        .last()
-        .is_some_and(|ch| !ch.is_whitespace())
-        && incoming.chars().next().is_some_and(|ch| {
-            !ch.is_whitespace() && !matches!(ch, '.' | ',' | '?' | '!' | ';' | ':')
-        });
-    if needs_space {
-        existing.push(' ');
-    }
+    existing.push_str(word_gap(existing, incoming));
     existing.push_str(incoming);
 }
 
-/// Largest suffix-of-`existing` that equals a prefix-of-`incoming`, with NO
-/// meaningfulness filter. This is the pure string-overlap primitive shared by
-/// the canonical merge here and the Gemini Translate narration merge in
-/// `overlay::screen_record::ipc::gemini_translate_narration::text_delta`.
-pub(crate) fn raw_suffix_prefix_overlap(existing: &str, incoming: &str) -> usize {
-    let max = existing.len().min(incoming.len());
-    incoming
-        .char_indices()
-        .map(|(idx, _)| idx)
-        .chain(std::iter::once(incoming.len()))
-        .filter(|&len| len > 0 && len <= max && existing.ends_with(&incoming[..len]))
-        .max()
-        .unwrap_or(0)
+/// What stands between two pieces of running text: nothing at the beginning,
+/// before punctuation or beside a script without spaces, else one space.
+pub(crate) fn word_gap(left: &str, right: &str) -> &'static str {
+    let unspaced = left.ends_with(is_unspaced_script) || right.starts_with(is_unspaced_script);
+    let attached = right.is_empty() || right.starts_with(['.', ',', '?', '!', ';', ':']);
+    if left.is_empty() || left.ends_with(char::is_whitespace) || attached || unspaced {
+        ""
+    } else {
+        " "
+    }
 }
 
-/// Canonical incremental-transcript overlap: the largest *meaningful*
-/// suffix/prefix overlap. Because `is_meaningful_text_overlap` is monotonic over
-/// nested prefixes of `incoming` (char count and whitespace presence only grow
-/// with length), the largest meaningful overlap is simply the raw largest
-/// overlap when that prefix is meaningful, and 0 otherwise. This is behavior
-/// identical to filtering every candidate length and taking the max, but reuses
-/// the shared `raw_suffix_prefix_overlap` primitive.
+/// Chinese and Japanese text, and their full-width punctuation, are written
+/// without spaces between words. Hangul uses spaces and is not included.
+pub(crate) fn is_unspaced_script(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3000}'..='\u{30FF}' // CJK punctuation, hiragana, katakana
+            | '\u{3400}'..='\u{4DBF}'
+            | '\u{4E00}'..='\u{9FFF}'
+            | '\u{F900}'..='\u{FAFF}'
+            | '\u{FF00}'..='\u{FF60}' // full-width forms and punctuation
+    )
+}
+
+/// Largest suffix of `existing` that equals a prefix of `incoming`, or 0 when
+/// that overlap is too short to mean anything.
 pub(crate) fn largest_suffix_prefix_overlap(existing: &str, incoming: &str) -> usize {
-    let raw = raw_suffix_prefix_overlap(existing, incoming);
-    if raw > 0 && is_meaningful_text_overlap(&incoming[..raw]) {
-        raw
-    } else {
-        0
-    }
+    incoming
+        .char_indices()
+        .map(|(index, ch)| index + ch.len_utf8())
+        .rfind(|&len| existing.ends_with(&incoming[..len]))
+        .filter(|&len| is_meaningful_text_overlap(&incoming[..len]))
+        .unwrap_or(0)
 }
 
 pub(crate) fn is_meaningful_text_overlap(overlap: &str) -> bool {

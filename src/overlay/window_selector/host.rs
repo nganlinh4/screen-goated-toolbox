@@ -313,7 +313,7 @@ fn show_selector_impl(
         let _registration = SELECTOR_REGISTRATION
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let Ok(next) = NEXT_INSTANCE.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+        let Ok(next) = NEXT_INSTANCE.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
             (v < isize::MAX as u64).then_some(v + 1)
         }) else {
             return;

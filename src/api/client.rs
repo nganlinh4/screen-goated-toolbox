@@ -7,11 +7,14 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 #[path = "client/download_transport.rs"]
 mod download_transport;
 pub mod first_token;
+pub(crate) mod provider_connection;
 pub(crate) mod retry_policy;
 mod token_transport;
 
 const STREAM_RESPONSE_START_TIMEOUT: Duration = Duration::from_secs(120);
 const STREAM_PROGRESS_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long an unused connection is kept; every provider keeps its end open longer.
+const MAX_IDLE_CONNECTION_AGE: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RequestTimeouts {
@@ -89,6 +92,7 @@ fn build_agent(timeout_global: Duration, http_status_as_error: bool) -> ureq::Ag
             env!("CARGO_PKG_VERSION")
         ))
         .timeout_global(Some(timeout_global))
+        .max_idle_age(MAX_IDLE_CONNECTION_AGE)
         .http_status_as_error(http_status_as_error)
         .tls_config(platform_tls_config())
         .build();
@@ -108,16 +112,7 @@ fn build_download_agent_with_read_timeout(read_timeout: Duration) -> ureq::Agent
     )
 }
 
-fn build_stream_agent(http_status_as_error: bool) -> ureq::Agent {
-    build_stream_agent_with_timeouts(
-        http_status_as_error,
-        STREAM_RESPONSE_START_TIMEOUT,
-        STREAM_PROGRESS_IDLE_TIMEOUT,
-    )
-}
-
-fn build_stream_agent_with_timeouts(
-    http_status_as_error: bool,
+fn build_stream_agent(
     response_start_timeout: Duration,
     progress_idle_timeout: Duration,
 ) -> ureq::Agent {
@@ -132,7 +127,6 @@ fn build_stream_agent_with_timeouts(
         .timeout_recv_response(Some(response_start_timeout))
         .timeout_recv_body(None)
         .timeout_per_read(Some(progress_idle_timeout))
-        .http_status_as_error(http_status_as_error)
         .tls_config(platform_tls_config())
         .build();
     token_transport::agent(config)
@@ -148,6 +142,20 @@ pub fn with_request_timeout<B>(
         Some(timeout) => request.config().timeout_global(Some(timeout)).build(),
         None => request,
     }
+}
+
+/// Gives one request the limits of a stream: each phase and each silence is
+/// bounded, the whole response is not.
+pub fn with_stream_limits<B>(request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+    request
+        .config()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_send_request(Some(Duration::from_secs(30)))
+        .timeout_recv_response(Some(STREAM_RESPONSE_START_TIMEOUT))
+        .timeout_recv_body(None)
+        .timeout_per_read(Some(STREAM_PROGRESS_IDLE_TIMEOUT))
+        .timeout_global(None)
+        .build()
 }
 
 pub fn with_request_timeouts<B>(
@@ -186,19 +194,18 @@ pub fn with_request_timeouts<B>(
 pub static UREQ_AGENT: LazyLock<ureq::Agent> =
     LazyLock::new(|| build_agent(Duration::from_secs(120), true));
 
-/// Unary agent that returns HTTP error responses so callers can inspect provider
-/// retry headers and structured error bodies before deciding how to recover.
+/// Agent for provider requests. It returns HTTP error responses so callers can
+/// inspect retry headers and structured error bodies before deciding how to recover.
+/// Streams use it too, through [`with_stream_limits`], so both kinds of request
+/// reuse each other's connections.
 pub static UREQ_RESPONSE_AGENT: LazyLock<ureq::Agent> =
     LazyLock::new(|| build_agent(Duration::from_secs(120), false));
 
 /// Agent for streaming (SSE) requests. Scoped provider calls replace the default
 /// receive limits with first-output and renewable decoded-output idle deadlines.
-pub static UREQ_STREAM_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| build_stream_agent(true));
-
-/// Streaming agent that preserves HTTP error responses for bounded provider
-/// diagnostics while retaining the long-lived SSE timeout.
-pub static UREQ_STREAM_RESPONSE_AGENT: LazyLock<ureq::Agent> =
-    LazyLock::new(|| build_stream_agent(false));
+pub static UREQ_STREAM_AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    build_stream_agent(STREAM_RESPONSE_START_TIMEOUT, STREAM_PROGRESS_IDLE_TIMEOUT)
+});
 
 /// Download agent with bounded connection/header phases and a 30-second idle
 /// body-read timeout, but no whole-body deadline. Large verified files may take
@@ -257,8 +264,7 @@ mod download_agent_tests {
             stream.write_all(b"0\r\n\r\n").unwrap();
         });
 
-        let agent = super::build_stream_agent_with_timeouts(
-            true,
+        let agent = super::build_stream_agent(
             // The response-start budget is not the invariant under test. Keep it
             // comfortably above a saturated parallel test runner's scheduling
             // delay while retaining the deliberately short body-idle window.
@@ -351,7 +357,6 @@ mod tls_tests {
             &*UREQ_AGENT,
             &*UREQ_RESPONSE_AGENT,
             &*UREQ_STREAM_AGENT,
-            &*UREQ_STREAM_RESPONSE_AGENT,
             &*UREQ_DOWNLOAD_AGENT,
         ] {
             assert_platform_tls(agent);

@@ -1,3 +1,4 @@
+use super::client::provider_connection::finish_stream;
 use super::client::{UREQ_AGENT, record_groq_json_usage, record_usage_headers};
 use super::gemini_generate::{GeminiGenerateRequest, stream_gemini_generate};
 use super::openai_compat::stream_openai_compat_payload;
@@ -36,7 +37,7 @@ pub struct TranslateImageRequest<'a> {
     pub model: String,
     pub provider: String,
     pub image: ImageBuffer<Rgba<u8>, Vec<u8>>,
-    pub original_bytes: Option<Vec<u8>>,
+    pub original_bytes: Option<Arc<[u8]>>,
     pub streaming_enabled: bool,
     /// Optional structured-output contract. Each provider applies it only when
     /// the selected model documents support for constrained JSON.
@@ -185,9 +186,6 @@ fn translate_image_streaming_inner(
             })
             .unwrap_or_else(|| ("http://localhost:11434".to_string(), "en".to_string()));
 
-        // Reload image from PNG/JPEG/WebP data
-        let ollama_image = crate::image_decode::load_from_memory(&image_data)?.to_rgba8();
-
         trace.mark_provider_started();
         // Same first-output/idle deadlines and blocked-read cancellation as
         // the other vision providers.
@@ -201,7 +199,7 @@ fn translate_image_streaming_inner(
                 base_url: &ollama_base_url,
                 model: &model,
                 prompt: &prompt,
-                image: ollama_image,
+                image_base64: &b64_image,
                 streaming_enabled,
                 ui_language: &ui_language,
                 cancel_token: cancel_token.as_deref(),
@@ -223,7 +221,7 @@ fn translate_image_streaming_inner(
                 model,
                 text: prompt,
                 instruction: String::new(),
-                image_data: Some((live_image_bytes, mime_type)),
+                image_data: Some((live_image_bytes.to_vec(), mime_type)),
                 audio_data: None,
                 streaming_enabled,
                 ui_language: &ui_language,
@@ -457,9 +455,13 @@ fn translate_image_streaming_inner(
             |delay| trace.record_retry(delay),
         )?;
         if streaming_enabled {
-            let reader = BufReader::new(resp.into_body().into_reader());
-            full_content =
-                crate::api::openai_compat::consume_content_stream(reader, &cancel_token, on_chunk)?;
+            let mut reader = BufReader::new(resp.into_body().into_reader());
+            full_content = crate::api::openai_compat::consume_content_stream(
+                &mut reader,
+                &cancel_token,
+                on_chunk,
+            )?;
+            finish_stream(reader);
         } else {
             let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
                 anyhow::anyhow!(

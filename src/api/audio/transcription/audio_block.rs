@@ -1,5 +1,6 @@
 use super::{
-    NoSpeech, groq::upload_audio_to_whisper, transcribe_audio_gemini, transcribe_with_gemini_live,
+    NoSpeech, groq::upload_audio_to_whisper, live_recording::transcribe_with_gemini_live,
+    transcribe_audio_gemini,
 };
 use crate::api::gemini_generate::NoOutputContent;
 use crate::api::providers::Provider;
@@ -114,6 +115,16 @@ fn send_audio_block(
         // Gemini Live API (WebSocket-based).
         if gemini_api_key.trim().is_empty() {
             Err(anyhow::anyhow!("NO_API_KEY:gemini"))
+        } else if crate::api::gemini_transcribe::is_live_transcribe(&model_name) {
+            // It listens to live speech only; its sister model takes recordings.
+            transcribe_audio_gemini(
+                &gemini_api_key,
+                String::new(),
+                crate::model_config::GEMINI_TRANSCRIBE_BATCH_API_MODEL,
+                wav_data,
+                timeouts,
+                Some(cancelled),
+            )
         } else {
             let (target_language, prompt) = live_audio_arguments(audio_block, &final_prompt);
             transcribe_with_gemini_live(

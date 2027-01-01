@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex, OnceLock};
 
-use resvg::usvg::{Options, Tree};
+use resvg::usvg::{Options, Resolvers, Tree};
 use tiny_skia::{Pixmap, Transform};
 
 use super::super::embedded_assets::{CURSOR_ATLAS_SLOT_COUNT, cursor_atlas_svg};
@@ -46,7 +46,7 @@ fn render_cursor_tile_rgba(slot: u32) -> Option<Vec<u8>> {
     let target = tile_size as f32;
 
     let opt = Options::default();
-    let tree = Tree::from_data(cursor_atlas_svg(slot)?, &opt).ok()?;
+    let tree = Tree::from_data(cursor_atlas_svg(slot)?, &opt, &Resolvers::default()).ok()?;
     let svg_size = tree.size();
     let svg_w = svg_size.width().max(1.0);
     let svg_h = svg_size.height().max(1.0);

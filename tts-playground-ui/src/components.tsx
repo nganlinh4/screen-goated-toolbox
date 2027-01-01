@@ -78,7 +78,7 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 type ButtonSize = "sm" | "md";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition ease-spring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-md font-medium transition ease-spring focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
@@ -244,7 +244,7 @@ export function Select<T extends string>({
         type="button"
         onClick={() => setOpen((o) => !o)}
         className={clsx(
-          "tts-select-trigger flex w-full items-center justify-between gap-2 rounded-md bg-surface px-2.5 py-1.5 text-left text-sm text-fg transition ease-spring hover:bg-surface-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30",
+          "tts-select-trigger flex w-full items-center justify-between gap-2 rounded-md bg-surface px-2.5 py-1.5 text-left text-sm text-fg transition ease-spring hover:bg-surface-strong focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-accent/30",
           className,
         )}
       >

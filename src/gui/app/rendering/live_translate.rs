@@ -22,7 +22,7 @@ impl SettingsApp {
         let modal = crate::gui::widgets::material_modal(
             ctx,
             &theme,
-            egui::Id::new("live_translate_dialog"),
+            egui::Id::unique("live_translate_dialog"),
             |ui| {
                 ui.set_min_width(DIALOG_WIDTH);
                 ui.set_max_width(DIALOG_WIDTH);

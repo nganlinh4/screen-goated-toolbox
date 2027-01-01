@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 
 use quick_xml::{
     Reader,
-    encoding::Decoder,
     events::{BytesStart, Event},
 };
 
@@ -31,12 +30,7 @@ struct SecurityState {
 }
 
 impl SecurityState {
-    fn enter(
-        &mut self,
-        element: &BytesStart<'_>,
-        decoder: Decoder,
-        persistent: bool,
-    ) -> Result<(), String> {
+    fn enter(&mut self, element: &BytesStart<'_>, persistent: bool) -> Result<(), String> {
         self.depth = self.depth.checked_add(1).ok_or_else(complexity_error)?;
         if self.depth > MAX_DEPTH {
             return Err(complexity_error());
@@ -45,10 +39,10 @@ impl SecurityState {
         let mut references = HashSet::new();
         for attribute in element.attributes().with_checks(true) {
             let attribute = attribute.map_err(|_| complexity_error())?;
-            let key = String::from_utf8_lossy(attribute.key.as_ref()).to_ascii_lowercase();
+            let key = attribute.key.as_ref().to_ascii_lowercase();
             let key = key.rsplit(':').next().unwrap_or(&key);
             let value = attribute
-                .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
                 .map_err(|_| complexity_error())?;
             validate_attribute_size(key, &value)?;
             if key == "id" {
@@ -110,8 +104,8 @@ pub(super) fn validate(svg: &str) -> Result<(), String> {
     let mut state = SecurityState::default();
     loop {
         match reader.read_event() {
-            Ok(Event::Start(element)) => state.enter(&element, reader.decoder(), true)?,
-            Ok(Event::Empty(element)) => state.enter(&element, reader.decoder(), false)?,
+            Ok(Event::Start(element)) => state.enter(&element, true)?,
+            Ok(Event::Empty(element)) => state.enter(&element, false)?,
             Ok(Event::End(_)) => state.leave()?,
             Ok(Event::Eof) => break,
             Ok(_) => {}

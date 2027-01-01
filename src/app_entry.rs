@@ -1,5 +1,6 @@
 mod arguments;
 mod elevated_environment;
+mod gpu_preload;
 mod headless;
 mod replay;
 mod reset_webview;
@@ -20,10 +21,10 @@ use std::process::ExitCode;
 // updates would change the fixture and issue remote checks on every sample.
 pub(crate) fn automatic_refresh_enabled() -> bool {
     #[cfg(debug_assertions)]
-    if crate::gui::window_state::acceptance::enabled() {
-        return false;
-    }
-    true
+    let probing = crate::gui::window_state::acceptance::enabled();
+    #[cfg(not(debug_assertions))]
+    let probing = false;
+    !probing
 }
 
 pub(crate) fn run() -> eframe::Result<ExitCode> {
@@ -99,13 +100,13 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     let result_compositor_smoke = startup_args.result_compositor_smoke();
     let status_compositor_smoke = startup_args.status_compositor_smoke();
     let realtime_compositor_smoke = startup_args.realtime_compositor_smoke();
+    let compositor_smoke =
+        result_compositor_smoke || status_compositor_smoke || realtime_compositor_smoke;
     let isolated_ui_test = screen_record_wry_smoke
         || creation_ui_test.is_some()
         || screen_translate_ui_test
         || screen_translate_lab_queue.is_some()
-        || result_compositor_smoke
-        || status_compositor_smoke
-        || realtime_compositor_smoke;
+        || compositor_smoke;
 
     let _ = crate::RESTORE_EVENT.as_ref();
     // Establish process ownership before cleanup, installation, registry edits,
@@ -132,6 +133,8 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     }
 
     crate::startup_launch::maybe_delay_for_windows_autostart(startup_args.raw());
+    // The compositor checks never open the settings window.
+    let gpu = (!compositor_smoke).then(gpu_preload::begin);
 
     if let Err(error) = crate::component_registry::resume_pending_removals() {
         crate::log_info!("[Components] Pending removal maintenance failed: {error}");
@@ -160,7 +163,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
     } else if hotkeys_enabled {
         // Prepare both overlay browsers for the first desktop hotkey.
         // Hosts without a listener start only the renderers they actually use.
-        crate::overlay::warm_start::begin();
+        crate::overlay::warm_start::request();
     }
 
     if !isolated_ui_test && !isolated_root {
@@ -233,6 +236,7 @@ pub(crate) fn run() -> eframe::Result<ExitCode> {
         screen_translate_ui_test_image,
         screen_translate_lab_queue,
         pending_file_path,
+        gpu,
     );
     shutdown_compositors();
     result?;

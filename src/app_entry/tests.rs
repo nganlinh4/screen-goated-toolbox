@@ -41,6 +41,7 @@ fn desktop_startup_phases_remain_in_dependency_order() {
             "clear_pending_webview",
             "app_activation::start_listener",
             "maybe_delay_for_windows_autostart",
+            "gpu_preload::begin",
             "resume_pending_removals",
             "start_webview2_runtime_install",
             "init_com_and_dpi",
@@ -67,9 +68,19 @@ fn desktop_startup_warms_hotkey_renderers_and_leaves_the_rest_on_demand() {
         &[
             "let hotkeys_enabled =",
             "else if hotkeys_enabled {",
-            "overlay::warm_start::begin()",
+            "overlay::warm_start::request()",
             "if hotkeys_enabled {",
             "hotkey::run_hotkey_listener",
+        ],
+    );
+    // The browsers wait for the main window's first frame.
+    assert_markers_in_order(
+        &gui_startup,
+        "src/gui/app/logic.rs",
+        &[
+            "Position =>",
+            "Tray | Services =>",
+            "warm_start::begin_if_requested()",
         ],
     );
     // The result renderer starts first; status follows once it is ready.
@@ -86,8 +97,11 @@ fn desktop_startup_warms_hotkey_renderers_and_leaves_the_rest_on_demand() {
         assert!(!warm_start.contains(on_demand));
     }
     assert!(!gui_startup.contains("screen_translate::prepare"));
-    assert!(screen_translate.contains("prepare: prepare_detector"));
-    assert!(footer.contains("screen_translate::prepare_detector"));
+    assert!(
+        screen_translate.contains("        prepare,\n")
+            && screen_translate.contains("detector::prepare(")
+    );
+    assert!(footer.contains("screen_translate::prepare"));
 }
 
 #[test]

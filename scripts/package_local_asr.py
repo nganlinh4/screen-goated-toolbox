@@ -16,15 +16,15 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-RUNTIME_VERSION = "1.24.2-directml-1.15.4"
+RUNTIME_VERSION = "1.24.4-directml-1.15.4"
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 MACHINE_X64 = 0x8664
 
 SOURCES = {
     "onnx": {
-        "name": "microsoft.ml.onnxruntime.directml.1.24.2.nupkg",
-        "sizeBytes": 12_411_398,
-        "sha256": "c9b8adb96dfb5578097bea42a7d9b7ff8f300fb3c3a6f3052fe5b702628ab681",
+        "name": "microsoft.ml.onnxruntime.directml.1.24.4.nupkg",
+        "sizeBytes": 12_458_649,
+        "sha256": "57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681",
         "entries": {
             "runtimes/win-x64/native/onnxruntime.dll": "bin/x64/onnxruntime.dll",
             "runtimes/win-x64/native/onnxruntime_providers_shared.dll": (
@@ -51,12 +51,12 @@ SOURCES = {
 
 RUNTIME_FILES = {
     "bin/x64/onnxruntime.dll": (
-        17_270_304,
-        "a2323bc49544645b911743052f1edce594e17df1e3423b71468c7386bc902f80",
+        17_328_152,
+        "e7eedec6a6f26dc39dc948276a75ef6d2bee3fff944d874ceed0bbd3b97bff40",
     ),
     "bin/x64/onnxruntime_providers_shared.dll": (
-        22_048,
-        "8b33b30ac866c938aa3d946d4f92fc2ba70fff06ef45d5ce22e483f19ba2c896",
+        22_040,
+        "265c8daf29637cb259cac8be9f08f2cd45f3883f0f0e4949cbfddd5b4cbec3b6",
     ),
     "bin/x64/DirectML.dll": (
         18_527_776,

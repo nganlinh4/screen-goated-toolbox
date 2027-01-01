@@ -1,6 +1,10 @@
+use crate::runtime::Runtime;
 use anyhow::{Context, Result, bail};
 use image::RgbImage;
-use ort::{session::Session, value::Tensor};
+use ort::{
+    session::{Session, builder::GraphOptimizationLevel},
+    value::Tensor,
+};
 use sgt_screen_text_detector_protocol::stream::{LayoutKind, LayoutRegion};
 use std::path::Path;
 
@@ -9,19 +13,9 @@ pub(crate) struct Layout {
 }
 
 impl Layout {
-    pub(crate) fn load(model: &Path) -> Result<Self> {
-        let session = Session::builder()?
-            .with_intra_threads(2)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_inter_threads(1)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_memory_pattern(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_parallel_execution(false)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_execution_providers([ort::ep::DirectML::default().build().error_on_failure()])
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .commit_from_file(model)
+    pub(crate) fn load(runtime: &Runtime, model: &Path) -> Result<Self> {
+        let session = runtime
+            .open_on_gpu(model, GraphOptimizationLevel::All)
             .context("load advisory layout on DirectML")?;
         let mut layout = Self { session };
         layout.detect(&RgbImage::new(800, 800))?;

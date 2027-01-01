@@ -214,7 +214,7 @@ fn cancel_job_locked(job_id: u64) {
 
 #[cfg(debug_assertions)]
 fn mark_job_activity() {
-    let _ = JOB_ACTIVITY.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+    let _ = JOB_ACTIVITY.try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
         Some(value.saturating_add(1))
     });
 }

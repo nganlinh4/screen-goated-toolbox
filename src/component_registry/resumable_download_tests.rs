@@ -4,7 +4,7 @@ use std::io::{BufRead as _, BufReader, Cursor};
 use std::net::TcpListener;
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::crypto::sha256_hex(bytes)
 }
 
 fn payload() -> Vec<u8> {
@@ -33,7 +33,7 @@ fn copy_all(
         wait,
     )?;
     ensure!(
-        format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected),
+        crate::crypto::hex_lower(hash.finalize()).eq_ignore_ascii_case(expected),
         "delivered content differs from its pinned digest"
     );
     Ok(())

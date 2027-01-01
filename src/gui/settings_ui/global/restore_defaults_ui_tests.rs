@@ -41,7 +41,7 @@ fn modal_fits_the_minimum_window_in_every_supported_locale() {
             observed_rects.push(
                 context
                     .data(|data| {
-                        data.get_temp::<egui::Rect>(egui::Id::new(
+                        data.get_temp::<egui::Rect>(egui::Id::unique(
                             "restore_defaults_modal_test_rect",
                         ))
                     })

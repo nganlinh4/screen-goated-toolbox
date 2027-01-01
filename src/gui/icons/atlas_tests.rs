@@ -57,7 +57,7 @@ fn extreme_targets_keep_exact_clamped_sizes_and_aliases() {
     let mut sides: Vec<_> = textures
         .allocated()
         .filter(|(_, meta)| meta.name == "icon-atlas")
-        .map(|(_, meta)| meta.size[0])
+        .map(|(_, meta)| meta.resolution[0])
         .collect();
     sides.sort_unstable();
     assert_eq!(sides, [128, 516]);

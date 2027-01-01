@@ -138,7 +138,7 @@ fn stop_after_page_drain(lock: MutexGuard<'static, ()>) -> anyhow::Result<Compon
     }
     let guard = ComponentRemovalGuard { _lock: lock };
     let request = NEXT_REMOVAL
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         .map_err(|_| anyhow::anyhow!("TTS Playground removal request identity exhausted"))?;
     ACTIVE_REMOVAL.store(request, Ordering::Release);
     struct ActiveRemoval;

@@ -88,7 +88,7 @@ pub(super) fn drain() -> io::Result<ExitDrainGuard> {
                     ));
                 }
                 let request = NEXT_REQUEST
-                    .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| {
                         (id < MAX_REQUEST).then_some(id + 1)
                     })
                     .map_err(|_| io::Error::other("TTS exit request identity exhausted"))?;

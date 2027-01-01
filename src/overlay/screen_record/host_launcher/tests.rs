@@ -124,8 +124,8 @@ fn cursor_source_forwarding_requires_a_canonical_explicit_repo_root() {
 
 #[test]
 fn worker_workspace_is_outside_the_component_registry() {
-    let runtime_root = std::fs::canonicalize(crate::paths::app_runtime_local_data_dir()).unwrap();
     let workspace = recorder_worker_workspace().unwrap();
+    let runtime_root = std::fs::canonicalize(crate::paths::app_runtime_local_data_dir()).unwrap();
     assert!(workspace.starts_with(runtime_root.join("worker-workspaces")));
     assert!(!workspace.starts_with(crate::component_registry::components_root()));
 }

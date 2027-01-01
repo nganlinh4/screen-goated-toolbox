@@ -1,14 +1,31 @@
 use sha2::{Digest as _, Sha256};
 
+/// Lowercase hex, two digits per byte.
+pub(crate) fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let bytes = bytes.as_ref();
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(DIGITS[usize::from(byte >> 4)].into());
+        text.push(DIGITS[usize::from(byte & 15)].into());
+    }
+    text
+}
+
+pub(crate) fn sha256_hex(bytes: impl AsRef<[u8]>) -> String {
+    hex_lower(Sha256::digest(bytes))
+}
+
 /// Lowercase hex SHA-256 of everything `reader` yields, read in fixed chunks
 /// so a multi-gigabyte file never has to fit in memory.
+#[cfg(not(feature = "recorder-worker"))]
 pub(crate) fn sha256_reader(reader: &mut impl std::io::Read) -> std::io::Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = vec![0_u8; 256 * 1024];
     loop {
         let read = reader.read(&mut buffer)?;
         if read == 0 {
-            return Ok(format!("{:x}", hasher.finalize()));
+            return Ok(crate::crypto::hex_lower(hasher.finalize()));
         }
         hasher.update(&buffer[..read]);
     }
@@ -17,7 +34,6 @@ pub(crate) fn sha256_reader(reader: &mut impl std::io::Read) -> std::io::Result<
 #[cfg(all(test, not(feature = "recorder-worker")))]
 mod tests {
     use super::sha256_reader;
-    use sha2::{Digest as _, Sha256};
 
     #[test]
     fn content_hash_matches_standard_empty_and_ascii_vectors() {
@@ -39,6 +55,6 @@ mod tests {
     fn streamed_hash_spans_chunks_and_matches_the_in_memory_hash() {
         let bytes: Vec<u8> = (0..600_000_u32).map(|value| value as u8).collect();
         let streamed = sha256_reader(&mut bytes.as_slice()).unwrap();
-        assert_eq!(streamed, format!("{:x}", Sha256::digest(&bytes)));
+        assert_eq!(streamed, crate::crypto::sha256_hex(&bytes));
     }
 }

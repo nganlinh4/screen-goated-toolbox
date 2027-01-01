@@ -282,7 +282,7 @@ pub(super) fn render_failure(ui: &mut eframe::egui::Ui, language: &str) {
     crate::gui::widgets::material_modal(
         ui.ctx(),
         &theme,
-        eframe::egui::Id::new("restart_launch_failed"),
+        eframe::egui::Id::unique("restart_launch_failed"),
         |ui| {
             ui.set_width(520.0);
             ui.heading(text.shell.restart_launch_failed_title);

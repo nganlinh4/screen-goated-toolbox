@@ -82,19 +82,12 @@ fn commit_live_draft(committed: &mut String, draft: &mut String) {
         draft.clear();
         return;
     }
-    if !committed.is_empty() {
-        committed.push(' ');
-    }
+    committed.push_str(word_gap(committed, trimmed));
     committed.push_str(trimmed);
     draft.clear();
 }
 
 fn join_live_text(committed: &str, draft: &str) -> String {
-    if committed.is_empty() {
-        draft.trim().to_string()
-    } else if draft.trim().is_empty() {
-        committed.to_string()
-    } else {
-        format!("{} {}", committed, draft.trim())
-    }
+    let draft = draft.trim();
+    format!("{committed}{}{draft}", word_gap(committed, draft))
 }

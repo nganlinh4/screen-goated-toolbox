@@ -16,7 +16,7 @@ pub(crate) const FOOTER_VERTICAL_MARGIN: i8 = crate::gui::theme::WINDOW_BAR_VERT
 /// frame can centre the row. It only changes with the locale, so the one-frame
 /// lag is never visible.
 fn content_width_id() -> egui::Id {
-    egui::Id::new("footer_measured_content_width")
+    egui::Id::unique("footer_measured_content_width")
 }
 
 pub(crate) fn footer_minimum_window_width(content_width: f32) -> f32 {
@@ -83,7 +83,7 @@ pub fn render_footer(ui: &mut egui::Ui, text: &LocaleText, toggles: FooterToggle
             #[cfg(test)]
             ui.ctx().data_mut(|data| {
                 data.insert_temp(
-                    egui::Id::new("footer_first_launcher_test_rect"),
+                    egui::Id::unique("footer_first_launcher_test_rect"),
                     computer_control_response.rect,
                 );
             });
@@ -138,7 +138,7 @@ pub fn render_footer(ui: &mut egui::Ui, text: &LocaleText, toggles: FooterToggle
             #[cfg(test)]
             ui.ctx().data_mut(|data| {
                 data.insert_temp(
-                    egui::Id::new("footer_screen_translate_test_rect"),
+                    egui::Id::unique("footer_screen_translate_test_rect"),
                     screen_translate_response.rect,
                 );
             });
@@ -217,7 +217,7 @@ pub fn render_footer(ui: &mut egui::Ui, text: &LocaleText, toggles: FooterToggle
             #[cfg(test)]
             ui.ctx().data_mut(|data| {
                 data.insert_temp(
-                    egui::Id::new("footer_last_launcher_test_rect"),
+                    egui::Id::unique("footer_last_launcher_test_rect"),
                     screen_record_response.rect,
                 );
             });
@@ -324,7 +324,7 @@ mod tests {
                             );
                             ui.ctx().data_mut(|data| {
                                 data.insert_temp(
-                                    egui::Id::new("footer_content_width_test_value"),
+                                    egui::Id::unique("footer_content_width_test_value"),
                                     content_width,
                                 );
                             });
@@ -334,21 +334,25 @@ mod tests {
 
             let first_launcher_rect = context
                 .data(|data| {
-                    data.get_temp::<egui::Rect>(egui::Id::new("footer_first_launcher_test_rect"))
+                    data.get_temp::<egui::Rect>(egui::Id::unique("footer_first_launcher_test_rect"))
                 })
                 .expect("first footer launcher rect should be captured");
             let last_launcher_rect = context
                 .data(|data| {
-                    data.get_temp::<egui::Rect>(egui::Id::new("footer_last_launcher_test_rect"))
+                    data.get_temp::<egui::Rect>(egui::Id::unique("footer_last_launcher_test_rect"))
                 })
                 .expect("last footer launcher rect should be captured");
             let screen_translate_rect = context
                 .data(|data| {
-                    data.get_temp::<egui::Rect>(egui::Id::new("footer_screen_translate_test_rect"))
+                    data.get_temp::<egui::Rect>(egui::Id::unique(
+                        "footer_screen_translate_test_rect",
+                    ))
                 })
                 .expect("Screen Translate footer rect should be captured");
             let content_width = context
-                .data(|data| data.get_temp::<f32>(egui::Id::new("footer_content_width_test_value")))
+                .data(|data| {
+                    data.get_temp::<f32>(egui::Id::unique("footer_content_width_test_value"))
+                })
                 .expect("footer content width should be captured");
             assert!(
                 first_launcher_rect.width()

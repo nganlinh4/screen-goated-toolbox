@@ -99,7 +99,7 @@ pub(crate) fn contents_identity<T: std::hash::Hash>(items: &[T]) -> u64 {
 
 impl ListReorder {
     pub(crate) fn load(ui: &egui::Ui, section: &'static str) -> Self {
-        let id = egui::Id::new((section, "list-reorder"));
+        let id = egui::Id::unique((section, "list-reorder"));
         let pass = ui.ctx().cumulative_pass_nr();
         let mut state = ui
             .data(|data| data.get_temp::<State>(id))
@@ -280,7 +280,7 @@ mod tests {
 
     fn lifted(from: usize, insert: usize) -> ListReorder {
         ListReorder {
-            id: egui::Id::new("test"),
+            id: egui::Id::unique("test"),
             state: State {
                 lifted: Some(LiftedRow {
                     from,
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn an_untouched_list_draws_in_chain_order() {
         let idle = ListReorder {
-            id: egui::Id::new("test"),
+            id: egui::Id::unique("test"),
             state: State::default(),
             first_slot: None,
             pitch: None,
@@ -417,7 +417,7 @@ mod tests {
         );
 
         let idle = ListReorder {
-            id: egui::Id::new("test"),
+            id: egui::Id::unique("test"),
             state: State::default(),
             first_slot: None,
             pitch: None,

@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::{Engine as _, engine::general_purpose};
 use quick_xml::{
     Reader,
-    encoding::Decoder,
     events::{BytesStart, Event},
 };
 use serde_json::{Value, json};
@@ -104,7 +103,6 @@ fn add_embedded_raster_pixels(total: &mut u64, pixels: u64) -> Result<(), String
 
 fn validate_element(
     element: &BytesStart<'_>,
-    decoder: Decoder,
     inherited_xlink_namespace: bool,
     root_seen: &mut bool,
     element_count: &mut usize,
@@ -115,11 +113,11 @@ fn validate_element(
     if *element_count > MAX_SVG_ELEMENTS {
         return Err("SVG contains too many elements to preview safely.".to_string());
     }
-    let name = String::from_utf8_lossy(element.local_name().as_ref()).to_ascii_lowercase();
+    let name = element.local_name().as_ref().to_ascii_lowercase();
     let is_root = !*root_seen;
     let mut canonical_root_namespace = false;
     let mut declares_xlink_namespace = false;
-    if element.name().as_ref().contains(&b':') {
+    if element.name().as_ref().contains(':') {
         return Err("SVG contains an unsupported namespace.".to_string());
     }
     if !*root_seen {
@@ -138,11 +136,9 @@ fn validate_element(
             return Err("SVG contains too many attributes to preview safely.".to_string());
         }
         let attribute = attribute.map_err(|_| "SVG contains an invalid attribute.".to_string())?;
-        let key = std::str::from_utf8(attribute.key.as_ref())
-            .map_err(|_| "SVG contains an invalid attribute.".to_string())?
-            .to_string();
+        let key = attribute.key.as_ref().to_string();
         let value = attribute
-            .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|_| "SVG contains an invalid attribute value.".to_string())?
             .into_owned();
         attributes.push((key, value));
@@ -250,7 +246,6 @@ pub(in crate::overlay::image_to_svg) fn validate_svg(svg: &str) -> Result<(), St
                 }
                 let (is_style, xlink_namespace) = validate_element(
                     &element,
-                    reader.decoder(),
                     xlink_namespace_stack.last().copied().unwrap_or(false),
                     &mut root_seen,
                     &mut element_count,
@@ -269,7 +264,6 @@ pub(in crate::overlay::image_to_svg) fn validate_svg(svg: &str) -> Result<(), St
                 }
                 validate_element(
                     &element,
-                    reader.decoder(),
                     xlink_namespace_stack.last().copied().unwrap_or(false),
                     &mut root_seen,
                     &mut element_count,
@@ -284,7 +278,7 @@ pub(in crate::overlay::image_to_svg) fn validate_svg(svg: &str) -> Result<(), St
                 if depth == 0 {
                     return Err("SVG document has an unmatched closing element.".to_string());
                 }
-                if element.local_name().as_ref().eq_ignore_ascii_case(b"style") {
+                if element.local_name().as_ref().eq_ignore_ascii_case("style") {
                     style_depth = style_depth.saturating_sub(1);
                 }
                 xlink_namespace_stack
@@ -296,36 +290,20 @@ pub(in crate::overlay::image_to_svg) fn validate_svg(svg: &str) -> Result<(), St
                 }
             }
             Ok(Event::Text(text)) if style_depth > 0 => {
-                let decoded = text
-                    .decode()
-                    .map_err(|_| "SVG contains invalid style text.".to_string())?;
-                let unescaped = quick_xml::escape::unescape(&decoded)
+                let unescaped = quick_xml::escape::unescape(&text)
                     .map_err(|_| "SVG contains invalid style text.".to_string())?;
                 super::svg_security::validate_css(&unescaped, true)?;
             }
             Ok(Event::CData(text)) if style_depth > 0 => {
-                let decoded = text
-                    .decode()
-                    .map_err(|_| "SVG contains invalid style text.".to_string())?;
-                super::svg_security::validate_css(&decoded, true)?;
+                super::svg_security::validate_css(&text, true)?;
             }
             Ok(Event::Text(text)) if depth == 0 => {
-                if !text
-                    .decode()
-                    .map_err(|_| "SVG contains invalid text.".to_string())?
-                    .trim()
-                    .is_empty()
-                {
+                if !text.trim().is_empty() {
                     return Err("SVG contains content outside its root element.".to_string());
                 }
             }
             Ok(Event::CData(text)) if depth == 0 => {
-                if !text
-                    .decode()
-                    .map_err(|_| "SVG contains invalid text.".to_string())?
-                    .trim()
-                    .is_empty()
-                {
+                if !text.trim().is_empty() {
                     return Err("SVG contains content outside its root element.".to_string());
                 }
             }
@@ -354,8 +332,7 @@ fn validate_svg_edit(svg: &str) -> Result<(), String> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(element)) | Ok(Event::Empty(element)) => {
-                let name =
-                    String::from_utf8_lossy(element.local_name().as_ref()).to_ascii_lowercase();
+                let name = element.local_name().as_ref().to_ascii_lowercase();
                 if matches!(
                     name.as_str(),
                     "path" | "rect" | "circle" | "ellipse" | "polygon" | "polyline" | "line"

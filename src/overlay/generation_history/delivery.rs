@@ -45,7 +45,7 @@ pub(crate) fn inspect_delivery_artifact(
     }
     Ok(DeliveryArtifactIdentity {
         size_bytes: read_total,
-        sha256: format!("{:x}", digest.finalize()),
+        sha256: crate::crypto::hex_lower(digest.finalize()),
         file_identity,
         managed: is_managed_artifact(path),
     })

@@ -1,15 +1,11 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 use std::io::{Read as _, Write as _};
 use std::net::TcpListener;
 
 const BODY: &[u8] = b"pinned cursor bytes";
 
 fn body_pin() -> PinnedBytes {
-    let digest = Sha256::digest(BODY)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let digest = crate::crypto::sha256_hex(BODY);
     PinnedBytes {
         size: BODY.len() as u64,
         sha256: Box::leak(digest.into_boxed_str()),

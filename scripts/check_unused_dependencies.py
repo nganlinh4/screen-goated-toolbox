@@ -31,7 +31,7 @@ DEPCHECK = "depcheck@1.4.7"
 # Dependencies consumed only through configuration that depcheck cannot parse.
 NPM_IGNORES = {
     "screen-record": ["@tailwindcss/postcss", "postcss"],
-    "tts-playground-ui": ["autoprefixer", "postcss", "tailwindcss"],
+    "tts-playground-ui": ["@tailwindcss/postcss", "postcss", "tailwindcss"],
 }
 
 

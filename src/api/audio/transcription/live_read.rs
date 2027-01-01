@@ -43,6 +43,9 @@ pub(super) fn classify_live_read(
     Ok(LiveRead::Text(text))
 }
 
+/// Pause between reads that found nothing. The user is waiting for every one of these replies.
+pub(super) const IDLE_WAIT: std::time::Duration = std::time::Duration::from_millis(5);
+
 /// Read until the server acknowledges setup. Transient reads (including
 /// overlapped I/O still pending) keep waiting until `timeout`; error frames,
 /// closes and hard read errors fail. `is_complete` judges each JSON frame.
@@ -64,7 +67,7 @@ pub(super) fn wait_for_setup(
             LiveRead::Other => {}
             LiveRead::Idle => {
                 anyhow::ensure!(started.elapsed() <= timeout, "Setup timeout");
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::thread::sleep(IDLE_WAIT);
             }
         }
     }

@@ -69,7 +69,7 @@ impl SettingsApp {
                 if self.title_bar_drag_rect.width() > 4.0 {
                     let drag_resp = ui.interact(
                         self.title_bar_drag_rect,
-                        ui.id().with("drag_bar"),
+                        ui.scope_id().with("drag_bar"),
                         egui::Sense::drag(),
                     );
                     if drag_resp.drag_started() {

@@ -26,7 +26,7 @@ fn preset_image_chain_diagnostic() -> Result<()> {
     let plan: Plan = serde_json::from_slice(&std::fs::read(std::env::var("OCR_CHAIN_PLAN")?)?)?;
     ensure!(!plan.models.is_empty());
     ensure!((1..=3).contains(&plan.repetitions));
-    let context = RefineContext::Image(std::fs::read(&plan.image)?);
+    let context = RefineContext::Image(std::fs::read(&plan.image)?.into());
     let credentials = Credentials::load()?;
     if credentials.supports("nvidia") {
         crate::model_feed::store::refresh()?;

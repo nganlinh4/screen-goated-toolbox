@@ -1,7 +1,5 @@
 use std::io::{Cursor, Write as _};
 
-use sha2::{Digest as _, Sha256};
-
 use super::{SourceDescriptor, file_sha256, preview_root, record_presentations, validate_sources};
 
 const MAX_PREVIEW_EDGE: u32 = 512;
@@ -51,7 +49,7 @@ fn prepare_one(source: &SourceDescriptor) -> Result<String, String> {
     if encoded.is_empty() || encoded.len() > MAX_PREVIEW_BYTES {
         return Err("Creation preview exceeds its storage limit.".to_string());
     }
-    let digest = format!("{:x}", Sha256::digest(&encoded));
+    let digest = crate::crypto::sha256_hex(&encoded);
     let path = preview_root()?.join(format!("{digest}.png"));
     if let Ok(metadata) = std::fs::symlink_metadata(&path) {
         if metadata.file_type().is_file()

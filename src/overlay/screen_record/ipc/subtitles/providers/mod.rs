@@ -3,6 +3,7 @@ mod gemini_segments;
 mod gemini_stream;
 mod groq;
 mod groq_diagnostics;
+mod groq_request;
 mod language;
 
 use std::sync::Arc;

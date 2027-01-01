@@ -31,7 +31,7 @@ pub(super) fn paint(
         );
         let response = ui.interact(
             option_rect,
-            ui.id().with(("restore-option", option.batch_count)),
+            ui.scope_id().with(("restore-option", option.batch_count)),
             egui::Sense::click(),
         );
         hovered |= response.hovered();

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::COINIT_APARTMENTTHREADED;
 
-use super::step::run_chain_step;
+use super::step::{ChainStepRequest, run_chain_step};
+use crate::overlay::process::types::get_next_window_position_for_chain;
 
 // A second auto-copy job must not replace the clipboard while the first job
 // is focusing its destination. Other applications can still change it, so the
@@ -147,6 +148,7 @@ pub fn handle_auto_copy(
             if !should_trigger_paste || disable_auto_paste {
                 return;
             }
+            // Clipboard managers read the new content now and can lock others out.
             std::thread::sleep(std::time::Duration::from_millis(100));
             if cancel_token.is_cancelled() {
                 return;
@@ -242,7 +244,6 @@ pub fn handle_auto_speak(
         let hwnd_key = hwnd.map(|h| h.0 as isize).unwrap_or(0);
         let cancel_token = cancel_token.clone();
         crate::bg_thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(200));
             let _ = crate::api::tts::TTS_MANAGER.speak_cancellable(&txt_s, hwnd_key, cancel_token);
         });
     }
@@ -272,17 +273,14 @@ pub fn save_to_history(
             }
         });
     } else if block.block_type == "image"
-        && let RefineContext::Image(img_bytes) = context
+        && let RefineContext::Image(image) = context
     {
-        let img_bytes_clone = img_bytes.clone();
+        let image = image.clone();
         let cancel_token = cancel_token.clone();
         crate::bg_thread::spawn(move || {
-            if let Ok(img_dynamic) = crate::image_decode::load_from_memory(&img_bytes_clone) {
-                let img_buffer = img_dynamic.to_rgba8();
-                if let Ok(app) = crate::APP.lock() {
-                    app.history
-                        .save_image_cancellable(img_buffer, text_for_history, cancel_token);
-                }
+            if let Ok(app) = crate::APP.lock() {
+                app.history
+                    .save_image_cancellable(image, text_for_history, cancel_token);
             }
         });
     }
@@ -329,6 +327,24 @@ pub(crate) fn next_block_indices(
     connections
         .iter()
         .filter_map(|&(from, to)| (from == block_idx).then_some(to))
+        .collect()
+}
+
+/// Branches start together, so their windows take their places beforehand, in branch order.
+fn reserve_branch_rects(
+    branches: &[usize],
+    visited: &[usize],
+    blocks: &[ProcessingBlock],
+    chain_id: &str,
+    base_rect: RECT,
+) -> Vec<Option<RECT>> {
+    branches
+        .iter()
+        .map(|index| {
+            let opens_window = !visited.contains(index)
+                && blocks.get(*index).is_some_and(|block| block.show_overlay);
+            opens_window.then(|| get_next_window_position_for_chain(chain_id, base_rect))
+        })
         .collect()
 }
 
@@ -396,9 +412,6 @@ pub fn continue_chain(request: ContinueChainRequest<'_>) {
         starting_rect
     };
 
-    let first_next = next_blocks[0];
-    let parallel_branches: Vec<usize> = next_blocks.into_iter().skip(1).collect();
-
     let next_context = if block.block_type == "input_adapter" {
         context.clone()
     } else {
@@ -416,66 +429,34 @@ pub fn continue_chain(request: ContinueChainRequest<'_>) {
         None
     };
 
-    // Spawn parallel threads for additional branches — each gets a CHILD cancel token
-    // so closing one branch doesn't affect siblings.
-    for (branch_index, next_idx) in parallel_branches.iter().enumerate() {
-        let result_clone = result_text.clone();
-        let blocks_clone = blocks.clone();
-        let conns_clone = connections.clone();
-        let config_clone = config.clone();
-        let branch_token = ChainCancelToken::child(&cancel_token);
-        let parent_clone = next_parent.clone();
-        let preset_id_clone = preset_id.clone();
-        let chain_id_clone = chain_id.clone();
-        let next_idx_copy = *next_idx;
-        let branch_context = next_context.clone();
-        let branch_preprocessed_audio = next_preprocessed_audio.clone();
-        let branch_visited_blocks = visited_blocks.clone();
-        let branch_rect = base_rect;
-
-        // Incremental delay for each branch
-        let delay_ms = (branch_index as u64 + 1) * 300;
-
-        crate::bg_thread::spawn(move || {
-            let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
-
-            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-
-            run_chain_step(super::step::ChainStepRequest {
-                block_idx: next_idx_copy,
-                input_text: result_clone,
-                current_rect: branch_rect,
-                blocks: blocks_clone,
-                connections: conns_clone,
-                graph_explicit,
-                config: config_clone,
-                parent_hwnd: parent_clone,
-                context: branch_context,
-                skip_execution: next_skip_execution,
-                preprocessed_audio: branch_preprocessed_audio,
-                visited_blocks: branch_visited_blocks,
-                processing_indicator_hwnd: None,
-                cancel_token: branch_token,
-                preset_id: preset_id_clone,
-                disable_auto_paste,
-                auto_paste_destination,
-                chain_id: chain_id_clone,
-                input_hwnd_refocus: None,
-            });
-        });
-    }
-
-    // Continue with first downstream block on current thread — also gets a child token
-    let first_token = if parallel_branches.is_empty() {
-        cancel_token // No fork — reuse parent token directly
+    let forked = next_blocks.len() > 1;
+    let reserved = if forked {
+        reserve_branch_rects(&next_blocks, &visited_blocks, &blocks, &chain_id, base_rect)
     } else {
-        ChainCancelToken::child(&cancel_token) // Fork — isolate this branch
+        vec![None]
     };
+    let mut steps = next_blocks
+        .into_iter()
+        .zip(reserved)
+        .map(|(index, reserved_rect)| {
+            // Closing one branch must not stop its siblings.
+            let token = if forked {
+                ChainCancelToken::child(&cancel_token)
+            } else {
+                cancel_token.clone()
+            };
+            (index, reserved_rect, token)
+        });
+    let Some((first_index, first_rect, first_token)) = steps.next() else {
+        return;
+    };
+    let siblings: Vec<_> = steps.collect();
 
-    run_chain_step(super::step::ChainStepRequest {
-        block_idx: first_next,
+    let first = ChainStepRequest {
+        block_idx: first_index,
         input_text: result_text,
         current_rect: base_rect,
+        reserved_rect: first_rect,
         blocks,
         connections,
         graph_explicit,
@@ -492,7 +473,22 @@ pub fn continue_chain(request: ContinueChainRequest<'_>) {
         auto_paste_destination,
         chain_id,
         input_hwnd_refocus,
-    });
+    };
+    for (block_idx, reserved_rect, cancel_token) in siblings {
+        let sibling = ChainStepRequest {
+            block_idx,
+            reserved_rect,
+            cancel_token,
+            processing_indicator_hwnd: None,
+            input_hwnd_refocus: None,
+            ..first.clone()
+        };
+        crate::bg_thread::spawn(move || {
+            let _com = crate::com_scope::ComScope::enter(COINIT_APARTMENTTHREADED);
+            run_chain_step(sibling);
+        });
+    }
+    run_chain_step(first);
 }
 
 #[cfg(test)]
@@ -501,7 +497,33 @@ mod auto_copy_tests;
 
 #[cfg(test)]
 mod graph_routing_tests {
-    use super::next_block_indices;
+    use super::{get_next_window_position_for_chain, next_block_indices, reserve_branch_rects};
+    use crate::config::ProcessingBlock;
+    use windows::Win32::Foundation::RECT;
+
+    #[test]
+    fn forked_windows_take_places_in_branch_order_and_hidden_steps_take_none() {
+        let blocks = [true, true, false, true].map(|show_overlay| ProcessingBlock {
+            show_overlay,
+            ..Default::default()
+        });
+        let base = RECT {
+            left: 100,
+            top: 100,
+            right: 400,
+            bottom: 250,
+        };
+        let one_by_one: Vec<_> = (0..3)
+            .map(|_| get_next_window_position_for_chain("places-one-by-one", base))
+            .collect();
+        get_next_window_position_for_chain("places-reserved", base);
+        let reserved =
+            reserve_branch_rects(&[3, 2, 0, 1, 9], &[0], &blocks, "places-reserved", base);
+        assert_eq!(
+            reserved,
+            [Some(one_by_one[1]), None, None, Some(one_by_one[2]), None]
+        );
+    }
 
     #[test]
     fn empty_explicit_graph_stops_at_root_but_legacy_chain_continues() {

@@ -256,8 +256,8 @@ pub(super) unsafe fn internal_create_sr_loop(generation: u64) {
             *wv.borrow_mut() = Some(webview);
         });
 
-        super::mark_warmed_up();
         super::close_show::mark_open(generation);
+        super::show_warmed_up();
         super::startup_trace::log("webview-created");
 
         let port = ipc::start_global_media_server().unwrap_or(0);

@@ -168,7 +168,7 @@ pub(super) fn download_with(
         hash = copied?;
     }
 
-    if !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(sha256) {
+    if !crate::crypto::hex_lower(hash.finalize()).eq_ignore_ascii_case(sha256) {
         drop(file);
         discard(part);
         bail!("delivered content differs from its pinned digest");

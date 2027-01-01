@@ -82,6 +82,13 @@ pub(super) fn dispatch_loop(receiver: mpsc::Receiver<DispatchMessage>) {
                     );
                     continue;
                 }
+                if interactive.is_none() && !starts_recorder(&command) {
+                    ACTIVE.store(false, Ordering::Release);
+                    crate::log_info!(
+                        "[ScreenRecord] skipped a message for a recorder that is not running"
+                    );
+                    continue;
+                }
                 let shutdown = matches!(command, Command::Shutdown);
                 let result = dispatch_interactive(&mut interactive, command);
                 let exited = interactive
@@ -149,6 +156,12 @@ pub(super) fn dispatch_loop(receiver: mpsc::Receiver<DispatchMessage>) {
             }
         }
     }
+}
+
+/// Only a user asking for the recorder starts it. A message queued behind a
+/// launch that failed or was cancelled must not start, or download, it again.
+fn starts_recorder(command: &Command) -> bool {
+    matches!(command, Command::Show | Command::Toggle)
 }
 
 fn dispatch_interactive(session: &mut Option<WorkerSession>, command: Command) -> Result<()> {
@@ -236,6 +249,32 @@ mod tests {
             let (title, hint) = launch_error_text(&internal, lang);
             assert!(!title.contains('{') && !hint.is_empty(), "{lang}");
         }
+    }
+
+    #[test]
+    fn messages_for_an_open_recorder_never_start_one() {
+        assert!(starts_recorder(&Command::Show));
+        assert!(starts_recorder(&Command::Toggle));
+        for message in [
+            Command::UpdateSettings,
+            Command::EvaluateScript {
+                script: String::new(),
+            },
+            Command::NotifyAudioReleased {
+                reason: String::new(),
+            },
+        ] {
+            assert!(!starts_recorder(&message));
+        }
+
+        let (sender, receiver) = mpsc::channel();
+        sender
+            .send(DispatchMessage::Interactive(Command::UpdateSettings))
+            .unwrap();
+        drop(sender);
+        // Would try to launch the worker, and so fail or hang, without the rule.
+        dispatch_loop(receiver);
+        assert!(!ACTIVE.load(Ordering::Acquire));
     }
 
     #[test]

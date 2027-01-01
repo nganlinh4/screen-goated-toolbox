@@ -11,7 +11,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 pub(super) fn upload_audio_to_whisper(
     api_key: &str,
     model: &str,
-    audio_data: &[u8],
+    wav_data: &[u8],
     language_hint: Option<&str>,
     timeouts: RequestTimeouts,
     cancelled: Arc<AtomicBool>,
@@ -24,15 +24,19 @@ pub(super) fn upload_audio_to_whisper(
             .as_millis()
     );
 
-    let mut body = Vec::new();
+    let audio = super::compact::upload(wav_data);
+    let mut body = Vec::with_capacity(audio.bytes.len() + 1024);
     add_field(&mut body, &boundary, "model", model.as_bytes());
     add_language_field(&mut body, &boundary, language_hint);
-    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
     body.extend_from_slice(
-        b"Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n",
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{}\"\r\n\
+             Content-Type: {}\r\n\r\n",
+            audio.file_name, audio.media_type
+        )
+        .as_bytes(),
     );
-    body.extend_from_slice(b"Content-Type: audio/wav\r\n\r\n");
-    body.extend_from_slice(audio_data);
+    body.extend_from_slice(&audio.bytes);
     body.extend_from_slice(b"\r\n");
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
 

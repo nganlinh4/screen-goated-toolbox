@@ -17,14 +17,13 @@ use anyhow::{Result, bail};
 mod authentication;
 #[cfg(not(feature = "recorder-worker"))]
 pub(crate) use authentication::{constant_time_eq, hmac_sha256_hex};
-#[cfg(not(feature = "recorder-worker"))]
 #[path = "crypto/digest.rs"]
 mod digest;
 #[path = "crypto/dpapi.rs"]
 pub(crate) mod dpapi;
 #[cfg(not(feature = "recorder-worker"))]
-#[cfg(not(feature = "recorder-worker"))]
 pub(crate) use digest::sha256_reader;
+pub(crate) use digest::{hex_lower, sha256_hex};
 use sha2::{Digest, Sha256};
 use windows::Win32::Security::Cryptography::{
     BCRYPT_ALG_HANDLE, BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM,

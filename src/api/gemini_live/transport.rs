@@ -110,6 +110,16 @@ pub fn set_socket_nonblocking(socket: &mut LiveSocket) -> Result<()> {
     Ok(())
 }
 
+/// Reads a message that has already arrived, without waiting for one. Lets a
+/// sender with more to send notice replies and errors at no cost.
+#[cfg(not(feature = "recorder-worker"))]
+pub fn read_arrived(socket: &mut LiveSocket) -> tungstenite::Result<tungstenite::Message> {
+    socket.get_ref().get_ref().set_nonblocking(true)?;
+    let read = socket.read();
+    socket.get_ref().get_ref().set_nonblocking(false)?;
+    read
+}
+
 /// Use a bounded setup timeout so callers can observe cancellation/model changes.
 pub fn set_socket_short_timeout(socket: &mut LiveSocket) -> Result<()> {
     socket

@@ -114,7 +114,7 @@ fn render_confirmation(ctx: &egui::Context, text: &LocaleText, download_manager:
     let managed = &text.auxiliary.managed_tools;
     let theme = AppTheme::from_dark(ctx.global_style().visuals.dark_mode);
     match ConfirmModal::new(
-        egui::Id::new("downloaded_tools_clean_confirm"),
+        egui::Id::unique("downloaded_tools_clean_confirm"),
         managed.downloaded_tools_clean_confirm_title,
         managed.downloaded_tools_clean_confirm_body,
     )
@@ -142,7 +142,7 @@ fn render_progress(ctx: &egui::Context, text: &LocaleText, completed: usize, ste
     crate::gui::widgets::material_modal(
         ctx,
         &theme,
-        egui::Id::new("downloaded_tools_clean_progress"),
+        egui::Id::unique("downloaded_tools_clean_progress"),
         |ui| {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(220.0, 420.0));
             crate::gui::widgets::dialog_title(
@@ -178,7 +178,7 @@ fn render_complete(ctx: &egui::Context, text: &LocaleText, attention_count: usiz
     let modal = crate::gui::widgets::material_modal(
         ctx,
         &theme,
-        egui::Id::new("downloaded_tools_clean_complete"),
+        egui::Id::unique("downloaded_tools_clean_complete"),
         |ui| {
             ui.set_width((ctx.content_rect().width() - 64.0).clamp(220.0, 420.0));
             crate::gui::widgets::dialog_title(ui, &theme, managed.downloaded_tools_title);

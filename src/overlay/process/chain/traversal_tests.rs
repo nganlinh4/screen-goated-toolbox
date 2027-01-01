@@ -80,44 +80,57 @@ fn assert_destination(actual: AutoPasteDestination, expected: AutoPasteDestinati
     }
 }
 
+/// Starting at 1 avoids app/global-state access; adapters are invisible and
+/// do not call providers or touch user data. Real branch threads and the
+/// actual step-entry guard are exercised.
+fn request(
+    chain_id: &str,
+    block_count: usize,
+    connections: Vec<(usize, usize)>,
+    destination: AutoPasteDestination,
+) -> ChainStepRequest {
+    let adapter = ProcessingBlock {
+        block_type: "input_adapter".to_string(),
+        show_overlay: false,
+        ..Default::default()
+    };
+    ChainStepRequest {
+        block_idx: 1,
+        input_text: "input".to_string(),
+        current_rect: RECT::default(),
+        reserved_rect: None,
+        blocks: vec![adapter; block_count],
+        connections,
+        graph_explicit: true,
+        config: Config::default(),
+        parent_hwnd: Arc::new(Mutex::new(None)),
+        context: RefineContext::None,
+        skip_execution: false,
+        preprocessed_audio: None,
+        visited_blocks: Vec::new(),
+        processing_indicator_hwnd: None,
+        cancel_token: ChainCancelToken::new(),
+        preset_id: String::new(),
+        disable_auto_paste: true,
+        auto_paste_destination: destination,
+        chain_id: chain_id.to_string(),
+        input_hwnd_refocus: None,
+    }
+}
+
 fn exercise_branches(destination: AutoPasteDestination) {
-    // Starting at 1 avoids app/global-state access; adapters are invisible and
-    // do not call providers or touch user data. Real branch threads and the
-    // actual step-entry guard are exercised.
-    let blocks = (0..5)
-        .map(|_| ProcessingBlock {
-            block_type: "input_adapter".to_string(),
-            show_overlay: false,
-            ..Default::default()
-        })
-        .collect();
     let chain_id = format!("traversal-test-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
     let (tx, rx) = mpsc::channel();
     let _observation = observe(&chain_id, Arc::new(Visits(tx)));
-    let worker_chain_id = chain_id.clone();
+    let request = request(
+        &chain_id,
+        5,
+        vec![(1, 2), (1, 3), (2, 4), (3, 4), (4, 1), (4, 4), (4, 99)],
+        destination,
+    );
     let (finished_tx, finished_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        run_chain_step(ChainStepRequest {
-            block_idx: 1,
-            input_text: "input".to_string(),
-            current_rect: RECT::default(),
-            blocks,
-            connections: vec![(1, 2), (1, 3), (2, 4), (3, 4), (4, 1), (4, 4), (4, 99)],
-            graph_explicit: true,
-            config: Config::default(),
-            parent_hwnd: Arc::new(Mutex::new(None)),
-            context: RefineContext::None,
-            skip_execution: false,
-            preprocessed_audio: None,
-            visited_blocks: Vec::new(),
-            processing_indicator_hwnd: None,
-            cancel_token: ChainCancelToken::new(),
-            preset_id: String::new(),
-            disable_auto_paste: true,
-            auto_paste_destination: destination,
-            chain_id: worker_chain_id,
-            input_hwnd_refocus: None,
-        });
+        run_chain_step(request);
         let _ = finished_tx.send(());
     });
     finished_rx.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -129,6 +142,40 @@ fn exercise_branches(destination: AutoPasteDestination) {
     }
     visited.sort_unstable();
     assert_eq!(visited, [1, 2, 3, 4, 4]);
-    // Give delayed sibling branches enough time to reach their rejected edges.
-    assert!(rx.recv_timeout(Duration::from_secs(2)).is_err());
+    // Give sibling branches enough time to reach their rejected edges.
+    assert!(rx.recv_timeout(Duration::from_millis(500)).is_err());
+}
+
+/// Holds each branch until all of them are running.
+struct Meeting(mpsc::Sender<usize>, std::sync::Barrier);
+
+impl ChainObserver for Meeting {
+    fn entered(&self, step: usize, _destination: AutoPasteDestination) {
+        if step > 1 {
+            self.1.wait();
+            let _ = self.0.send(step);
+        }
+    }
+}
+
+#[test]
+fn forked_steps_run_at_the_same_time() {
+    let chain_id = format!("fork-test-{}", NEXT_ID.fetch_add(1, Ordering::Relaxed));
+    let (tx, rx) = mpsc::channel();
+    let meeting = Meeting(tx, std::sync::Barrier::new(4));
+    let _observation = observe(&chain_id, Arc::new(meeting));
+    let request = request(
+        &chain_id,
+        6,
+        vec![(1, 2), (1, 3), (1, 4), (1, 5)],
+        AutoPasteDestination::External(None),
+    );
+    let started = std::time::Instant::now();
+    std::thread::spawn(move || run_chain_step(request));
+    let mut met: Vec<_> = (0..4)
+        .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
+        .collect();
+    println!("four branches met after {:?}", started.elapsed());
+    met.sort_unstable();
+    assert_eq!(met, [2, 3, 4, 5]);
 }

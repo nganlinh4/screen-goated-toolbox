@@ -1,4 +1,3 @@
-use std::io::Cursor;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
@@ -279,7 +278,7 @@ fn run_ocr(
                 model: model.full_name.clone(),
                 provider: model.provider.clone(),
                 image,
-                original_bytes: Some(original_bytes),
+                original_bytes: Some(original_bytes.into()),
                 streaming_enabled,
                 response_schema: None,
                 cancel_token: cap.cancel_token(),
@@ -394,7 +393,7 @@ impl TimingMetrics {
 
 fn rate(characters: usize, milliseconds: u128) -> Option<f64> {
     (characters > 0 && milliseconds > 0)
-        .then(|| characters as f64 / (milliseconds as f64 / 1_000.0))
+        .then_some(characters as f64 / (milliseconds as f64 / 1_000.0))
 }
 
 fn base_attempt(
@@ -510,11 +509,9 @@ pub(super) fn load_ocr_image(
         }
         None => image,
     };
-    let mut encoded = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(effective.clone())
-        .write_to(&mut encoded, image::ImageFormat::Png)
-        .context("encode OCR screen-crop input")?;
-    Ok((effective, encoded.into_inner()))
+    let encoded =
+        crate::image_decode::encode_png(&effective).context("encode OCR screen-crop input")?;
+    Ok((effective, encoded))
 }
 
 #[cfg(test)]

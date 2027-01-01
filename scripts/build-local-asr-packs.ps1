@@ -12,14 +12,14 @@ $output = if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 }
 $sources = Join-Path $output 'sources'
 New-Item -ItemType Directory -Force -Path $sources | Out-Null
-$onnx = Join-Path $sources 'microsoft.ml.onnxruntime.directml.1.24.2.nupkg'
+$onnx = Join-Path $sources 'microsoft.ml.onnxruntime.directml.1.24.4.nupkg'
 $directml = Join-Path $sources 'microsoft.ai.directml.1.15.4.nupkg'
 $downloads = @(
     @{
         Path = $onnx
-        Url = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.2/microsoft.ml.onnxruntime.directml.1.24.2.nupkg'
-        Size = 12411398
-        Sha256 = 'c9b8adb96dfb5578097bea42a7d9b7ff8f300fb3c3a6f3052fe5b702628ab681'
+        Url = 'https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.directml/1.24.4/microsoft.ml.onnxruntime.directml.1.24.4.nupkg'
+        Size = 12458649
+        Sha256 = '57e9f11b73437bef7a309496135d4c1f96b1a8e9ddba60013fa27bfc1d788681'
     },
     @{
         Path = $directml

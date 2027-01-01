@@ -93,7 +93,7 @@ impl ScanPermit {
 
 fn reserve(counter: &AtomicUsize) -> bool {
     counter
-        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
             (count < MAX_SCANS).then(|| count + 1)
         })
         .is_ok()

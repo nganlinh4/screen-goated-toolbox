@@ -71,7 +71,7 @@ impl Operation {
         revoke: Arc<dyn Fn(u64) + Send + Sync>,
     ) -> Option<Arc<Self>> {
         let id = NEXT_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .ok()?;
         let operation = Arc::new(Self {
             id,
@@ -281,7 +281,7 @@ impl Operation {
 
     fn subscribe_quiescence(self: &Arc<Self>, observer: CancelCallback) -> Option<Subscription> {
         let id = NEXT_OBSERVER_ID
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .ok()?;
         let closed = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());

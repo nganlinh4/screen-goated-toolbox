@@ -116,7 +116,7 @@ fn ocr_paired_diagnostic() -> Result<()> {
                                     model: endpoint.model.clone(),
                                     provider: endpoint.provider.clone(),
                                     image: image.clone(),
-                                    original_bytes: Some(bytes.clone()),
+                                    original_bytes: Some(bytes.as_slice().into()),
                                     streaming_enabled: variant != "relaxed-unary",
                                     response_schema: None,
                                     cancel_token: None,
@@ -173,7 +173,7 @@ fn raw_response(
         &endpoint.provider,
         &endpoint.model,
         image,
-        Some(bytes.to_vec()),
+        Some(bytes.into()),
         case.prompt.len(),
     )?;
     // The production builders own every request field. Raw capture isolates

@@ -9,8 +9,8 @@ mod paste_notice;
 mod script_json;
 mod streaming_paste;
 
+pub use clipboard::{clipboard_has_image, clipboard_image, copy_to_clipboard};
 pub(crate) use clipboard::{copy_image_with_sequence, copy_text_with_sequence};
-pub use clipboard::{copy_to_clipboard, get_clipboard_image_bytes};
 pub(crate) use error_messages::{failure_message, outcome_message, retry_message};
 pub use input::{force_focus_and_paste, get_target_window_for_paste};
 pub use script_json::inline_script_json;

@@ -128,10 +128,14 @@ pub fn record_audio_and_transcribe(
 
     const SILENCE_LIMIT_MS: u128 = 800;
     const MIN_RECORDING_MS: u128 = 2000;
+    const IDLE_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
 
     while should_capture(&stop_signal, &recording_token) {
-        while let Ok(chunk) = rx.try_recv() {
-            collected_samples.extend(chunk);
+        // Audio arrives every few milliseconds, so a stop is noticed almost at once.
+        match rx.recv_timeout(IDLE_WAIT) {
+            Ok(chunk) => collected_samples.extend(chunk),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(IDLE_WAIT),
         }
 
         // Auto-stop logic
@@ -161,7 +165,6 @@ pub fn record_audio_and_transcribe(
             }
         }
 
-        std::thread::sleep(std::time::Duration::from_millis(50));
         if !preset.hide_recording_ui && !unsafe { IsWindow(Some(overlay_hwnd)).as_bool() } {
             return;
         }
@@ -171,7 +174,6 @@ pub fn record_audio_and_transcribe(
         diagnostics.event("pause_error", &err.to_string());
         eprintln!("[Recording] Failed to pause audio stream before drop: {err}");
     }
-    std::thread::sleep(std::time::Duration::from_millis(80));
     drop(stream);
     if recording_token.is_cancelled() {
         crate::overlay::screen_record::notify_external_audio_capture_released(
@@ -189,7 +191,6 @@ pub fn record_audio_and_transcribe(
         ),
     );
     crate::overlay::screen_record::notify_external_audio_capture_released("record-then-process");
-    std::thread::sleep(std::time::Duration::from_millis(40));
 
     if abort_signal.load(Ordering::SeqCst) || recording_token.is_cancelled() {
         crate::overlay::recording::close_if_current_recording(overlay_hwnd, &recording_token);

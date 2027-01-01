@@ -379,7 +379,7 @@ pub(crate) fn show_audio_app_selector_for_session(
         return;
     }
     let renderer = expected_renderer.unwrap_or(0);
-    let Ok(id) = NEXT_OWNER.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
+    let Ok(id) = NEXT_OWNER.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
         v.checked_add(1)
             .filter(|next| usize::try_from(*next).is_ok())
     }) else {

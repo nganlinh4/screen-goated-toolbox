@@ -209,7 +209,7 @@ impl ChainCancelToken {
 #[derive(Clone)]
 pub enum RefineContext {
     None,
-    Image(Vec<u8>),   // PNG Bytes
+    Image(Arc<[u8]>), // PNG, JPEG or WebP bytes
     Audio(Arc<[u8]>), // WAV bytes
 }
 

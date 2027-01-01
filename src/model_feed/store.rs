@@ -377,10 +377,7 @@ pub fn discovered_id(provider: &str, full_name: &str) -> String {
     let slug = slug.trim_end_matches('-');
     let slug = if slug.is_empty() { "model" } else { slug };
     let digest = Sha256::digest(format!("{provider}:{full_name}").as_bytes());
-    let suffix = digest[..4]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let suffix = crate::crypto::hex_lower(&digest[..4]);
     format!("{provider}-{slug}-{suffix}")
 }
 

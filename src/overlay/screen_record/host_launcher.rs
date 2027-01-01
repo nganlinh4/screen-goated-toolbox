@@ -449,7 +449,7 @@ fn spawn_worker_process(
 fn launch_token() -> Result<String> {
     let mut bytes = [0_u8; TOKEN_BYTES];
     getrandom::fill(&mut bytes).context("generate recorder launch token")?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::crypto::hex_lower(bytes))
 }
 
 fn required_directory_env(name: &str) -> Result<PathBuf> {

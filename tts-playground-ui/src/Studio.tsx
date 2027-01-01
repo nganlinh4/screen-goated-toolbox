@@ -69,7 +69,7 @@ function TextInput() {
         value={s.draftText}
         onChange={(e) => void ttsApi.setDraftText(e.target.value)}
         placeholder={s.strings.textHint}
-        className="tts-text-area h-[120px] resize-none rounded-md bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg outline-none transition focus:ring-2 focus:ring-accent/25"
+        className="tts-text-area h-[120px] resize-none rounded-md bg-surface px-2.5 py-2 font-mono text-sm leading-relaxed text-fg outline-hidden transition focus:ring-2 focus:ring-accent/25"
       />
       <div className="tts-text-footer flex items-center justify-between gap-2">
         <span className="tts-char-count text-xs text-muted tabular-nums">

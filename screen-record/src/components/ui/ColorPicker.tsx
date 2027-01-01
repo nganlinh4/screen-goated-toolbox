@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { motion, AnimatePresence } from 'motion/react';
 import { useFieldLabelId } from '@/components/ui/FieldLabelContext';
+import { useCloseOnOutsidePress } from '@/hooks/useCloseOnOutsidePress';
 import { useSettings } from '@/hooks/useSettings';
 
 const PRESETS = [
@@ -101,6 +102,7 @@ export function ColorPicker({ value, onChange, onOpen, onClose, label }: ColorPi
     if (open) onOpen?.();
     else onClose?.();
   }, [onOpen, onClose]);
+  const { triggerRef, contentProps } = useCloseOnOutsidePress(isOpen, () => handleOpenChange(false));
 
   return (
     <Popover.Root
@@ -109,6 +111,7 @@ export function ColorPicker({ value, onChange, onOpen, onClose, label }: ColorPi
     >
       <Popover.Trigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           className="color-picker-trigger ui-chip-button w-7 h-6 rounded-sm cursor-pointer active:scale-95"
           style={{ backgroundColor: value }}
@@ -124,6 +127,7 @@ export function ColorPicker({ value, onChange, onOpen, onClose, label }: ColorPi
               collisionPadding={8}
               asChild
               onOpenAutoFocus={(e) => e.preventDefault()}
+              {...contentProps}
             >
               <motion.div
                 className="color-picker-popover material-surface-elevated relative z-[9999] w-[200px] rounded-xl p-2.5"

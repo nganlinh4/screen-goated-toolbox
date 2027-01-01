@@ -160,8 +160,8 @@ mod tests {
 
     #[test]
     fn missing_configured_endpoint_falls_back_to_default() {
-        use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-        assert!(wasapi::initialize_mta().is_ok());
+        use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance};
+        let _apartment = crate::com_scope::ComScope::enter_strict(COINIT_MULTITHREADED).unwrap();
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.unwrap();
         let missing = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
@@ -173,6 +173,5 @@ mod tests {
                 "a missing configured endpoint must use the default: {error}"
             ),
         }
-        wasapi::deinitialize();
     }
 }

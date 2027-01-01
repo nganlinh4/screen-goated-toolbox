@@ -3,7 +3,6 @@ use std::io::{Cursor, Read};
 use std::sync::atomic::AtomicBool;
 
 use anyhow::{Result, ensure};
-use sha2::{Digest as _, Sha256};
 
 use super::{
     BodyValidators, OpenedBody, PinnedBody, discard, discard_owned, download, download_with, fetch,
@@ -15,7 +14,7 @@ fn payload() -> Vec<u8> {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::crypto::sha256_hex(bytes)
 }
 
 fn validators(etag: &str) -> BodyValidators {

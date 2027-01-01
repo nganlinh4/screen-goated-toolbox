@@ -6,7 +6,7 @@
 //! non-streaming parse). This module centralizes that so callers only have to
 //! supply the `parts` array (text, text+image, ...) and their error labeling.
 
-use crate::api::client::{UREQ_RESPONSE_AGENT, UREQ_STREAM_RESPONSE_AGENT};
+use crate::api::client::{UREQ_RESPONSE_AGENT, with_stream_limits};
 use crate::api::gemini_live::setup::MediaResolution;
 use crate::gui::locale::LocaleText;
 use anyhow::Result;
@@ -139,14 +139,14 @@ fn stream_gemini_generate_detailed_dyn(
     // Optional provider tools are deliberately absent. Supporting a tool is a
     // capability, not consent to invoke its separate quota/cost on every request.
     // A caller that needs grounding must use an explicit tool-aware request path.
-    let agent = if streaming {
-        &*UREQ_STREAM_RESPONSE_AGENT
-    } else {
-        &*UREQ_RESPONSE_AGENT
-    };
     let mut retry_attempt = 0;
     let resp = loop {
-        let request = agent.post(&url).header("x-goog-api-key", api_key);
+        let mut request = UREQ_RESPONSE_AGENT
+            .post(&url)
+            .header("x-goog-api-key", api_key);
+        if streaming {
+            request = with_stream_limits(request);
+        }
         let response = crate::api::client::with_request_timeouts(request, request_timeout)
             .send_json(&payload)
             .map_err(|error| {

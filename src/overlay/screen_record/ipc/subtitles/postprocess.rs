@@ -1,3 +1,5 @@
+use crate::api::realtime_audio::s2s::utils::is_unspaced_script;
+
 use super::types::SubtitleSegmentResult;
 
 const MAX_MICRO_FRAGMENT_SEC: f64 = 0.20;
@@ -285,19 +287,6 @@ fn starts_with_inline_punctuation(text: &str) -> bool {
     text.chars()
         .next()
         .is_some_and(|ch| matches!(ch, ',' | '.' | ';' | ':' | '\'' | '"' | ')' | ']' | '}'))
-}
-
-/// Chinese and Japanese text, and their full-width punctuation, are written
-/// without spaces between words. Hangul uses spaces and is not included.
-fn is_unspaced_script(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{3000}'..='\u{30FF}' // CJK punctuation, hiragana, katakana
-            | '\u{3400}'..='\u{4DBF}'
-            | '\u{4E00}'..='\u{9FFF}'
-            | '\u{F900}'..='\u{FAFF}'
-            | '\u{FF00}'..='\u{FF60}' // full-width forms and punctuation
-    )
 }
 
 fn ends_sentence(text: &str) -> bool {

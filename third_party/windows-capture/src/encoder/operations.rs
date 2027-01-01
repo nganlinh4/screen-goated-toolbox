@@ -25,7 +25,7 @@ impl VideoEncoder {
         self.pending_video_frames.fetch_add(1, Ordering::Relaxed);
         if let Err(error) = self.frame_sender.send(Some((
             VideoEncoderSource::DirectX {
-                surface: SendDirectX::new(unsafe { frame.as_raw_surface().clone() }),
+                surface: SendDirectX::new(frame.as_raw_surface().clone()),
                 release_counter: None,
             },
             timestamp,
@@ -63,7 +63,7 @@ impl VideoEncoder {
         self.pending_video_frames.fetch_add(1, Ordering::Relaxed);
         if let Err(error) = self.frame_sender.send(Some((
             VideoEncoderSource::DirectX {
-                surface: SendDirectX::new(unsafe { frame.as_raw_surface().clone() }),
+                surface: SendDirectX::new(frame.as_raw_surface().clone()),
                 release_counter: None,
             },
             timestamp,
@@ -203,7 +203,7 @@ impl VideoEncoder {
         self.pending_video_frames.fetch_add(1, Ordering::Relaxed);
         if let Err(error) = self.frame_sender.send(Some((
             VideoEncoderSource::DirectX {
-                surface: SendDirectX::new(unsafe { frame.as_raw_surface().clone() }),
+                surface: SendDirectX::new(frame.as_raw_surface().clone()),
                 release_counter: None,
             },
             timestamp,

@@ -62,17 +62,16 @@ pub(crate) fn stream_matches(
         hash.update(&buffer[..read]);
         progress(total);
     }
-    Ok(total == size && format!("{:x}", hash.finalize()).eq_ignore_ascii_case(digest))
+    Ok(total == size && crate::crypto::hex_lower(hash.finalize()).eq_ignore_ascii_case(digest))
 }
 
 #[cfg(test)]
 mod tests {
     use super::stream_matches;
-    use sha2::{Digest as _, Sha256};
     use std::cell::Cell;
 
     fn digest(bytes: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(bytes))
+        crate::crypto::sha256_hex(bytes)
     }
 
     fn run(bytes: &[u8], size: u64, pin: &str) -> anyhow::Result<(bool, Vec<u8>)> {

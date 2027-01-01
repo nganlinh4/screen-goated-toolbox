@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
-use sha2::{Digest, Sha256};
 
 use crate::component_registry::{
     ensure_storage_directory, is_reparse_point, process_may_be_running, recovery,
@@ -37,9 +36,9 @@ fn save_picture(root: &Path, bytes: &[u8]) -> Result<PathBuf> {
     let mut nonce = [0; 8];
     getrandom::fill(&mut nonce).map_err(|e| anyhow::anyhow!("picture name: {e}"))?;
     let path = dir.join(format!(
-        "picture-{:016x}-{:x}.png",
+        "picture-{:016x}-{}.png",
         u64::from_ne_bytes(nonce),
-        Sha256::digest(bytes)
+        crate::crypto::sha256_hex(bytes)
     ));
     let mut file = fs::OpenOptions::new()
         .create_new(true)

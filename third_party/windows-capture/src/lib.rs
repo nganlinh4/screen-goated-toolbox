@@ -5,16 +5,18 @@
 //! API. This library allows you to easily capture the screen of your
 //! Windows-based computer and use it for various purposes, such as creating
 //! instructional videos, taking screenshots, or recording your gameplay. With
-//! its intuitive interface and robust functionality, Windows-Capture is an
+//! its intuitive interface and robust functionality, Windows Capture is an
 //! excellent choice for anyone looking for a reliable and easy-to-use screen
 //! capturing solution.
 //!
 //! ## Features
 //!
-//! - Only updates the frame when required.
-//! - High performance.
-//! - Easy to use.
-//! - Latest screen capturing API.
+//! - Updates frames only when required
+//! - High performance
+//! - Easy to use
+//! - Uses the latest Windows Graphics Capture API
+//! - Supports the DXGI Desktop Duplication API
+//! - Enhanced, hardware-accelerated video encoder with stable audio timing
 //!
 //! ## Installation
 //!
@@ -22,9 +24,9 @@
 //!
 //! ```toml
 //! [dependencies]
-//! windows-capture = "1.5.0"
+//! windows-capture = "2.0.0"
 //! ```
-//! or run this command
+//! Or run this command:
 //!
 //! ```text
 //! cargo add windows-capture
@@ -42,7 +44,7 @@
 //! };
 //! use windows_capture::frame::Frame;
 //! use windows_capture::graphics_capture_api::InternalCaptureControl;
-//! use windows_capture::monitor::Monitor;
+//! use windows_capture::graphics_capture_picker::GraphicsCapturePicker;
 //! use windows_capture::settings::{
 //!     ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings,
 //!     MinimumUpdateIntervalSettings, SecondaryWindowSettings, Settings,
@@ -57,8 +59,8 @@
 //! }
 //!
 //! impl GraphicsCaptureApiHandler for Capture {
-//!     // The type of flags used to get the values from the settings.
-//!     type Flags = String;
+//!     // The type of flags used to get the values from the settings, here they are the width and height.
+//!     type Flags = (i32, i32);
 //!
 //!     // The type of error that can be returned from `CaptureControl` and `start`
 //!     // functions.
@@ -67,10 +69,10 @@
 //!     // Function that will be called to create a new instance. The flags can be
 //!     // passed from settings.
 //!     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-//!         println!("Created with Flags: {}", ctx.flags);
-//!
+//!         // If we didn't want to get the size from the settings, we could use frame.width() and frame.height()
+//!         // in the on_frame_arrived function, but we would need to create the encoder there.
 //!         let encoder = VideoEncoder::new(
-//!             VideoSettingsBuilder::new(1920, 1080),
+//!             VideoSettingsBuilder::new(ctx.flags.0 as u32, ctx.flags.1 as u32),
 //!             AudioSettingsBuilder::default().disabled(true),
 //!             ContainerSettingsBuilder::default(),
 //!             "video.mp4",
@@ -91,10 +93,9 @@
 //!         // Send the frame to the video encoder
 //!         self.encoder.as_mut().unwrap().send_frame(frame)?;
 //!
-//!         // Note: The frame has other uses too, for example, you can save a single frame
+//!         // The frame has other uses too, for example, you can save a single frame
 //!         // to a file, like this: frame.save_as_image("frame.png", ImageFormat::Png)?;
-//!         // Or get the raw data like this so you have full
-//!         // control: let data = frame.buffer()?;
+//!         // Or get the raw data like this so you have full control: let data = frame.buffer()?;
 //!
 //!         // Stop the capture after 6 seconds
 //!         if self.start.elapsed().as_secs() >= 6 {
@@ -118,28 +119,36 @@
 //!     }
 //! }
 //!
-//! // Gets the primary monitor, refer to the docs for other capture items.
-//! let primary_monitor = Monitor::primary().expect("There is no primary monitor");
+//! // Opens a dialog to pick a window or screen to capture; refer to the docs for other capture items.
+//! let item = GraphicsCapturePicker::pick_item().expect("Failed to pick item");
+//!
+//! // If the user canceled the selection, exit.
+//! let Some(item) = item else {
+//!     println!("No item selected");
+//!     return;
+//! };
+//!
+//! // Get the size of the item to pass to the settings.
+//! let size = item.size().expect("Failed to get item size");
 //!
 //! let settings = Settings::new(
 //!     // Item to capture
-//!     primary_monitor,
-//!     windows_capture::settings::SettingsOptions {
-//!         // Capture cursor settings
-//!         cursor_capture_settings: CursorCaptureSettings::Default,
-//!         // Draw border settings
-//!         draw_border_settings: DrawBorderSettings::Default,
-//!         // Secondary window settings, if you want to include secondary windows in the capture
-//!         secondary_window_settings: SecondaryWindowSettings::Default,
-//!         // Minimum update interval, if you want to change the frame rate limit (default is 60 FPS or 16.67 ms)
-//!         minimum_update_interval_settings: MinimumUpdateIntervalSettings::Default,
-//!         // Dirty region settings
-//!         dirty_region_settings: DirtyRegionSettings::Default,
-//!         // The desired color format for the captured frame.
-//!         color_format: ColorFormat::Rgba8,
-//!         // Additional flags for the capture settings that will be passed to the user-defined `new` function.
-//!         flags: "Yea this works".to_string(),
-//!     },
+//!     item,
+//!     // Capture cursor settings
+//!     CursorCaptureSettings::Default,
+//!     // Draw border settings
+//!     DrawBorderSettings::Default,
+//!     // Secondary window settings, if you want to include secondary windows in the capture
+//!     SecondaryWindowSettings::Default,
+//!     // Minimum interval between eligible updates. This limits the update rate but does not
+//!     // guarantee a constant frame rate. Default leaves the Windows setting unchanged.
+//!     MinimumUpdateIntervalSettings::Default,
+//!     // Dirty region settings
+//!     DirtyRegionSettings::Default,
+//!     // The desired color format for the captured frame.
+//!     ColorFormat::Rgba8,
+//!     // Additional flags for the capture settings that will be passed to the user-defined `new` function.
+//!     size,
 //! );
 //!
 //! // Starts the capture and takes control of the current thread.
@@ -148,28 +157,36 @@
 //! ```
 #![warn(clippy::nursery)]
 #![warn(clippy::cargo)]
-#![warn(clippy::multiple_crate_versions)] // Should update as soon as possible
+#![warn(clippy::multiple_crate_versions)]
 
-/// Re-export the crate's DirectX send wrapper for advanced integrations.
-pub use crate::d3d11::SendDirectX;
-/// Re-export the crate's Windows bindings so downstream code can bridge COM interfaces safely.
+/// Lets a caller hand Direct3D and WinRT objects to the encoder from another thread.
+pub use d3d11::SendDirectX;
+/// The bindings this crate uses, so callers can exchange COM objects with it.
 pub use windows as windows_bindings;
 /// Exported for the trait bounds
-pub use windows::Graphics::Capture::GraphicsCaptureItem as WindowsCaptureGraphicsCaptureItem;
+pub use windows::Graphics::Capture::GraphicsCaptureItem;
 
-/// Contains the main capture functionality, including the `WindowsCaptureHandler` trait and related types.
+/// Contains safe wrapper for WinRT initialization.
+pub(crate) mod winrt;
+
+/// Contains the main capture functionality, including the
+/// [`crate::capture::GraphicsCaptureApiHandler`] trait and related types.
 pub mod capture;
 /// Internal module for Direct3D 11 related functionality.
-mod d3d11;
-/// Contains the encoder functionality for encoding captured frames.
+pub mod d3d11;
+/// Contains the encoder functionality for encoding captured frames, including
+/// [`crate::encoder::VideoEncoder`].
 pub mod encoder;
-/// Contains the `Frame` struct and related types for representing captured frames.
+/// Contains the [`crate::frame::Frame`] struct and related types for representing captured frames.
 pub mod frame;
 /// Contains the types and functions related to the Graphics Capture API.
 pub mod graphics_capture_api;
-/// Contains the functionality for working with monitors and screen information.
+/// Contains functionality for working with monitors and screen information:
+/// [`crate::monitor::Monitor`].
 pub mod monitor;
-/// Contains the `Settings` struct and related types for configuring the capture settings.
+/// Contains the [`crate::settings::Settings`] struct and related types for configuring capture
+/// settings.
 pub mod settings;
-/// Contains the functionality for working with windows and capturing specific windows.
+/// Contains functionality for working with windows and capturing specific windows:
+/// [`crate::window::Window`].
 pub mod window;

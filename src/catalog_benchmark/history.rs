@@ -371,13 +371,16 @@ fn fixture_fingerprint(manifest: &Manifest) -> Result<String> {
             &std::fs::read(&path).with_context(|| format!("read {}", path.display()))?,
         );
     }
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!(
+        "sha256:{}",
+        crate::crypto::hex_lower(hasher.finalize())
+    ))
 }
 
 fn catalog_fingerprint() -> Result<String> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("catalog/model_catalog.json");
     let bytes = std::fs::read(&path).with_context(|| format!("read {}", path.display()))?;
-    Ok(format!("sha256:{:x}", Sha256::digest(bytes)))
+    Ok(format!("sha256:{}", crate::crypto::sha256_hex(bytes)))
 }
 
 fn hash_piece(hasher: &mut Sha256, bytes: &[u8]) {
@@ -401,10 +404,7 @@ fn summary_timestamp(output: &Path) -> Result<String> {
 
 fn imported_run_id(output: &Path, completed_at: &str) -> String {
     let path_hash = Sha256::digest(output.to_string_lossy().as_bytes());
-    let path_suffix = path_hash[..6]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let path_suffix = crate::crypto::hex_lower(&path_hash[..6]);
     format!(
         "import-{}-{}",
         completed_at.replace([':', '-', '.', '+'], ""),

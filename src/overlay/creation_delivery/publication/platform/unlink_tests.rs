@@ -24,10 +24,7 @@ impl Fixture {
     fn new() -> Self {
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let nonce = nonce
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let nonce = crate::crypto::hex_lower(nonce);
         let root = crate::paths::test_scratch_dir().join(format!("sgt-owned-unlink-{nonce}"));
         std::fs::create_dir(&root).unwrap();
         let path = root.join("owned");

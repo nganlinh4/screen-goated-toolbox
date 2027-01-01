@@ -98,31 +98,6 @@ pub(crate) fn tick(ctx: &egui::Context) {
 impl Probe {
     fn tick(&mut self, ctx: &egui::Context) -> Result<()> {
         std::fs::create_dir_all(&self.root)?;
-        for event in ctx.input(|input| input.events.clone()) {
-            if let egui::Event::Screenshot {
-                user_data, image, ..
-            } = event
-                && let Some(id) = user_data
-                    .data
-                    .as_ref()
-                    .and_then(|data| data.downcast_ref::<u64>())
-            {
-                let pixels: Vec<u8> = image
-                    .pixels
-                    .iter()
-                    .flat_map(|pixel| pixel.to_array())
-                    .collect();
-                let temporary = self.root.join(format!("screenshot-{id}.next.png"));
-                image::save_buffer(
-                    &temporary,
-                    &pixels,
-                    image.size[0] as u32,
-                    image.size[1] as u32,
-                    image::ColorType::Rgba8,
-                )?;
-                std::fs::rename(temporary, self.root.join(format!("screenshot-{id}.png")))?;
-            }
-        }
         if self.busy.load(Ordering::Acquire) {
             return Ok(());
         }
@@ -205,9 +180,11 @@ impl Probe {
                         crate::log_info!("[Window acceptance] snapshot failed: {error:#}");
                     }
                     busy.store(false, Ordering::Release);
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::new(
-                        request.id,
-                    )));
+                    ctx.request_screenshot(move |image| {
+                        if let Err(error) = save_screenshot(&root, request.id, &image) {
+                            crate::log_info!("[Window acceptance] screenshot failed: {error:#}");
+                        }
+                    });
                     ctx.request_repaint();
                 });
                 return Ok(());
@@ -216,6 +193,15 @@ impl Probe {
         ctx.request_repaint_after(Duration::from_millis(250));
         Ok(())
     }
+}
+
+fn save_screenshot(root: &std::path::Path, id: u64, image: &egui::ColorImage) -> Result<()> {
+    let pixels: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_array()).collect();
+    let [width, height] = image.resolution().map(|side| side as u32);
+    let temporary = root.join(format!("screenshot-{id}.next.png"));
+    image::save_buffer(&temporary, &pixels, width, height, image::ColorType::Rgba8)?;
+    std::fs::rename(temporary, root.join(format!("screenshot-{id}.png")))?;
+    Ok(())
 }
 
 fn rect(rect: RECT) -> [i32; 4] {
@@ -297,25 +283,24 @@ mod tests {
 
     #[test]
     #[ignore = "requires a native DX12 adapter"]
-    fn native_capture_pipeline_layout_accepts_passthrough_shaders() {
+    fn precompiled_shaders_match_every_egui_pipeline_layout() {
+        use eframe::egui_wgpu::{Renderer, RendererOptions, capture::CaptureState};
+
         let (device, _queue) = crate::gui::test_support::native_device();
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("capture-layout-test"),
-            size: wgpu::Extent3d {
-                width: 32,
-                height: 32,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Bgra8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
+        let size = wgpu::Extent3d {
+            width: 32,
+            height: 32,
+            depth_or_array_layers: 1,
+        };
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let _capture = eframe::egui_wgpu::capture::CaptureState::new(&device, &texture);
+        for format in [
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+        ] {
+            let _renderer = Renderer::new(&device, format, RendererOptions::default());
+            let _capture = CaptureState::new(&device, size, format);
+        }
         let error = block_on(scope.pop());
-        assert!(error.is_none(), "capture pipeline must validate: {error:?}");
+        assert!(error.is_none(), "egui pipelines must validate: {error:?}");
     }
 }

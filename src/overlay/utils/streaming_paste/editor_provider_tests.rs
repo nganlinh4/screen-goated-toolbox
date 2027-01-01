@@ -4,7 +4,6 @@ use super::*;
 use crate::api::gemini_live::ready_session::{ConnectedLiveSocket, LivePoll, OpenOptions};
 use crate::api::gemini_transcribe::{TranscriptState, build_live_setup, is_live_transcribe};
 use crate::overlay::utils::StreamingAutoPaste;
-use sha2::{Digest, Sha256};
 use std::sync::{Arc, atomic::AtomicBool};
 
 #[test]
@@ -67,10 +66,10 @@ fn owned_edit_provider_acceptance_types_before_first_final() -> anyhow::Result<(
                 ] {
                     if let Some(text) = text {
                         eprintln!(
-                            "[StreamingProviderFrame] kind={kind} ms={} bytes={} sha256={:x}",
+                            "[StreamingProviderFrame] kind={kind} ms={} bytes={} sha256={}",
                             started.elapsed().as_millis(),
                             text.len(),
-                            Sha256::digest(text.as_bytes())
+                            crate::crypto::sha256_hex(text)
                         );
                     }
                 }

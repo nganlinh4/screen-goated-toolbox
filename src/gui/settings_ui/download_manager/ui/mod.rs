@@ -125,7 +125,7 @@ impl DownloadManager {
         let modal = crate::gui::widgets::material_modal(
             ctx,
             &theme,
-            egui::Id::new("download_manager_modal"),
+            egui::Id::unique("download_manager_modal"),
             |ui| {
                 ui.set_width(400.0);
 

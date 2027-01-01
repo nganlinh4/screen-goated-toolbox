@@ -14,141 +14,19 @@
 //!
 //! Comparing the last two with Groq proves the under-segmentation bug + the fix.
 
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
-
 use crate::api::audio::encode_wav;
-use crate::api::gemini_live::transport::{
-    connect_websocket, set_socket_nonblocking, set_socket_short_timeout,
-};
-use crate::api::realtime_audio::websocket::{
-    send_audio_chunk, send_audio_stream_end, send_live_translate_setup_message,
-};
 
 use super::super::wav_decode::decode_wav_mono_i16;
-use super::output_vad::OutputVad;
+use super::clip_voice::{INPUT_SAMPLE_RATE, speak_clip};
 use super::resegment::resegment;
-use super::socket_io::{drain_socket, wait_for_setup};
 use super::stream::detect_source_speech_onset;
 
-const INPUT_FRAME_SAMPLES: usize = 1600;
-const INPUT_SAMPLE_RATE: f64 = 16_000.0;
 const OUTPUT_SAMPLE_RATE: u32 = 24_000;
 const SILENCE_LEVEL: u16 = 50;
 
 /// A detected output speech region as `[start_sample, end_sample)` into the
 /// assembled output buffer.
 type Region = (usize, usize);
-
-struct StreamResult {
-    full_output: Vec<i16>,
-    regions: Vec<Region>,
-    source_text: String,
-    target_text: String,
-    turn_complete: bool,
-}
-
-/// Stream `samples` (16 kHz mono) through the live-translate pipeline and return
-/// the assembled output plus the VAD regions. Mirrors `stream::process_clip`
-/// exactly (same input pacing, same contiguous-concat `drain_socket`, same
-/// `OutputVad`) minus the snapshot bookkeeping, so behavior is identical.
-fn stream_to_output(
-    samples: &[i16],
-    api_key: &str,
-    target_language: &str,
-) -> Result<StreamResult, String> {
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let mut socket = connect_websocket(api_key).map_err(|e| e.to_string())?;
-    send_live_translate_setup_message(
-        &mut socket,
-        crate::model_config::GEMINI_LIVE_TRANSLATE_API_MODEL,
-        target_language,
-    )
-    .map_err(|e| e.to_string())?;
-    set_socket_short_timeout(&mut socket).map_err(|e| e.to_string())?;
-    wait_for_setup(&mut socket, &cancelled)?;
-    set_socket_nonblocking(&mut socket).map_err(|e| e.to_string())?;
-
-    let mut vad = OutputVad::new();
-    let mut full_output = Vec::new();
-    let mut source_text = String::new();
-    let mut target_text = String::new();
-    let mut regions: Vec<Region> = Vec::new();
-    let mut saw_turn_complete = false;
-
-    macro_rules! drain {
-        () => {{
-            drain_socket(
-                &mut socket,
-                &mut vad,
-                &mut full_output,
-                &mut source_text,
-                &mut target_text,
-                |region, _src, _tgt, _dur| {
-                    regions.push((region.start_sample, region.end_sample));
-                    Ok(())
-                },
-            )?
-        }};
-    }
-
-    let stream_started = Instant::now();
-    let mut sent_samples = 0usize;
-    let mut last_output_speech: Option<Instant> = None;
-    for chunk in samples.chunks(INPUT_FRAME_SAMPLES) {
-        send_audio_chunk(&mut socket, chunk).map_err(|e| e.to_string())?;
-        sent_samples += chunk.len();
-        let target_elapsed = Duration::from_secs_f64(sent_samples as f64 / INPUT_SAMPLE_RATE);
-        loop {
-            if drain!().had_output_speech {
-                last_output_speech = Some(Instant::now());
-            }
-            let remaining = target_elapsed.saturating_sub(stream_started.elapsed());
-            if remaining.is_zero() {
-                break;
-            }
-            std::thread::sleep(remaining.min(Duration::from_millis(20)));
-        }
-    }
-    send_audio_stream_end(&mut socket).map_err(|e| e.to_string())?;
-
-    let source_sec = samples.len() as f64 / INPUT_SAMPLE_RATE;
-    let drain_timeout_sec = (source_sec * 1.5 + 60.0).clamp(90.0, 900.0);
-    let deadline = Instant::now() + Duration::from_secs_f64(drain_timeout_sec);
-    let mut last_activity = Instant::now();
-    while Instant::now() < deadline {
-        let drained = drain!();
-        if drained.had_activity {
-            last_activity = Instant::now();
-        }
-        if drained.had_output_speech {
-            last_output_speech = Some(Instant::now());
-        }
-        if drained.turn_complete {
-            saw_turn_complete = true;
-            break;
-        }
-        let voice_done = last_output_speech.is_some_and(|at| at.elapsed() > Duration::from_secs(4));
-        let socket_idle = !drained.had_activity && last_activity.elapsed() > Duration::from_secs(8);
-        if voice_done || socket_idle {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    if let Some(region) = vad.finish() {
-        regions.push((region.start_sample, region.end_sample));
-    }
-    regions.sort_by_key(|&(start, _)| start);
-
-    Ok(StreamResult {
-        full_output,
-        regions,
-        source_text,
-        target_text,
-        turn_complete: saw_turn_complete,
-    })
-}
 
 fn secs(samples: usize) -> f64 {
     samples as f64 / OUTPUT_SAMPLE_RATE as f64
@@ -216,14 +94,14 @@ pub(crate) fn run_cli(input_wav: &str, target_language: &str) -> Result<(), Stri
             .unwrap_or_else(|| "none".to_string())
     );
 
-    let result = stream_to_output(&samples, &api_key, target_language)?;
-    let StreamResult {
-        full_output,
-        regions,
-        source_text,
-        target_text,
-        turn_complete,
-    } = result;
+    // The app's own clip stream; only the bookkeeping around it differs.
+    let mut regions: Vec<Region> = Vec::new();
+    let voice = speak_clip(&samples, &api_key, target_language, &|| false, |region| {
+        regions.push((region.start_sample, region.end_sample))
+    })?
+    .ok_or("Cancelled")?;
+    regions.sort_by_key(|&(start, _)| start);
+    let full_output = voice.samples;
 
     let speech_end = speech_end_sample(&full_output);
     let gapfree = gap_free_spans(&regions, speech_end);
@@ -233,9 +111,9 @@ pub(crate) fn run_cli(input_wav: &str, target_language: &str) -> Result<(), Stri
         secs(full_output.len()),
         secs(speech_end),
         regions.len(),
-        turn_complete,
-        source_text.len(),
-        target_text.len()
+        voice.turn_complete,
+        voice.source_text.concat().len(),
+        voice.target_text.concat().len()
     );
     // Resegment the contiguous phrase spans toward the default target (4.0s) — the
     // same balancing the app applies — and report the resulting cue durations so we

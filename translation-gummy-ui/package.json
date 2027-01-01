@@ -12,12 +12,12 @@
     "preview": "vite preview"
   },
   "devDependencies": {
-    "jsdom": "^29.1.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.2.2"
+    "jsdom": "^31.3.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   },
   "optionalDependencies": {
-    "@rolldown/binding-linux-x64-gnu": "1.2.5",
-    "@rolldown/binding-win32-x64-msvc": "1.2.5"
+    "@rolldown/binding-linux-x64-gnu": "1.6.0",
+    "@rolldown/binding-win32-x64-msvc": "1.6.0"
   }
 }

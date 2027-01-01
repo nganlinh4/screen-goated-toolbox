@@ -2,6 +2,8 @@
 //!
 //! Split into submodules:
 //! - `wav` - Interleaved PCM encoding
+//! - `flac` - Lossless compression
+//! - `upload` - Recordings as they are sent to a provider
 //! - `utils` - PCM extraction, resampling, streaming window helpers
 //! - `transcription` - API-based transcription (Gemini, Whisper/Groq)
 //! - `gemini_live` - Real-time Gemini Live WebSocket streaming
@@ -14,6 +16,7 @@ pub(crate) mod capture_diagnostics;
 #[cfg(target_os = "windows")]
 pub(crate) mod endpoint_id;
 mod failure_notice;
+pub(crate) mod flac;
 mod gemini_live;
 pub(crate) mod live_reconnect;
 pub(crate) mod pcm;
@@ -21,6 +24,7 @@ pub(crate) mod pcm_capture;
 mod recording;
 pub(crate) mod retention;
 mod transcription;
+pub(crate) mod upload;
 mod utils;
 pub(crate) mod wav;
 

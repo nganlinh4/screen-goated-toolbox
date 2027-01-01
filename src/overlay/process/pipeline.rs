@@ -423,6 +423,7 @@ pub fn show_audio_result(
         block_idx: 0,
         input_text: String::new(),
         current_rect: rect,
+        reserved_rect: None,
         blocks: preset.blocks,
         connections: preset.block_connections,
         graph_explicit: preset.graph_explicit,

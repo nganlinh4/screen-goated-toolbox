@@ -123,13 +123,11 @@ fn downscale_live_frame(image: DynamicImage) -> DynamicImage {
     if (target_width, target_height) == (image.width(), image.height()) {
         return image;
     }
-    let image = image.to_rgba8();
-    DynamicImage::ImageRgba8(image::imageops::resize(
-        &image,
+    image.resize_exact(
         target_width,
         target_height,
         image::imageops::FilterType::Triangle,
-    ))
+    )
 }
 
 /// Scales a frame so its long edge fits the budget. Never enlarges.

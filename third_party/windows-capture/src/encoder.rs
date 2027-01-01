@@ -12,7 +12,7 @@ mod operations;
 mod queue;
 mod settings;
 
-pub use self::image::{ImageEncoder, ImageEncoderError};
+pub use self::image::{ImageEncoder, ImageEncoderError, ImageEncoderPixelFormat, ImageFormat};
 pub use self::queue::{
     AudioEncoderHandle, AudioEncoderSource, FramePump, VideoEncoderError, VideoEncoderSource,
 };

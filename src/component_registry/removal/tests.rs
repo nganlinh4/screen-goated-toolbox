@@ -1,7 +1,6 @@
 use super::dependents::dependents_under;
 use super::*;
 use crate::component_registry::ComponentReceipt;
-use sha2::{Digest, Sha256};
 
 fn receipt_for(id: &str, bytes: &[u8]) -> ComponentReceipt {
     receipt_with_dependencies(id, bytes, Vec::new())
@@ -21,7 +20,7 @@ fn receipt_with_dependencies(
         files: vec![super::super::OwnedComponentFile {
             path: "bin/tool.exe".into(),
             size_bytes: bytes.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256: crate::crypto::sha256_hex(bytes),
         }],
     }
 }

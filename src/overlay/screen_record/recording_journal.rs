@@ -282,10 +282,7 @@ impl ProcessMutexGuard {
             .replace('/', "\\")
             .to_ascii_lowercase();
         let digest = Sha256::digest(normalized.as_bytes());
-        let mut suffix = String::with_capacity(32);
-        for byte in digest.iter().take(16) {
-            suffix.push_str(&format!("{byte:02x}"));
-        }
+        let suffix = crate::crypto::hex_lower(&digest[..16]);
         let name: Vec<u16> = std::ffi::OsStr::new(&format!("Local\\SGT-RecordingJournal-{suffix}"))
             .encode_wide()
             .chain(std::iter::once(0))

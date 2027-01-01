@@ -231,7 +231,7 @@ fn call_model(
                 model: model.full_name.clone(),
                 provider: model.provider.clone(),
                 image,
-                original_bytes: Some(image_bytes.to_vec()),
+                original_bytes: Some(image_bytes.into()),
                 streaming_enabled: GROUNDING_STREAMING_ENABLED,
                 response_schema: request.response_schema,
                 cancel_token: None,

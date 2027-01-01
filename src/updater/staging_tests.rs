@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 use std::cell::Cell;
 
 fn fixture(bytes: &[u8]) -> (PathBuf, UpdateCandidate) {
@@ -16,7 +15,7 @@ fn fixture(bytes: &[u8]) -> (PathBuf, UpdateCandidate) {
         asset_name: "ScreenGoatedToolbox_v9.9.9.exe".into(),
         download_url: "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/v9.9.9/ScreenGoatedToolbox_v9.9.9.exe".into(),
         size_bytes: bytes.len() as u64,
-        sha256: format!("{:x}", Sha256::digest(bytes)),
+        sha256: crate::crypto::sha256_hex(bytes),
     };
     (directory, candidate)
 }

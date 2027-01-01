@@ -7,7 +7,7 @@ const PADDING: f32 = 8.0;
 pub(super) const MIN_SCALE: f32 = 0.2;
 
 fn reset_id() -> egui::Id {
-    egui::Id::new("snarl_reset_view")
+    egui::Id::unique("snarl_reset_view")
 }
 
 /// Fit the rebuilt graph on its next layout, even after a manual pan or zoom.
@@ -179,6 +179,7 @@ mod tests {
 
         for language in ["en", "vi", "ko"] {
             let context = egui::Context::default();
+            crate::gui::configure_fonts(&context);
             let config = Config {
                 ui_language: language.to_owned(),
                 ..Config::default()

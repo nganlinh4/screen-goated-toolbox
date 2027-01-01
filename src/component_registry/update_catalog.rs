@@ -16,6 +16,9 @@ mod signature;
 const MAX_CONTRACTS: usize = 64;
 const MAX_POLICIES: usize = 128;
 const PLATFORM: &str = "windows-x64";
+/// Launches this soon after a completed check do not list the published catalogs again.
+/// Opening or using a component still follows its own, longer policy interval.
+const LAUNCH_CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 static ACTIVE: LazyLock<RwLock<Option<Arc<UpdateCatalog>>>> = LazyLock::new(|| RwLock::new(None));
 static REFRESH_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -75,6 +78,10 @@ pub(crate) fn activate_at_startup(refresh: bool) {
     if !refresh {
         return;
     }
+    if let Some(age) = cache::time_since_check().filter(|age| *age < LAUNCH_CHECK_INTERVAL) {
+        mark_all_policy_checks(age);
+        return;
+    }
     crate::task_runtime::spawn_detached(
         crate::task_runtime::TaskClass::Io,
         "component-catalog-refresh",
@@ -95,7 +102,7 @@ pub(crate) fn refresh_now() -> Result<u64> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     let result = refresh_now_locked();
-    mark_all_policy_checks();
+    mark_all_policy_checks(Duration::ZERO);
     result
 }
 
@@ -106,12 +113,22 @@ fn refresh_now_locked() -> Result<u64> {
         .ok()
         .and_then(|catalog| catalog.as_ref().map(|catalog| catalog.sequence + 1))
         .unwrap_or(0);
-    let candidate = network::fetch_highest_compatible(minimum)?;
+    let Some(candidate) = network::fetch_highest_compatible(minimum)? else {
+        record_completed_check();
+        bail!("no newer compatible signed component catalog is available");
+    };
     cache::store(&candidate.name, &candidate.catalog, &candidate.signature)?;
     let catalog = parse_verified(&candidate.catalog, &candidate.signature)?;
     let sequence = catalog.sequence;
     activate(catalog);
+    record_completed_check();
     Ok(sequence)
+}
+
+fn record_completed_check() {
+    if let Err(error) = cache::mark_checked() {
+        crate::log_info!("[Component updates] Catalog check was not recorded: {error:#}");
+    }
 }
 
 pub(crate) fn refresh_due(id: &str, expected_mode: &str) -> bool {
@@ -289,7 +306,8 @@ fn policy_group_due(group: &str, check_hours: u64) -> bool {
         .is_none_or(|checked| checked.elapsed() >= Duration::from_secs(check_hours * 60 * 60))
 }
 
-fn mark_all_policy_checks() {
+/// Records that every policy group was checked `age` ago.
+fn mark_all_policy_checks(age: Duration) {
     let groups = ACTIVE
         .read()
         .ok()
@@ -302,12 +320,14 @@ fn mark_all_policy_checks() {
                 .collect::<HashSet<_>>()
         })
         .unwrap_or_default();
+    // The monotonic clock restarts with the PC, so it may not reach back that far.
     let now = Instant::now();
+    let checked = now.checked_sub(age).unwrap_or(now);
     let mut checks = LAST_POLICY_CHECK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     for group in groups {
-        checks.insert(group, now);
+        checks.insert(group, checked);
     }
 }
 

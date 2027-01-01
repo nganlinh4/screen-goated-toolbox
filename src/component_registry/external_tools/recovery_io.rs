@@ -158,7 +158,7 @@ fn hash_reader(file: &mut std::fs::File) -> Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(crate::crypto::hex_lower(hasher.finalize()))
 }
 
 fn open_read_locked(path: &Path) -> std::io::Result<std::fs::File> {

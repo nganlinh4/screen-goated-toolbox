@@ -227,7 +227,7 @@ fn copy_checked(
         .flush()
         .and_then(|_| output.sync_all())
         .map_err(|_| "Creation source copy could not be saved.".to_string())?;
-    if total != source.size_bytes || format!("{:x}", digest.finalize()) != source.sha256 {
+    if total != source.size_bytes || crate::crypto::hex_lower(digest.finalize()) != source.sha256 {
         return Err("Creation source changed before it was accepted.".to_string());
     }
     Ok(())

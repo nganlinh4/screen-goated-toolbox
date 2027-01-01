@@ -70,9 +70,9 @@
   them here. Creation code, docs, fixtures, and tests contain only product
   behavior, stable public contracts, and delivery invariants; no real-run
   artifacts.
-- `libs/egui-snarl` and `libs/egui-scale` are disposable ignored checkouts. Never
-  edit them as source of truth; update their tracked patch files under `scripts/`,
-  then recreate and validate them with `scripts/setup-egui-snarl.ps1`.
+- `libs/` crates are disposable and ignored. Never edit them as source of truth;
+  update their tracked patch files under `scripts/`, then run
+  `scripts/patched-crates.ps1` to recreate and validate them.
 - Use `rg`. Use `apply_patch`. Keep git operations non-destructive.
 
 ## Verify

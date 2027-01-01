@@ -150,7 +150,7 @@ pub(crate) fn translate() {
             ensure!(same_monitor(&monitor, rect), Stage::LayoutChanged);
             let image = image.context(Stage::Capture)?;
             // Freeze the source before first-use progress can appear on screen.
-            super::prepare_detector();
+            super::prepare();
             super::capture_target().process(
                 image,
                 rect,

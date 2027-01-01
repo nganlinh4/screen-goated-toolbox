@@ -1,5 +1,6 @@
 use super::catalog::{self, Catalog};
 use super::router_preprocess::preprocess;
+use crate::runtime::Runtime;
 use anyhow::{Context, Result, bail};
 use image::RgbImage;
 use ort::{session::Session, value::Tensor};
@@ -18,7 +19,7 @@ pub(super) struct Route {
 }
 
 impl Router {
-    pub fn load(root: &Path, catalog: &Catalog) -> Result<Self> {
+    pub fn load(runtime: &Runtime, root: &Path, catalog: &Catalog) -> Result<Self> {
         let labels: Vec<String> =
             serde_json::from_slice(&std::fs::read(catalog::file(root, &catalog.labels)?)?)?;
         if labels.is_empty() || labels.len() > 256 {
@@ -40,14 +41,7 @@ impl Router {
                     .unwrap_or(0)
             })
             .collect();
-        let session = Session::builder()?
-            .with_intra_threads(1)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_inter_threads(1)
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .with_execution_providers([ort::ep::CPU::default().build().error_on_failure()])
-            .map_err(|e| anyhow::anyhow!(e.to_string()))?
-            .commit_from_file(catalog::file(root, &catalog.router)?)?;
+        let session = runtime.open_on_cpu(&catalog::file(root, &catalog.router)?)?;
         let mut router = Self {
             session,
             routes,

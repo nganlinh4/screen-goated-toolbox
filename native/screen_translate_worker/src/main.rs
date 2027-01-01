@@ -3,6 +3,7 @@ mod input;
 mod layout;
 mod localization;
 mod recognition;
+mod runtime;
 
 use anyhow::{Context, Result, bail};
 use sgt_screen_text_detector_protocol::stream::{self, Event, Request};
@@ -10,10 +11,7 @@ use std::ffi::OsString;
 use std::io::{BufReader, BufWriter};
 use std::os::windows::{ffi::OsStringExt, fs::MetadataExt};
 use std::path::PathBuf;
-use std::sync::{
-    atomic::Ordering,
-    mpsc::{Receiver, TryRecvError},
-};
+use std::sync::atomic::Ordering;
 
 fn main() {
     if let Err(error) = run() {
@@ -34,15 +32,15 @@ fn run() -> Result<()> {
     let (admission, startup_cancel) = admission::Admission::starting(hello_id);
     let incoming = input::start(reader, admission.clone());
     let initialized = (|| -> Result<_> {
-        let runtime = path(&hello.runtime_dir, true)?;
+        let runtime = runtime::Runtime::start(&path(&hello.runtime_dir, true)?)?;
         let detector = path(&hello.detector_model, false)?;
         let model = path(&hello.reader_catalog, false)?;
         let initialized = std::time::Instant::now();
         let locator = localization::Locator::load(&runtime, &detector)?;
         let (recognizer, layout) = std::thread::scope(|scope| -> Result<_> {
-            let layout_job =
-                scope.spawn(|| layout::Layout::load(&detector.with_file_name("layout.onnx")));
-            let recognizer = recognition::Recognizer::load(&model)?;
+            let layout_job = scope
+                .spawn(|| layout::Layout::load(&runtime, &detector.with_file_name("layout.onnx")));
+            let recognizer = recognition::Recognizer::load(&runtime, &model)?;
             let layout = layout_job
                 .join()
                 .map_err(|_| anyhow::anyhow!("layout initialization thread failed"))??;
@@ -79,15 +77,12 @@ fn run() -> Result<()> {
             version: stream::WORKER_VERSION.into(),
         },
     )?;
-    while let Some(incoming) = next_request(&incoming, || recognizer.warm_next()) {
-        let input::Incoming::Capture {
-            id,
-            jpeg,
-            cancelled,
-        } = incoming
-        else {
-            break;
-        };
+    while let Ok(input::Incoming::Capture {
+        id,
+        jpeg,
+        cancelled,
+    }) = incoming.recv()
+    {
         let result = (|| -> Result<usize> {
             let started = std::time::Instant::now();
             let image = localization::decode(&jpeg)?;
@@ -157,19 +152,6 @@ fn run() -> Result<()> {
     Ok(())
 }
 
-/// Waits for the host, using the quiet time before the next request for `idle_work`
-/// until that reports nothing left to do.
-fn next_request<T>(requests: &Receiver<T>, mut idle_work: impl FnMut() -> bool) -> Option<T> {
-    loop {
-        match requests.try_recv() {
-            Ok(request) => return Some(request),
-            Err(TryRecvError::Disconnected) => return None,
-            Err(TryRecvError::Empty) if idle_work() => {}
-            Err(TryRecvError::Empty) => return requests.recv().ok(),
-        }
-    }
-}
-
 fn path(raw: &[u16], directory: bool) -> Result<PathBuf> {
     let path = PathBuf::from(OsString::from_wide(raw));
     if !path.is_absolute() {
@@ -183,36 +165,4 @@ fn path(raw: &[u16], directory: bool) -> Result<PathBuf> {
         bail!("unsafe worker resource");
     }
     std::fs::canonicalize(path).context("resolve worker resource")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::mpsc;
-
-    #[test]
-    fn a_waiting_request_goes_before_idle_work() {
-        let (sender, requests) = mpsc::channel();
-        sender.send(1).unwrap();
-        assert_eq!(
-            next_request(&requests, || panic!("a request was waiting")),
-            Some(1)
-        );
-        let mut steps = 0;
-        let next = next_request(&requests, || {
-            steps += 1;
-            if steps == 2 {
-                sender.send(2).unwrap();
-            }
-            true
-        });
-        assert_eq!((next, steps), (Some(2), 2));
-    }
-
-    #[test]
-    fn a_closed_host_ends_the_wait() {
-        let (sender, requests) = mpsc::channel::<u8>();
-        drop(sender);
-        assert_eq!(next_request(&requests, || true), None);
-    }
 }

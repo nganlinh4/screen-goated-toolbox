@@ -14,7 +14,7 @@ impl ExecutableFixture {
     fn new() -> Self {
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let suffix: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
+        let suffix: String = crate::crypto::hex_lower(nonce);
         let root =
             crate::paths::test_scratch_dir().join(format!("sgt-relaunch-{suffix}-é界 & % ! ( ) ^"));
         std::fs::create_dir(&root).unwrap();

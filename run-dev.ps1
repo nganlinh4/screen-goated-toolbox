@@ -24,8 +24,7 @@ if ($ControlTextDiagnostics -and ($UseProductionState -or $CargoCommand -ne "run
 }
 
 $repoRoot = $PSScriptRoot
-$eguiDependencySetup = Join-Path $repoRoot "scripts\ensure-egui-dependencies.ps1"
-& $eguiDependencySetup
+& (Join-Path $repoRoot "scripts\patched-crates.ps1")
 $frontendDependencySetup = Join-Path $repoRoot "scripts\build-frontend-dependencies.ps1"
 
 $cacheScript = Join-Path $repoRoot "scripts\dev-cache.ps1"

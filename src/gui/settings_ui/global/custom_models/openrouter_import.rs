@@ -99,7 +99,7 @@ pub(super) fn render_openrouter_import_results(
             .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| {
                 ui.set_min_width(460.0);
-                let search_id = egui::Id::new("openrouter_import_search");
+                let search_id = egui::Id::unique("openrouter_import_search");
                 let mut search_text: String =
                     ui.data_mut(|d| d.get_temp(search_id).unwrap_or_default());
                 let search = ui.add(

@@ -71,17 +71,6 @@ pub(super) fn show() {
         crate::overlay::creation_close::reset_product(super::product_key());
         crate::bg_thread::spawn(move || unsafe { internal_create_loop(generation) });
     }
-    crate::bg_thread::spawn(|| {
-        for _ in 0..100 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if let Some(hwnd) = super::WINDOW.ready_hwnd() {
-                unsafe {
-                    let _ = PostMessageW(Some(hwnd), super::WM_APP_SHOW, WPARAM(0), LPARAM(0));
-                }
-                return;
-            }
-        }
-    });
 }
 
 unsafe extern "system" fn window_proc(
@@ -330,6 +319,9 @@ unsafe fn internal_create_loop(generation: u64) {
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
     super::WINDOW.mark_ready(generation);
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), super::WM_APP_SHOW, WPARAM(0), LPARAM(0));
+    }
 
     unsafe {
         app_window_host::pump_message_loop();

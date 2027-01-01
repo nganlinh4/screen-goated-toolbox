@@ -6,7 +6,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use base64::Engine;
 use flate2::read::GzDecoder;
 use serde::Deserialize;
-use sha2::{Digest, Sha256};
 
 mod cache;
 
@@ -289,7 +288,7 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    crate::crypto::sha256_hex(bytes)
 }
 
 fn valid_sha(value: &str) -> bool {

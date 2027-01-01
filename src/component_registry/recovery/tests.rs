@@ -20,7 +20,7 @@ fn failed_publish_preserves_quarantine_and_cleanup_preserves_modified_bytes() {
     let expected = [OwnedComponentFile {
         path: "data".into(),
         size_bytes: 8,
-        sha256: format!("{:x}", Sha256::digest(b"expected")),
+        sha256: crate::crypto::sha256_hex(b"expected"),
     }];
     super::super::write_receipt(
         &selected,
@@ -147,7 +147,7 @@ fn record_tagged_by_a_replaced_key_is_preserved() {
         files: vec![Snapshot {
             path: "data".into(),
             size_bytes: 8,
-            sha256: Some(format!("{:x}", Sha256::digest(b"recorded"))),
+            sha256: Some(crate::crypto::sha256_hex(b"recorded")),
             owned: true,
             declared: true,
             directory: false,
@@ -211,7 +211,7 @@ fn missing_invalid_or_mismatched_receipt_never_authorizes_inventory() {
     let expected = OwnedComponentFile {
         path: "payload".into(),
         size_bytes: 8,
-        sha256: format!("{:x}", Sha256::digest(b"expected")),
+        sha256: crate::crypto::sha256_hex(b"expected"),
     };
     let owned = HashMap::from([(expected.path.clone(), &expected)]);
     let receipt = ComponentReceipt {

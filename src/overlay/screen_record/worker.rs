@@ -81,8 +81,10 @@ pub(super) fn set_sr_hwnd(hwnd: HWND) {
     SR_HWND.store(hwnd.0 as isize, std::sync::atomic::Ordering::Release);
 }
 
-pub(super) fn mark_warmed_up() {
+/// The window exists only because someone asked for it, so it shows as soon as it can.
+pub(super) fn show_warmed_up() {
     IS_WARMED_UP.store(true, std::sync::atomic::Ordering::Release);
+    show_window();
 }
 
 pub(super) fn is_initializing() -> bool {
@@ -286,22 +288,12 @@ pub fn show_screen_record() {
                 webview_setup::internal_create_sr_loop(generation);
             });
         }
-
-        crate::bg_thread::spawn(|| {
-            for _ in 0..100 {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-                let hwnd = sr_hwnd();
-                if IS_WARMED_UP.load(std::sync::atomic::Ordering::Acquire) && !hwnd.is_invalid() {
-                    close_show::show_or_defer(|| unsafe {
-                        let _ = PostMessageW(Some(hwnd), WM_APP_SHOW, WPARAM(0), LPARAM(0));
-                    });
-                    return;
-                }
-            }
-        });
         return;
     }
+    show_window();
+}
 
+fn show_window() {
     let hwnd = sr_hwnd();
     if !hwnd.is_invalid() {
         close_show::show_or_defer(|| unsafe {

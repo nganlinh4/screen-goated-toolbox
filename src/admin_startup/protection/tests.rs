@@ -27,10 +27,7 @@ impl Fixture {
     fn new() -> Self {
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).unwrap();
-        let nonce = nonce
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let nonce = crate::crypto::hex_lower(nonce);
         let temp = crate::verbatim_path::display_path(
             &crate::paths::test_scratch_dir().canonicalize().unwrap(),
         );

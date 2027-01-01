@@ -202,7 +202,7 @@ fn render_chain_section(
             });
             ui.add_space(6.0);
 
-            let keys_id = egui::Id::new((section_id, "step-keys"));
+            let keys_id = egui::Id::unique((section_id, "step-keys"));
             let mut keys: StepKeys = ui.data(|data| data.get_temp(keys_id)).unwrap_or_default();
             let mut visible_chain = visible;
             keys.sync(visible_chain.len());
@@ -257,7 +257,7 @@ fn render_chain_section(
                         }
                         grip = Some(drag_grip(
                             ui,
-                            egui::Id::new((section_id, "chain-grip", key)),
+                            egui::Id::unique((section_id, "chain-grip", key)),
                             lifting,
                         ));
                     });
@@ -486,7 +486,7 @@ fn draw_lifted_step(
     // which is itself a Foreground area. Sharing that tier leaves the paint order
     // down to which area egui saw first, so the copy would sometimes come up
     // behind the dialog surface. This is the layer egui's own drag preview uses.
-    egui::Area::new(egui::Id::new((section, "lifted-step")))
+    egui::Area::new(egui::Id::unique((section, "lifted-step")))
         .order(egui::Order::Tooltip)
         .fixed_pos(floating.origin)
         .interactable(false)

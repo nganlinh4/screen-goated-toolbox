@@ -41,10 +41,7 @@ pub(super) fn reserve_path(output_path: &Path, dispatch_id: &str) -> Result<Path
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce)
             .map_err(|_| "Creation publication receipt is unavailable.".to_string())?;
-        let nonce = nonce
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        let nonce = crate::crypto::hex_lower(nonce);
         let path = parent.join(format!(".sgt-{dispatch_id}-{nonce}.publishing"));
         match std::fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(path),
@@ -59,7 +56,7 @@ pub(super) fn new_claim() -> Result<String, String> {
     let mut claim = [0_u8; 32];
     getrandom::fill(&mut claim)
         .map_err(|_| "Creation publication receipt is unavailable.".to_string())?;
-    Ok(claim.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(crate::crypto::hex_lower(claim))
 }
 
 pub(super) fn output_identity(path: &Path) -> Result<String, String> {

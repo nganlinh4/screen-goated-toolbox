@@ -31,10 +31,13 @@ pub fn force_focus_and_paste(
     }
     unsafe {
         paste_diagnostics::focus(diagnostic_id, "before_focus", Some(hwnd_target));
+        let target_ready = is_ready_for_keys(hwnd_target);
         // Serialize the focus effect with cancellation, but never hold the
         // admission lock while waiting for focus to settle.
         let focused = cancel_token.run_if_active(|| {
-        if IsWindow(Some(hwnd_target)).as_bool() {
+        if target_ready {
+            true
+        } else if IsWindow(Some(hwnd_target)).as_bool() {
             let cur_thread = GetCurrentThreadId();
             let target_thread = GetWindowThreadProcessId(hwnd_target, None);
 
@@ -78,8 +81,10 @@ pub fn force_focus_and_paste(
             None => return,
         }
 
-        // 2. Wait for focus to settle
-        std::thread::sleep(std::time::Duration::from_millis(350));
+        // 2. An app that just came to the front still has to restore its text field
+        if !target_ready {
+            std::thread::sleep(std::time::Duration::from_millis(350));
+        }
         paste_diagnostics::focus(diagnostic_id, "after_focus", Some(hwnd_target));
 
         // 2.5 Hint if no writable area detected (but never block — detection can miss valid targets)
@@ -129,7 +134,9 @@ pub fn force_focus_and_paste(
             return;
         };
 
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        if released_modifiers > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         paste_diagnostics::focus(diagnostic_id, "before_keys", Some(hwnd_target));
 
         let (current_sequence, still_published) =
@@ -221,8 +228,24 @@ fn clipboard_still_published(expected: u32, published_text: Option<&str>) -> (u3
 /// Whether keyboard focus (read while attached to the target's input queue)
 /// is already on the target or one of its descendants.
 unsafe fn focus_is_within(target: HWND) -> bool {
-    let focus = unsafe { GetFocus() };
+    is_within(target, unsafe { GetFocus() })
+}
+
+fn is_within(target: HWND, focus: HWND) -> bool {
     !focus.is_invalid() && (focus == target || unsafe { IsChild(target, focus) }.as_bool())
+}
+
+/// Whether the target is in front and already holds keyboard focus, so nothing has to change.
+fn is_ready_for_keys(target: HWND) -> bool {
+    let mut info = GUITHREADINFO {
+        cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    unsafe {
+        GetForegroundWindow() == target
+            && GetGUIThreadInfo(GetWindowThreadProcessId(target, None), &mut info).is_ok()
+            && is_within(target, info.hwndFocus)
+    }
 }
 
 #[cfg(test)]

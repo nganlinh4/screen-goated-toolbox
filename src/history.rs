@@ -1,4 +1,3 @@
-use image::{ImageBuffer, Rgba};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -50,7 +49,7 @@ impl From<&HistoryItem> for MediaRef {
 
 enum HistoryAction {
     SaveImage {
-        img: ImageBuffer<Rgba<u8>, Vec<u8>>,
+        image: Arc<[u8]>,
         text: String,
         cancel_token: Option<Arc<crate::overlay::result::ChainCancelToken>>,
         clear_epoch: u64,
@@ -229,12 +228,12 @@ impl HistoryManager {
 
     pub(crate) fn save_image_cancellable(
         &self,
-        img: ImageBuffer<Rgba<u8>, Vec<u8>>,
+        image: Arc<[u8]>,
         text: String,
         token: Arc<crate::overlay::result::ChainCancelToken>,
     ) {
         self.enqueue_save(|clear_epoch| HistoryAction::SaveImage {
-            img,
+            image,
             text,
             cancel_token: Some(token),
             clear_epoch,

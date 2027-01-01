@@ -1,5 +1,4 @@
 use super::*;
-use sha2::{Digest as _, Sha256};
 
 #[test]
 fn restart_waits_for_preparation_and_aborts_cleanly_when_launch_fails() {
@@ -148,7 +147,7 @@ fn owned_bootstrapper_is_removed_when_locked_open_fails() {
 fn owned_bootstrapper_is_removed_when_signature_fails() {
     let bytes = b"bootstrapper";
     let path = temporary_bootstrapper("signature-cleanup", bytes);
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = crate::crypto::sha256_hex(bytes);
     {
         let _cleanup = OwnedBootstrapperDownload::new(path.clone());
         let result: Result<()> = with_locked_bootstrapper(
@@ -167,7 +166,7 @@ fn owned_bootstrapper_is_removed_when_signature_fails() {
 fn owned_bootstrapper_is_removed_when_launch_fails() {
     let bytes = b"bootstrapper";
     let path = temporary_bootstrapper("launch-cleanup", bytes);
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = crate::crypto::sha256_hex(bytes);
     {
         let _cleanup = OwnedBootstrapperDownload::new(path.clone());
         let result: Result<()> = with_locked_bootstrapper(
@@ -187,7 +186,7 @@ fn owned_bootstrapper_is_removed_when_launch_fails() {
 fn bootstrapper_lock_precedes_signature_and_survives_launch() {
     let bytes = b"bootstrapper";
     let path = temporary_bootstrapper("lock-lifetime", bytes);
-    let digest = format!("{:x}", Sha256::digest(bytes));
+    let digest = crate::crypto::sha256_hex(bytes);
     let assert_write_locked = |candidate: &Path| {
         assert!(fs::OpenOptions::new().write(true).open(candidate).is_err());
         Ok(())

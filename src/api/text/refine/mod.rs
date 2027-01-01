@@ -46,7 +46,7 @@ struct Attempt<'a> {
     model: &'a WalkModel,
     prompt: &'a str,
     /// The picture the refined text describes, encoded and decoded.
-    image: Option<(&'a [u8], &'a RgbaImage)>,
+    image: Option<(&'a std::sync::Arc<[u8]>, &'a RgbaImage)>,
     timeouts: RequestTimeouts,
     cancel_token: &'a Arc<AtomicBool>,
 }
@@ -80,7 +80,7 @@ fn refine_with(
         RefineContext::Image(bytes) if kind == RetryChainKind::ImageToText => {
             let decoded = crate::image_decode::load_from_memory(bytes)
                 .map_err(|error| StepFailure::new(error, &first.provider, &first.label(config)))?;
-            Some((bytes.as_slice(), decoded.to_rgba8()))
+            Some((bytes, decoded.to_rgba8()))
         }
         _ => None,
     };
@@ -205,7 +205,7 @@ fn send(attempt: Attempt<'_>, on_chunk: &mut dyn FnMut(&str)) -> Result<String> 
                 model: model.full_name.clone(),
                 provider: model.provider.clone(),
                 image: decoded.clone(),
-                original_bytes: Some(bytes.to_vec()),
+                original_bytes: Some(bytes.clone()),
                 streaming_enabled,
                 response_schema: None,
                 cancel_token: Some(cancel_token.clone()),

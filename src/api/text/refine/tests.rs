@@ -55,7 +55,7 @@ fn picture() -> RefineContext {
     image::DynamicImage::new_rgba8(1, 1)
         .write_to(&mut encoded, image::ImageFormat::Png)
         .unwrap();
-    RefineContext::Image(encoded.into_inner())
+    RefineContext::Image(encoded.into_inner().into())
 }
 
 #[derive(Debug, PartialEq)]
@@ -178,7 +178,7 @@ fn results_no_language_model_can_continue_start_with_the_text_chain() {
     let config = config(&["refine-chain-first"], &["refine-vision-unused"]);
     let audio = "google-gemini-3-5-transcribe-audio";
     for (context, original) in [
-        (RefineContext::Image(vec![1, 2, 3]), QR_MODEL),
+        (RefineContext::Image(vec![1, 2, 3].into()), QR_MODEL),
         (RefineContext::Audio(Vec::new().into()), audio),
         (RefineContext::None, "refine-vision-unused"),
         (RefineContext::None, ""),
@@ -200,7 +200,7 @@ fn an_unknown_model_or_a_broken_picture_is_never_sent_anywhere() {
         FailureKind::ModelUnavailable
     );
 
-    let broken = RefineContext::Image(vec![1, 2, 3]);
+    let broken = RefineContext::Image(vec![1, 2, 3].into());
     let broken = refine(&config, &broken, "refine-vision-not-asked", true, &[]);
     assert!(broken.sent.is_empty() && broken.result.is_err());
 }

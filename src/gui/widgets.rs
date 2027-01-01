@@ -356,9 +356,7 @@ fn filled_icon_button_with_spacing(
     );
 
     let (button_rect, response) = ui.allocate_exact_size(button_size, egui::Sense::click());
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
-    });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
 
     // Material state layer: blend the resting fill toward the on-color.
     let surface = if response.is_pointer_button_down_on() {
@@ -477,7 +475,7 @@ fn combo_chevron(
 
 /// A themed [`egui::ComboBox`] that paints a Material chevron instead of egui's
 /// default triangle. Drop-in replacement for `egui::ComboBox::from_id_salt(..)`.
-pub fn combo(id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox {
+pub fn combo(id_salt: impl std::hash::Hash + std::fmt::Debug) -> egui::ComboBox<'static> {
     egui::ComboBox::from_id_salt(id_salt).icon(combo_chevron)
 }
 

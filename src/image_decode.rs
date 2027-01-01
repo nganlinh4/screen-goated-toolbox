@@ -1,15 +1,8 @@
 //! Bounded image decoding and encoding backed by PNG + Windows Imaging
 //! Component (WIC), eliminating bundled JPEG/WebP/BMP codec crates from the host.
 
-#[cfg(not(feature = "recorder-worker"))]
-use std::path::Path;
-
 use anyhow::{Context as _, Result, bail, ensure};
-#[cfg(not(feature = "recorder-worker"))]
-use image::ImageEncoder as _;
 use image::{DynamicImage, RgbaImage};
-#[cfg(not(feature = "recorder-worker"))]
-use windows::Win32::Foundation::GENERIC_READ;
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
     GUID_WICPixelFormat32bppRGBA, IWICImagingFactory, WICBitmapDitherTypeNone,
@@ -23,11 +16,14 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, STREAM_SEEK_END, STREAM_SEEK_SET,
 };
 use windows::Win32::System::Variant::VARIANT;
-#[cfg(not(feature = "recorder-worker"))]
-use windows::core::HSTRING;
 use windows::core::{PWSTR, w};
 
 use crate::com_scope::ComScope;
+
+#[cfg(not(feature = "recorder-worker"))]
+mod host;
+#[cfg(not(feature = "recorder-worker"))]
+pub use host::*;
 
 pub(crate) const MAX_ENCODED_BYTES: usize = 256 * 1024 * 1024;
 pub(crate) const MAX_AXIS: u32 = 32_768;
@@ -74,62 +70,17 @@ pub fn dimensions_from_memory(bytes: &[u8]) -> Result<(u32, u32)> {
     Ok((width, height))
 }
 
-/// Read image dimensions from a file path without decoding pixels.
-#[cfg(not(feature = "recorder-worker"))]
-pub fn dimensions_from_file(path: &Path) -> Result<(u32, u32)> {
-    let _com = ComScope::enter(COINIT_MULTITHREADED)?;
-    let factory: IWICImagingFactory =
-        unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }?;
-    let decoder = unsafe {
-        factory.CreateDecoderFromFilename(
-            &HSTRING::from(path),
-            None,
-            GENERIC_READ,
-            WICDecodeMetadataCacheOnDemand,
-        )
-    }?;
-    let frame = unsafe { decoder.GetFrame(0) }?;
-    let (mut width, mut height) = (0_u32, 0_u32);
-    unsafe { frame.GetSize(&mut width, &mut height) }?;
-    Ok((width, height))
-}
-
-/// Read and decode an image file with bounded size validation.
-#[cfg(not(feature = "recorder-worker"))]
-pub fn load_from_file(path: &Path) -> Result<DynamicImage> {
-    let meta = std::fs::metadata(path)?;
-    if meta.len() > MAX_ENCODED_BYTES as u64 {
-        bail!("encoded image exceeds the {} byte limit", MAX_ENCODED_BYTES);
+/// The colours of an image without transparency.
+fn opaque_rgb(image: &RgbaImage) -> Option<Vec<u8>> {
+    let pixels = image.as_raw().as_chunks::<4>().0;
+    if pixels.iter().any(|pixel| pixel[3] != 255) {
+        return None;
     }
-    let bytes = std::fs::read(path)?;
-    load_from_memory(&bytes)
-}
-
-/// Decode for the image-preset pipeline while retaining common PNG/JPEG/WebP bytes.
-/// Native-only formats are normalized to PNG once so every downstream stage
-/// sees a truthful, universally supported media payload.
-#[cfg(not(feature = "recorder-worker"))]
-pub fn load_for_pipeline(bytes: Vec<u8>) -> Result<(RgbaImage, Vec<u8>)> {
-    if bytes.len() > MAX_ENCODED_BYTES {
-        bail!("encoded image exceeds the {} byte limit", MAX_ENCODED_BYTES);
+    let mut rgb = Vec::with_capacity(pixels.len() * 3);
+    for pixel in pixels {
+        rgb.extend_from_slice(&pixel[..3]);
     }
-    let common_format = matches!(
-        image::guess_format(&bytes),
-        Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg | image::ImageFormat::WebP)
-    );
-    let image = load_from_memory(&bytes)?;
-    let rgba = image.into_rgba8();
-    if common_format {
-        return Ok((rgba, bytes));
-    }
-    let mut png = Vec::new();
-    image::codecs::png::PngEncoder::new(&mut png).write_image(
-        rgba.as_raw(),
-        rgba.width(),
-        rgba.height(),
-        image::ExtendedColorType::Rgba8,
-    )?;
-    Ok((rgba, png))
+    Some(rgb)
 }
 
 /// Encode an RGB8 buffer to JPEG using Windows WIC (`quality` in `1..=100`).
@@ -146,42 +97,6 @@ pub fn encode_jpeg_rgba(rgba: &[u8], width: u32, height: u32, quality: u8) -> Re
 pub fn encode_jpeg_image(image: &DynamicImage, quality: u8) -> Result<Vec<u8>> {
     let rgb = image.to_rgb8();
     encode_jpeg_rgb(rgb.as_raw(), rgb.width(), rgb.height(), quality)
-}
-
-/// Plan a 24-bit CF_DIB for a zero-initialized destination. Return the required
-/// byte count and a one-shot writer so the caller owns the only allocation.
-#[cfg(not(feature = "recorder-worker"))]
-pub(crate) fn prepare_dib_rgb24(image: DynamicImage) -> Result<(usize, impl FnOnce(&mut [u8]))> {
-    const HEADER: usize = 40;
-    let (width, height) = (image.width(), image.height());
-    validate_dimensions(width, height)?;
-    let stride = (width as usize * 3).next_multiple_of(4);
-    let image_size = stride * height as usize;
-    let size = HEADER + image_size;
-    // Consume the decoder's RGB or RGBA allocation without an extra RGB copy.
-    let (pixels, channels) = match image {
-        DynamicImage::ImageRgba8(rgba) => (rgba.into_raw(), 4),
-        other => (other.into_rgb8().into_raw(), 3),
-    };
-
-    Ok((size, move |block: &mut [u8]| {
-        debug_assert_eq!(block.len(), size);
-        let (header, bitmap) = block.split_at_mut(HEADER);
-        // Positive height denotes bottom-up rows. Zeroed fields select BI_RGB.
-        header[0..4].copy_from_slice(&(HEADER as u32).to_le_bytes());
-        header[4..8].copy_from_slice(&width.to_le_bytes());
-        header[8..12].copy_from_slice(&height.to_le_bytes());
-        header[12..14].copy_from_slice(&1_u16.to_le_bytes());
-        header[14..16].copy_from_slice(&24_u16.to_le_bytes());
-        header[20..24].copy_from_slice(&(image_size as u32).to_le_bytes());
-
-        let rows = pixels.chunks_exact(width as usize * channels).rev();
-        for (src, dst) in rows.zip(bitmap.chunks_exact_mut(stride)) {
-            for (pixel, bgr) in src.chunks_exact(channels).zip(dst.as_chunks_mut::<3>().0) {
-                *bgr = [pixel[2], pixel[1], pixel[0]];
-            }
-        }
-    }))
 }
 
 pub(crate) fn validate_dimensions(width: u32, height: u32) -> Result<()> {
@@ -311,17 +226,7 @@ fn decode_with_wic(bytes: &[u8]) -> Result<DynamicImage> {
 
     let image = RgbaImage::from_raw(width, height, pixels)
         .context("Windows image decoder returned an invalid pixel buffer")?;
-    if image
-        .as_raw()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .all(|px| px[3] == 255)
-    {
-        let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
-        for px in image.as_raw().as_chunks::<4>().0 {
-            rgb.extend_from_slice(&px[..3]);
-        }
+    if let Some(rgb) = opaque_rgb(&image) {
         let rgb_image = image::RgbImage::from_raw(width, height, rgb)
             .context("Windows image decoder returned an invalid RGB buffer")?;
         return Ok(DynamicImage::ImageRgb8(rgb_image));

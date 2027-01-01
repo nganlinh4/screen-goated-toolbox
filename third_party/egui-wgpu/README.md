@@ -11,7 +11,7 @@ This was originally hosted at https://github.com/hasenbanck/egui_wgpu_backend
 
 ## SGT patch
 
-This vendored 0.36.1 copy adds in-process wgpu device-loss recovery for Screen Goated Toolbox.
+This vendored 0.38.1 copy adds in-process wgpu device-loss recovery for Screen Goated Toolbox.
 It recreates the painter's device-owned resources and restores live managed textures while keeping
 the existing winit event loop and application process alive. Native HLSL pipelines use explicit
 binding layouts, including the screenshot texture-copy pipeline. The upstream source remains licensed

@@ -100,7 +100,7 @@ pub fn inspect_image(path: impl AsRef<Path>) -> Result<InspectedImage, String> {
     Ok(InspectedImage {
         path,
         size_bytes: metadata.len(),
-        sha256: format!("{:x}", hasher.finalize()),
+        sha256: crate::crypto::hex_lower(hasher.finalize()),
         format,
     })
 }

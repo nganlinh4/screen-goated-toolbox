@@ -78,7 +78,7 @@ fn stamp(path: &Path) -> Result<Option<Stamp>, String> {
     Ok(Some(Stamp {
         identity,
         size,
-        sha256: format!("{:x}", hasher.finalize()),
+        sha256: crate::crypto::hex_lower(hasher.finalize()),
     }))
 }
 

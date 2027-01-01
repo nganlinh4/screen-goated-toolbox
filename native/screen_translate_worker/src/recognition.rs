@@ -1,3 +1,4 @@
+use crate::runtime::Runtime;
 use anyhow::{Context, Result};
 use image::RgbImage;
 use sgt_screen_text_detector_protocol::{
@@ -8,6 +9,7 @@ use std::{path::Path, sync::atomic::AtomicBool};
 
 mod budget;
 mod catalog;
+mod dispatch;
 mod lines;
 mod pipeline;
 mod reader;
@@ -18,7 +20,6 @@ mod slot;
 pub(crate) struct Recognizer {
     routers: Vec<router::Router>,
     readers: Vec<slot::Slot>,
-    warming: std::ops::Range<usize>,
 }
 
 /// Script classifiers run one thread each, so more of them read more lines at once.
@@ -27,38 +28,23 @@ fn classifier_count(logical_cores: usize) -> usize {
 }
 
 impl Recognizer {
-    pub(crate) fn load(path: &Path) -> Result<Self> {
+    pub(crate) fn load(runtime: &Runtime, path: &Path) -> Result<Self> {
         let catalog = catalog::Catalog::read(path)?;
         let root = path.parent().context("missing reader package root")?;
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         let routers = (0..classifier_count(cores))
-            .map(|_| router::Router::load(root, &catalog))
+            .map(|_| router::Router::load(runtime, root, &catalog))
             .collect::<Result<Vec<_>>>()?;
-        // Every capture needs the first reader. The others wait for idle time or
-        // for the first line in their script.
+        // Every capture needs the first reader. The others wait for the first line in
+        // their script: each holds hundreds of megabytes of graphics memory, most
+        // screens need none of them, and a capture would wait behind their loading.
         let readers = catalog
             .readers
             .into_iter()
             .enumerate()
-            .map(|(index, spec)| slot::Slot::open(root, spec, index == 0))
+            .map(|(index, spec)| slot::Slot::open(runtime, root, spec, index == 0))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self {
-            warming: 0..readers.len(),
-            routers,
-            readers,
-        })
-    }
-
-    /// Loads at most one waiting reader. Returns false once none is left to try.
-    pub(crate) fn warm_next(&mut self) -> bool {
-        let Some(index) = self.warming.find(|&index| !self.readers[index].is_loaded()) else {
-            return false;
-        };
-        if let Err(error) = self.readers[index].reader() {
-            // The capture that needs this reader tries again and reports the failure.
-            eprintln!("screen translate worker: reader warmup: {error:#}");
-        }
-        true
+        Ok(Self { routers, readers })
     }
 
     pub(crate) fn recognize(

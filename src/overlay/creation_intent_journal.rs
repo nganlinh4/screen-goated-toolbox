@@ -11,7 +11,6 @@ use std::sync::atomic::AtomicU64;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 
 const VERSION: u32 = 1;
 // Three independent creation tools may each retain up to 50 accepted jobs.
@@ -449,7 +448,7 @@ fn validate_intent(intent: &Intent) -> Result<(), String> {
 fn fingerprint(arguments: &Value) -> Result<String, String> {
     let bytes = serde_json::to_vec(arguments)
         .map_err(|_| "Creation recovery request is invalid.".to_string())?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(crate::crypto::sha256_hex(bytes))
 }
 
 fn write_store(path: &Path, store: &Store) -> Result<(), RecordError> {

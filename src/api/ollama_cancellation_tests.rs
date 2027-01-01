@@ -89,7 +89,7 @@ fn canceled_vision_request_never_opens_a_connection() {
             base_url: &endpoint,
             model: "local-model",
             prompt: "synthetic input",
-            image: image::RgbaImage::new(1, 1),
+            image_base64: "",
             streaming_enabled: false,
             ui_language: "en",
             cancel_token: Some(&cancelled),

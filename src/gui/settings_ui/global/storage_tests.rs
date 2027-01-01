@@ -119,7 +119,7 @@ fn writer_completion_refreshes_even_after_the_fallback_scan_started() {
 #[test]
 fn opening_after_a_gap_refreshes_once_even_with_multiple_layout_passes() {
     let ctx = egui::Context::default();
-    let id = egui::Id::new("visibility");
+    let id = egui::Id::unique("visibility");
     assert!(!returned_to_panel(&ctx, id, 1));
     assert!(!returned_to_panel(&ctx, id, 2));
     assert!(!returned_to_panel(&ctx, id, 2));

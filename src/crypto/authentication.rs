@@ -21,11 +21,7 @@ pub(crate) fn hmac_sha256_hex(key: &[u8], message: &[u8]) -> String {
     let mut outer = Sha256::new();
     outer.update(outer_pad);
     outer.update(inner.finalize());
-    outer
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    crate::crypto::hex_lower(outer.finalize())
 }
 
 pub(crate) fn constant_time_eq(actual: &[u8], expected: &[u8]) -> bool {

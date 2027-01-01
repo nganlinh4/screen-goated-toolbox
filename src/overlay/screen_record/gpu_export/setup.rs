@@ -110,10 +110,13 @@ fn create_shared_gpu_context() -> Result<SharedGpuContext, String> {
     #[cfg(not(target_os = "windows"))]
     let preferred_backends = wgpu::Backends::all();
 
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+    let mut descriptor = wgpu::InstanceDescriptor {
         backends: preferred_backends,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
+    };
+    // The default prefers whatever dxcompiler.dll the PC has, which nobody tested with SGT.
+    descriptor.backend_options.dx12.shader_compiler = wgpu::Dx12Compiler::Fxc;
+    let instance = wgpu::Instance::new(descriptor);
     #[cfg(target_os = "windows")]
     let mut adapter = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12))
         .into_iter()

@@ -17,7 +17,12 @@ fn source_path(root: &Path, file: &str) -> PathBuf {
 
 fn reference_alpha(path: &Path, pixels: u32) -> Vec<u8> {
     let bytes = std::fs::read(path).unwrap();
-    let tree = usvg::Tree::from_data(&bytes, &usvg::Options::default()).unwrap();
+    let tree = usvg::Tree::from_data(
+        &bytes,
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )
+    .unwrap();
     let mut pixmap = tiny_skia::Pixmap::new(pixels, pixels).unwrap();
     let size = tree.size();
     let scale = pixels as f32 / size.width().max(size.height());

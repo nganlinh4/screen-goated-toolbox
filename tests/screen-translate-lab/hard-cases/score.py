@@ -1,6 +1,6 @@
 """Score an OCR worker on the hard screens.
 
-    python score.py [--worker EXE] [--models DIR] [--repeat N] [--save NAME] [case ...]
+    python score.py [--worker EXE] [--models DIR] [--runtime DIR] [--repeat N] [--save NAME] [case ...]
 
 missed    characters that no region covers, or whose region was never read
 wrong     characters read incorrectly, among those that were read
@@ -147,13 +147,14 @@ def main() -> None:
     parser.add_argument("cases", nargs="*")
     parser.add_argument("--worker", type=Path)
     parser.add_argument("--models", type=Path)
+    parser.add_argument("--runtime", type=Path)
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--save")
     options = parser.parse_args()
     keys = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(KEYS.glob("case-*.json"))]
     keys = [key for key in keys if not options.cases or key["name"] in options.cases]
     records = {}
-    with Worker(options.worker, options.models) as worker:
+    with Worker(options.worker, options.models, options.runtime) as worker:
         print(f"ready in {worker.ready_ms:.0f} ms")
         for key in keys:
             image = (inputs_root() / key["case"] / "source.jpg").read_bytes()

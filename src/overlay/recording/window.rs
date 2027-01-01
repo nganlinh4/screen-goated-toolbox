@@ -2,14 +2,15 @@ use super::messages::recording_wnd_proc;
 use super::state::*;
 use crate::APP;
 use std::sync::atomic::Ordering;
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 /// The recording controller remains a native message target because audio pipelines
 /// already use its HWND as their cancellation/lifetime signal. It owns no visual surface.
-pub fn internal_create_recording_window() {
+/// It starts with a recording for `first_preset` and lives until its window closes.
+pub fn run_recording_controller(first_preset: usize) {
     unsafe {
         let instance = match GetModuleHandleW(None) {
             Ok(instance) => instance,
@@ -60,6 +61,7 @@ pub fn internal_create_recording_window() {
             Some(super::messages::recording_hook_proc),
             Some(instance.into()),
         );
+        let _ = PostMessageW(Some(hwnd), WM_APP_SHOW, WPARAM(first_preset), LPARAM(0));
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&message);
@@ -78,7 +80,7 @@ pub fn internal_create_recording_window() {
 }
 
 /// Snapshots the preset a delayed show refers to. The index can be stale by the
-/// time the warmup poll delivers it, so a miss is a normal outcome, not a panic.
+/// time the message is handled, so a miss is a normal outcome, not a panic.
 fn snapshot_recording_preset(
     presets: &[crate::config::Preset],
     preset_idx: usize,
@@ -87,7 +89,7 @@ fn snapshot_recording_preset(
 }
 
 /// Starts the capture session for `preset_idx`, or returns `None` when that
-/// preset no longer exists (deleted or reordered while the overlay warmed up).
+/// preset no longer exists (deleted or reordered before the message arrived).
 pub fn start_audio_thread(hwnd: HWND, preset_idx: usize) -> Option<usize> {
     let (preset, last_active_window) = {
         let app = APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());

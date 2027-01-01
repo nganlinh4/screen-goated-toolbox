@@ -68,7 +68,7 @@ pub(super) fn image_sha256(executable: &Path) -> Result<String> {
         }
         hash.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(crate::crypto::hex_lower(hash.finalize()))
 }
 
 pub(super) fn role() -> &'static str {

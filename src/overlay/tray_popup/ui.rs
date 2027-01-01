@@ -303,7 +303,7 @@ fn paint_row(
     } else {
         egui::Sense::click()
     };
-    let response = ui.interact(rect, ui.id().with(spec.id), sense);
+    let response = ui.interact(rect, ui.scope_id().with(spec.id), sense);
     if !spec.disabled && (response.hovered() || response.has_focus()) {
         ui.painter()
             .rect_filled(rect, egui::CornerRadius::same(4), theme.neutral_fill());

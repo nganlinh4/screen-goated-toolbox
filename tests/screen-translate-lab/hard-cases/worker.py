@@ -44,10 +44,11 @@ class Capture:
 
 
 class Worker:
-    def __init__(self, executable: Path | None = None, models: Path | None = None):
+    def __init__(self, executable: Path | None = None, models: Path | None = None, runtime: Path | None = None):
         refuse_second_worker()
         package = newest("screen-text-detector")
         executable = executable or package / "bin/x64/sgt-screen-text-detector-worker.exe"
+        runtime = runtime or newest("onnx-directml-runtime") / "bin/x64"
         models = models or package / "models/pp-ocr-screen-text"
         self.process = subprocess.Popen(
             [str(executable), "--stdio"],
@@ -59,7 +60,7 @@ class Worker:
         started = time.perf_counter()
         request = {
             "nonce": [7] * 32,
-            "runtime_dir": wide(newest("onnx-directml-runtime") / "bin/x64"),
+            "runtime_dir": wide(runtime),
             "detector_model": wide(models / "detector.onnx"),
             "reader_catalog": wide(models / "readers.json"),
         }

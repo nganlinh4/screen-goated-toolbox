@@ -380,13 +380,8 @@ fn publish_live_translate_text(
 ) {
     let source_committed_len = source_committed_len.min(source_full.len());
     let source_committed_len = clamp_to_char_boundary(&source_full, source_committed_len);
-    let target_full = if target_committed.is_empty() {
-        target_draft.clone()
-    } else if target_draft.is_empty() {
-        target_committed.clone()
-    } else {
-        format!("{target_committed} {target_draft}")
-    };
+    let gap = word_gap(&target_committed, &target_draft);
+    let target_full = format!("{target_committed}{gap}{target_draft}");
     if let Ok(mut s) = state.lock() {
         s.transcript_committed_pos = source_committed_len;
         s.last_committed_pos = source_committed_len;

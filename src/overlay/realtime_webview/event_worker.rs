@@ -67,7 +67,7 @@ impl Queue {
         if bytes > MAX_EVENT_BYTES
             || self
                 .reserved
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                     current
                         .checked_add(bytes)
                         .filter(|sum| *sum <= MAX_QUEUED_BYTES)
@@ -138,15 +138,11 @@ pub(super) fn check_stall(now_ms: u64, generation: u64) {
 
 fn claim_stall(in_flight: &AtomicU64, now_ms: u64) -> bool {
     let started = in_flight.load(Ordering::SeqCst);
-    if started != 0
+    started != 0
         && now_ms.saturating_sub(started) > STALL_TIMEOUT_MS
         && in_flight
             .compare_exchange(started, u64::MAX, Ordering::SeqCst, Ordering::SeqCst)
             .is_ok()
-    {
-        return true;
-    }
-    false
 }
 
 pub(super) fn reset_stall_after_pause(now_ms: u64) {
@@ -154,7 +150,7 @@ pub(super) fn reset_stall_after_pause(now_ms: u64) {
 }
 
 fn reset_stall(in_flight: &AtomicU64, now_ms: u64) {
-    let _ = in_flight.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |started| {
+    let _ = in_flight.try_update(Ordering::SeqCst, Ordering::SeqCst, |started| {
         (started != 0).then_some(now_ms.max(1))
     });
 }

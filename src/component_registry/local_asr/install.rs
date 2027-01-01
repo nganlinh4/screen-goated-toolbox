@@ -185,7 +185,6 @@ mod tests {
 
     #[test]
     fn archive_extraction_finishes_writing_before_native_inspection() {
-        use sha2::{Digest as _, Sha256};
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -204,7 +203,7 @@ mod tests {
         let files = [LocalAsrFile {
             path: "bin/x64/worker.dll",
             size_bytes: bytes.len() as u64,
-            sha256: Box::leak(format!("{:x}", Sha256::digest(&bytes)).into_boxed_str()),
+            sha256: Box::leak(crate::crypto::sha256_hex(&bytes).into_boxed_str()),
         }];
         let delivery = LocalAsrDelivery {
             id: "native-runtime",
@@ -237,7 +236,6 @@ mod tests {
 
     #[test]
     fn rejects_archive_links_even_when_their_names_are_owned() {
-        use sha2::{Digest as _, Sha256};
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -260,7 +258,7 @@ mod tests {
         let files = [LocalAsrFile {
             path: "bin/x64/onnxruntime.dll",
             size_bytes: 7,
-            sha256: Box::leak(format!("{:x}", Sha256::digest(b"outside")).into_boxed_str()),
+            sha256: Box::leak(crate::crypto::sha256_hex(b"outside").into_boxed_str()),
         }];
         let delivery = LocalAsrDelivery {
             id: "onnx-directml-runtime",

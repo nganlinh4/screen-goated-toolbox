@@ -229,7 +229,10 @@ pub(crate) fn record_and_stream_gemini_live(
 
     if !abort_signal.load(Ordering::SeqCst) {
         // Send remaining audio and wait for final transcriptions
-        let remaining: Vec<i16> = audio_buffer.take();
+        let mut remaining: Vec<i16> = audio_buffer.take();
+        remaining.extend(crate::api::realtime_audio::websocket::closing_silence(
+            &gemini_live_model,
+        ));
         if !remaining.is_empty() {
             let _ = session.send_audio_pcm(&remaining, 16_000);
         }

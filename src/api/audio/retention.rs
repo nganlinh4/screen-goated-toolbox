@@ -21,7 +21,7 @@ impl CaptureBudget {
     pub(crate) fn claim(&self, samples: usize) -> bool {
         use std::sync::atomic::Ordering;
         self.claimed
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
                 current
                     .checked_add(samples)
                     .filter(|&next| next <= self.limit)

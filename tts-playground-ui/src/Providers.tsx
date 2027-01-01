@@ -48,7 +48,7 @@ function GeminiPanel() {
         />
       </FormRow>
       <FormRow label={s.strings.referenceVoice}>
-        <div className="grid grid-cols-[1fr,auto] gap-2">
+        <div className="grid grid-cols-[1fr_auto] gap-2">
           <Select
             value={g.voice}
             options={s.catalogs.geminiVoices.map((v) => ({
@@ -79,7 +79,7 @@ function GeminiPanel() {
           onChange={(ev) =>
             void ttsApi.patchGemini({ instruction: ev.target.value })
           }
-          className="tts-gemini-instruction min-h-[52px] w-full resize-none rounded-md bg-surface px-2.5 py-2 text-xs leading-relaxed text-fg outline-none transition focus:ring-2 focus:ring-accent/25"
+          className="tts-gemini-instruction min-h-[52px] w-full resize-none rounded-md bg-surface px-2.5 py-2 text-xs leading-relaxed text-fg outline-hidden transition focus:ring-2 focus:ring-accent/25"
         />
       </div>
       <FormRow label={s.strings.voicePerLanguage}>
@@ -87,7 +87,7 @@ function GeminiPanel() {
           {g.conditions.map((c, idx) => (
             <div
               key={`${c.language}-${idx}`}
-              className="tts-gemini-condition-row grid grid-cols-[112px,1fr,24px] items-center gap-2 rounded-md bg-surface px-2 py-1.5"
+              className="tts-gemini-condition-row grid grid-cols-[112px_1fr_24px] items-center gap-2 rounded-md bg-surface px-2 py-1.5"
             >
               <span className="tts-condition-lang truncate text-xs font-medium text-muted">
                 {c.name || c.language}
@@ -102,7 +102,7 @@ function GeminiPanel() {
                   );
                   void ttsApi.patchGemini({ conditions: next });
                 }}
-                className="min-w-0 rounded-md bg-surface-soft px-2 py-1 text-xs text-fg outline-none transition focus:ring-2 focus:ring-accent/25"
+                className="min-w-0 rounded-md bg-surface-soft px-2 py-1 text-xs text-fg outline-hidden transition focus:ring-2 focus:ring-accent/25"
               />
               <button
                 onClick={() =>
@@ -231,7 +231,7 @@ function VoicePerLanguage({
           return (
             <li
               key={v.language}
-              className="tts-voice-row grid grid-cols-[72px,1fr,auto,24px] items-center gap-2 rounded-md bg-surface px-2 py-1.5"
+              className="tts-voice-row grid grid-cols-[72px_1fr_auto_24px] items-center gap-2 rounded-md bg-surface px-2 py-1.5"
             >
               <span className="tts-voice-lang font-mono text-xs text-muted">
                 {v.language}
@@ -286,7 +286,7 @@ function AddLanguageRow({
   const s = useTtsState();
   if (languages.length === 0) return null;
   return (
-    <div className="tts-add-language grid grid-cols-[1fr,auto] gap-2">
+    <div className="tts-add-language grid grid-cols-[1fr_auto] gap-2">
       <Select
         value=""
         placeholder={s.strings.addLanguage + "…"}

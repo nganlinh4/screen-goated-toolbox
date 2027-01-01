@@ -316,7 +316,7 @@ fn validated_receipt_hash(
     {
         bail!("component recovery receipt does not match the delivery");
     }
-    Ok(format!("{:x}", Sha256::digest(&body)))
+    Ok(crate::crypto::sha256_hex(&body))
 }
 
 fn open_snapshot(path: &Path) -> Result<std::fs::File> {
@@ -351,7 +351,7 @@ pub(super) fn hash_regular(path: &Path, size: u64) -> Result<String> {
     if file.metadata()?.len() != size {
         bail!("component recovery file changed while hashing");
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(crate::crypto::hex_lower(digest.finalize()))
 }
 
 fn ensure_directory(path: &Path) -> Result<()> {

@@ -231,7 +231,7 @@ fn read_record(path: &Path, expected_id: &str) -> Result<(Record, (u64, String))
     }
     Ok((
         record,
-        (body.len() as u64, format!("{:x}", Sha256::digest(&body))),
+        (body.len() as u64, crate::crypto::sha256_hex(&body)),
     ))
 }
 
@@ -371,7 +371,7 @@ fn delete_checked(
             }
             digest.update(&buffer[..read]);
         }
-        if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(hash) {
+        if !crate::crypto::hex_lower(digest.finalize()).eq_ignore_ascii_case(hash) {
             return Ok(false);
         }
     }

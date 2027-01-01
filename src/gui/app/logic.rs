@@ -167,6 +167,7 @@ impl SettingsApp {
                     crate::gui::window_state::apply_restored_position();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
                 }
+                crate::overlay::warm_start::begin_if_requested();
                 if self.config.show_favorite_bubble {
                     crate::overlay::favorite_bubble::show_favorite_bubble();
                 }

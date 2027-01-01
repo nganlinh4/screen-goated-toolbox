@@ -110,7 +110,7 @@ test('source replacements are sanitized, tightly set and prefer a wide axis over
   assert.equal(h.body.style.fontStretch, '100%', 'no condensing when the full width fits');
   assert.equal(h.body.style.justifyContent, 'center');
   assert.equal(h.body.style.getPropertyValue('animation'), 'none');
-  assert.equal(h.body.style.getPropertyPriority('opacity'), 'important');
+  assert.equal(h.body.style.opacity, '1');
 });
 
 test('a source replacement condenses before it shrinks when the text is too wide', () => {

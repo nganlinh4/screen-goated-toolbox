@@ -14,17 +14,6 @@ pub(super) fn show() {
     if let Some(generation) = super::WINDOW.try_claim() {
         crate::bg_thread::spawn(move || unsafe { internal_create_loop(generation) });
     }
-    crate::bg_thread::spawn(|| {
-        for _ in 0..100 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-            if let Some(hwnd) = super::WINDOW.ready_hwnd() {
-                unsafe {
-                    let _ = PostMessageW(Some(hwnd), super::WM_APP_SHOW, WPARAM(0), LPARAM(0));
-                }
-                return;
-            }
-        }
-    });
 }
 
 pub(super) fn close_if_open() -> bool {
@@ -235,6 +224,9 @@ unsafe fn internal_create_loop(generation: u64) {
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
     super::WINDOW.mark_ready(generation);
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), super::WM_APP_SHOW, WPARAM(0), LPARAM(0));
+    }
     super::state::sync_to_webview();
 
     unsafe {

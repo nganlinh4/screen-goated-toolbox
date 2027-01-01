@@ -18,6 +18,10 @@ impl Budget {
         }
     }
 
+    pub fn end(&self) -> Instant {
+        self.deadline
+    }
+
     /// Splits the remaining time between readers by their work. Without this the last
     /// reader, and with it a whole script, would get nothing on a slow processor.
     pub fn split(&self, waiting: Vec<u64>) -> Shares {

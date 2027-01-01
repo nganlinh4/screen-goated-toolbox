@@ -152,15 +152,20 @@ pub(crate) fn clipboard_text() -> Option<String> {
         .read_unicode_text()
 }
 
-/// Read image bytes from clipboard (returns PNG-encoded bytes)
-/// Returns None if no image is available in clipboard
-pub fn get_clipboard_image_bytes() -> Option<Vec<u8>> {
-    let clipboard = crate::win_raii::ClipboardGuard::open_with_retry(
+/// Whether the clipboard offers an image, without opening it.
+pub fn clipboard_has_image() -> bool {
+    dib::formats(unsafe { RegisterClipboardFormatW(w!("PNG")) })
+        .any(|(format, _)| unsafe { IsClipboardFormatAvailable(format) }.is_ok())
+}
+
+/// The clipboard's image, if it holds one that can be decoded.
+pub fn clipboard_image() -> Option<image::RgbaImage> {
+    let _clipboard = crate::win_raii::ClipboardGuard::open_with_retry(
         None,
         5,
         std::time::Duration::from_millis(10),
     )?;
-    let image = unsafe {
+    unsafe {
         let png_format = RegisterClipboardFormatW(w!("PNG"));
         dib::decode_preferred(png_format, |format, is_png| {
             if IsClipboardFormatAvailable(format).is_err() {
@@ -179,12 +184,7 @@ pub fn get_clipboard_image_bytes() -> Option<Vec<u8>> {
                 dib::decode(bytes)
             }
         })
-    };
-    drop(clipboard);
-    let image = image?;
-    let mut png = std::io::Cursor::new(Vec::new());
-    image.write_to(&mut png, image::ImageFormat::Png).ok()?;
-    Some(png.into_inner())
+    }
 }
 
 #[cfg(test)]
@@ -267,12 +267,10 @@ mod tests {
             let mut png = std::io::Cursor::new(Vec::new());
             image.write_to(&mut png, image::ImageFormat::Png)?;
             copy_image_with_sequence(png.get_ref(), hwnd)?;
-            let readback = get_clipboard_image_bytes()
-                .ok_or_else(|| anyhow::anyhow!("missing clipboard bitmap"))?;
-            assert_eq!(
-                crate::image_decode::load_from_memory(&readback)?.to_rgb8(),
-                image
-            );
+            assert!(clipboard_has_image());
+            let readback =
+                clipboard_image().ok_or_else(|| anyhow::anyhow!("missing clipboard bitmap"))?;
+            assert_eq!(image::DynamicImage::ImageRgba8(readback).to_rgb8(), image);
             let sequence = unsafe { GetClipboardSequenceNumber() };
             assert!(copy_image_with_sequence(b"invalid image", hwnd).is_err());
             assert_eq!(unsafe { GetClipboardSequenceNumber() }, sequence);

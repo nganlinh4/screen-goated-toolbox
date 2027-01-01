@@ -80,7 +80,7 @@ pub(super) fn icon_drag_morph(
         icon_rect,
         PRESET_DRAG_MORPH_RADIUS,
     );
-    let animation_id = egui::Id::new("preset-drag-morph")
+    let animation_id = egui::Id::unique("preset-drag-morph")
         .with(preset_id)
         .with(index);
     ui.ctx()
@@ -117,7 +117,7 @@ pub(super) fn preset_row_band<R>(
 }
 
 pub(super) fn preset_action_id(preset_id: &str, index: usize, action: &'static str) -> egui::Id {
-    egui::Id::new("preset-overlay-action")
+    egui::Id::unique("preset-overlay-action")
         .with(preset_id)
         .with(index)
         .with(action)

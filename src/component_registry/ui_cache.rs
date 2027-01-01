@@ -8,7 +8,6 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use anyhow::{Result, ensure};
-use sha2::{Digest as _, Sha256};
 use windows::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 use super::receipt::{ComponentReceipt, OwnedComponentFile, is_reparse_point};
@@ -202,13 +201,13 @@ fn remove_verified(dir: &Path, pack: VerifiedPack) -> Result<()> {
         )?);
         recovery::remove_empty_parents(path.parent(), dir);
     }
-    let hash = format!("{:x}", Sha256::digest(&bytes));
+    let hash = crate::crypto::sha256_hex(&bytes);
     ensure!(recovery::delete_regular(
         &dir.join(RECORD),
         Some((bytes.len() as u64, &hash))
     )?);
     drop(lock);
-    let empty_hash = format!("{:x}", Sha256::digest([]));
+    let empty_hash = crate::crypto::sha256_hex([]);
     ensure!(recovery::delete_regular(
         &dir.join(LOCK),
         Some((0, &empty_hash))

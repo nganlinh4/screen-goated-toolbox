@@ -151,7 +151,6 @@ mod tests {
     #[cfg(not(feature = "recorder-worker"))]
     #[test]
     fn queued_removal_reports_preserved_modified_bytes_after_use_ends() {
-        use sha2::{Digest, Sha256};
         let mutation = crate::component_registry::acquire_mutation_guard().unwrap();
         let id = format!("test-preserved-queued-{}", std::process::id());
         let root = crate::component_registry::ensure_version_root(&id, "1.0.0").unwrap();
@@ -166,7 +165,7 @@ mod tests {
             files: vec![crate::component_registry::OwnedComponentFile {
                 path: "component.bin".into(),
                 size_bytes: 14,
-                sha256: format!("{:x}", Sha256::digest(b"original bytes")),
+                sha256: crate::crypto::sha256_hex(b"original bytes"),
             }],
         };
         crate::component_registry::write_receipt(&root, &receipt).unwrap();

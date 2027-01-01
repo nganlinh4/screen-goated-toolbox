@@ -23,24 +23,15 @@ const CONTENT: &[u8] = b"SGT WebView2 disk cache v1\n";
 
 fn supported(name: &str) -> bool {
     use super::webview_runtime::Profile;
-    if [Profile::Common, Profile::Recorder]
-        .iter()
-        .any(|profile| name == profile.directory())
+    let is_one_of = |profiles: &[Profile], name: &str| {
+        profiles.iter().any(|profile| name == profile.directory())
+    };
+    #[cfg(feature = "recorder-worker")]
     {
-        return true;
+        is_one_of(&[Profile::Common, Profile::Recorder], name)
     }
     #[cfg(not(feature = "recorder-worker"))]
     {
-        if [
-            Profile::ResultNavigation,
-            Profile::ComputerControlOrb,
-            Profile::CreationDebug,
-        ]
-        .iter()
-        .any(|profile| name == profile.directory())
-        {
-            return true;
-        }
         let base = name
             .rsplit_once('-')
             .and_then(|(base, suffix)| {
@@ -54,22 +45,27 @@ fn supported(name: &str) -> bool {
                     .map(|_| base)
             })
             .unwrap_or(name);
-        if [
-            Profile::ResultCompositor,
-            Profile::StatusCompositor,
-            Profile::RealtimeCompositor,
-        ]
-        .iter()
-        .any(|profile| base == profile.directory())
-            || matches!(
-                base,
-                "result-compositor-software" | "status-compositor-software"
-            )
-        {
-            return true;
-        }
+        is_one_of(
+            &[
+                Profile::Common,
+                Profile::Recorder,
+                Profile::ResultNavigation,
+                Profile::ComputerControlOrb,
+                Profile::CreationDebug,
+            ],
+            name,
+        ) || is_one_of(
+            &[
+                Profile::ResultCompositor,
+                Profile::StatusCompositor,
+                Profile::RealtimeCompositor,
+            ],
+            base,
+        ) || matches!(
+            base,
+            "result-compositor-software" | "status-compositor-software"
+        )
     }
-    false
 }
 
 /// Only accept an exact managed default profile. Environment redirects and

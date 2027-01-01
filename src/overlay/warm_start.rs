@@ -6,13 +6,28 @@
 //! but no frames. Live Translate and Computer Control are opened deliberately
 //! and still start on demand.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// How long the status renderer waits for the result renderer to finish first.
 const RESULT_START_BUDGET: Duration = Duration::from_secs(10);
 
-/// Requires an installed WebView2 runtime. Safe to call more than once.
-pub(crate) fn begin() {
+static REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Requires an installed WebView2 runtime. The browsers wait for the main
+/// window's first frame, because starting beside it would delay that frame.
+pub(crate) fn request() {
+    REQUESTED.store(true, Ordering::Release);
+}
+
+/// Called once the main window has painted.
+pub(crate) fn begin_if_requested() {
+    if REQUESTED.swap(false, Ordering::AcqRel) {
+        begin();
+    }
+}
+
+fn begin() {
     super::result::scene_compositor::warmup();
     let started = crate::bg_thread::spawn_named("sgt-overlay-warm-start".to_string(), || {
         // One browser start at a time, so warming never competes with the

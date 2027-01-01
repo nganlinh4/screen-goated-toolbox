@@ -162,7 +162,7 @@ impl ClientRequests {
         let mut random = [0_u8; 16];
         getrandom::fill(&mut random)
             .map_err(|_| "Narration identity is unavailable".to_string())?;
-        let epoch = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let epoch = crate::crypto::hex_lower(random);
         Ok(Self {
             legacy: HashMap::new(),
             epoch,

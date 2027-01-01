@@ -2,7 +2,7 @@ use crate::config::{Config, Preset};
 use crate::overlay::result::{ChainCancelToken, RefineContext};
 use crate::overlay::text_input;
 use image::{ImageBuffer, Rgba};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use windows::Win32::Foundation::*;
 
 use super::super::chain::{ProcessingIndicator, open_processing_indicator};
@@ -10,6 +10,16 @@ use super::super::window::pump_until_window_closed;
 use super::{ChainStepRequest, generate_chain_id, run_chain_step};
 
 type CapturedImagePayload = (ImageBuffer<Rgba<u8>, Vec<u8>>, Vec<u8>);
+
+fn capture_context(image: &ImageBuffer<Rgba<u8>, Vec<u8>>) -> RefineContext {
+    match crate::image_decode::encode_png(image) {
+        Ok(png) => RefineContext::Image(png.into()),
+        Err(error) => {
+            crate::log_info!("[capture] image could not be encoded: {error:#}");
+            RefineContext::None
+        }
+    }
+}
 
 pub fn start_processing_pipeline(
     cropped_img: ImageBuffer<Rgba<u8>, Vec<u8>>,
@@ -19,12 +29,6 @@ pub fn start_processing_pipeline(
     auto_paste_destination: super::super::chain::AutoPasteDestination,
 ) {
     if preset.prompt_mode == "dynamic" && !preset.blocks.is_empty() {
-        let mut png_data = Vec::new();
-        let _ = cropped_img.write_to(
-            &mut std::io::Cursor::new(&mut png_data),
-            image::ImageFormat::Png,
-        );
-
         let ui_lang = config.ui_language.clone();
         let localized_name =
             crate::gui::settings_ui::get_localized_preset_name(&preset.id, &ui_lang);
@@ -35,7 +39,12 @@ pub fn start_processing_pipeline(
             .map(|h| h.display_name())
             .unwrap_or_default();
 
-        let png_data = Arc::new(png_data);
+        // Encoded while the prompt box opens, so the box never waits for it.
+        let context = Arc::new(LazyLock::new(move || capture_context(&cropped_img)));
+        let encoding = context.clone();
+        crate::bg_thread::spawn(move || {
+            LazyLock::force(&encoding);
+        });
         let config = Arc::new(config);
         let preset = Arc::new(preset);
 
@@ -47,7 +56,7 @@ pub fn start_processing_pipeline(
             move |user_prompt, _input_hwnd, _session| {
                 let modified_preset = preset.with_request(&user_prompt);
 
-                let context = RefineContext::Image((*png_data).clone());
+                let context = context.clone();
                 let config_clone = (*config).clone();
                 // The text-input callback must return: the processing window
                 // lives and pumps on its own thread, never nested in this one.
@@ -56,12 +65,13 @@ pub fn start_processing_pipeline(
                         block_idx: 0,
                         input_text: String::new(),
                         current_rect: screen_rect,
+                        reserved_rect: None,
                         blocks: modified_preset.blocks,
                         connections: modified_preset.block_connections,
                         graph_explicit: modified_preset.graph_explicit,
                         config: config_clone,
                         parent_hwnd: Arc::new(Mutex::new(None)),
-                        context,
+                        context: LazyLock::force(&context).clone(),
                         skip_execution: false,
                         preprocessed_audio: None,
                         visited_blocks: Vec::new(),
@@ -88,18 +98,14 @@ pub fn start_processing_pipeline(
     let preset_id = preset.id.clone();
 
     crate::bg_thread::spawn(move || {
-        let mut png_data = Vec::new();
-        let _ = cropped_img.write_to(
-            &mut std::io::Cursor::new(&mut png_data),
-            image::ImageFormat::Png,
-        );
-        let context = RefineContext::Image(png_data);
+        let context = capture_context(&cropped_img);
         let chain_id = generate_chain_id();
 
         run_chain_step(ChainStepRequest {
             block_idx: 0,
             input_text: String::new(),
             current_rect: screen_rect,
+            reserved_rect: None,
             blocks,
             connections,
             graph_explicit,
@@ -146,13 +152,14 @@ pub fn start_processing_pipeline_parallel(
 
     crate::bg_thread::spawn(move || {
         if let Ok(Some((_cropped_img, original_bytes))) = rx.recv() {
-            let context = RefineContext::Image(original_bytes);
+            let context = RefineContext::Image(original_bytes.into());
             let chain_id = generate_chain_id();
 
             run_chain_step(ChainStepRequest {
                 block_idx: 0,
                 input_text: String::new(),
                 current_rect: screen_rect,
+                reserved_rect: None,
                 blocks,
                 connections,
                 graph_explicit,

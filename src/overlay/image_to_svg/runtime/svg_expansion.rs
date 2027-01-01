@@ -43,7 +43,6 @@ pub(super) fn validate(svg: &str) -> Result<(), String> {
         match reader.read_event() {
             Ok(Event::Start(element)) => record_element(
                 &element,
-                reader.decoder(),
                 true,
                 &mut definitions,
                 &mut active_ids,
@@ -51,7 +50,6 @@ pub(super) fn validate(svg: &str) -> Result<(), String> {
             )?,
             Ok(Event::Empty(element)) => record_element(
                 &element,
-                reader.decoder(),
                 false,
                 &mut definitions,
                 &mut active_ids,
@@ -77,7 +75,6 @@ pub(super) fn validate(svg: &str) -> Result<(), String> {
 
 fn record_element(
     element: &quick_xml::events::BytesStart<'_>,
-    decoder: quick_xml::encoding::Decoder,
     persistent: bool,
     definitions: &mut HashMap<String, ExpansionCost>,
     active_ids: &mut Vec<String>,
@@ -87,12 +84,12 @@ fn record_element(
     let mut targets = Vec::new();
     let mut href = None;
     let mut xlink_href = None;
-    let name = String::from_utf8_lossy(element.local_name().as_ref()).to_ascii_lowercase();
+    let name = element.local_name().as_ref().to_ascii_lowercase();
     for attribute in element.attributes().with_checks(true) {
         let attribute = attribute.map_err(|_| expansion_error())?;
-        let key = String::from_utf8_lossy(attribute.key.as_ref()).to_ascii_lowercase();
+        let key = attribute.key.as_ref().to_ascii_lowercase();
         let value = attribute
-            .decoded_and_normalized_value(quick_xml::XmlVersion::Implicit1_0, decoder)
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
             .map_err(|_| expansion_error())?;
         if key == "id" {
             id = Some(value.to_string());

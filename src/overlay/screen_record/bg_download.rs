@@ -266,7 +266,7 @@ pub fn save_uploaded_data_url(data_url: &str) -> Result<String, String> {
     let mut hasher = Sha256::new();
     hasher.update(mime.as_bytes());
     hasher.update(&raw);
-    let file_name = format!("upload-{:x}.{ext}", hasher.finalize());
+    let file_name = format!("upload-{}.{ext}", crate::crypto::hex_lower(hasher.finalize()));
     let file_path = dir.join(&file_name);
 
     // A partial write is removed, so a retry never meets a damaged file

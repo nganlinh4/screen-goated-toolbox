@@ -39,7 +39,8 @@ impl SettingsApp {
         let screen_rect = ctx.content_rect();
 
         // Overlay layer (Debug order to stay on top)
-        let overlay_layer = egui::LayerId::new(egui::Order::Debug, egui::Id::new("drop_overlay"));
+        let overlay_layer =
+            egui::LayerId::new(egui::Order::Debug, egui::Id::unique("drop_overlay"));
         let painter = ctx.layer_painter(overlay_layer);
 
         // Backdrop with fade

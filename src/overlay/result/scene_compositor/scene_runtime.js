@@ -34,26 +34,16 @@ function reportCardDiagnostic(id, entry, phase, details) {
   window.__SGT_CAPTURE_PROGRESS__?.(id, entry, phase, details);
 }
 function installCardStyles(shadow) {
-  if (typeof CSSStyleSheet !== 'undefined' && 'adoptedStyleSheets' in shadow) {
-    if (!sharedCardSheet) {
-      sharedCardSheet = new CSSStyleSheet();
-      sharedCardSheet.replaceSync(cardStyleText);
-    }
-    shadow.adoptedStyleSheets = [sharedCardSheet];
-    return;
+  if (!sharedCardSheet) {
+    sharedCardSheet = new CSSStyleSheet();
+    sharedCardSheet.replaceSync(cardStyleText);
   }
-  const style = document.createElement('style');
-  style.textContent = cardStyleText;
-  shadow.appendChild(style);
+  shadow.adoptedStyleSheets = [sharedCardSheet];
 }
 // A warm renderer can outlive both first-run downloads. Upgrade its existing
 // shadow roots in place so an active card never loses its content or selection.
 function refreshAssetLayout(results) {
   for (const entry of cards.values()) {
-    if (results && !sharedCardSheet) {
-      const style = entry.directHost.shadowRoot.querySelector('style');
-      if (style) style.textContent = cardStyleText;
-    }
     if (entry.mode !== 'direct') continue;
     if (results) {
       window.__SGT_RENDER_MATH__(entry.bodyElement);

@@ -167,12 +167,14 @@ fn send_standard_payload_to(
             )?;
 
             if transport.streaming_enabled {
-                let reader = BufReader::new(resp.into_body().into_reader());
-                crate::api::openai_compat::consume_content_stream(
-                    reader,
+                let mut reader = BufReader::new(resp.into_body().into_reader());
+                let content = crate::api::openai_compat::consume_content_stream(
+                    &mut reader,
                     transport.cancel_token,
                     &mut emit,
-                )
+                )?;
+                crate::api::client::provider_connection::finish_stream(reader);
+                Ok(content)
             } else {
                 let root: serde_json::Value = resp.into_body().read_json().map_err(|e| {
                     anyhow::anyhow!(

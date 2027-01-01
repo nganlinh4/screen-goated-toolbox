@@ -16,8 +16,21 @@ pub(super) enum CompilerContainer {
     StaticDxc(CompilerStaticDxc),
 }
 
+/// SGT modification: the library loads with the first shader that needs compiling. The settings
+/// window ships bytecode, so it never does.
+#[derive(Default)]
 pub(super) struct CompilerFxc {
-    fxc: FxcLib,
+    fxc: std::sync::OnceLock<FxcLib>,
+}
+
+impl CompilerFxc {
+    fn library(&self) -> Result<&FxcLib, GetContainerError> {
+        if let Some(fxc) = self.fxc.get() {
+            return Ok(fxc);
+        }
+        let fxc = FxcLib::new_dynamic()?;
+        Ok(self.fxc.get_or_init(|| fxc))
+    }
 }
 
 pub(super) struct CompilerDynamicDxc {
@@ -42,8 +55,8 @@ pub(super) enum GetContainerError {
 }
 
 impl CompilerContainer {
-    pub(super) fn new_fxc() -> Result<Self, GetContainerError> {
-        FxcLib::new_dynamic().map(|fxc| Self::Fxc(CompilerFxc { fxc }))
+    pub(super) fn new_fxc() -> Self {
+        Self::Fxc(CompilerFxc::default())
     }
 
     pub(super) fn new_dynamic_dxc(dxc_path: PathBuf) -> Result<Self, GetContainerError> {
@@ -114,15 +127,20 @@ impl CompilerContainer {
         full_stage: &str,
     ) -> Result<super::CompiledShader, crate::PipelineError> {
         match self {
-            CompilerContainer::Fxc(CompilerFxc { fxc }) => compile_fxc(
-                device,
-                source,
-                source_name,
-                raw_ep,
-                stage_bit,
-                full_stage,
-                fxc,
-            ),
+            CompilerContainer::Fxc(compiler) => {
+                let fxc = compiler
+                    .library()
+                    .map_err(|e| crate::PipelineError::Linkage(stage_bit, format!("FXC: {e}")))?;
+                compile_fxc(
+                    device,
+                    source,
+                    source_name,
+                    raw_ep,
+                    stage_bit,
+                    full_stage,
+                    fxc,
+                )
+            }
             CompilerContainer::DynamicDxc(CompilerDynamicDxc { compiler, .. })
             | CompilerContainer::StaticDxc(CompilerStaticDxc { compiler, .. }) => compile_dxc(
                 device,

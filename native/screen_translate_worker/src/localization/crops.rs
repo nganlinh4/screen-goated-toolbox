@@ -1,7 +1,7 @@
 use super::boxes::distance;
 use anyhow::{Context, Result, bail};
 use image::{Rgb, RgbImage};
-use imageproc::geometric_transformations::{Interpolation, Projection, warp_into};
+use imageproc::geometric_transformations::{Border, Interpolation, Projection, warp_into};
 use sgt_screen_text_detector_protocol::stream::Region;
 
 pub(crate) fn crop(image: &RgbImage, region: &Region, regions: &[Region]) -> Result<RgbImage> {
@@ -30,9 +30,9 @@ pub(crate) fn crop(image: &RgbImage, region: &Region, regions: &[Region]) -> Res
     let mut crop = RgbImage::new(width, height);
     warp_into(
         image,
-        &projection,
+        projection,
         Interpolation::Bilinear,
-        Rgb([255, 255, 255]),
+        Border::Constant(Rgb([255, 255, 255])),
         &mut crop,
     );
     Ok(normalize_line(crop))
@@ -179,6 +179,18 @@ mod tests {
         for (actual, expected) in actual.into_iter().zip(separated.map(rotate)) {
             assert!(distance(actual, expected) < 0.001);
         }
+    }
+
+    #[test]
+    fn a_line_touching_the_image_edge_keeps_its_last_row_and_column() {
+        let image = RgbImage::from_pixel(40, 20, Rgb([10, 20, 30]));
+        let edge = [Region {
+            id: 1,
+            confidence: 1.0,
+            quad: [[0.0, 0.0], [39.0, 0.0], [39.0, 19.0], [0.0, 19.0]],
+        }];
+        let crop = crop(&image, &edge[0], &edge).unwrap();
+        assert!(crop.pixels().all(|pixel| *pixel == Rgb([10, 20, 30])));
     }
 
     #[test]

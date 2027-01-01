@@ -102,7 +102,6 @@ fn a_file_symlink_is_refused_rather_than_followed() {
 
 #[test]
 fn lock_verified_pins_matching_bytes_and_rejects_size_or_hash_drift() {
-    use sha2::Digest as _;
     let root = crate::paths::test_scratch_dir().join(format!(
         "sgt-lock-verified-{}-{:?}",
         std::process::id(),
@@ -112,7 +111,7 @@ fn lock_verified_pins_matching_bytes_and_rejects_size_or_hash_drift() {
     std::fs::create_dir_all(root.join("bin")).unwrap();
     let bytes = vec![7_u8; 300 * 1024];
     std::fs::write(root.join("bin/tool.dll"), &bytes).unwrap();
-    let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+    let digest = crate::crypto::sha256_hex(&bytes);
     let size = bytes.len() as u64;
 
     let locked = lock_verified(&root, "bin/tool.dll", size, &digest, "changed").unwrap();
@@ -121,7 +120,7 @@ fn lock_verified_pins_matching_bytes_and_rejects_size_or_hash_drift() {
 
     let error = lock_verified(&root, "bin/tool.dll", size + 1, &digest, "size drift").unwrap_err();
     assert_eq!(error.to_string(), "size drift");
-    let wrong = format!("{:x}", sha2::Sha256::digest(b"other"));
+    let wrong = crate::crypto::sha256_hex(b"other");
     let error = lock_verified(&root, "bin/tool.dll", size, &wrong, "hash drift").unwrap_err();
     assert_eq!(error.to_string(), "hash drift");
     assert!(lock_verified(&root, "../outside.dll", size, &digest, "escape").is_err());

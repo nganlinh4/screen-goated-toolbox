@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use sha2::{Digest as _, Sha256};
-
 use super::{Pass, backlog_version, intents, prune_pass};
 use crate::component_registry::{self, ComponentReceipt, OwnedComponentFile};
 
@@ -18,7 +16,7 @@ fn receipt(id: &str, version: &str, files: &[(&str, &[u8])]) -> ComponentReceipt
             .map(|(path, bytes)| OwnedComponentFile {
                 path: (*path).into(),
                 size_bytes: bytes.len() as u64,
-                sha256: format!("{:x}", Sha256::digest(bytes)),
+                sha256: crate::crypto::sha256_hex(bytes),
             })
             .collect(),
     }

@@ -9,7 +9,6 @@ mod page_store;
 mod server;
 use crate::loopback_resource::Connection;
 use page_store::PageStore;
-use sha2::{Digest, Sha256};
 use std::sync::{LazyLock, Mutex};
 use std::time::Instant;
 
@@ -90,7 +89,7 @@ fn get_server_url() -> Option<String> {
 /// Store HTML content and get a page URL to load it
 pub fn store_html_page(html: String) -> Option<String> {
     let base_url = get_server_url()?;
-    let page_id = format!("{:x}", Sha256::digest(html.as_bytes()));
+    let page_id = crate::crypto::sha256_hex(html.as_bytes());
     let inserted = PAGES
         .lock()
         .is_ok_and(|mut pages| pages.insert(page_id.clone(), html, Instant::now()));

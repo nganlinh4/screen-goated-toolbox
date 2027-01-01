@@ -1,7 +1,10 @@
+use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::api::audio::upload::Upload;
+use crate::api::audio::wav::try_encode_wav;
 use crate::overlay::screen_record::mf_decode;
 use crate::overlay::screen_record::native_export::config::compute_default_video_bitrate_kbps;
 use crate::overlay::screen_record::native_export::native_stitch::{
@@ -28,6 +31,16 @@ pub struct SubtitleFile {
     pub file_name: &'static str,
 }
 
+/// The sound in the fewest bytes that keep every sample.
+pub fn compact_upload(samples: &[i16], sample_rate: u32) -> Result<Upload<'static>, &'static str> {
+    match Upload::compressed(samples, sample_rate, 1) {
+        Some(audio) => Ok(audio),
+        None => {
+            try_encode_wav(samples, sample_rate, 1).map(|wav| Upload::uncompressed(Cow::Owned(wav)))
+        }
+    }
+}
+
 impl SubtitleContent {
     pub fn info(&self) -> (&'static str, usize) {
         match self {
@@ -38,11 +51,14 @@ impl SubtitleContent {
 
     pub fn into_file(self) -> Result<SubtitleFile, String> {
         Ok(match self {
-            Self::Audio(pcm) => SubtitleFile {
-                bytes: crate::api::audio::wav::try_encode_wav(&pcm.samples, pcm.sample_rate, 1)?,
-                mime_type: "audio/wav",
-                file_name: "subtitle-source.wav",
-            },
+            Self::Audio(pcm) => {
+                let audio = compact_upload(&pcm.samples, pcm.sample_rate)?;
+                SubtitleFile {
+                    bytes: audio.bytes.into_owned(),
+                    mime_type: audio.media_type,
+                    file_name: audio.file_name,
+                }
+            }
             Self::Video(bytes) => SubtitleFile {
                 bytes,
                 mime_type: "video/mp4",

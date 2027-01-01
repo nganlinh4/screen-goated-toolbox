@@ -220,6 +220,7 @@ fn handle_hotkey(id: i32) {
 
     if !is_audio_stopping {
         warm_wheel_for_master(preset_idx);
+        prepare_provider(preset_idx);
     }
 
     // Dispatch based on preset type
@@ -244,6 +245,19 @@ fn handle_hotkey(id: i32) {
 fn warm_wheel_for_master(preset_idx: usize) {
     if ImageCaptureTarget::Preset(preset_idx).is_master() {
         overlay::preset_wheel::warmup();
+    }
+}
+
+/// Opens the first model's connection while the user is still selecting,
+/// typing or speaking.
+fn prepare_provider(preset_idx: usize) {
+    let model = APP.lock().ok().and_then(|app| {
+        let preset = app.config.presets.get(preset_idx)?;
+        let first = preset.first_reachable_processing_index()?;
+        Some(preset.blocks.get(first)?.model.clone())
+    });
+    if let Some(model) = model {
+        crate::api::client::provider_connection::prepare_for_model(&model);
     }
 }
 

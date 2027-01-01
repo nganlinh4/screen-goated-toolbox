@@ -47,14 +47,14 @@ def select_crates(crates, requested):
     return sorted(set(names))
 
 
-def needs_egui_checkouts(repo, crates, selected):
-    """Whether a selected package builds from the disposable libs/egui-* checkouts.
+def needs_patched_crates(repo, crates, selected):
+    """Whether a selected package builds from the disposable crates under libs/.
 
     Only then must they be recreated first; packages that do not use them
     build on a clean checkout without that step.
     """
     return any(
-        "libs/egui-" in re.sub(r"[\\/]+", "/", (repo / crates[name]).read_text(encoding="utf-8"))
+        "/libs/" in re.sub(r"[\\/]+", "/", (repo / crates[name]).read_text(encoding="utf-8"))
         for name in selected
     )
 
@@ -82,8 +82,8 @@ def main():
         print("Running: " + " ".join(command), flush=True)
         subprocess.run(command, cwd=repo, env=env or environment, check=True)
 
-    if needs_egui_checkouts(repo, crates, selected):
-        run("pwsh", "-NoProfile", "-File", "scripts/ensure-egui-dependencies.ps1")
+    if needs_patched_crates(repo, crates, selected):
+        run("pwsh", "-NoProfile", "-File", "scripts/patched-crates.ps1")
     for name in selected:
         manifest = crates[name]
         if name == "recorder_worker":

@@ -19,10 +19,13 @@ use super::post_process::{continue_chain, handle_auto_copy, handle_auto_speak, s
 use super::templates::{generate_audio_player_html, generate_image_display_html};
 use crate::overlay::process::types::get_next_window_position_for_chain;
 
+#[derive(Clone)]
 pub struct ChainStepRequest {
     pub block_idx: usize,
     pub input_text: String,
     pub current_rect: RECT,
+    /// Where a forked step opens its window; other steps take the next free place.
+    pub reserved_rect: Option<RECT>,
     pub blocks: Vec<ProcessingBlock>,
     pub connections: Vec<(usize, usize)>,
     pub graph_explicit: bool,
@@ -47,6 +50,7 @@ pub fn run_chain_step(request: ChainStepRequest) {
         block_idx,
         mut input_text,
         current_rect,
+        reserved_rect,
         blocks,
         connections,
         graph_explicit,
@@ -168,7 +172,9 @@ pub fn run_chain_step(request: ChainStepRequest) {
         }
     }
 
-    let my_rect = if block.show_overlay {
+    let my_rect = if let Some(reserved) = reserved_rect {
+        reserved
+    } else if block.show_overlay {
         get_next_window_position_for_chain(&chain_id, starting_rect)
     } else {
         starting_rect

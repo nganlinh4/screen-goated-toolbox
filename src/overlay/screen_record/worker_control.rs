@@ -1,6 +1,6 @@
 use std::io::{BufRead, Read as _, Write as _};
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use sgt_recorder_protocol::{
@@ -94,16 +94,14 @@ fn handle(command: Command) -> Result<serde_json::Value> {
             if super::close_show::is_closing() {
                 return Ok(serde_json::json!({ "status": "deferred" }));
             }
-            for attempt in 0..100 {
-                if super::is_screen_record_visible() {
-                    return Ok(serde_json::json!({ "status": "shown" }));
-                }
-                if attempt == 99 {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !super::is_screen_record_visible() {
+                if Instant::now() >= deadline {
                     bail!("recorder window did not become visible");
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(5));
             }
-            unreachable!()
+            Ok(serde_json::json!({ "status": "shown" }))
         }
         Command::Toggle => {
             super::toggle_recording();

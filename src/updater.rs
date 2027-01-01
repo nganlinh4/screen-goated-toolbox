@@ -254,7 +254,6 @@ mod staging_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sha2::{Digest as _, Sha256};
 
     fn valid_candidate(bytes: &[u8]) -> UpdateCandidate {
         UpdateCandidate {
@@ -263,7 +262,7 @@ mod tests {
             asset_name: "ScreenGoatedToolbox_v5.5.0.exe".into(),
             download_url: "https://github.com/nganlinh4/screen-goated-toolbox/releases/download/v5.5.0/ScreenGoatedToolbox_v5.5.0.exe".into(),
             size_bytes: bytes.len() as u64,
-            sha256: format!("{:x}", Sha256::digest(bytes)),
+            sha256: crate::crypto::sha256_hex(bytes),
         }
     }
 

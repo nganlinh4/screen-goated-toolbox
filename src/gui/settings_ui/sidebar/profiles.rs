@@ -34,8 +34,8 @@ pub fn render_profiles(
     let mut presets_changed = false;
     let mut active_profile_changed = false;
     let mut action = None;
-    let editing_id = egui::Id::new("sidebar_profile_editing_id");
-    let delete_confirm_id = egui::Id::new("sidebar_profile_delete_confirm_id");
+    let editing_id = egui::Id::unique("sidebar_profile_editing_id");
+    let delete_confirm_id = egui::Id::unique("sidebar_profile_delete_confirm_id");
     let mut editing_profile_id: Option<String> = ui.memory(|mem| mem.data.get_temp(editing_id));
     let pending_delete_id: Option<String> = ui.memory(|mem| mem.data.get_temp(delete_confirm_id));
     let can_delete = config.preset_profiles.len() > 1;
@@ -222,7 +222,7 @@ pub fn render_profiles(
                 let del_name = config.preset_profiles[del_idx].name.clone();
                 let theme = AppTheme::from_ui(ui);
                 let result = ConfirmModal::new(
-                    egui::Id::new("sidebar_profile_delete_modal"),
+                    egui::Id::unique("sidebar_profile_delete_modal"),
                     text.preset_editor.profile_delete_confirm_title,
                     text.preset_editor.profile_delete_confirm_body,
                 )

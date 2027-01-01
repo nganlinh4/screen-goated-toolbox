@@ -1,3 +1,7 @@
+#[path = "../../../../src/api/audio/flac.rs"]
+mod flac;
+#[path = "../../../../src/api/audio/upload.rs"]
+pub(crate) mod upload;
 #[path = "../../../../src/api/audio/wav.rs"]
 pub(crate) mod wav;
 pub(crate) use wav::encode_wav;

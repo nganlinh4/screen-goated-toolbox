@@ -1,6 +1,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
@@ -10,6 +11,8 @@ use super::{UpdateCatalog, parse_verified};
 const KEPT_CATALOGS: usize = 8;
 /// Upper bound on directory entries examined, whatever their kind.
 const MAX_SCANNED_ENTRIES: usize = 4_096;
+/// Empty file whose modification time is the last completed check.
+const CHECK_MARKER: &str = "last-check";
 static STORE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
 pub(super) fn load_highest() -> Result<Option<UpdateCatalog>> {
@@ -37,7 +40,7 @@ fn load_highest_in(root: &Path) -> Result<Option<UpdateCatalog>> {
         return Ok(None);
     };
     validate_directory(root, &metadata)?;
-    let mut best = None;
+    // Newest first, so the first one this host accepts is the one to use.
     for (_, catalog_path) in cached_catalogs(root)? {
         let signature_path = catalog_path.with_extension("sig");
         let Ok(catalog) = read_regular(&catalog_path, 2 * 1024 * 1024) else {
@@ -46,17 +49,26 @@ fn load_highest_in(root: &Path) -> Result<Option<UpdateCatalog>> {
         let Ok(signature) = read_regular(&signature_path, 64) else {
             continue;
         };
-        let Ok(parsed) = parse_verified(&catalog, &signature) else {
-            continue;
-        };
-        if best
-            .as_ref()
-            .is_none_or(|current: &UpdateCatalog| parsed.sequence > current.sequence)
-        {
-            best = Some(parsed);
+        if let Ok(parsed) = parse_verified(&catalog, &signature) {
+            return Ok(Some(parsed));
         }
     }
-    Ok(best)
+    Ok(None)
+}
+
+/// How long ago the published catalogs were last listed in full, across launches.
+pub(super) fn time_since_check() -> Option<Duration> {
+    time_since_check_in(&root())
+}
+
+fn time_since_check_in(root: &Path) -> Option<Duration> {
+    let checked = std::fs::metadata(root.join(CHECK_MARKER)).ok()?;
+    checked.modified().ok()?.elapsed().ok()
+}
+
+pub(super) fn mark_checked() -> Result<()> {
+    std::fs::write(ensure_root()?.join(CHECK_MARKER), [])?;
+    Ok(())
 }
 
 pub(super) fn store(name: &str, catalog: &[u8], signature: &[u8]) -> Result<()> {
@@ -212,6 +224,17 @@ mod tests {
         assert_eq!(catalogs.len(), 40);
         assert_eq!(catalogs[0].0, 40);
         assert!(catalogs.windows(2).all(|pair| pair[0].0 > pair[1].0));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_completed_check_is_remembered_across_launches() {
+        let root = temp_root("check");
+        assert!(super::time_since_check_in(&root).is_none());
+        std::fs::write(root.join(super::CHECK_MARKER), []).unwrap();
+        let age = super::time_since_check_in(&root).unwrap();
+        assert!(age < std::time::Duration::from_secs(60));
+        assert!(cached_catalogs(&root).unwrap().is_empty());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

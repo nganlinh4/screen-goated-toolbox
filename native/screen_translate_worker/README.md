@@ -23,8 +23,14 @@ Repeated alternative script evidence can also recover missing mixed-script text;
 ordinary words and numbers do not trigger this recovery by themselves.
 The locator, layout model, script classifiers and first catalog reader warm before
 readiness. Every reader's alphabet is known from the start, but the other reader models
-load one at a time while no capture is waiting, or when a line first needs them.
-Classifiers run one thread each, two to six of them depending on the processor.
+load when a line first needs them. Do not load them ahead: each holds about half a
+gigabyte of graphics memory, and a capture has to wait behind a load that has started.
+On an Intel integrated processor that wait left the first capture after an install
+silent for 19.5 of the 20 seconds the host allows.
+Classifiers run one thread each, two to six of them depending on the processor. They
+take lines widest first, the order readers use, so a batch that fills up is read while
+the rest are still being classified. Early or late, a batch holds the same lines, which
+keeps readings independent of timing.
 
 The locator sees at most 2,560 pixels on the longer side. Smaller limits lose
 interface text on 4K screens; 3,840 found no more text and took twice as long or more.

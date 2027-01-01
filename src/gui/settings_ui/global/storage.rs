@@ -418,7 +418,7 @@ pub(super) struct Outcome {
 }
 
 fn modal_id() -> egui::Id {
-    egui::Id::new("storage-dialog")
+    egui::Id::unique("storage-dialog")
 }
 
 const TWO_COLUMNS: f32 = 844.0;

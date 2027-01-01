@@ -44,7 +44,7 @@ pub(super) fn digest_file(path: &Path) -> Result<(u64, String), String> {
     if read_total != size {
         return Err("Artifact changed while it was being inspected.".to_string());
     }
-    Ok((size, format!("{:x}", digest.finalize())))
+    Ok((size, crate::crypto::hex_lower(digest.finalize())))
 }
 
 fn is_managed_artifact_under(path: &Path, managed_root: &Path) -> bool {

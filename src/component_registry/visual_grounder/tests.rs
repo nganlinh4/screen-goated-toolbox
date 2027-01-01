@@ -1,14 +1,13 @@
 use super::*;
 use crate::component_registry::persisted_download;
 use crate::component_registry::resumable_download::{BodyValidators, OpenedBody};
-use sha2::{Digest as _, Sha256};
 use std::io::Write as _;
 
 const CONTENT: &[u8] = b"grounder weights";
 const DAMAGED: &[u8] = b"grounder w3ights";
 
 fn digest(bytes: &[u8]) -> &'static str {
-    Box::leak(format!("{:x}", Sha256::digest(bytes)).into_boxed_str())
+    Box::leak(crate::crypto::sha256_hex(bytes).into_boxed_str())
 }
 
 fn synthetic_package(id: &'static str) -> (&'static GrounderPackage, Vec<u8>) {

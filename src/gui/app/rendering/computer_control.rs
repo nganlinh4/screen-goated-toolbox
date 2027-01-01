@@ -20,7 +20,7 @@ impl SettingsApp {
         let modal = crate::gui::widgets::material_modal(
             ctx,
             &theme,
-            egui::Id::new("computer_control_dialog"),
+            egui::Id::unique("computer_control_dialog"),
             |ui| {
                 ui.set_width(430.0);
 

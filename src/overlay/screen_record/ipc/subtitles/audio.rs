@@ -220,46 +220,6 @@ pub fn snap_split_frames_to_silence(
     snapped
 }
 
-/// Build half-open `[start_frame, end_frame)` chunk ranges for VAD-aware splitting.
-/// Initial split positions are evenly spaced; each is then snapped to the quietest
-/// window within `search_radius_sec` so chunks end on natural silence whenever possible.
-pub fn build_silence_aware_split_frames(
-    samples: &[i16],
-    channels: usize,
-    sample_rate: u32,
-    split_parts: usize,
-    search_radius_sec: f64,
-) -> Vec<(usize, usize)> {
-    let channels = channels.max(1);
-    let total_frames = samples.len() / channels;
-    if split_parts <= 1 || total_frames == 0 {
-        return vec![(0, total_frames)];
-    }
-    let split_parts = split_parts.min(total_frames.max(1));
-    let ideal_positions: Vec<usize> = (1..split_parts)
-        .map(|i| total_frames * i / split_parts)
-        .collect();
-    let snapped = snap_split_frames_to_silence(
-        samples,
-        channels,
-        sample_rate,
-        &ideal_positions,
-        search_radius_sec,
-    );
-    let mut ranges = Vec::with_capacity(split_parts);
-    let mut start: usize = 0;
-    for boundary in snapped {
-        if boundary > start {
-            ranges.push((start, boundary));
-            start = boundary;
-        }
-    }
-    if start < total_frames {
-        ranges.push((start, total_frames));
-    }
-    ranges
-}
-
 pub fn compact_to_source_time(
     compact_time: f64,
     trim_segments: &[SubtitleTrimSegment],
@@ -308,11 +268,6 @@ mod audio_timing_tests {
             .collect();
         let cuts = super::snap_split_frames_to_silence(&samples, 2, 400, &[21, 31, 97], 0.1);
         assert_eq!(cuts, [25, 35, 102]);
-        let spans = super::build_silence_aware_split_frames(&samples, 2, 400, 5, 0.1);
-        assert_eq!(spans.first().unwrap().0, 0);
-        assert_eq!(spans.last().unwrap().1, 103);
-        assert!(spans.iter().all(|&(start, end)| start < end));
-        assert!(spans.windows(2).all(|pair| pair[0].1 == pair[1].0));
     }
 
     #[test]

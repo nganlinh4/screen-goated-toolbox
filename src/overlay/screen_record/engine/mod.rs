@@ -29,12 +29,11 @@ use types::VramFrame;
 // Re-export all public items so external code using `engine::Foo` still works.
 pub use cursor::reset_cursor_detection_state;
 pub use types::{
-    ACTIVE_CAPTURE_CONTROL, AUDIO_ENCODING_FINISHED, CAPTURE_ERROR, ENCODER_ACTIVE,
-    ENCODING_FINISHED, FINALIZATION_ERROR, IS_RECORDING, LAST_CAPTURE_FRAME_HEIGHT,
-    LAST_CAPTURE_FRAME_WIDTH, LAST_RECORDING_FPS, MIC_AUDIO_ENCODING_FINISHED, MIC_AUDIO_PATH,
-    MIC_AUDIO_START_OFFSET_MS, MOUSE_POSITIONS, MonitorInfo, SHOULD_STOP, SHOULD_STOP_AUDIO,
-    TARGET_HWND, VIDEO_PATH, WEBCAM_ENCODING_FINISHED, WEBCAM_VIDEO_PATH,
-    WEBCAM_VIDEO_START_OFFSET_MS, set_monitor_origin,
+    ACTIVE_CAPTURE_CONTROL, AUDIO_ENCODING_FINISHED, ENCODER_ACTIVE, ENCODING_FINISHED,
+    FINALIZATION_ERROR, IS_RECORDING, LAST_CAPTURE_FRAME_HEIGHT, LAST_CAPTURE_FRAME_WIDTH,
+    LAST_RECORDING_FPS, MIC_AUDIO_ENCODING_FINISHED, MIC_AUDIO_PATH, MIC_AUDIO_START_OFFSET_MS,
+    MOUSE_POSITIONS, MonitorInfo, SHOULD_STOP, SHOULD_STOP_AUDIO, TARGET_HWND, VIDEO_PATH,
+    WEBCAM_ENCODING_FINISHED, WEBCAM_VIDEO_PATH, WEBCAM_VIDEO_START_OFFSET_MS, set_monitor_origin,
 };
 
 /// The `CaptureControl` returned by `start_free_threaded`.
@@ -159,7 +158,7 @@ impl CaptureHandler {
         let target_frame = &self.vram_pool[slot];
         let frame_w = frame.width();
         let frame_h = frame.height();
-        let wgc_texture = unsafe { frame.as_raw_texture() };
+        let wgc_texture = frame.as_raw_texture();
         let wgc_texture: ID3D11Texture2D = clone_wc_interface_to_app(wgc_texture)
             .map_err(|e| format!("Failed to bridge WGC texture to app D3D type: {e}"))?;
 
