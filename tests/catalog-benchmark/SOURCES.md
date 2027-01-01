@@ -27,5 +27,6 @@ The benchmark keeps the downloaded source image unchanged apart from source-prov
 | `localization/04-vlc-korean.png` | [Korean VLC Media Player screenshot](https://commons.wikimedia.org/wiki/File:VLC_Screenshot_Korean.png) | GPL free-software screenshot; source metadata also records CC BY-SA 3.0 | Original 824×546 PNG |
 | `localization/05-mobile-wikipedia-japanese.png` | [Related pages on mobile Japanese Wikipedia](https://commons.wikimedia.org/wiki/File:Screenshot_of_related_pages_on_beta_mobile_Japanese_Wikipedia.png) | CC BY-SA 4.0, Melamrawy (WMF) | Original 640×1136 PNG; `ocr-14-japanese-mobile` uses a 640×520 crop |
 | `localization/06-firefox-arabic.png` | [Arabic Firefox screenshot](https://commons.wikimedia.org/wiki/File:Firefox_Version_141.0.3_Arabic.png) | CC0 1.0, LAnwalt | Original 1920×1017 PNG |
+| `localization/07-icon-menu.png` | Drawn for this benchmark with [Lucide](https://lucide.dev) icons | Icons ISC, Lucide contributors | Synthetic 286×622 menu; the single letters in its regions are what reader 4.4.0 made of the icons |
 
 Review source pages before redistributing fixtures outside this repository; they remain the authority for attribution and license details.
