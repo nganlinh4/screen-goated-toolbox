@@ -56,6 +56,8 @@ class Worker:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
+            # Like the app: OpenVINO finds its own libraries only through the path.
+            env={**os.environ, "PATH": f"{runtime}{os.pathsep}{os.environ['PATH']}"},
         )
         started = time.perf_counter()
         request = {

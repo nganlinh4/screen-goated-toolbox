@@ -37,7 +37,8 @@ Tracked here:
 | `locator-lab.py` | Runs the detector locator and recognizer at chosen thresholds |
 | `production-preview.py` | Drives the built application through its lab queue |
 | `run-production-previews.py` | Runs the production preview for every case and summarizes it |
-| `hard-cases/` | Ten full-screen scenes with exact answer keys, and the reader score |
+| `hard-cases/` | Eleven full-screen scenes with exact answer keys, and the reader score |
+| `icon-filter/` | Practice screens and training of the classifier that removes icons |
 
 Artifacts, under `%LOCALAPPDATA%\SGT-Development\manual-tests\screen-translate`
 unless `SGT_SCREEN_TRANSLATE_LAB_ROOT` overrides it:
@@ -84,7 +85,8 @@ error verbatim for each one.
 `hard-cases/` measures the reader alone, without translation or provider calls. Each
 scene is a crowded full screen: overlapping windows, a vertical newspaper, a
 14-language dashboard, a game, a manga reader, a map, a shopping page, a live stream,
-a 4K trading wall and one real price-comparison page.
+a 4K trading wall, one real price-comparison page, and menus and toolbars full of icons
+beside single characters.
 
 ```
 python tests/screen-translate-lab/hard-cases/build.py
@@ -106,8 +108,33 @@ may be loaded at a time, because two can reset the graphics driver; the script r
 to start a second. To compare speed, run two workers in turn, several times: other work
 on the PC moves the timings more than most changes do.
 
-The scenes are cases 16 to 25, so a full preview run includes them and spends provider
+To score the processor engine, pass the `bin/x64` folder of the OpenVINO component as
+`--runtime`. It answers the same every time, so `--repeat 1` is enough to compare text.
+
+The scenes are cases 16 to 26, so a full preview run includes them and spends provider
 requests on them. Name the cases to leave them out.
+
+## Icon filter
+
+The reader removes icons with a small classifier, `native/screen_translate_worker/icons.onnx`;
+the README there says what it decides. To train it again, from `icon-filter/`:
+
+```
+python prepare.py                 # icon packs with pinned hashes, and the fonts of this PC
+python sheets.py learn 0 600      # menus, toolbars, tabs, keys and lists
+python scenes.py learn 5000 600   # tables, bubbles, photos, buttons, badges, covered text
+python scenes.py learn 20000 360  # charts of single characters
+python collect.py learn kept      # the boxes the installed reader finds on new screens
+python patches.py learn           # the two small views of every compact box
+python learn.py 8                 # needs PyTorch and a graphics card for about three minutes
+python export.py icons.onnx       # checks that the exported file answers the same
+```
+
+Render and cut `kept` the same way with smaller counts. Its icon families and fonts are
+never learned from, and `learn.py` reports on them: icons caught, and text lost. A lost
+character is worse than a surviving icon. Rendering needs `playwright`, and the list of
+fonts `fontTools`. Everything is written to `icon-filter` under the artifact root, about
+3 GB, and can be deleted afterwards. Then score the hard screens with the new file.
 
 ## Production preview
 

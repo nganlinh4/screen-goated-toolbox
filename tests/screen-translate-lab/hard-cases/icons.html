@@ -1,0 +1,42 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<script src="icons.js"></script>
+<!-- Icons next to words, and the places where a single character really is text. -->
+<section data-case="icons-and-single-characters" data-size="1920x1080" data-tags="desktop,icons,single-character,mixed-script">
+<style>
+section{background:#8f9bb0}
+.pane{position:absolute;overflow:hidden;border-radius:10px}
+.menu p{display:flex;align-items:center;white-space:nowrap}
+svg{flex:none;fill:currentColor;display:block}
+.tools{display:flex;flex-wrap:wrap;align-content:center;justify-content:center}
+.tabs{display:flex;justify-content:space-around;align-items:center;text-align:center}
+.tabs svg{margin:0 auto 3px}
+.grid{display:grid;place-items:center;align-content:center;justify-content:center}
+.key{display:grid;place-items:center;border-radius:5px}
+</style>
+<script>
+const icon = (name, size, filled) => `<svg viewBox="0 0 256 256" width="${size}" height="${size}"><path d="${ICONS[name][filled ? 1 : 0]}"/></svg>`;
+const pane = (left, top, width, height, style, body, kind = '') => document.write(`<div class="pane ${kind}" style="left:${left}px;top:${top}px;width:${width}px;height:${height}px;${style.replaceAll('"', "'")}">${body}</div>`);
+const menu = (items, size, gap, row, filled) => items.map(([name, text]) => `<p style="height:${row}px;gap:${gap}px">${icon(name, size, filled)}<span>${text}</span></p>`).join('');
+const tools = (names, size, gap, filled) => names.split(' ').map(name => `<span style="margin:${gap}px">${icon(name, size, filled)}</span>`).join('');
+const grid = (items, columns, width, height, style = '', key = '') => `<div class="grid" style="height:100%;grid-template-columns:repeat(${columns},${width}px);grid-auto-rows:${height}px;${style}">${items.map(text => `<span class="${key ? 'key' : ''}" style="${key}">${text}</span>`).join('')}</div>`;
+
+pane(16, 16, 250, 520, 'background:#0d0f12;color:#e8eaed;font:20px "Segoe UI";padding:10px 20px', menu([['house', 'Home'], ['magnifying-glass', 'Explore'], ['bell', 'Notifications'], ['chat-circle', 'Chat'], ['phone', 'Calls'], ['bookmark-simple', 'Saved'], ['users', 'Friends'], ['wallet', 'Wallet'], ['gear', 'Settings']], 26, 20, 55), 'menu');
+pane(282, 16, 230, 340, 'background:#fff;color:#202124;font:14px "Segoe UI";padding:8px 14px', menu([['folder', 'Mở thư mục'], ['copy', 'Sao chép'], ['pencil-simple', 'Đổi tên'], ['share-network', 'Chia sẻ'], ['download-simple', 'Tải xuống'], ['printer', 'In trang này'], ['lock', 'Khóa lại'], ['trash', 'Xóa']], 18, 14, 40), 'menu');
+pane(282, 372, 230, 164, 'background:#1e1e2e;color:#cdd6f4;font:13px "Malgun Gothic";padding:8px 14px', menu([['sun', '밝게'], ['moon', '어둡게'], ['speaker-high', '소리'], ['wifi-high', '네트워크'], ['battery-medium', '배터리']], 16, 12, 29, true), 'menu');
+pane(528, 16, 620, 52, 'background:#f3f3f3;color:#333', tools('file folder printer copy pencil-simple trash magnifying-glass arrows-clockwise eye star heart share-network gear', 20, 11), 'tools');
+pane(528, 80, 620, 60, 'background:#23272e;color:#9da5b4', tools('shuffle skip-forward play pause speaker-high microphone music-notes camera image map-pin globe', 28, 12, true), 'tools');
+pane(528, 152, 300, 70, 'background:#fff;color:#5f6368;font:11px "Yu Gothic UI"', [['house', 'ホーム'], ['compass', '見つける'], ['shopping-cart', 'カート'], ['smiley', 'マイページ']].map(([name, text]) => `<span>${icon(name, 24)}${text}</span>`).join(''), 'tabs');
+pane(844, 152, 304, 70, 'background:#101418;color:#aab4be;font:13px "Segoe UI"', [['chat-circle', '128'], ['arrows-clockwise', '9'], ['heart', '4.2K'], ['chart-bar', '86K']].map(([name, text]) => `<span style="display:flex;gap:6px;align-items:center">${icon(name, 18)}${text}</span>`).join(''), 'tabs');
+pane(528, 236, 300, 300, 'background:#2b2d31;color:#fff;font:600 24px "Segoe UI"', grid(['1', '2', '3', '4', '5', '6', '7', '8', '9', 'B', '0', 'G'], 3, 64, 58, 'gap:12px', 'width:58px;height:58px;border-radius:50%;background:#4e5058'));
+pane(844, 236, 304, 300, 'background:#fffdf7;color:#333;font:15px "Yu Gothic UI"', grid([...'日月火水木金土', ...Array.from({ length: 31 }, (_, i) => String(i + 1))], 7, 40, 42));
+pane(1164, 16, 740, 250, 'background:#d9dce1;color:#1b1d21;font:17px "Segoe UI"', grid([...'QWERTYUIOP', ...'ASDFGHJKL;', ...'ZXCVBNM,./'], 10, 62, 62, 'gap:8px', 'width:62px;height:62px;background:#fff;box-shadow:0 2px 0 #a9adb5'));
+pane(1164, 282, 360, 254, 'background:#fff;color:#111;font:16px Georgia;padding:14px 20px', ['What does the crew check first?', 'The anchor', 'The weather', 'The radio', 'The engine'].map((text, i) => i ? `<p style="display:flex;gap:16px;align-items:center;height:42px"><span class="key" style="width:28px;height:28px;border:1.5px solid #555;border-radius:50%;font:15px Arial">${'ABCD'[i - 1]}</span><span>${text}</span></p>` : `<p style="height:40px">${text}</p>`).join(''));
+pane(1540, 282, 364, 254, 'background:#1c2b22;color:#e8f5e9;font:600 20px Consolas', grid(['H', 'He', 'Li', 'Be', 'B', 'C', 'N', 'O', 'F', 'Ne', 'Na', 'Mg', 'Al', 'Si', 'P', 'S', 'Cl', 'K'], 6, 48, 60, 'gap:8px', 'width:48px;height:60px;border:1px solid #6fa57a'));
+pane(16, 552, 496, 512, 'background:#fff8ec;color:#4a2c12;font:26px "Yu Mincho","Yu Gothic"', grid([...'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほ'], 5, 84, 76));
+pane(528, 552, 620, 250, 'background:#20242b;color:#d7dae0;font:16px "Segoe UI"', menu([['airplane-tilt', 'Flights'], ['car', 'Cars'], ['gift', 'Offers'], ['key', 'Rooms'], ['map-pin', 'Places']], 22, 16, 48), 'menu');
+pane(700, 552, 448, 250, 'background:#20242b;color:#d7dae0;font:18px "Segoe UI"', tools('fire leaf book-open game-controller thumbs-up shield-check cloud bluetooth paper-plane-tilt user-plus star heart bell lock eye sun moon globe', 30, 16), 'tools');
+pane(528, 818, 620, 246, 'background:#fff;color:#222;font:14px Calibri', grid(['Ca', 'A', 'B', 'C', 'D', 'E', '早', '3', '0', '2', '5', '1', '中', '1', '4', '0', '7', '2', '晚', '6', '2', '8', '0', '3'], 6, 96, 52, '', 'width:96px;height:52px;border:1px solid #ccc;border-radius:0'));
+pane(1164, 552, 512, 512, 'background:#6b4f35;color:#ffe9c9;font:600 18px Arial', grid(Array.from({ length: 81 }, (_, i) => { const row = Math.floor(i / 9), column = i % 9; return row === 8 ? (column ? 'abcdefgh'[column - 1] : '') : column ? '' : String(8 - row); }), 9, 54, 54));
+pane(1692, 552, 212, 512, 'background:#fafafa;color:#1a73e8;font:600 14px "Segoe UI"', grid([...'ABCDEFGHIJKLMNOPQRSTUVWXYZ', '#'], 3, 56, 54));
+</script>
+</section>
