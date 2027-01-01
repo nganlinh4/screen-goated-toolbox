@@ -9,6 +9,8 @@ import type { Speech, Word } from './words';
 export interface ShelfEvents {
   play(): void;
   pick(style: Style, from: DOMRect): void;
+  /** Takes the bottle off the shelf for good. */
+  forget(style: Style): void;
   add(from: DOMRect): void;
   drums(on: boolean): void;
   record(): void;
@@ -31,12 +33,13 @@ export interface ShelfState {
 
 /** The other bottles close a gap, or make one, in this time. */
 const SLIDE_MS = 260;
+const DRAIN_MS = 200;
 
 export class Shelf {
   readonly root: HTMLElement;
   private readonly playButton = el('button', { class: 'play' });
   private readonly bottles = el('div', { class: 'bottles' });
-  private readonly addButton = el('button', { class: 'round add', html: ICONS.add });
+  private readonly addButton = el('button', { class: 'round add' });
   private readonly drumsButton = el('button', { class: 'pill' });
   private readonly recordButton = el('button', { class: 'pill record' });
   private readonly pictureButton = el('button', { class: 'round picture', html: ICONS.image });
@@ -44,11 +47,13 @@ export class Shelf {
   private readonly volumeIcon = el('span', { class: 'speaker' });
   private readonly volumeSlider = el('input', { type: 'range', min: 0, max: 1, step: 0.01 });
   private readonly shown = new Map<string, HTMLElement>();
+  /** A tap takes a bottle off the shelf now, until somebody is done with that. */
+  private clearing = false;
 
   constructor(private readonly speech: Speech, private readonly lift: Lift, private readonly events: ShelfEvents) {
     const box = (element: Element) => element.getBoundingClientRect();
     this.playButton.onclick = () => events.play();
-    this.addButton.onclick = () => events.add(box(this.addButton));
+    this.addButton.onclick = () => this.clearing ? this.clear(false) : events.add(box(this.addButton));
     this.drumsButton.onclick = () => events.drums(this.drumsButton.ariaPressed !== 'true');
     this.recordButton.onclick = () => events.record();
     this.pictureButton.onclick = () => events.picture();
@@ -57,6 +62,15 @@ export class Shelf {
     this.bottles.addEventListener('wheel', event => {
       if (event.deltaX === 0) { this.bottles.scrollLeft += event.deltaY; event.preventDefault(); }
     }, { passive: false });
+    // Holding a finger on a bottle, the right mouse button and the menu key all arrive here.
+    this.bottles.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      if (lift.release()) this.clear(true);
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!(event.target as Element).closest('.bottles, .add')) this.clear(false);
+    }, true);
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') this.clear(false); });
     this.root = el('footer', {}, this.playButton, this.bottles, this.addButton, this.drumsButton, this.recordButton,
       this.pictureButton, this.midiButton, el('label', { class: 'volume' }, this.volumeIcon, this.volumeSlider));
   }
@@ -94,12 +108,44 @@ export class Shelf {
   }
 
   private make(style: Style): HTMLElement {
-    const bottle = el('button', { class: 'bottle', style: `--ink: ${style.ink}` }, el('i'), style.name);
+    const bottle = el('button', { class: 'bottle', style: `--ink: ${style.ink}` }, el('i', { html: ICONS.close }), style.name);
     this.lift.watch(bottle, style, () => {
-      if (!bottle.classList.contains('empty')) this.events.pick(style, bottle.firstElementChild!.getBoundingClientRect());
+      if (bottle.classList.contains('empty')) return;
+      if (this.clearing) this.drain(bottle, style);
+      else this.events.pick(style, bottle.firstElementChild!.getBoundingClientRect());
     });
+    bottle.onkeydown = event => { if (event.key === 'Delete' || event.key === 'Backspace') this.drain(bottle, style); };
     this.shown.set(style.name, bottle);
+    this.name(bottle, style.name);
     return bottle;
+  }
+
+  private name(bottle: HTMLElement, style: string): void {
+    bottle.ariaLabel = this.clearing ? this.speech.say('forget', { name: style }) : null;
+  }
+
+  /** Turns every droplet into a button that takes its bottle off the shelf, and back. */
+  private clear(on: boolean): void {
+    if (on === this.clearing) return;
+    this.clearing = on;
+    this.root.classList.toggle('clearing', on);
+    for (const [style, bottle] of this.shown) this.name(bottle, style);
+    this.nameAdd();
+  }
+
+  private nameAdd(): void {
+    swap(this.addButton, 'icon', this.clearing ? 'check' : 'add', () => { this.addButton.innerHTML = this.clearing ? ICONS.check : ICONS.add; });
+    this.addButton.title = this.addButton.ariaLabel = this.speech.say(this.clearing ? 'done' : 'add_style');
+  }
+
+  /** The bottle runs dry and is gone. */
+  private drain(bottle: HTMLElement, style: Style): void {
+    bottle.classList.add('empty');
+    const next = (bottle.nextElementSibling ?? bottle.previousElementSibling) as HTMLElement | null, focused = bottle === document.activeElement;
+    void bottle.animate({ opacity: 0, scale: 0.7 }, { duration: still ? 0 : DRAIN_MS, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => undefined).then(() => {
+      this.events.forget(style);
+      if (focused) next?.focus();
+    });
   }
 
   /** Lets every bottle glide from where it was, and new ones appear in the gap. */
@@ -119,7 +165,7 @@ export class Shelf {
     name(this.playButton, busy ? 'pause' : 'play');
     this.playButton.classList.toggle('waiting', state.waiting && state.progress === null);
     this.playButton.style.setProperty('--done', String(state.progress ?? 0));
-    name(this.addButton, 'add_style');
+    this.nameAdd();
     name(this.pictureButton, 'save_picture');
     name(this.midiButton, 'midi');
     this.midiButton.ariaPressed = String(state.midi);

@@ -17,7 +17,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; margin: 0; }
-html, body { height: 100%; overflow: hidden; background: var(--water); }
+/* A browser lays a blue rectangle over whatever a finger presses. Here the thing itself answers, see :active. */
+html, body { height: 100%; overflow: hidden; background: var(--water); -webkit-tap-highlight-color: transparent; }
 /* `font` resets the rounded letters, and the build moves it to the end of its rule. So they never share one. */
 html { font: 500 15px/1.3 'Google Sans Flex', 'Segoe UI', system-ui, sans-serif; }
 body { font-variation-settings: 'ROND' 100; color: var(--deep); user-select: none; }
@@ -38,7 +39,6 @@ footer {
   display: grid; place-items: center; background: var(--deep); color: var(--water); transition: scale .18s cubic-bezier(.3, 1.6, .5, 1);
 }
 .play svg { width: 42px; height: 42px; }
-.play:hover { scale: 1.06; }
 .play:active { scale: .94; }
 /* The ring fills while the engine is on its way. */
 .play::after {
@@ -56,19 +56,26 @@ footer {
 }
 .bottles.full { opacity: .45; }
 .bottle { flex: none; display: flex; align-items: center; gap: 9px; height: 44px; padding: 0 12px 0 9px; border-radius: 22px; white-space: nowrap; touch-action: pan-x; transition: background .15s; }
-.bottle:hover { background: var(--soft); }
-.bottle i, .falling { width: 19px; height: 19px; background: var(--ink); border-radius: 0 52% 52% 52%; rotate: 45deg; }
-.bottle i { margin-top: 5px; transition: translate .22s cubic-bezier(.3, 1.8, .5, 1), scale .34s cubic-bezier(.3, 2.2, .5, 1); }
-.bottle:hover i { translate: 0 -6px; }
+.bottle:active { background: var(--soft); }
+.bottle i, .falling { flex: none; width: 19px; height: 19px; background: var(--ink); border-radius: 0 52% 52% 52%; rotate: 45deg; }
+.bottle i { margin-top: 5px; display: grid; place-items: center; color: var(--water); transition: translate .22s cubic-bezier(.3, 1.8, .5, 1), scale .34s cubic-bezier(.3, 2.2, .5, 1), border-radius .2s, background .2s; }
+.bottle i svg { width: 16px; height: 16px; rotate: -45deg; scale: 0; transition: scale .25s cubic-bezier(.3, 1.8, .5, 1); }
+.bottle:active i { translate: 0 -6px; }
+/* Holding a bottle turns every droplet into a button that takes its bottle off the shelf. */
+.clearing .bottles { opacity: 1; }
+.clearing .bottle i { translate: 0 -2px; scale: 1.25; border-radius: 50%; background: var(--deep); box-shadow: 0 0 0 2.5px var(--ink); }
+.clearing .bottle i svg { scale: 1; }
+.clearing .add { background: var(--deep); color: var(--water); }
 .bottle.empty i { scale: 0; transition: none; }
 .falling { position: absolute; margin: -9px; width: 30px; height: 30px; border-radius: 50%; rotate: none; pointer-events: none; }
 .lifted { scale: 1.9; animation: swell .2s cubic-bezier(.3, 1.8, .5, 1); }
 @keyframes swell { from { scale: .6; } }
 
-.round { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background .15s; }
-.round:hover { background: var(--soft); }
+.round { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; transition: background .15s, scale .18s cubic-bezier(.3, 1.6, .5, 1); }
+.round:active { scale: .88; }
 .round[aria-pressed="true"] { background: var(--deep); color: var(--water); }
-.pill { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 22px; font-weight: 650; background: var(--soft); transition: background .15s, color .15s; }
+.pill { flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 18px; border-radius: 22px; font-weight: 650; background: var(--soft); transition: background .15s, color .15s, scale .18s cubic-bezier(.3, 1.6, .5, 1); }
+.pill:active { scale: .94; }
 .pill[aria-pressed="true"] { background: var(--deep); color: var(--water); }
 .pill[aria-pressed="false"]:not(.record) { text-decoration: line-through; text-decoration-thickness: 2px; }
 .record { min-width: 92px; font-feature-settings: 'tnum'; }
@@ -85,7 +92,6 @@ nav { position: absolute; top: calc(10px + var(--top)); right: calc(12px + var(-
 nav .round { width: 36px; height: 36px; }
 nav .round[hidden] { display: none; }
 nav .round.over { background: var(--soft); }
-nav .round:last-child:hover { background: var(--alarm); color: var(--on-alarm); }
 nav svg { width: 20px; height: 20px; }
 
 /* Words on the water */
@@ -98,7 +104,8 @@ nav svg { width: 20px; height: 20px; }
 .floats { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .float { position: absolute; top: 0; left: 0; border-radius: 50%; border: 3px solid transparent; }
 .float:focus-visible { border-color: var(--water); outline: 4px solid var(--deep); outline-offset: 0; }
-.float button { position: absolute; top: calc(50% - 35.4% * var(--out, 1)); right: calc(50% - 35.4% * var(--out, 1)); translate: 50% -50%; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--water); color: var(--deep); opacity: 0; transition: opacity .15s; }
+.float button { position: absolute; top: calc(50% - 35.4% * var(--out, 1)); right: calc(50% - 35.4% * var(--out, 1)); translate: 50% -50%; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--water); color: var(--deep); opacity: 0; transition: opacity .15s, scale .18s cubic-bezier(.3, 1.6, .5, 1); }
+.float button:active { scale: .86; }
 .float button svg { width: 20px; height: 20px; }
 .float.near button, .float button:hover, .float:focus-within button { opacity: 1; pointer-events: auto; }
 canvas.returning ~ footer { background: var(--soft); }
@@ -173,6 +180,14 @@ canvas.returning ~ footer { background: var(--soft); }
   nav .round { width: 44px; height: 44px; }
   .float button { width: 46px; height: 46px; }
   .bottle { height: 48px; padding: 0 13px 0 9px; }
+}
+/* A finger leaves its last spot marked as if a mouse were still there, so only a mouse gets these. */
+@media (hover: hover) {
+  .play:hover:not(:active) { scale: 1.06; }
+  .bottle:hover, .round:hover { background: var(--soft); }
+  .bottle:hover i { translate: 0 -6px; }
+  .round[aria-pressed="true"]:hover, .clearing .add:hover { background: var(--deep); }
+  nav .round:last-child:hover { background: var(--alarm); color: var(--on-alarm); }
 }
 /* A phone has its own keys for the volume, and its pages cannot reach MIDI devices. */
 [data-phone] .volume, [data-phone] .midi { display: none; }

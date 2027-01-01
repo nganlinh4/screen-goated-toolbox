@@ -41,6 +41,14 @@ export class Lift {
     bottle.addEventListener('click', event => { if (!this.pulled || event.detail === 0) pick(); });
   }
 
+  /** Lets go of a bottle that was only held. Says whether nothing is on its way out of one. */
+  release(): boolean {
+    if (this.pull?.droplet) return false;
+    this.pull = null;
+    this.pulled = true;
+    return true;
+  }
+
   private down(event: PointerEvent, bottle: HTMLElement, style: Style): void {
     if (event.button !== 0 || this.pull) return;
     this.pulled = false;

@@ -6,10 +6,14 @@ export interface Kept {
   inks: { name: string; amount: number; x: number; y: number }[];
   /** Styles somebody wrote. Their bottles stay on the shelf. */
   own: string[];
+  /** Styles of ours that somebody took off the shelf. */
+  gone: string[];
   volume: number;
   drums: boolean;
   /** Whether the one hint was understood. */
   knows: boolean;
+  /** Whether somebody was told how to clear the shelf. */
+  clears: boolean;
 }
 
 const KEY = 'dj-ink';
@@ -22,7 +26,7 @@ export const FIRST_VISIT: Kept = {
     { name: 'Lo-fi', amount: 0.45, x: 0.68, y: 0.70 },
     { name: 'Lush Strings', amount: 0.3, x: 0.70, y: 0.34 },
   ],
-  own: [], volume: 1, drums: true, knows: false,
+  own: [], gone: [], volume: 1, drums: true, knows: false, clears: false,
 };
 
 export function recall(store: Pick<Storage, 'getItem'>): Kept {
@@ -33,9 +37,11 @@ export function recall(store: Pick<Storage, 'getItem'>): Kept {
     return {
       inks: raw.inks.filter((ink: Kept['inks'][number]) => isName(ink?.name) && part(ink.amount, LEAST_AMOUNT) && part(ink.x, 0) && part(ink.y, 0)).slice(0, MOST_INKS),
       own: raw.own.filter(isName).slice(-MOST_OWN),
+      gone: Array.isArray(raw.gone) ? raw.gone.filter(isName) : [],
       volume: part(raw.volume, 0) ? raw.volume : 1,
       drums: raw.drums !== false,
       knows: raw.knows === true,
+      clears: raw.clears === true,
     };
   } catch {
     return FIRST_VISIT;

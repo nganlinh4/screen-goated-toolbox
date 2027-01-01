@@ -75,6 +75,7 @@ const lift = new Lift(over, {
 const shelf = new Shelf(speech, lift, {
   play: () => wanted ? pause() : play(),
   pick: (style, from) => pour(style, from),
+  forget,
   add: from => write(null, pond.room(), from),
   drums: on => { kept.drums = on; player.steer(prompts(), on); remember(); show(); },
   record: () => void record(),
@@ -216,6 +217,20 @@ function takeOut(ink: Ink): void {
   steer();
   show();
   if (!still) goHome(ink);
+  if (kept.clears) return;
+  // Now there is one more bottle on the shelf, which is when somebody may want fewer.
+  kept.clears = true;
+  say(keeper.onPhone ? 'hint_shelf_touch' : 'hint_shelf');
+}
+
+/** Takes a style off the shelf. Writing its name brings it back. */
+function forget({ name }: Style): void {
+  kept.own = kept.own.filter(own => own !== name);
+  if (STYLES.some(style => style.name === name)) kept.gone = [...kept.gone, name];
+  kept.clears = true;
+  say('forgotten', { name });
+  remember();
+  show();
 }
 
 /** The opposite way of `pour`: out of the water towards the eye and down into the bottle. */
@@ -249,7 +264,8 @@ function write(ink: Ink | null, at: { x: number; y: number }, from?: DOMRect): v
     field.remove();
     if (!take || name === '' || name === ink?.name) return;
     const known = STYLES.find(style => style.name.toLowerCase() === name.toLowerCase());
-    if (!known) kept.own = [...kept.own.filter(own => own !== name), name];
+    if (known) kept.gone = kept.gone.filter(gone => gone !== known.name);
+    else kept.own = [...kept.own.filter(own => own !== name), name];
     const style = known ?? { name, ink: inkFor(name) };
     if (!ink) return pour(style, from, from ? pond.room() : at);
     ink.name = style.name;
@@ -348,7 +364,8 @@ function show(): void {
   const progress = wanted && engine.state === 'getting' ? engine.percent / 100 : null;
   const waiting = wanted && player.state !== 'playing';
   tellPhone();
-  shelf.fill([...STYLES, ...kept.own.map(name => ({ name, ink: inkFor(name) }))].filter(style => !pond.inks.some(ink => ink.name === style.name)));
+  const ours = STYLES.filter(style => !kept.gone.includes(style.name)), own = kept.own.map(name => ({ name, ink: inkFor(name) }));
+  shelf.fill([...ours, ...own].filter(style => !pond.inks.some(ink => ink.name === style.name)));
   shelf.show({
     playing: wanted && player.state === 'playing', progress, waiting, drums: kept.drums, volume: kept.volume, full: pond.full, midi: midiOn,
     recording: recorder.recording ? clock(recorder.seconds) : null,

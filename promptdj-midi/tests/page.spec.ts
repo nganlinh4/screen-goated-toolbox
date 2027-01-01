@@ -11,13 +11,13 @@ const store = (value: string | null) => ({ getItem: () => value });
 
 test('the last visit comes back, and damaged memory starts fresh', () => {
   let saved = '';
-  const kept = { ...FIRST_VISIT, volume: 0.4, drums: false, own: ['rain on tin'], knows: true };
+  const kept = { ...FIRST_VISIT, volume: 0.4, drums: false, own: ['rain on tin'], gone: ['Funk'], knows: true, clears: true };
   keep({ setItem: (_, value) => { saved = value; } }, kept);
   assert.deepEqual(recall(store(saved)), kept);
   for (const bad of [null, '', '{', '[]', '{"inks":4,"own":[]}']) assert.deepEqual(recall(store(bad)), FIRST_VISIT);
   const odd = recall(store('{"inks":[null,{"name":"A","amount":9,"x":0,"y":0},{"name":"B","amount":0.5,"x":0.5,"y":0.5}],"own":[3,"ok"],"volume":"x"}'));
   assert.deepEqual(odd.inks.map(ink => ink.name), ['B']);
-  assert.deepEqual([odd.own, odd.volume, odd.drums], [['ok'], 1, true]);
+  assert.deepEqual([odd.own, odd.gone, odd.volume, odd.drums, odd.clears], [['ok'], [], 1, true, false]);
 });
 
 test('every language has every text with the same gaps', () => {

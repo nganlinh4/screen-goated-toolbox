@@ -25,6 +25,10 @@ Google shut down `lyria-realtime-exp`, which both apps played before, on 2026-12
   in the hand at once. A finger that goes sideways scrolls the shelf instead. An ink that is taken
   out sinks, the rest of it melts from its edges, and its droplet jumps back into its bottle
   (`promptdj-midi/tests/sink.spec.ts`). With reduced motion it is gone at once.
+- Holding a bottle, a right click or the menu key turns every droplet on the shelf into a button that
+  takes its bottle away, until somebody is done. Both the styles of ours and written ones can go,
+  the page remembers it, and writing the name brings a style back.
+- Nothing in the page shows a browser's own press rectangle. Whatever is pressed moves itself.
 - The page gives up fineness only when that makes the picture smoother
   (`promptdj-midi/tests/effort.spec.ts`).
 
