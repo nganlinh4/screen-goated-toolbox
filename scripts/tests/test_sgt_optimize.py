@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -279,7 +280,7 @@ class OptimizationTests(unittest.TestCase):
 
             change("rust-toolchain.toml", ("windows", "android", "idle"))
             change("Cargo.toml", ("settings", "startup"))
-            change("scripts/size-patched-crate-contract.ps1", ("startup", "windows"), ("android",))
+            change("scripts/patched-crate-contract.ps1", ("startup", "windows"), ("android",))
             change("third_party/windows-capture/Cargo.toml", ("recorder",), ("voice",))
             change("native/screen_translate_worker/Cargo.lock", ("screen-translate",), ("live",))
             change("translation-gummy-ui/package-lock.json", ("live",), ("voice", "android"))
@@ -424,6 +425,19 @@ class OptimizationTests(unittest.TestCase):
                     inventory.finish(*args)
                 with self.assertRaises(ValueError):
                     runs.run_dir(local)
+
+    def test_listing_survives_a_console_that_cannot_encode_a_summary(self):
+        with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temp:
+            local = Path(temp).resolve() / "SGT-Development"
+            state = local / "checkpoints/sgt-optimize"
+            state.mkdir(parents=True)
+            row = dict(time=runs.now(), run="opt-idle-x", source="old", result="pass", summary="0\u201352 ms \u2192 1 ms")
+            runs.write_new(state / "idle.json", dict(schema=1, cells=dict(speed=row), failures={}, history=[]))
+            result = subprocess.run([sys.executable, "-B", str(TOOLS / "inventory.py"), "list", "idle"],
+                                    env={**os.environ, "LOCALAPPDATA": temp, "PYTHONIOENCODING": "ascii"},
+                                    capture_output=True, text=True, timeout=120)
+            self.assertEqual("", result.stderr)
+            self.assertIn("0?52 ms ? 1 ms", result.stdout)
 
     def test_rotating_probes_keep_failures_until_the_same_case_passes(self):
         with tempfile.TemporaryDirectory(dir=unit_test_parent()) as temp:

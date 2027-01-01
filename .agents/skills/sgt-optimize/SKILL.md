@@ -31,6 +31,8 @@ Do this once per new hunt. On resume, continue unfinished groups and revisit cha
 
 ## Repeat for each case
 
+You may change [Rust build settings](references/measurement.md#rust-build-settings), including shipping defaults. Treat the current profile as a baseline. Test a targeted change when measurements point to compiler-generated code or binary size.
+
 Watch for [binary size](references/binary-size.md) opportunities throughout the hunt. Every registered artifact records bytes. Follow meaningful growth, repeated code, bulky assets and unnecessary dependencies even below budget. Compare matched optimized artifacts when a change can affect distribution. Reserve expensive attribution for specific leads. Check whether saved bytes reappear in first use, memory, downloads or installed data.
 
 1. Define a user-visible endpoint, cost metric, invariant and limits for this experiment. Distinguish first use, warm use and return to idle. Rule out competing causes, including test overhead and remote latency.

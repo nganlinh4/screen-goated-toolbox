@@ -9,6 +9,12 @@ Use PowerShell from the repository root with `$opt = '.agents/skills/sgt-optimiz
 3. **Upgrade and repair.** Move coupled packages together. Separate independent groups so a regression can be isolated. Update manifests, lockfiles, exact pins and integrity checks together. Port local patches, migrate callers and remove obsolete workarounds. Verify clean installs, focused tests and affected flows, then run the required development and delivery checks. Split failing groups and keep progressing elsewhere. Defer only a demonstrated blocker, keeping the last working version and recording the attempted version, failure and retry condition.
 4. **Measure again.** Compare each affected workload and artifact. Preserve the original baseline for the whole hunt and use the verified upgraded build for subsequent tuning. Report dependency maintenance separately from measured performance gains.
 
+## Rust build settings
+
+- Check the effective Cargo profile and compiler flags for the affected host or worker. Try a per-crate `opt-level` for a localized CPU bottleneck. For broader tradeoffs, consider LTO, codegen units or profile-guided optimization (PGO). Skip a profile sweep when the cost is elsewhere.
+- Keep the source, toolchain and workload fixed. Vary only the setting under test and record distinct profile labels. Use the [Windows profile comparison](../../../../docs/DEVELOPMENT.md#development-only-windows-performance-profiles) for the built-in profiles. For custom settings, compare paired timings and bytes directly. Never relabel builds to bypass `compare-runs.py`. Validate PGO on work outside its training set.
+- Adopt the smallest reproducible change that wins across repeated representative runs. Check latency, CPU, memory and shipped bytes against existing budgets. Preserve supported CPUs, diagnostics and recovery. Update the tracked defaults, affected build checks and docs together. Keep experimental binaries and local training data out of releases.
+
 ## Pick the instrument
 
 | Question | Start here | Escalate if still unexplained |
@@ -34,6 +40,12 @@ py -3.12 -B "$opt/generate-report.py" $run
 ```
 
 Omit `--tray-seconds` for a visible start inside the private desktop. Use `--cycles 0` for a single snapshot and `--language` for localized layout. Inspect the gallery, trace quality and exit status before checkpointing.
+
+For launch time, register both builds and alternate real launches on a private desktop. This works with optimized builds and prints the paired result, so it also covers toolchain and profile changes that `compare-runs.py` refuses. The first launch of each build is not counted.
+
+```powershell
+py -3.12 -B "$opt/launch-cycle.py" --before $before $oldExe --after $after $newExe --pairs 8
+```
 
 For an already running isolated process, use the sampler directly.
 

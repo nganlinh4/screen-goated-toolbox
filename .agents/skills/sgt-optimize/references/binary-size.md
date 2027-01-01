@@ -4,7 +4,7 @@ Prioritize costs paid by every install, then large optional features by reach. F
 
 ## Compare like builds
 
-Every `inventory.py start` records size and SHA-256 together. Debug and test artifacts are diagnostic. Use the same optimized target, profile, features, toolchain, packaging, signing and delivery mode on both sides. Record those in `--profile`. Register each artifact **on its own source tree before further edits**. Preserve the baseline in managed scratch if it will be rebuilt. Use `repeat` for a fresh run of those exact bytes.
+Every `inventory.py start` records size and SHA-256 together. Debug and test artifacts are diagnostic. For source comparisons, match the optimized target, profile, features, toolchain, packaging, signing and delivery mode. Record those in `--profile`. When the profile itself is under test, follow [Rust build settings](measurement.md#rust-build-settings). Register each artifact **on its own source tree before further edits**. Preserve the baseline in managed scratch if it will be rebuilt. Use `repeat` for a fresh run of those exact bytes.
 
 From the repo root, set `$beforeExe` and `$afterExe` to the corresponding compact development builds. Confirm the actual flags and adjust the profile string to match.
 

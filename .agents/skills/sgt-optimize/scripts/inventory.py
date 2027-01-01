@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from datetime import datetime, timezone, timedelta
 from functools import cache
 
@@ -93,8 +94,8 @@ def sources(flow):
     # without changing the resolved versions in Cargo.lock.
     deps = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"]
     if flow != "android":
-        deps += ["scripts/egui-patch-contract.ps1", "scripts/size-patched-crate-contract.ps1",
-                 "scripts/*.patch", "third_party/egui-wgpu", "third_party/wgpu-hal", "third_party/wry"]
+        deps += ["scripts/patched-crate-contract.ps1", "scripts/*.patch",
+                 "third_party/egui-wgpu", "third_party/wgpu-hal"]
     if flow in {"startup", "settings", "capture"}:
         deps += ["src/gui/icons", "build_support/icon_atlas.rs"]
     if flow in {"startup", "history"}:
@@ -284,4 +285,6 @@ def main():
 
 
 if __name__ == "__main__":
+    # Summaries can hold characters that a legacy console code page lacks.
+    sys.stdout.reconfigure(errors="replace")
     main()
