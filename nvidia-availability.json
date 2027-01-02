@@ -3,7 +3,7 @@
  "controlVersion": 1,
  "availabilityGateVersion": 1,
  "provider": "nvidia",
- "generatedAt": "2027-01-01T23:47:47Z",
+ "generatedAt": "2027-01-02T06:37:55Z",
  "note": "Eligibility measures endpoint availability, modality, and latency only. Durable quality comes from the catalog benchmark; clients should refine latency order using their own observations.",
  "models": [
   {
@@ -26,7 +26,7 @@
    "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
    "control": "effort-none",
    "modality": "vision",
-   "p50_ms": 405,
+   "p50_ms": 398,
    "success_rate": 0.958,
    "runs": 24
   },
@@ -34,31 +34,23 @@
    "id": "nvidia/nemotron-3-ultra-550b-a55b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 425,
-   "success_rate": 0.458,
+   "p50_ms": 434,
+   "success_rate": 0.5,
    "runs": 24
   },
   {
    "id": "qwen/qwen4-35b-a3b",
    "control": "effort-none",
    "modality": "text",
-   "p50_ms": 613,
+   "p50_ms": 600,
    "success_rate": 0.583,
-   "runs": 24
-  },
-  {
-   "id": "z-ai/glm-5.3-flash",
-   "control": "effort-low",
-   "modality": "vision",
-   "p50_ms": 797,
-   "success_rate": 0.25,
    "runs": 24
   },
   {
    "id": "thinkingmachines/inkling-2-mini",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 1330,
+   "p50_ms": 1267,
    "success_rate": 1.0,
    "runs": 24
   },
@@ -66,8 +58,8 @@
    "id": "thinkingmachines/inkling-2-small",
    "control": "plain",
    "modality": "text",
-   "p50_ms": 1814,
-   "success_rate": 0.333,
+   "p50_ms": 1799,
+   "success_rate": 0.375,
    "runs": 24
   }
  ]
