@@ -32,7 +32,8 @@ def cache_location(repo: Path, cache: Path) -> bool:
         check_path(cache, development)
         return cache == development / "cache"
     # Match unit_test_parent() for isolated checkouts without creating any directories.
-    temp = Path(os.environ["TEMP"])
+    # Windows may name the folder in its short form, as in RUNNER~1.
+    temp = Path(os.environ["TEMP"]).resolve()
     scope = "screen-goated-toolbox"
     unit = (temp if temp.name.casefold() == scope else temp / scope) / "unit-tests"
     if repo.is_relative_to(unit) and cache.is_relative_to(unit) and cache != unit:

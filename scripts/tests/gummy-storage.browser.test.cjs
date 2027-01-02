@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("../../screen-record/node_modules/playwright");
 
-const bundled = path.resolve(__dirname, "../../src/overlay/translation_gummy/dist");
+// Where the page is built. The app gets a copy, which a fresh checkout does not have.
+const bundled = path.resolve(__dirname, "../../translation-gummy-ui/dist");
 function stringsFor(language) {
   const dir = path.resolve(__dirname, "../../src/gui/locale", language);
   const source = fs.readFileSync(path.join(dir, "translation_gummy.rs"), "utf8");
