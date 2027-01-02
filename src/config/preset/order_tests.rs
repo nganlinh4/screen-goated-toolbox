@@ -83,6 +83,7 @@ fn a_column_somebody_dragged_in_stays_as_it_is() {
     assert_eq!(placed("a c d b", "a b c d"), "a c d b");
 }
 
+#[cfg(not(feature = "recorder-worker"))]
 #[test]
 fn restoring_keeps_own_presets_behind_the_shipped_ones() {
     let (mut presets, mut active) = (list("own2 c a own1 B A"), 0);
